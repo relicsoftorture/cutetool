@@ -1,0 +1,25 @@
+name: Build PUPPYTOOL zip
+on:
+  push:
+    branches: [main]
+    paths: ['PUPPYTOOL/version.txt', '.github/workflows/release.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(tr -d '\r\n ' < PUPPYTOOL/version.txt)
+          sh build-release.sh
+          git log -1 --format=%B | sed '/Co-Authored-By/,$d' > notes.md
+          if gh release view "v$V" >/dev/null 2>&1; then
+            gh release upload "v$V" "dist/puppytool-$V.zip" --clobber
+          else
+            gh release create "v$V" "dist/puppytool-$V.zip" --title "PUPPYTOOL $V" --notes-file notes.md
+          fi

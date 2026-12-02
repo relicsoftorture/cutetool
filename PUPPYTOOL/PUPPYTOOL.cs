@@ -868,20 +868,21 @@ static class Diary
 // PUPPYTOOL (and Trinity) update themselves from their private GitHub repos (relicsoftorture/...).
 // The repos are private, so a read-only GitHub token is needed - saved encrypted for this Windows
 // user (DPAPI) in C:\ProgramData\PUPPYOS\github-token.bin, never in plain text.
-// Each repo's latest Release must have a .zip asset with an install script inside; that script
-// is run elevated. Never while a game runs. PUPPYTOOL keeps the previous version for rollback.
+// A push to the repo's main branch IS the update: PUPPYTOOL reads <repo>/<version file>, and when it
+// is newer than the installed one it downloads the repo (zipball of main) and runs the install script
+// inside it, elevated. Never while a game runs. PUPPYTOOL keeps the previous version for rollback.
 class GhApp
 {
-    public string Repo, Name, Installer, VersionFile;
-    public GhApp(string repo, string name, string installer, string versionFile) { Repo = repo; Name = name; Installer = installer; VersionFile = versionFile; }
+    public string Repo, Name, RepoVersion, Installer, VersionFile;
+    public GhApp(string repo, string name, string repoVersion, string installer, string versionFile) { Repo = repo; Name = name; RepoVersion = repoVersion; Installer = installer; VersionFile = versionFile; }
 }
 static class GitHub
 {
     public const string Owner = "relicsoftorture";
     static readonly string TokenFile = Path.Combine(Config.Root, "github-token.bin");
     public static readonly GhApp[] Apps = {
-        new GhApp("puppytool", "PUPPYTOOL", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")),
-        new GhApp("trinity", "Trinity", "Install-Trinity.ps1", Path.Combine(Config.Root, @"Trinity\version.txt")) };
+        new GhApp("puppytool", "PUPPYTOOL", "PUPPYTOOL/version.txt", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")),
+        new GhApp("trinity", "Trinity", "version.txt", "Install-Trinity.ps1", Path.Combine(Config.Root, @"Trinity\version.txt")) };
     public static string Status = "";
     public static bool HasToken { get { return File.Exists(TokenFile); } }
     public static void SaveToken(string t)
@@ -918,48 +919,49 @@ static class GitHub
     }
     public static Version Ver(string s) { Version v; s = (s ?? "").Trim().TrimStart('v', 'V'); return Version.TryParse(s, out v) ? v : new Version(0, 0); }
     public static Version Installed(GhApp a) { try { return Ver(File.ReadAllText(a.VersionFile)); } catch { return new Version(0, 0); } }
-    // latest release: tag, notes, the API url of its first .zip asset (null when there is none)
-    public static bool Latest(GhApp a, out Version ver, out string notes, out string assetUrl)
+    static string Text(string url, string accept)
     {
-        ver = new Version(0, 0); notes = ""; assetUrl = null;
-        try
-        {
-            string json;
-            using (HttpWebResponse r = Get("https://api.github.com/repos/" + Owner + "/" + a.Repo + "/releases/latest", "application/vnd.github+json", true, true))
-            using (StreamReader sr = new StreamReader(r.GetResponseStream())) json = sr.ReadToEnd();
-            Dictionary<string, object> d = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(json);
-            ver = Ver(Convert.ToString(d["tag_name"])); notes = d.ContainsKey("body") && d["body"] != null ? Convert.ToString(d["body"]) : "";
-            foreach (object o in (object[])d["assets"])
-            {
-                Dictionary<string, object> asset = (Dictionary<string, object>)o;
-                if (Convert.ToString(asset["name"]).EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { assetUrl = Convert.ToString(asset["url"]); break; }
-            }
-            return true;
-        }
+        using (HttpWebResponse r = Get(url, accept, true, true)) using (StreamReader sr = new StreamReader(r.GetResponseStream())) return sr.ReadToEnd();
+    }
+    // newest version on main + the last commit message as notes; false when the repo has no version file yet
+    public static bool Latest(GhApp a, out Version ver, out string notes)
+    {
+        ver = new Version(0, 0); notes = "";
+        string api = "https://api.github.com/repos/" + Owner + "/" + a.Repo;
+        try { ver = Ver(Text(api + "/contents/" + a.RepoVersion + "?ref=main", "application/vnd.github.raw")); }
         catch (WebException ex)
         {
             HttpWebResponse h = ex.Response as HttpWebResponse;
-            if (h != null && (int)h.StatusCode == 404) return false;   // no release yet
+            if (h != null && (int)h.StatusCode == 404) return false;   // repo empty / no version file yet
             throw;
         }
+        try
+        {
+            Dictionary<string, object> c = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(Text(api + "/commits/main", "application/vnd.github+json"));
+            notes = Convert.ToString(((Dictionary<string, object>)c["commit"])["message"]);
+            int cut = notes.IndexOf("Co-Authored-By", StringComparison.OrdinalIgnoreCase); if (cut > 0) notes = notes.Substring(0, cut).Trim();
+        }
+        catch { }
+        return ver > new Version(0, 0);
     }
-    // downloads + unpacks; returns the folder
-    public static string Fetch(GhApp a, string assetUrl, Version ver)
+    // downloads main as a zip and unpacks it; returns the repo root folder inside
+    public static string Fetch(GhApp a, Version ver)
     {
         string zip = Path.Combine(Path.GetTempPath(), a.Repo + "-" + ver + ".zip");
         string dir = Path.Combine(Path.GetTempPath(), a.Repo + "-update-" + ver);
-        string url = assetUrl;
-        // the asset API answers with a redirect to a signed download link - that one must not get the token
-        using (HttpWebResponse r = Get(url, "application/octet-stream", true, false))
+        string url = "https://api.github.com/repos/" + Owner + "/" + a.Repo + "/zipball/main";
+        // GitHub answers with a redirect to a one-time download link - that one must not get the token
+        using (HttpWebResponse r = Get(url, "application/vnd.github+json", true, false))
         {
             if ((int)r.StatusCode / 100 == 3) url = r.Headers["Location"];
             else { Save(r, zip); url = null; }
         }
-        if (url != null) using (HttpWebResponse r2 = Get(url, "application/octet-stream", false, true)) Save(r2, zip);
+        if (url != null) using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, zip);
         if (Directory.Exists(dir)) Directory.Delete(dir, true);
         System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir);
         File.Delete(zip);
-        return dir;
+        string[] sub = Directory.GetDirectories(dir);
+        return sub.Length == 1 && Directory.GetFiles(dir).Length == 0 ? sub[0] : dir;
     }
     static void Save(HttpWebResponse r, string file)
     {
@@ -975,7 +977,7 @@ class GitHubForm : Form
         app = a; Text = "PUPPYTOOL - GitHub updates"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; TopMost = true;
         StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(500, 270); BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9.5f);
         Label l = new Label(); l.Location = new Point(14, 12); l.Size = new Size(472, 96);
-        l.Text = "PUPPYTOOL and Trinity update themselves from your private GitHub repos. Paste a read-only token:\r\n" +
+        l.Text = "PUPPYTOOL and Trinity update themselves from your private GitHub repos (relicsoftorture). Paste a read-only token:\r\n" +
                  "github.com > Settings > Developer settings > Fine-grained tokens > Generate.\r\n" +
                  "Repository access: only puppytool, trinity, puppyos.  Permissions > Contents: Read-only.\r\n" +
                  "It's stored encrypted for your Windows account - never in plain text.";
@@ -1548,13 +1550,13 @@ class TrayApp : ApplicationContext
             {
                 try
                 {
-                    Version latest; string notes, asset;
-                    if (!GitHub.Latest(a, out latest, out notes, out asset) || asset == null) continue;
+                    Version latest; string notes;
+                    if (!GitHub.Latest(a, out latest, out notes)) continue;
                     Version mine = GitHub.Installed(a);
                     if (latest <= mine) continue;
                     if (activeGame.Length > 0) { found.Add(a.Name + " " + latest + " waits until your game closes"); continue; }
                     Log.W("update: " + a.Name + " " + mine + " -> " + latest);
-                    string dir = GitHub.Fetch(a, asset, latest);
+                    string dir = GitHub.Fetch(a, latest);
                     string inst = Path.Combine(dir, a.Installer);
                     if (!File.Exists(inst)) { Log.W("update: " + a.Installer + " missing in the release zip"); continue; }
                     try { File.WriteAllText(Path.Combine(Config.Root, "update-notes-" + a.Repo + ".txt"), a.Name + " updated to " + latest + "

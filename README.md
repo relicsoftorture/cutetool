@@ -7,8 +7,8 @@ modder, tools updater, GitHub self-update).
 - `PUPPYTOOL/` - the app. `PUPPYTOOL.cs` and `AimTuner.cs` are compiled on the PC by Windows' own
   .NET Framework compiler (`Install-PUPPYTOOL.ps1`), so the repo holds source only.
 - `CRU/` - XG270 EDID profiles. `Extras/` - Check PUPPYOS and the media bar (installed with updates).
-- Release: bump `PUPPYTOOL/version.txt`, run `./build-release.sh`, publish a GitHub Release tagged
-  `v<version>` with `dist/puppytool-<version>.zip` attached. Installed PUPPYTOOLs pick it up within
-  6 hours (or tray > GitHub updates > Check), never during a game.
+- Release = push to `main` with a higher `PUPPYTOOL/version.txt`. Installed PUPPYTOOLs read that file,
+  download the repo and run `PUPPYTOOL/Install-PUPPYTOOL.ps1 -FromUpdate` - within 6 hours (or tray >
+  GitHub updates > Check), never during a game. A GitHub Action also attaches a zip to a Release.
 
 Private repo: contains settings derived from the Vain playbook and references to third-party tools.
