@@ -13,9 +13,9 @@ jobs:
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           & $csc /nologo /target:winexe /optimize+ /platform:x64 /out:PUPPYTOOL.exe `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL/PUPPYTOOL.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs
           $a = $LASTEXITCODE
           & $csc /nologo /target:winexe /optimize+ /platform:x64 /out:PUPPYOS-AimTuner.exe `
-            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll PUPPYTOOL/AimTuner.cs
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll PUPPYTOOL\AimTuner.cs
           $b = $LASTEXITCODE
           if ($a -ne 0 -or $b -ne 0) { exit 1 }
