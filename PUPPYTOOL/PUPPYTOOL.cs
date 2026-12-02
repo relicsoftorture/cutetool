@@ -1,5 +1,5 @@
 // PUPPYTOOL.cs - PUPPYOS tray tool + HUD (C# 5, built on your PC by Windows' own .NET compiler)
-// Left-click the tray icon: HUD. Right-click: quick menu.
+// Left- or right-click the tray icon: HUD (tabs Home / Config / Tools / RPC). HUD > Tools > More...: quick menu.
 // Power plan: Auto (PUPPYOS Low Latency while a game runs, PUPPYOS Desktop otherwise), always
 // Low Latency, always Desktop. Games / mode: C:\ProgramData\PUPPYOS\puppytool.json
 using System;
@@ -29,6 +29,35 @@ static class Theme
     public static readonly Color Muted = Color.FromArgb(156, 143, 184);
     public static readonly Color Low = Color.FromArgb(255, 90, 160);
     public static readonly Color Desk = Color.FromArgb(110, 150, 255);
+    public static readonly Color Card = Color.FromArgb(24, 13, 41);
+    public static readonly Color Line = Color.FromArgb(52, 32, 84);
+    // the PUPPYTOOL paw (tray icon, HUD, Discord picture) - vectors, so it's sharp at any size
+    public static void Paw(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
+    {
+        float s = Math.Min(box.Width, box.Height) / 32f; if (s <= 0) return;
+        float ox = box.X + (box.Width - 32 * s) / 2f, oy = box.Y + (box.Height - 32 * s) / 2f;
+        RectangleF[] parts = {
+            new RectangleF(8.5f, 14.5f, 15f, 13.5f),   // main pad
+            new RectangleF(2.5f, 10f, 7f, 8.5f),       // outer toes
+            new RectangleF(22.5f, 10f, 7f, 8.5f),
+            new RectangleF(8f, 3f, 7f, 9f),            // inner toes
+            new RectangleF(17f, 3f, 7f, 9f) };
+        SmoothingMode old = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(ox, oy, 32 * s, 32 * s), c1, c2, 60f))
+        using (Pen pen = new Pen(Color.FromArgb(150, 20, 10, 35), 1.2f * s))
+            foreach (RectangleF r in parts)
+            {
+                RectangleF q = new RectangleF(ox + r.X * s, oy + r.Y * s, r.Width * s, r.Height * s);
+                g.FillEllipse(b, q); if (edge) g.DrawEllipse(pen, q);
+            }
+        g.SmoothingMode = old;
+    }
+    public static Bitmap PawBitmap(int size, Color c1, Color c2)
+    {
+        Bitmap bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (Graphics g = Graphics.FromImage(bmp)) { g.Clear(Color.Transparent); Paw(g, new RectangleF(size * 0.02f, size * 0.02f, size * 0.96f, size * 0.96f), c1, c2, true); }
+        return bmp;
+    }
     public static GraphicsPath Round(RectangleF r, float rad)
     {
         float d = rad * 2; GraphicsPath p = new GraphicsPath();
@@ -89,7 +118,7 @@ static class GameDetect
     public static bool Ignored(string name, string pathLower)
     {
         string low = (name ?? "").ToLowerInvariant();
-        if (low.Contains("vain") || (pathLower ?? "").Contains(@"ain")) return true;
+        if (low.Contains("vain") || (pathLower ?? "").Contains(@"\vain")) return true;   // 3.30.0: the path check never matched (a stray control character)
         foreach (string u in UserIgnore) if (string.Equals(u, name, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
@@ -198,7 +227,7 @@ class Config
         }
         catch { return "Cleaner: -"; }
     }
-    public static string LastMatch = "";
+    public static string LastMatch = "", LastFps = "";
 }
 
 static class Log
@@ -210,9 +239,12 @@ static class Log
 }
 
 // ---------------------------------------------------------------- HUD controls
+// 3.30.0: cleaner HUD - tabs Home / Config / Tools / RPC, switches for on/off settings, puppy theme
 class VButton : Control
 {
     public bool Selected; public string Sub = ""; public Color Dot = Color.Empty;
+    public bool Toggle; public bool On;     // on/off setting: a switch on the right
+    public bool Tab;                        // tab bar: a pill when selected
     bool hover, down;
     public VButton() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent; Cursor = Cursors.Hand; }
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -223,27 +255,134 @@ class VButton : Control
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using (GraphicsPath p = Theme.Round(r, 9))
+        StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        if (Tab)
         {
-            Color fill = Selected ? Color.FromArgb(70, 38, 120) : (down ? Theme.PanelHi : (hover ? Color.FromArgb(40, 23, 66) : Theme.Panel));
-            using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
-            if (Selected) using (LinearGradientBrush lb = new LinearGradientBrush(r, Theme.Accent, Theme.Accent2, 0f)) using (Pen pen = new Pen(lb, 1.6f)) g.DrawPath(pen, p);
-            else if (hover) using (Pen pen = new Pen(Color.FromArgb(90, Theme.Accent), 1f)) g.DrawPath(pen, p);
+            if (Selected) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (LinearGradientBrush lb = new LinearGradientBrush(r, Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
+            else if (hover) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (SolidBrush hb = new SolidBrush(Theme.PanelHi)) g.FillPath(hb, p);
+            sf.Alignment = StringAlignment.Center;
+            using (Font f = new Font("Segoe UI Semibold", 9f)) using (SolidBrush tb = new SolidBrush(Selected ? Color.White : (hover ? Theme.Text : Theme.Muted)))
+                g.DrawString(Text, f, tb, new RectangleF(0, 0, Width, Height), sf);
+            return;
         }
-        float x = 12;
-        if (Dot != Color.Empty) { using (SolidBrush db = new SolidBrush(Dot)) g.FillEllipse(db, x, Height / 2f - 4, 8, 8); x += 16; }
+        bool hi = Selected || (Toggle && On);
+        using (GraphicsPath p = Theme.Round(r, 10))
+        {
+            Color fill = down ? Theme.PanelHi : (hover ? Color.FromArgb(38, 22, 63) : Theme.Panel);
+            if (Selected && !down) fill = Color.FromArgb(56, 30, 96);
+            using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
+            if (hi) using (LinearGradientBrush lb = new LinearGradientBrush(r, Theme.Low, Theme.Accent, 0f)) using (Pen pen = new Pen(lb, 1.4f)) g.DrawPath(pen, p);
+            else using (Pen pen = new Pen(hover ? Color.FromArgb(110, Theme.Accent) : Theme.Line, 1f)) g.DrawPath(pen, p);
+        }
+        float x = 13;
+        if (Dot != Color.Empty) { using (SolidBrush db = new SolidBrush(Dot)) g.FillEllipse(db, x, Height / 2f - 4, 8, 8); x += 15; }
+        float right = Toggle ? 50 : 10;
         using (Font f = new Font("Segoe UI Semibold", 9.5f))
         using (Font fs = new Font("Segoe UI", 8f))
         using (SolidBrush tb = new SolidBrush(Theme.Text))
         using (SolidBrush mb = new SolidBrush(Theme.Muted))
         {
-            StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
             if (Sub.Length > 0)
             {
-                g.DrawString(Text, f, tb, new RectangleF(x, 4, Width - x - 8, Height / 2f), sf);
-                g.DrawString(Sub, fs, mb, new RectangleF(x, Height / 2f - 2, Width - x - 8, Height / 2f), sf);
+                g.DrawString(Text, f, tb, new RectangleF(x, 3, Width - x - right, Height / 2f), sf);
+                g.DrawString(Sub, fs, mb, new RectangleF(x, Height / 2f - 3, Width - x - right, Height / 2f), sf);
             }
-            else g.DrawString(Text, f, tb, new RectangleF(x, 0, Width - x - 8, Height), sf);
+            else g.DrawString(Text, f, tb, new RectangleF(x, 0, Width - x - right, Height), sf);
+        }
+        if (Toggle)
+        {
+            RectangleF tr = new RectangleF(Width - 44, Height / 2f - 8, 32, 16);
+            using (GraphicsPath tp = Theme.Round(tr, 8))
+            {
+                if (On) using (LinearGradientBrush lb = new LinearGradientBrush(tr, Theme.Low, Theme.Accent2, 0f)) g.FillPath(lb, tp);
+                else using (SolidBrush ob = new SolidBrush(Color.FromArgb(64, 44, 96))) g.FillPath(ob, tp);
+            }
+            using (SolidBrush kb = new SolidBrush(On ? Color.White : Theme.Muted)) g.FillEllipse(kb, On ? tr.Right - 14 : tr.X + 2, tr.Y + 2, 12, 12);
+        }
+    }
+}
+
+// section title with a little paw and a hairline
+class SectionTitle : Control
+{
+    public SectionTitle(string t, int x, int y, int w)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent; Text = t; Location = new Point(x, y); Size = new Size(w, 18);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        float u = Height / 18f;
+        Theme.Paw(g, new RectangleF(1, 3 * u, 11 * u, 11 * u), Theme.Low, Theme.Accent, false);
+        using (Font f = new Font("Segoe UI Semibold", 7.5f)) using (SolidBrush b = new SolidBrush(Theme.Accent2))
+        {
+            g.DrawString(Text, f, b, 16 * u, 2 * u);
+            float w = g.MeasureString(Text, f).Width + 22 * u;
+            using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, w, Height / 2f + 1, Width - 2, Height / 2f + 1);
+        }
+    }
+}
+
+// status card on Home
+class StatusCard : Control
+{
+    public string Title = "", Detail = ""; public Color DotColor = Theme.Low;
+    public StatusCard() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true); BackColor = Color.Transparent; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        float u = Height / 62f;
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (GraphicsPath p = Theme.Round(r, 12 * u))
+        {
+            using (LinearGradientBrush lb = new LinearGradientBrush(r, Color.FromArgb(48, 20, 62), Theme.Panel, 0f)) g.FillPath(lb, p);
+            using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
+        }
+        using (SolidBrush glow = new SolidBrush(Color.FromArgb(60, DotColor))) g.FillEllipse(glow, 11 * u, 13 * u, 16 * u, 16 * u);
+        using (SolidBrush db = new SolidBrush(DotColor)) g.FillEllipse(db, 15 * u, 17 * u, 8 * u, 8 * u);
+        using (Font f = new Font("Segoe UI Semibold", 12f)) using (SolidBrush tb = new SolidBrush(Theme.Text)) g.DrawString(Title, f, tb, 32 * u, 8 * u);
+        StringFormat sf = new StringFormat(); sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        using (Font f = new Font("Segoe UI", 8.5f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Detail, f, mb, new RectangleF(33 * u, 36 * u, Width - 44 * u, 18 * u), sf);
+        Theme.Paw(g, new RectangleF(Width - 46 * u, 12 * u, 36 * u, 36 * u), Color.FromArgb(70, Theme.Low), Color.FromArgb(70, Theme.Accent), false);
+    }
+}
+
+// what Discord will show (roughly) - updated every 2 s
+class RpcPreview : Control
+{
+    public string Details = "", State = "", Status = ""; public DateTime Start = DateTime.MinValue; public int Type; public bool Shown;
+    public RpcPreview() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true); BackColor = Color.Transparent; }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        float u = Height / 132f;
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (GraphicsPath p = Theme.Round(r, 12 * u))
+        {
+            using (SolidBrush b = new SolidBrush(Theme.Card)) g.FillPath(b, p);
+            using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
+        }
+        string head = Type == 2 ? "LISTENING TO" : Type == 3 ? "WATCHING" : Type == 5 ? "COMPETING IN" : "PLAYING";
+        using (Font hf = new Font("Segoe UI Semibold", 7.5f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Shown ? head : "NOTHING SHOWN", hf, mb, 14 * u, 10 * u);
+        RectangleF img = new RectangleF(14 * u, 32 * u, 76 * u, 76 * u);
+        using (GraphicsPath ip = Theme.Round(img, 10 * u)) using (SolidBrush ib = new SolidBrush(Theme.PanelHi)) g.FillPath(ib, ip);
+        Theme.Paw(g, new RectangleF(img.X + 10 * u, img.Y + 10 * u, img.Width - 20 * u, img.Height - 20 * u), Theme.Low, Theme.Accent, true);
+        float x = 104 * u, w = Width - x - 12 * u;
+        StringFormat sf = new StringFormat(); sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        using (Font tf = new Font("Segoe UI Semibold", 10f)) using (Font f = new Font("Segoe UI", 8.5f))
+        using (SolidBrush tb = new SolidBrush(Theme.Text)) using (SolidBrush mb = new SolidBrush(Theme.Muted))
+        {
+            g.DrawString("PUPPYOS", tf, tb, new RectangleF(x, 34 * u, w, 20 * u), sf);
+            if (!Shown) { g.DrawString(Status, f, mb, new RectangleF(x, 56 * u, w, 50 * u)); return; }
+            g.DrawString(Details, f, tb, new RectangleF(x, 56 * u, w, 18 * u), sf);
+            g.DrawString(State, f, tb, new RectangleF(x, 74 * u, w, 18 * u), sf);
+            if (Start != DateTime.MinValue)
+            {
+                TimeSpan t = DateTime.Now - Start; if (t.TotalSeconds < 0) t = TimeSpan.Zero;
+                string el = (t.TotalHours >= 1 ? ((int)t.TotalHours).ToString() + ":" + t.Minutes.ToString("00") : t.Minutes.ToString()) + ":" + t.Seconds.ToString("00") + " elapsed";
+                g.DrawString(el, f, mb, new RectangleF(x, 92 * u, w, 18 * u), sf);
+            }
         }
     }
 }
@@ -251,137 +390,168 @@ class VButton : Control
 class Hud : Form
 {
     readonly TrayApp app;
-    VButton bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer;
-    Label status, detail, footer;
-    Panel dot;
+    VButton bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq, bRpcHome, bRpcTab;
+    StatusCard card; RpcPreview preview; Label footer, rpcStatus;
+    readonly VButton[] tabs = new VButton[4];
+    readonly Panel[] pages = new Panel[4];
+    readonly Dictionary<string, VButton> toolBtns = new Dictionary<string, VButton>();
+    string version = "";
+    public DateTime HiddenAt = DateTime.MinValue;
     public Hud(TrayApp a)
     {
         app = a;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(372, 812); KeyPreview = true;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(380, 706); KeyPreview = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
 
-        Label title = new Label(); title.Text = "PUPPYTOOL"; title.Font = new Font("Segoe UI Semibold", 17f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(18, 14);
-        Label sub = new Label(); sub.Text = "PUPPYOS control center"; sub.Font = new Font("Segoe UI", 8.5f); sub.ForeColor = Theme.Muted; sub.BackColor = Color.Transparent; sub.AutoSize = true; sub.Location = new Point(21, 46);
+        Label title = new Label(); title.Text = "PUPPYTOOL"; title.Font = new Font("Segoe UI Semibold", 16f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(58, 12);
+        Label sub = new Label(); sub.Text = (version.Length > 0 ? "v" + version + "  •  " : "") + "who's a good boy?"; sub.Font = new Font("Segoe UI", 8.5f); sub.ForeColor = Theme.Muted; sub.BackColor = Color.Transparent; sub.AutoSize = true; sub.Location = new Point(61, 42);
         Controls.Add(title); Controls.Add(sub);
 
-        Panel card = new Panel(); card.Location = new Point(16, 74); card.Size = new Size(340, 64); card.BackColor = Theme.Panel;
-        card.Paint += delegate(object s, PaintEventArgs e) { };
-        dot = new Panel(); dot.Size = new Size(10, 10); dot.Location = new Point(14, 18); dot.BackColor = Theme.Low;
-        status = new Label(); status.Font = new Font("Segoe UI Semibold", 12f); status.ForeColor = Theme.Text; status.AutoSize = true; status.Location = new Point(30, 9);
-        detail = new Label(); detail.Font = new Font("Segoe UI", 8.5f); detail.ForeColor = Theme.Muted; detail.AutoSize = true; detail.Location = new Point(31, 36);
-        card.Controls.Add(dot); card.Controls.Add(status); card.Controls.Add(detail);
-        Controls.Add(card);
-        cardRef = card;
-
-        Section("POWER PLAN", 150);
-        bAuto = Btn("Auto", "game mode", 16, 172, 108, 46, delegate { app.SetMode("Auto"); });
-        bLow = Btn("Low Latency", "always", 132, 172, 108, 46, delegate { app.SetMode("LowLatency"); });
-        bDesk = Btn("Quiet", "Desktop plan", 248, 172, 108, 46, delegate { app.SetMode("Desktop"); });
-        bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
-
-        Section("GAME MODE", 232);
-        bBoost = Btn("Thread boost", "", 16, 254, 166, 44, delegate { app.ToggleBoost(); });
-        bClose = Btn("Close apps", "", 190, 254, 166, 44, delegate { app.ToggleClose(); });
-        bReport = Btn("Match report", "", 16, 304, 166, 44, delegate { app.ToggleReport(); });
-        bTimer = Btn("Timer res", "", 190, 304, 166, 44, delegate { app.ToggleTimer(); });
-
-        Section("TOOLS", 354);
-        string[][] t = new string[][] {
-            new string[] { "Repair PUPPYOS", "re-apply tweaks", "repair" }, new string[] { "Clean now", "temp + caches", "clean" },
-            new string[] { "Back up", "BIOS, curves, GPU", "backup" }, new string[] { "Restore", "from last backup", "restore" },
-            new string[] { "Check PUPPYOS", "what is applied", "check" }, new string[] { "Mouse tuner", "finds your best curve", "curves" },
-            new string[] { "Flush DNS", "network", "dns" }, new string[] { "Media bar", "restart", "media" },
-            new string[] { "PUPPYOS Manual", "open folder", "manual" }, new string[] { "Settings", "games, apps to close", "games" },
-            new string[] { "Footstep EQ", "Moondrop Lan preset", "eq" }, new string[] { "Driver modder", "barebone NVIDIA driver", "driver" },
-            new string[] { "Match diary", "best settings so far", "diary" }, new string[] { "GitHub updates", "token, check now", "github" },
-            new string[] { "More...", "rollback, timer test, exit", "more" } };
-        for (int i = 0; i < t.Length; i++)
+        string[] names = { "Home", "Config", "Tools", "RPC" };
+        for (int i = 0; i < 4; i++)
         {
-            string id = t[i][2];
-            Btn(t[i][0], t[i][1], 16 + (i % 2) * 174, 376 + (i / 2) * 50, 166, 44, delegate { app.Action(id); });
+            int idx = i;
+            VButton t = new VButton(); t.Tab = true; t.Text = names[i]; t.Location = new Point(20 + i * 86, 73); t.Size = new Size(82, 28);
+            t.Click += delegate { ShowTab(idx); };
+            Controls.Add(t); tabs[i] = t;
+            Panel p = new Panel(); p.Location = new Point(0, 116); p.Size = new Size(380, 530); p.BackColor = Theme.Bg; p.Visible = i == 0;
+            Controls.Add(p); pages[i] = p;
         }
-        footer = new Label(); footer.Font = new Font("Segoe UI", 8f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(340, 34); footer.Location = new Point(18, 776); footer.BackColor = Color.Transparent;
+
+        // ---- Home: status, power plan, game mode, quick actions
+        Panel h = pages[0];
+        card = new StatusCard(); card.Location = new Point(16, 0); card.Size = new Size(348, 62); h.Controls.Add(card);
+        Sec(h, "POWER PLAN", 74);
+        bAuto = Btn(h, "Auto", "game mode", 16, 94, 110, 46, delegate { app.SetMode("Auto"); });
+        bLow = Btn(h, "Low Latency", "always", 135, 94, 110, 46, delegate { app.SetMode("LowLatency"); });
+        bDesk = Btn(h, "Quiet", "desktop plan", 254, 94, 110, 46, delegate { app.SetMode("Desktop"); });
+        bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
+        Sec(h, "GAME MODE", 152);
+        bBoost = Sw(h, "Thread boost", 16, 172, delegate { app.ToggleBoost(); });
+        bClose = Sw(h, "Close apps", 194, 172, delegate { app.ToggleClose(); });
+        bReport = Sw(h, "Match report", 16, 224, delegate { app.ToggleReport(); });
+        bTimer = Sw(h, "Timer res", 194, 224, delegate { app.ToggleTimer(); });
+        bEq = Sw(h, "Footstep EQ", 16, 276, delegate { app.Action("eq"); });
+        bRpcHome = Sw(h, "Discord RPC", 194, 276, delegate { app.ToggleRpc(); });
+        Sec(h, "QUICK", 334);
+        Act(h, "Clean now", "temp + caches", "clean", 16, 354);
+        Act(h, "Flush DNS", "network", "dns", 194, 354);
+        Act(h, "Check PUPPYOS", "what is applied", "check", 16, 406);
+        Act(h, "Repair PUPPYOS", "re-apply tweaks", "repair", 194, 406);
+
+        // ---- Config: everything that tunes the PC (display, NVIDIA, BIOS, input, audio)
+        Panel c = pages[1];
+        Sec(c, "DISPLAY", 0);
+        Tl(c, "cru", "CRU", "fastscan profile", 16, 20);
+        Tl(c, "restart64", "Restart64", "apply CRU, no reboot", 194, 20);
+        Sec(c, "NVIDIA", 76);
+        Tl(c, "nvprofile", "NVIDIA profile", "re-import PUPPYOS", 16, 96);
+        Tl(c, "nvpi", "Profile Inspector", "NVIDIA profiles", 194, 96);
+        Tl(c, "nvtoolkit", "NvToolKit", "NVIDIA driver (lxeoz)", 16, 148);
+        Tl(c, "nvclean", "NVCleanstall", "driver installer", 194, 148);
+        Act(c, "Driver modder", "barebone NVIDIA driver", "driver", 16, 200);
+        Tl(c, "afterburner", "Afterburner", "GPU tune + fans", 194, 200);
+        Sec(c, "BIOS", 256);
+        Tl(c, "biosedit", "BiosEditor", "BIOS settings (lxeoz)", 16, 276);
+        Tl(c, "scewin", "SCEWIN export", "hidden BIOS dump", 194, 276);
+        Sec(c, "INPUT & AUDIO", 332);
+        Tl(c, "rawaccel", "Raw Accel", "mouse curve", 16, 352);
+        Act(c, "Mouse tuner", "finds your best curve", "curves", 194, 352);
+        Act(c, "Footstep EQ setup", "install / re-attach", "eqsetup", 16, 404);
+        Act(c, "Timer test", "find the best resolution", "timertest", 194, 404);
+        Note(c, "Tools check their official page for a newer version first, then open." + Environment.NewLine + "New lxeoz versions open their VirusTotal report first.", 462);
+
+        // ---- Tools: apps, backups, PUPPYTOOL itself
+        Panel t2 = pages[2];
+        Sec(t2, "APPS", 0);
+        Tl(t2, "hwinfo", "HWiNFO", "sensors", 16, 20);
+        Tl(t2, "trinity", "PUPPYTRINITY", "art finder", 194, 20);
+        Act(t2, "Media bar", "restart", "media", 16, 72);
+        Act(t2, "PUPPYOS Manual", "open folder", "manual", 194, 72);
+        Sec(t2, "BACKUP & DATA", 128);
+        Act(t2, "Back up", "BIOS, curves, GPU", "backup", 16, 148);
+        Act(t2, "Restore", "from last backup", "restore", 194, 148);
+        Act(t2, "Match diary", "best settings so far", "diary", 16, 200);
+        Act(t2, "Settings", "games, apps to close", "games", 194, 200);
+        Sec(t2, "PUPPYTOOL", 256);
+        Act(t2, "GitHub updates", "token, check now", "github", 16, 276);
+        Act(t2, "More...", "rollback, exit", "more", 194, 276);
+
+        // ---- RPC: Discord Rich Presence
+        Panel rp = pages[3];
+        Sec(rp, "DISCORD RICH PRESENCE", 0);
+        bRpcTab = new VButton(); bRpcTab.Toggle = true; bRpcTab.Text = "Discord RPC"; bRpcTab.Location = new Point(16, 20); bRpcTab.Size = new Size(228, 50);
+        bRpcTab.Click += delegate { app.ToggleRpc(); }; rp.Controls.Add(bRpcTab);
+        VButton cust = new VButton(); cust.Text = "Customize"; cust.Sub = "what it says"; cust.Location = new Point(252, 20); cust.Size = new Size(112, 50);
+        cust.Click += delegate { app.OpenRpcForm(); }; rp.Controls.Add(cust);
+        rpcStatus = new Label(); rpcStatus.Font = new Font("Segoe UI", 8.5f); rpcStatus.ForeColor = Theme.Muted; rpcStatus.BackColor = Color.Transparent; rpcStatus.AutoSize = false; rpcStatus.Size = new Size(348, 34); rpcStatus.Location = new Point(18, 78);
+        rp.Controls.Add(rpcStatus);
+        Sec(rp, "PREVIEW", 118);
+        preview = new RpcPreview(); preview.Location = new Point(16, 138); preview.Size = new Size(348, 132); rp.Controls.Add(preview);
+        Sec(rp, "SETUP", 284);
+        VButton exp = Btn(rp, "Save paw image", "1024 px, for Discord", 16, 304, 170, 46, delegate { app.ExportPaw(); });
+        VButton dev = Btn(rp, "Discord apps", "developer portal", 194, 304, 170, 46, delegate { app.OpenUrl("https://discord.com/developers/applications"); });
+        Note(rp, "One time: Discord Developer Portal > New Application (name it PUPPYOS - that name is" + Environment.NewLine +
+                 "the title). Copy its Application ID into Customize. Rich Presence > Art Assets:" + Environment.NewLine +
+                 "upload the paw image named  paw . Discord > Settings > Activity Privacy: share" + Environment.NewLine +
+                 "your activity. Buttons show for others, never on your own profile.", 360);
+
+        footer = new Label(); footer.Font = new Font("Segoe UI", 8f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(344, 36); footer.Location = new Point(18, 662); footer.BackColor = Color.Transparent;
         Controls.Add(footer);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
-
-        // ---- tabs: Home / Tools
-        tabHome = new VButton(); tabHome.Text = "Home"; tabHome.Location = new Point(206, 20); tabHome.Size = new Size(70, 30); tabHome.Selected = true;
-        tabTools = new VButton(); tabTools.Text = "Tools"; tabTools.Location = new Point(284, 20); tabTools.Size = new Size(72, 30);
-        tabHome.Click += delegate { ShowTab(false); }; tabTools.Click += delegate { ShowTab(true); };
-        Controls.Add(tabHome); Controls.Add(tabTools);
-        toolsPanel = new Panel(); toolsPanel.Location = new Point(0, 68); toolsPanel.Size = new Size(Width, Height - 72); toolsPanel.BackColor = Theme.Bg; toolsPanel.Visible = false;
-        Label tl = new Label(); tl.Text = "TOOLS  \u2022  update check first, then open"; tl.Font = new Font("Segoe UI Semibold", 7.5f); tl.ForeColor = Theme.Accent; tl.AutoSize = true; tl.Location = new Point(19, 10);
-        toolsPanel.Controls.Add(tl);
-        for (int i = 0; i < ToolDefs.Length; i++)
-        {
-            string tid = ToolDefs[i][0];
-            VButton b = new VButton(); b.Text = ToolDefs[i][1]; b.Sub = ToolDefs[i][2]; b.Location = new Point(16 + (i % 2) * 174, 32 + (i / 2) * 50); b.Size = new Size(166, 44);
-            b.Click += delegate { app.Tool(tid); };
-            toolsPanel.Controls.Add(b); toolButtons.Add(b);
-        }
-        Label note = new Label(); note.Text = "Downloads come from each tool's official page (GitHub, TechPowerUp, ToastyX, HWiNFO)." + Environment.NewLine + "New lxeoz versions open their VirusTotal report first."; note.Font = new Font("Segoe UI", 8f); note.ForeColor = Theme.Muted; note.AutoSize = true; note.Location = new Point(18, 32 + ((ToolDefs.Length + 1) / 2) * 50 + 6);
-        toolsPanel.Controls.Add(note);
-        Controls.Add(toolsPanel); toolsPanel.BringToFront(); tabHome.BringToFront(); tabTools.BringToFront();
+        ShowTab(0);
 
         // DPI: the layout is in 96-dpi pixels; fonts (points) already scale, so scale positions/sizes
         float k = 1f;
         using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
         if (k > 1.01f) Scale(new SizeF(k, k));
         Region = new Region(Theme.Round(new RectangleF(0, 0, Width, Height), 16 * k));
-        cardRef.Region = new Region(Theme.Round(new RectangleF(0, 0, cardRef.Width, cardRef.Height), 10 * k));
-        using (GraphicsPath gp = new GraphicsPath()) { gp.AddEllipse(0, 0, dot.Width, dot.Height); dot.Region = new Region(gp); }
     }
-    Panel cardRef;
-    Panel toolsPanel;
-    VButton tabHome, tabTools;
-    readonly List<VButton> toolButtons = new List<VButton>();
-    // id, title, description (description shown when the tool has no version yet / no updates)
-    public static readonly string[][] ToolDefs = new string[][] {
-        new string[] { "biosedit", "BiosEditor", "BIOS settings (lxeoz)" }, new string[] { "nvtoolkit", "NvToolKit", "NVIDIA driver (lxeoz)" },
-        new string[] { "nvpi", "Profile Inspector", "NVIDIA profiles" }, new string[] { "nvprofile", "NVIDIA profile", "re-import PUPPYOS" },
-        new string[] { "nvclean", "NVCleanstall", "driver installer" }, new string[] { "hwinfo", "HWiNFO", "sensors" },
-        new string[] { "cru", "CRU", "fastscan profile" }, new string[] { "restart64", "Restart64", "apply CRU, no reboot" },
-        new string[] { "afterburner", "Afterburner", "GPU tune + fans" }, new string[] { "rawaccel", "Raw Accel", "mouse curve" },
-        new string[] { "scewin", "SCEWIN export", "hidden BIOS dump" }, new string[] { "trinity", "PUPPYTRINITY", "art finder" } };
-    static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "cru", "hwinfo" };
-    void ShowTab(bool tools)
-    {
-        tabHome.Selected = !tools; tabTools.Selected = tools; tabHome.Invalidate(); tabTools.Invalidate();
-        if (tools)
-        {
-            string tr = Path.Combine(Config.Root, "Tools");
-            for (int i = 0; i < ToolDefs.Length; i++)
-            {
-                string id = ToolDefs[i][0], v = "";
-                try { string f = Path.Combine(Path.Combine(tr, id), "version.txt"); if (File.Exists(f)) v = File.ReadAllText(f).Trim(); } catch { }
-                bool up = Array.IndexOf(Updatable, id) >= 0;
-                if (id == "trinity") { toolButtons[i].Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder  \u2022  auto-update" : "downloads on first click"; toolButtons[i].Invalidate(); continue; }
-                toolButtons[i].Sub = up ? (v.Length > 0 ? (v.StartsWith("v") ? v : "v" + v) + "  \u2022  auto-update" : "downloads on first click") : ToolDefs[i][2];
-                toolButtons[i].Invalidate();
-            }
-        }
-        toolsPanel.Visible = tools;
-        if (tools) { toolsPanel.BringToFront(); tabHome.BringToFront(); tabTools.BringToFront(); }
-    }
-    public DateTime HiddenAt = DateTime.MinValue;
-    Label Section(string text, int y)
-    {
-        Label l = new Label(); l.Text = text; l.Font = new Font("Segoe UI Semibold", 7.5f); l.ForeColor = Theme.Accent; l.BackColor = Color.Transparent; l.AutoSize = true; l.Location = new Point(19, y);
-        Controls.Add(l); return l;
-    }
-    VButton Btn(string text, string sub, int x, int y, int w, int h, EventHandler click)
+    void Sec(Panel p, string text, int y) { p.Controls.Add(new SectionTitle(text, 18, y, 346)); }
+    VButton Btn(Panel p, string text, string sub, int x, int y, int w, int h, EventHandler click)
     {
         VButton b = new VButton(); b.Text = text; b.Sub = sub; b.Location = new Point(x, y); b.Size = new Size(w, h); b.Click += click;
-        Controls.Add(b); return b;
+        p.Controls.Add(b); return b;
+    }
+    VButton Sw(Panel p, string text, int x, int y, EventHandler click) { VButton b = Btn(p, text, "", x, y, 170, 46, click); b.Toggle = true; return b; }
+    void Act(Panel p, string text, string sub, string id, int x, int y) { Btn(p, text, sub, x, y, 170, 46, delegate { app.Action(id); }); }
+    void Tl(Panel p, string id, string text, string sub, int x, int y) { VButton b = Btn(p, text, sub, x, y, 170, 46, delegate { app.Tool(id); }); b.Tag = sub; toolBtns[id] = b; }
+    void Note(Panel p, string text, int y)
+    {
+        Label l = new Label(); l.Text = text; l.Font = new Font("Segoe UI", 8f); l.ForeColor = Theme.Muted; l.BackColor = Color.Transparent; l.AutoSize = true; l.Location = new Point(18, y);
+        p.Controls.Add(l);
+    }
+    static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "cru", "hwinfo" };
+    void ShowTab(int i)
+    {
+        for (int j = 0; j < 4; j++) { tabs[j].Selected = j == i; tabs[j].Invalidate(); pages[j].Visible = j == i; }
+        if (i == 1 || i == 2)
+        {
+            string tr = Path.Combine(Config.Root, "Tools");
+            foreach (KeyValuePair<string, VButton> kv in toolBtns)
+            {
+                string id = kv.Key, v = "";
+                if (id == "trinity") { kv.Value.Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder  •  auto-update" : "downloads on first click"; kv.Value.Invalidate(); continue; }
+                if (Array.IndexOf(Updatable, id) < 0) continue;
+                try { string f = Path.Combine(Path.Combine(tr, id), "version.txt"); if (File.Exists(f)) v = File.ReadAllText(f).Trim(); } catch { }
+                kv.Value.Sub = v.Length > 0 ? (v.StartsWith("v") ? v : "v" + v) + "  •  auto-update" : "downloads on first click";
+                kv.Value.Invalidate();
+            }
+        }
     }
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, 0, Width, 4), Theme.Accent, Theme.Accent2, 0f)) g.FillRectangle(lb, 0, 0, Width, 4);
         float k = DeviceDpiScale();
-        using (Pen p = new Pen(Color.FromArgb(70, Theme.Accent), 1.5f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 16 * k)) g.DrawPath(p, gp);
+        using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, 0, Width, 4), Theme.Low, Theme.Accent, 0f)) g.FillRectangle(lb, 0, 0, Width, (int)(4 * k));
+        Theme.Paw(g, new RectangleF(16 * k, 14 * k, 36 * k, 36 * k), Theme.Low, Theme.Accent, true);
+        // tab bar
+        using (GraphicsPath tp = Theme.Round(new RectangleF(16 * k, 69 * k, 348 * k, 36 * k), 18 * k)) using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillPath(b, tp);
+        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 652 * k, Width - 18 * k, 652 * k);
+        using (Pen p = new Pen(Color.FromArgb(80, Theme.Accent), 1.5f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 16 * k)) g.DrawPath(p, gp);
     }
     float DeviceDpiScale() { using (Graphics g = CreateGraphics()) return g.DpiX / 96f; }
     static bool core0Checked = false, core0Active = false;
@@ -389,20 +559,30 @@ class Hud : Form
     public void Refresh2(string plan, string why, bool low, Config c)
     {
         string mode = c.Mode;
-        status.Text = plan; detail.Text = why; dot.BackColor = low ? Theme.Low : Theme.Desk;
+        card.Title = plan; card.Detail = why; card.DotColor = low ? Theme.Low : Theme.Desk; card.Invalidate();
         bAuto.Selected = mode == "Auto"; bLow.Selected = mode == "LowLatency"; bDesk.Selected = mode == "Desktop";
-        bClose.Selected = c.CloseApps; bClose.Sub = (c.CloseApps ? "ON" : "OFF") + " \u2022 " + c.CloseList.Count + " apps";
-        bReport.Selected = c.MatchReport; bReport.Sub = c.MatchReport ? "ON" : "OFF";
-        bBoost.Selected = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "OFF" : (Booster.Active ? "ON \u2022 " + Booster.RestrainedCount + " moved" : (Core0.Set && !Core0Active ? "ON \u2022 reboot for core 0" : "ON \u2022 core 0 free"));
-        bTimer.Selected = c.TimerOn && c.TimerRes > 0;
-        bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "click to test (3 min)" : c.TimerRes == 0 ? "no gain - off" :
-            (c.TimerOn ? "ON \u2022 " : "OFF \u2022 ") + TimerRes.Ms(c.TimerRes) + " ms";
-        bAuto.Invalidate(); bLow.Invalidate(); bDesk.Invalidate(); bClose.Invalidate(); bReport.Invalidate(); bBoost.Invalidate(); bTimer.Invalidate();
-        footer.Text = Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + Config.LastMatch : "");
+        bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps closed in games";
+        bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording games" : "frame times + latency";
+        bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "P-cores for the game" : (Booster.Active ? Booster.RestrainedCount + " apps moved" : (Core0.Set && !Core0Active ? "reboot for core 0" : "core 0 free"));
+        bTimer.On = c.TimerOn && c.TimerRes > 0;
+        bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "click to test (3 min)" : c.TimerRes == 0 ? "no gain - stays off" : TimerRes.Ms(c.TimerRes) + " ms in games";
+        bEq.On = TrayApp.EqReady && c.FootstepEq; bEq.Sub = !TrayApp.EqReady ? "click to set up" : (TrayApp.EqNeedsAttach ? "re-attach (Config)" : "Moondrop Lan, in games");
+        foreach (VButton b in new VButton[] { bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq }) b.Invalidate();
+        footer.Text = "• " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "• " + Config.LastMatch : "");
+    }
+    public void RefreshRpc(bool on, string status, bool shown, string details, string state, DateTime start, int type)
+    {
+        bRpcHome.On = on; bRpcTab.On = on;
+        bRpcHome.Sub = on ? (status.StartsWith("Connected") ? "showing on Discord" : "waiting for Discord") : "show PUPPYOS on Discord";
+        bRpcTab.Sub = on ? status : "off";
+        rpcStatus.Text = on ? status : "Off - your Discord profile shows nothing from PUPPYTOOL.";
+        preview.Shown = on && shown; preview.Status = on ? "Hidden while a game runs (your setting)." : "Turn it on to show this on your profile.";
+        if (on && !shown) preview.Shown = false;
+        preview.Details = details; preview.State = state; preview.Start = start; preview.Type = type;
+        bRpcHome.Invalidate(); bRpcTab.Invalidate(); preview.Invalidate();
     }
     public void ShowNearTray()
     {
-        ShowTab(false);
         Rectangle wa = Screen.PrimaryScreen.WorkingArea;
         Location = new Point(wa.Right - Width - 12, wa.Bottom - Height - 12);
         Show(); Activate();
@@ -519,6 +699,313 @@ class DarkColors : ProfessionalColorTable
     public override Color CheckBackground { get { return Theme.PanelHi; } }
     public override Color CheckSelectedBackground { get { return Theme.Accent; } }
     public override Color CheckPressedBackground { get { return Theme.Accent; } }
+}
+
+// ---------------------------------------------------------------- Discord Rich Presence
+// Talks to the Discord app on this PC through its local pipe (\\.\pipe\discord-ipc-N), the same way
+// every game's "Playing ..." status does. Needs your own (free) Discord application: its ID, and an
+// art asset named "paw" for the picture. Nothing goes over the internet from PUPPYTOOL, no token,
+// no self-bot - Discord shows it as normal Rich Presence. Never touches a game process.
+class RpcSettings
+{
+    public static readonly string FilePath = Path.Combine(Config.Root, "discord-rpc.json");
+    public bool On = false;
+    public string AppId = "";
+    public string Details = "Who's a good boy?", State = "Chilling on PUPPYOS";
+    public string GameDetails = "Playing {game}", GameState = "PUPPYOS \u2022 {plan}";
+    public bool HideInGame = false;
+    public string LargeImage = "paw", LargeText = "PUPPYOS {version}", SmallImage = "", SmallText = "";
+    public int Type = 0;     // 0 Playing, 2 Listening to, 3 Watching, 5 Competing in
+    public int Timer = 2;    // 0 off, 1 since PUPPYTOOL started, 2 per game (desktop: since PUPPYTOOL started)
+    public string B1Label = "", B1Url = "", B2Label = "", B2Url = "";
+    static string S(Dictionary<string, object> d, string k, string def) { return d.ContainsKey(k) && d[k] != null ? d[k].ToString() : def; }
+    public static RpcSettings Load()
+    {
+        RpcSettings s = new RpcSettings();
+        try
+        {
+            if (!File.Exists(FilePath)) return s;
+            Dictionary<string, object> d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(FilePath));
+            s.On = d.ContainsKey("on") && d["on"] != null && Convert.ToBoolean(d["on"]);
+            s.AppId = S(d, "appId", ""); s.Details = S(d, "details", s.Details); s.State = S(d, "state", s.State);
+            s.GameDetails = S(d, "gameDetails", s.GameDetails); s.GameState = S(d, "gameState", s.GameState);
+            s.HideInGame = d.ContainsKey("hideInGame") && d["hideInGame"] != null && Convert.ToBoolean(d["hideInGame"]);
+            s.LargeImage = S(d, "largeImage", s.LargeImage); s.LargeText = S(d, "largeText", s.LargeText);
+            s.SmallImage = S(d, "smallImage", ""); s.SmallText = S(d, "smallText", "");
+            if (d.ContainsKey("type") && d["type"] != null) s.Type = Convert.ToInt32(d["type"]);
+            if (d.ContainsKey("timer") && d["timer"] != null) s.Timer = Convert.ToInt32(d["timer"]);
+            s.B1Label = S(d, "b1Label", ""); s.B1Url = S(d, "b1Url", ""); s.B2Label = S(d, "b2Label", ""); s.B2Url = S(d, "b2Url", "");
+        }
+        catch (Exception ex) { Log.W("discord rpc settings: " + ex.Message); }
+        return s;
+    }
+    public void Save()
+    {
+        try
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["on"] = On; d["appId"] = AppId; d["details"] = Details; d["state"] = State; d["gameDetails"] = GameDetails; d["gameState"] = GameState;
+            d["hideInGame"] = HideInGame; d["largeImage"] = LargeImage; d["largeText"] = LargeText; d["smallImage"] = SmallImage; d["smallText"] = SmallText;
+            d["type"] = Type; d["timer"] = Timer; d["b1Label"] = B1Label; d["b1Url"] = B1Url; d["b2Label"] = B2Label; d["b2Url"] = B2Url;
+            File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
+        }
+        catch (Exception ex) { Log.W("discord rpc settings: " + ex.Message); }
+    }
+    public static bool ValidId(string id) { if (id == null || id.Length < 15 || id.Length > 21) return false; foreach (char ch in id) if (ch < '0' || ch > '9') return false; return true; }
+    static string Clip(string t, int max) { t = (t ?? "").Trim(); return t.Length > max ? t.Substring(0, max - 1) + "\u2026" : t; }
+    static readonly DateTime Epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    // the activity JSON for right now, or null = show nothing. out: what the preview shows
+    public string Activity(bool inGame, Func<string, string> fill, DateTime appStart, DateTime gameStart, out string details, out string state, out DateTime start)
+    {
+        details = ""; state = ""; start = DateTime.MinValue;
+        if (inGame && HideInGame) return null;
+        Dictionary<string, object> a = new Dictionary<string, object>();
+        if (Type == 2 || Type == 3 || Type == 5) a["type"] = Type;                  // first: removed again if Discord refuses it
+        details = Clip(fill(inGame ? GameDetails : Details), 128); state = Clip(fill(inGame ? GameState : State), 128);
+        if (details.Length >= 2) a["details"] = details; else details = "";
+        if (state.Length >= 2) a["state"] = state; else state = "";
+        if (Timer == 1 || Timer == 2) start = Timer == 2 && inGame ? gameStart : appStart;
+        if (start != DateTime.MinValue)
+        {
+            Dictionary<string, object> ts = new Dictionary<string, object>();
+            ts["start"] = (long)(start.ToUniversalTime() - Epoch).TotalSeconds; a["timestamps"] = ts;
+        }
+        Dictionary<string, object> art = new Dictionary<string, object>();
+        string li = (LargeImage ?? "").Trim(), lt = Clip(fill(LargeText), 128), si = (SmallImage ?? "").Trim(), st = Clip(fill(SmallText), 128);
+        if (li.Length > 0) { art["large_image"] = li; if (lt.Length >= 2) art["large_text"] = lt; }
+        if (si.Length > 0) { art["small_image"] = si; if (st.Length >= 2) art["small_text"] = st; }
+        if (art.Count > 0) a["assets"] = art;
+        List<object> buttons = new List<object>();
+        string[][] bs = { new string[] { B1Label, B1Url }, new string[] { B2Label, B2Url } };
+        foreach (string[] b in bs)
+        {
+            string l = Clip(fill(b[0]), 32), u = (b[1] ?? "").Trim();
+            if (l.Length == 0 || !(u.StartsWith("https://") || u.StartsWith("http://"))) continue;
+            Dictionary<string, object> bd = new Dictionary<string, object>(); bd["label"] = l; bd["url"] = u.Length > 512 ? u.Substring(0, 512) : u; buttons.Add(bd);
+        }
+        if (buttons.Count > 0) a["buttons"] = buttons;
+        return new JavaScriptSerializer().Serialize(a);
+    }
+}
+
+static class DiscordRpc
+{
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool WaitNamedPipe(string name, uint timeout);
+    static readonly object gate = new object();
+    static bool wantOn; static string wantId = "", wantJson = null;
+    static string sentId = "", sentJson = "\u0001", badId = "";
+    static Thread worker; static readonly AutoResetEvent wake = new AutoResetEvent(false);
+    static System.IO.Pipes.NamedPipeClientStream pipe;
+    static DateTime lastSend = DateTime.MinValue;
+    static bool typeRefused = false;
+    public static volatile string Status = "Off";
+    static readonly int Pid = Process.GetCurrentProcess().Id;
+
+    // called every 2 s with what should be shown; the worker thread does the talking
+    public static void Set(bool on, string appId, string json)
+    {
+        bool changed;
+        lock (gate) { changed = on != wantOn || appId != wantId || json != wantJson; wantOn = on; wantId = appId ?? ""; wantJson = json; }
+        if (worker == null)
+        {
+            worker = new Thread(Loop); worker.IsBackground = true; worker.Name = "Discord RPC"; worker.Start();
+        }
+        if (changed) wake.Set();
+    }
+    public static void Shutdown() { lock (gate) { try { if (pipe != null) pipe.Dispose(); } catch { } pipe = null; } }
+    static void Loop()
+    {
+        while (true)
+        {
+            wake.WaitOne(15000);
+            bool on; string id, json;
+            lock (gate) { on = wantOn; id = wantId; json = wantJson; }
+            try
+            {
+                if (!on) { if (pipe != null) { Close(); Log.W("discord rpc: off"); } Status = "Off"; continue; }
+                if (!RpcSettings.ValidId(id)) { Close(); Status = "Add your Discord Application ID (Customize)."; continue; }
+                if (id == badId) continue;
+                if (pipe != null && sentId != id) Close();
+                if (pipe == null) { if (!Connect(id)) continue; sentJson = "\u0001"; typeRefused = false; }
+                if (json == sentJson) continue;
+                double wait = 4500 - (DateTime.Now - lastSend).TotalMilliseconds;    // Discord: 5 updates per 20 s
+                if (wait > 0) Thread.Sleep((int)wait);
+                lock (gate) { json = wantJson; }
+                string send = json;
+                if (send != null && typeRefused) send = System.Text.RegularExpressions.Regex.Replace(send, "^\\{\"type\":\\d+,?", "{");
+                string err = Send(send);
+                if (err.Length > 0 && send != null && !typeRefused && send.StartsWith("{\"type\":"))
+                {
+                    typeRefused = true;
+                    send = System.Text.RegularExpressions.Regex.Replace(send, "^\\{\"type\":\\d+,?", "{");
+                    err = Send(send);
+                    if (err.Length == 0) Log.W("discord rpc: Discord refused the activity type - shown as Playing");
+                }
+                sentJson = json;
+                if (err.Length > 0) { Status = "Discord rejected it: " + err; Log.W("discord rpc: " + err); }
+                else Status = "Connected" + (user.Length > 0 ? " as " + user : "") + (json == null ? " - nothing shown right now" : " - showing on your profile") + (typeRefused ? " (as Playing)" : "");
+            }
+            catch (Exception ex) { Close(); Status = "Lost Discord - retrying every 15 s"; Log.W("discord rpc: " + ex.Message); }
+        }
+    }
+    static string user = "";
+    static bool Connect(string id)
+    {
+        bool any = false;
+        for (int i = 0; i < 10; i++)
+        {
+            string name = "discord-ipc-" + i;
+            if (!WaitNamedPipe(@"\\.\pipe\" + name, 20) && Marshal.GetLastWin32Error() == 2) continue;   // no such pipe
+            any = true;
+            System.IO.Pipes.NamedPipeClientStream p = new System.IO.Pipes.NamedPipeClientStream(".", name, System.IO.Pipes.PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous);
+            try { p.Connect(1000); } catch { p.Dispose(); continue; }
+            lock (gate) pipe = p;
+            try
+            {
+                Write(0, "{\"v\":1,\"client_id\":\"" + id + "\"}");
+                int op; string r = Read(out op);
+                if (op == 1 && r.Contains("\"READY\""))
+                {
+                    sentId = id; user = Field(r, "global_name"); if (user.Length == 0) user = Field(r, "username");
+                    Status = "Connected" + (user.Length > 0 ? " as " + user : ""); Log.W("discord rpc: connected (" + name + ")");
+                    return true;
+                }
+                string msg = Field(r, "message");
+                Close(); badId = id;
+                Status = "Discord refused the Application ID" + (msg.Length > 0 ? ": " + msg : "") + " - check it in Customize.";
+                Log.W("discord rpc: " + Status);
+                return false;
+            }
+            catch (Exception ex) { Close(); Log.W("discord rpc: " + name + ": " + ex.Message); }
+        }
+        Status = any ? "Discord didn't answer - retrying every 15 s" : "Waiting for Discord (it isn't running)";
+        return false;
+    }
+    static void Close() { lock (gate) { try { if (pipe != null) pipe.Dispose(); } catch { } pipe = null; } sentId = ""; }
+    // "" = done, otherwise Discord's error message
+    static string Send(string activity)
+    {
+        string nonce = Guid.NewGuid().ToString("N");
+        Write(1, "{\"cmd\":\"SET_ACTIVITY\",\"args\":{\"pid\":" + Pid + ",\"activity\":" + (activity ?? "null") + "},\"nonce\":\"" + nonce + "\"}");
+        lastSend = DateTime.Now;
+        for (int i = 0; i < 8; i++)
+        {
+            int op; string r = Read(out op);
+            if (op == 3) { Write(4, r); continue; }                                    // ping -> pong
+            if (op == 2) throw new IOException("Discord closed the connection " + Field(r, "message"));
+            if (r.Contains(nonce)) return r.Contains("\"evt\":\"ERROR\"") ? (Field(r, "message").Length > 0 ? Field(r, "message") : "error") : "";
+        }
+        return "";
+    }
+    static void Write(int op, string json)
+    {
+        byte[] body = Encoding.UTF8.GetBytes(json);
+        byte[] buf = new byte[8 + body.Length];
+        BitConverter.GetBytes(op).CopyTo(buf, 0); BitConverter.GetBytes(body.Length).CopyTo(buf, 4); body.CopyTo(buf, 8);
+        System.IO.Pipes.NamedPipeClientStream p = pipe; if (p == null) throw new IOException("not connected");
+        p.Write(buf, 0, buf.Length); p.Flush();
+    }
+    static string Read(out int op)
+    {
+        byte[] h = ReadN(8); op = BitConverter.ToInt32(h, 0); int len = BitConverter.ToInt32(h, 4);
+        if (len < 0 || len > (1 << 20)) throw new IOException("bad frame from Discord");
+        return Encoding.UTF8.GetString(ReadN(len));
+    }
+    // reads with a 6 s limit, so a Discord that hangs can't freeze the worker
+    static byte[] ReadN(int n)
+    {
+        byte[] b = new byte[n]; int o = 0;
+        System.IO.Pipes.NamedPipeClientStream p = pipe; if (p == null) throw new IOException("not connected");
+        while (o < n)
+        {
+            IAsyncResult ar = p.BeginRead(b, o, n - o, null, null);
+            if (!ar.AsyncWaitHandle.WaitOne(6000)) { Close(); throw new IOException("Discord didn't answer"); }
+            int r = p.EndRead(ar); if (r <= 0) throw new IOException("Discord closed the connection");
+            o += r;
+        }
+        return b;
+    }
+    static string Field(string json, string key)
+    {
+        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(json ?? "", "\"" + key + "\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+        return m.Success ? System.Text.RegularExpressions.Regex.Unescape(m.Groups[1].Value) : "";
+    }
+}
+
+class RpcForm : Form
+{
+    readonly RpcSettings s;
+    TextBox appId, det, sta, gdet, gsta, limg, ltxt, simg, stxt, b1l, b1u, b2l, b2u; CheckBox hide; ComboBox type, timer; Label err;
+    public RpcForm(RpcSettings settings)
+    {
+        s = settings;
+        Text = "PUPPYTOOL - Discord RPC"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; TopMost = true;
+        StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9f);
+        ClientSize = new Size(560, 618);
+        int y = 12;
+        Head("Discord application", ref y);
+        appId = Field("Application ID", s.AppId, ref y, "discord.com/developers > your app > Application ID (numbers only)");
+        Head("On the desktop", ref y);
+        det = Field("Line 1", s.Details, ref y, null); sta = Field("Line 2", s.State, ref y, null);
+        Head("While a game runs", ref y);
+        gdet = Field("Line 1", s.GameDetails, ref y, null); gsta = Field("Line 2", s.GameState, ref y, null);
+        hide = new CheckBox(); hide.Text = "Show nothing while a game runs (only the game's own status)"; hide.Checked = s.HideInGame; hide.AutoSize = true; hide.Location = new Point(130, y); hide.ForeColor = Theme.Text; Controls.Add(hide); y += 28;
+        Head("Pictures (an art asset name from your app, or an https:// image link)", ref y);
+        limg = Field("Big picture", s.LargeImage, ref y, null); ltxt = Field("Big hover text", s.LargeText, ref y, null);
+        simg = Field("Small picture", s.SmallImage, ref y, null); stxt = Field("Small hover text", s.SmallText, ref y, null);
+        Head("Extras", ref y);
+        type = Combo("Activity", new string[] { "Playing", "Listening to", "Watching", "Competing in" }, s.Type == 2 ? 1 : s.Type == 3 ? 2 : s.Type == 5 ? 3 : 0, ref y);
+        timer = Combo("Timer", new string[] { "Off", "Since PUPPYTOOL started", "Per game (desktop: since PUPPYTOOL started)" }, Math.Max(0, Math.Min(2, s.Timer)), ref y);
+        Label bl = Lbl("Button 1", 14, y + 3); b1l = Box(130, y, 130, s.B1Label); b1u = Box(266, y, 280, s.B1Url); y += 30;
+        Label bl2 = Lbl("Button 2", 14, y + 3); b2l = Box(130, y, 130, s.B2Label); b2u = Box(266, y, 280, s.B2Url); y += 30;
+        Lbl("Button: label (max 32) + https:// link. Placeholders: {game} {plan} {version} {lastfps}", 14, y, Theme.Muted); y += 26;
+        err = Lbl("", 14, y, Theme.Low); err.AutoSize = false; err.Size = new Size(254, 34);
+        Button ok = new Button(); ok.Text = "Save"; ok.Location = new Point(276, y); ok.Size = new Size(84, 30);
+        Button def = new Button(); def.Text = "Defaults"; def.Location = new Point(368, y); def.Size = new Size(84, 30);
+        Button no = new Button(); no.Text = "Cancel"; no.DialogResult = DialogResult.Cancel; no.Location = new Point(460, y); no.Size = new Size(84, 30);
+        foreach (Button b in new Button[] { ok, def, no }) { b.FlatStyle = FlatStyle.Flat; b.BackColor = Theme.PanelHi; b.ForeColor = Theme.Text; b.FlatAppearance.BorderColor = Theme.Accent; Controls.Add(b); }
+        ok.Click += delegate { if (Apply()) { DialogResult = DialogResult.OK; Close(); } };
+        def.Click += delegate
+        {
+            RpcSettings d = new RpcSettings();
+            det.Text = d.Details; sta.Text = d.State; gdet.Text = d.GameDetails; gsta.Text = d.GameState; hide.Checked = d.HideInGame;
+            limg.Text = d.LargeImage; ltxt.Text = d.LargeText; simg.Text = d.SmallImage; stxt.Text = d.SmallText; type.SelectedIndex = 0; timer.SelectedIndex = d.Timer;
+            b1l.Text = ""; b1u.Text = ""; b2l.Text = ""; b2u.Text = "";
+        };
+        CancelButton = no;
+        ClientSize = new Size(560, y + 44);
+    }
+    bool Apply()
+    {
+        string id = appId.Text.Trim();
+        if (id.Length > 0 && !RpcSettings.ValidId(id)) { err.Text = "The Application ID is a long number (17-20 digits)."; return false; }
+        foreach (TextBox u in new TextBox[] { b1u, b2u }) { string t = u.Text.Trim(); if (t.Length > 0 && !(t.StartsWith("https://") || t.StartsWith("http://"))) { err.Text = "Button links must start with https://"; return false; } }
+        s.AppId = id; s.Details = det.Text; s.State = sta.Text; s.GameDetails = gdet.Text; s.GameState = gsta.Text; s.HideInGame = hide.Checked;
+        s.LargeImage = limg.Text.Trim(); s.LargeText = ltxt.Text; s.SmallImage = simg.Text.Trim(); s.SmallText = stxt.Text;
+        int[] types = { 0, 2, 3, 5 }; s.Type = types[Math.Max(0, type.SelectedIndex)]; s.Timer = Math.Max(0, timer.SelectedIndex);
+        s.B1Label = b1l.Text.Trim(); s.B1Url = b1u.Text.Trim(); s.B2Label = b2l.Text.Trim(); s.B2Url = b2u.Text.Trim();
+        return true;
+    }
+    void Head(string t, ref int y) { y += 4; Label l = Lbl(t, 14, y, Theme.Accent2); l.Font = new Font("Segoe UI Semibold", 8.5f); y += 22; }
+    TextBox Field(string label, string value, ref int y, string hint)
+    {
+        Lbl(label, 14, y + 3); TextBox b = Box(130, y, 416, value); y += 28;
+        if (hint != null) { Lbl(hint, 130, y - 2, Theme.Muted); y += 20; }
+        return b;
+    }
+    ComboBox Combo(string label, string[] items, int sel, ref int y)
+    {
+        Lbl(label, 14, y + 3);
+        ComboBox c = new ComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.Items.AddRange(items); c.SelectedIndex = sel; c.Location = new Point(130, y); c.Width = 300;
+        c.BackColor = Theme.Panel; c.ForeColor = Theme.Text; c.FlatStyle = FlatStyle.Flat; Controls.Add(c); y += 30; return c;
+    }
+    TextBox Box(int x, int y, int w, string v)
+    {
+        TextBox b = new TextBox(); b.Location = new Point(x, y); b.Width = w; b.Text = v ?? ""; b.BackColor = Theme.Panel; b.ForeColor = Theme.Text; b.BorderStyle = BorderStyle.FixedSingle;
+        Controls.Add(b); return b;
+    }
+    Label Lbl(string t, int x, int y) { return Lbl(t, x, y, Theme.Text); }
+    Label Lbl(string t, int x, int y, Color c) { Label l = new Label(); l.Text = t; l.Location = new Point(x, y); l.AutoSize = true; l.ForeColor = c; Controls.Add(l); return l; }
 }
 
 // ---------------------------------------------------------------- tray app
@@ -1266,6 +1753,8 @@ class TrayApp : ApplicationContext
     readonly NotifyIcon tray = new NotifyIcon();
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     Config cfg = Config.Load();
+    RpcSettings rpc = RpcSettings.Load();
+    readonly DateTime appStart = DateTime.Now;
     Hud hud;
     Icon icoLow, icoDesk;
     ContextMenuStrip menu;
@@ -1307,7 +1796,7 @@ class TrayApp : ApplicationContext
         Item(m, "Clean now", delegate { Action("clean"); });
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Exit PUPPYTOOL", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
-        Application.ApplicationExit += delegate { if (Booster.Active) Booster.Stop(); };
+        Application.ApplicationExit += delegate { if (Booster.Active) Booster.Stop(); DiscordRpc.Shutdown(); };
         HookForeground();
         if (!hasDesk) { mAuto.Enabled = false; mDesk.Enabled = false; }
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
@@ -1328,26 +1817,70 @@ class TrayApp : ApplicationContext
     // tray icon: a paw (PUPPYtool) - mode colour blended into the PUPPYOS violet
     static Icon MakeIcon(Color c)
     {
-        Bitmap bmp = new Bitmap(32, 32);
-        using (Graphics g = Graphics.FromImage(bmp))
+        // drawn at 256 px and scaled down: smoother edges than drawing at 32 px
+        using (Bitmap big = Theme.PawBitmap(256, c, Theme.Accent))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, 0, 32, 32), c, Theme.Accent, 60f))
-            using (Pen edge = new Pen(Color.FromArgb(150, 20, 10, 35), 1.2f))
-            {
-                RectangleF[] parts = {
-                    new RectangleF(8.5f, 14.5f, 15f, 13.5f),   // main pad
-                    new RectangleF(2.5f, 10f, 7f, 8.5f),       // outer toes
-                    new RectangleF(22.5f, 10f, 7f, 8.5f),
-                    new RectangleF(8f, 3f, 7f, 9f),            // inner toes
-                    new RectangleF(17f, 3f, 7f, 9f) };
-                foreach (RectangleF r in parts) { g.FillEllipse(b, r); g.DrawEllipse(edge, r); }
-            }
+            Bitmap bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(bmp)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(big, new Rectangle(0, 0, 32, 32)); }
+            return Icon.FromHandle(bmp.GetHicon());
         }
-        return Icon.FromHandle(bmp.GetHicon());
     }
     void ToggleHud() { if (hud.Visible) hud.Hide(); else if ((DateTime.Now - hud.HiddenAt).TotalMilliseconds > 400) ShowHud(); }
     void ShowHud() { Tick(); hud.ShowNearTray(); }
+
+    // ---- Discord Rich Presence
+    public void ToggleRpc()
+    {
+        rpc.On = !rpc.On; rpc.Save();
+        Log.W("discord rpc " + (rpc.On ? "on" : "off"));
+        if (rpc.On && !RpcSettings.ValidId(rpc.AppId)) { Balloon("Discord RPC needs your Discord Application ID once - Customize opens."); OpenRpcForm(); return; }
+        Tick();
+    }
+    public void OpenRpcForm()
+    {
+        hud.Hide();
+        using (RpcForm f = new RpcForm(rpc))
+            if (f.ShowDialog() == DialogResult.OK) { rpc.Save(); Log.W("discord rpc: settings saved"); Balloon(rpc.On ? "Discord RPC updated - it changes within a few seconds." : "Saved. Turn Discord RPC on in the HUD (RPC tab) to show it."); }
+        Tick();
+    }
+    public void ExportPaw()
+    {
+        try
+        {
+            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "PUPPYOS-paw.png");
+            using (Bitmap b = Theme.PawBitmap(1024, Theme.Low, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
+            hud.Hide();
+            Process.Start("explorer.exe", "/select,\"" + f + "\"");
+            Balloon("PUPPYOS-paw.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) named paw.");
+        }
+        catch (Exception ex) { Balloon("Could not save the paw image: " + ex.Message); }
+    }
+    // PUPPYTOOL runs elevated: Explorer opens links with your normal rights
+    public void OpenUrl(string url) { hud.Hide(); try { Process.Start("explorer.exe", "\"" + url + "\""); } catch { } }
+    static string GameTitle(string p)
+    {
+        string l = (p ?? "").ToLowerInvariant();
+        if (l.StartsWith("fortnite")) return "Fortnite";
+        if (l.StartsWith("valorant")) return "VALORANT";
+        if (l == "javaw" || l == "java" || l.Contains("minecraft")) return "Minecraft";
+        if (l == "puppyos-aimtuner") return "Aim Tuner";
+        return (p ?? "").Replace("-Win64-Shipping", "").Replace("-Win64", "").Replace("_", " ");
+    }
+    static string versionText = null;
+    void UpdateRpc(string plan, bool inGame)
+    {
+        if (versionText == null) { try { versionText = File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim(); } catch { versionText = ""; } }
+        string game = GameTitle(activeGame);
+        Func<string, string> fill = delegate(string t)
+        {
+            return (t ?? "").Replace("{game}", game).Replace("{plan}", plan).Replace("{version}", versionText)
+                            .Replace("{lastfps}", Config.LastFps.Length > 0 ? Config.LastFps + " FPS" : "");
+        };
+        string d, st; DateTime start;
+        string json = rpc.Activity(inGame, fill, appStart, gameStart, out d, out st, out start);
+        DiscordRpc.Set(rpc.On, rpc.AppId.Trim(), json);
+        hud.RefreshRpc(rpc.On, DiscordRpc.Status, json != null, d, st, start, rpc.Type);
+    }
     void Balloon(string t) { tray.ShowBalloonTip(2500, "PUPPYTOOL", t, ToolTipIcon.Info); }
 
     public void SetMode(string m) { cfg.Mode = m; cfg.Save(); Log.W("mode -> " + m); Tick(); }
@@ -1468,6 +2001,14 @@ class TrayApp : ApplicationContext
         {
             List<string> found = new List<string>();
             GitHub.Status = "";   // 3.29.0: one failed check no longer sticks as "Last check failed" forever
+            // 3.30.0: PUPPYTRINITY first - the PUPPYTOOL installer below stops this process
+            try
+            {
+                bool ch; string why = Trinity.Update(cfg, gameNow, out ch);
+                if (ch) found.Add("PUPPYTRINITY (done)");
+                else if (why.Length > 0) { Log.W("PUPPYTRINITY update " + why); if (manual) found.Add("PUPPYTRINITY update " + why); }
+            }
+            catch (Exception ex) { Log.W("update PUPPYTRINITY: " + ex.Message); GitHub.Status = "Last check failed: PUPPYTRINITY: " + ex.Message; }
             foreach (GhApp a in GitHub.Apps)
             {
                 try
@@ -1476,7 +2017,7 @@ class TrayApp : ApplicationContext
                     if (!GitHub.Latest(a, out latest, out notes)) continue;
                     Version mine = GitHub.Installed(a);
                     if (latest <= mine) continue;
-                    if (activeGame.Length > 0) { found.Add(a.Name + " " + latest + " waits until your game closes"); continue; }
+                    if (gameNow || activeGame.Length > 0) { found.Add(a.Name + " " + latest + " waits until your game closes"); continue; }
                     Log.W("update: " + a.Name + " " + mine + " -> " + latest);
                     string dir = GitHub.Fetch(a, latest);
                     string inst = Path.Combine(dir, a.Installer);
@@ -1489,13 +2030,6 @@ class TrayApp : ApplicationContext
                 }
                 catch (Exception ex) { Log.W("update " + a.Name + ": " + ex.Message); GitHub.Status = "Last check failed: " + ex.Message; }
             }
-            try
-            {
-                bool ch; string why = Trinity.Update(cfg, gameNow, out ch);
-                if (ch) found.Add("PUPPYTRINITY (done)");
-                else if (why.Length > 0) { Log.W("PUPPYTRINITY update " + why); if (manual) found.Add("PUPPYTRINITY update " + why); }
-            }
-            catch (Exception ex) { Log.W("update PUPPYTRINITY: " + ex.Message); GitHub.Status = "Last check failed: PUPPYTRINITY: " + ex.Message; }
             if (found.Count == 0 && GitHub.Status.StartsWith("Last check failed") == false) GitHub.Status = "Last check " + DateTime.Now.ToString("HH:mm") + ": up to date.";
             SendOrPostCallback done = delegate(object o)
             {
@@ -1523,6 +2057,8 @@ class TrayApp : ApplicationContext
     // ---- footstep EQ (Equalizer APO)
     static readonly string EqDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"EqualizerAPO\config");
     static bool EqInstalled { get { return File.Exists(Path.Combine(EqDir, "puppyos-footsteps.txt")); } }
+    public static bool EqReady { get { return EqInstalled; } }
+    public static bool EqNeedsAttach { get { return EqInstalled && EqDetached(); } }
     void FootstepEq(bool game)
     {
         if (!EqInstalled) return;
@@ -1614,6 +2150,7 @@ class TrayApp : ApplicationContext
     public string LastAutoGame = "";
     void GameStarted(string g, int pid, bool auto)
     {
+        if (pid == 0) { Process[] gp = Process.GetProcessesByName(g); if (gp.Length > 0) pid = gp[0].Id; foreach (Process x in gp) x.Dispose(); }   // 3.30.0: Thread boost needs it to spare the game's helpers
         activeGame = g; activePid = pid; activeAuto = auto; gameStart = DateTime.Now;
         if (auto) LastAutoGame = g;
         Log.W("game started: " + g + (auto ? " (auto-detected, pid " + pid + ")" : ""));
@@ -1628,7 +2165,6 @@ class TrayApp : ApplicationContext
         {
             List<string> list = new List<string>(cfg.CloseList); string game = g;
             int gpid = pid;
-            if (gpid == 0) { Process[] gp = Process.GetProcessesByName(g); if (gp.Length > 0) gpid = gp[0].Id; foreach (Process x in gp) x.Dispose(); }
             string gpath = gpid > 0 ? GameDetect.PathOf(gpid) : "";
             ThreadPool.QueueUserWorkItem(delegate { CloseApps(game, list, gpath); });
         }
@@ -1787,6 +2323,7 @@ class TrayApp : ApplicationContext
             r.AppendLine("Median frame time  " + med.ToString("F2") + " ms");
             r.AppendLine("Worst frame time   " + sorted[sorted.Count - 1].ToString("F1") + " ms");
             r.AppendLine("Stutters           " + stutter + "  (frames over 2.5x the median)");
+            Config.LastFps = (1000.0 * ft.Count / sum).ToString("F0");
             Config.LastMatch = "Last match: " + g + "  \u2022  " + (1000.0 * ft.Count / sum).ToString("F0") + " FPS avg, " + (1000.0 / p99).ToString("F0") + " 1% low";
             double inMed = Pct(inLat, 0.5), clMed = Pct(clickLat, 0.5);
             r.AppendLine();
@@ -1867,6 +2404,7 @@ class TrayApp : ApplicationContext
             mAuto.Checked = cfg.Mode == "Auto"; mLow.Checked = cfg.Mode == "LowLatency"; mDesk.Checked = cfg.Mode == "Desktop";
             BoostTick();
             hud.Refresh2(plan, why, low, cfg);
+            UpdateRpc(plan, running.Length > 0);
         }
         catch (Exception ex) { Log.W("tick: " + ex.Message); }
     }
@@ -1960,6 +2498,8 @@ class TrayApp : ApplicationContext
                 if (!EqInstalled || EqDetached()) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); }   // install, or re-attach in the Configurator
                 else { cfg.FootstepEq = !cfg.FootstepEq; cfg.Save(); FootstepEq(activeGame.Length > 0); Balloon(cfg.FootstepEq ? "Footstep EQ ON - active while a game runs." : "Footstep EQ OFF."); }
                 break;
+            case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); break;
+            case "timertest": hud.Hide(); RunTimerTest(); break;
             case "driver": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-DriverModder.ps1"), "", false); break;
             case "diary":
                 {
