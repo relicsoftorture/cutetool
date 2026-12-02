@@ -1001,38 +1001,79 @@ static class SpotifyApi
             if (r.ContainsKey("refresh_token") && r["refresh_token"] != null) { refresh = Convert.ToString(r["refresh_token"]); SaveRefresh(); }
         }
     }
-    // opens the Spotify login in your browser; done("") = logged in, otherwise the problem
+    // opens the Spotify login in your browser; done("") = logged in, otherwise the problem.
+    // 3.30.1: a tiny loopback-only listener (127.0.0.1:43821) instead of Windows' HttpListener, which
+    // refused with "conflicts with an existing registration" when a login was already waiting -
+    // a new login now always replaces the one before it.
+    static System.Net.Sockets.TcpListener loginListener;
     public static void Login(string cid, Action<string> done)
     {
+        System.Net.Sockets.TcpListener l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 43821);
+        lock (gate)
+        {
+            if (loginListener != null) { try { loginListener.Stop(); } catch { } loginListener = null; Thread.Sleep(300); }
+            loginListener = l;
+        }
         Thread t = new Thread(delegate()
         {
-            string err = ""; HttpListener l = null;
+            string err = "";
             try
             {
+                try { l.Start(); }
+                catch (System.Net.Sockets.SocketException) { throw new Exception("port 43821 is used by another program - reboot, then try again"); }
                 string verifier = Rand(64), state = Rand(16), challenge;
                 using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
                     challenge = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-                l = new HttpListener(); l.Prefixes.Add(Redirect + "/"); l.Start();
                 string url = "https://accounts.spotify.com/authorize?client_id=" + Uri.EscapeDataString(cid) + "&response_type=code&redirect_uri=" + Uri.EscapeDataString(Redirect) +
                              "&code_challenge_method=S256&code_challenge=" + challenge + "&state=" + state + "&scope=" + Uri.EscapeDataString("user-read-currently-playing user-read-playback-state");
                 Process.Start("explorer.exe", "\"" + url + "\"");
-                IAsyncResult ar = l.BeginGetContext(null, null);
-                if (!ar.AsyncWaitHandle.WaitOne(180000)) throw new Exception("no answer from the Spotify login within 3 minutes - try again");
-                HttpListenerContext ctx = l.EndGetContext(ar);
-                string code = ctx.Request.QueryString["code"], st = ctx.Request.QueryString["state"], e = ctx.Request.QueryString["error"];
-                bool ok = code != null && st == state;
-                byte[] page = Encoding.UTF8.GetBytes("<html><body style='background:#120a1f;color:#ede7ff;font-family:Segoe UI,sans-serif;text-align:center;padding-top:90px'><h2>" +
-                    (ok ? "PUPPYTOOL is connected to Spotify" : "Spotify login didn't work") + "</h2><p>You can close this tab.</p></body></html>");
-                ctx.Response.ContentType = "text/html; charset=utf-8"; ctx.Response.OutputStream.Write(page, 0, page.Length); ctx.Response.Close();
-                if (!ok) throw new Exception(e != null ? "Spotify said: " + e : "the login answer didn't match - try again");
+                DateTime end = DateTime.Now.AddMinutes(3);
+                Dictionary<string, string> q = null;
+                while (q == null)
+                {
+                    if (DateTime.Now > end) throw new Exception("no answer from the Spotify login within 3 minutes - try again");
+                    bool pending;
+                    try { pending = l.Pending(); } catch (InvalidOperationException) { throw new Exception("replaced by a newer login"); }
+                    if (!pending) { Thread.Sleep(200); continue; }
+                    using (System.Net.Sockets.TcpClient c = l.AcceptTcpClient())
+                    {
+                        c.ReceiveTimeout = 5000; c.SendTimeout = 5000;
+                        System.Net.Sockets.NetworkStream ns = c.GetStream();
+                        StreamReader sr = new StreamReader(ns, Encoding.ASCII);
+                        string first = sr.ReadLine() ?? "", line;
+                        while ((line = sr.ReadLine()) != null && line.Length > 0) { }      // rest of the request headers
+                        string[] parts = first.Split(' ');
+                        string path = parts.Length > 1 ? parts[1] : "";
+                        bool cb = path.StartsWith("/callback");
+                        if (cb)
+                        {
+                            q = new Dictionary<string, string>();
+                            int qi = path.IndexOf('?');
+                            if (qi >= 0)
+                                foreach (string kv in path.Substring(qi + 1).Split('&'))
+                                {
+                                    int eq = kv.IndexOf('='); if (eq <= 0) continue;
+                                    q[kv.Substring(0, eq)] = Uri.UnescapeDataString(kv.Substring(eq + 1).Replace('+', ' '));
+                                }
+                        }
+                        bool good = cb && q.ContainsKey("code") && q.ContainsKey("state") && q["state"] == state;
+                        byte[] page = Encoding.UTF8.GetBytes(!cb ? "not found" : "<html><body style='background:#120a1f;color:#ede7ff;font-family:Segoe UI,sans-serif;text-align:center;padding-top:90px'><h2>" +
+                            (good ? "PUPPYTOOL is connected to Spotify" : "Spotify login didn't work") + "</h2><p>You can close this tab.</p></body></html>");
+                        byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 " + (cb ? "200 OK" : "404 Not Found") + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + page.Length + "\r\nConnection: close\r\n\r\n");
+                        ns.Write(head, 0, head.Length); ns.Write(page, 0, page.Length); ns.Flush();
+                    }
+                }
+                string code, st, e;
+                q.TryGetValue("code", out code); q.TryGetValue("state", out st); q.TryGetValue("error", out e);
+                if (code == null || st != state) throw new Exception(e != null ? "Spotify said: " + e : "the login answer didn't match - try again");
                 Take(Token("grant_type=authorization_code&code=" + Uri.EscapeDataString(code) + "&redirect_uri=" + Uri.EscapeDataString(Redirect) +
                            "&client_id=" + Uri.EscapeDataString(cid) + "&code_verifier=" + verifier));
                 lock (gate) loaded = true;
                 clientId = cid; Status = "Logged in"; Log.W("spotify: logged in");
             }
             catch (Exception ex) { err = ex.Message; Log.W("spotify login: " + ex.Message); }
-            finally { try { if (l != null) l.Close(); } catch { } }
-            done(err);
+            finally { try { l.Stop(); } catch { } lock (gate) { if (loginListener == l) loginListener = null; } }
+            if (err != "replaced by a newer login") done(err);
         });
         t.IsBackground = true; t.Start();
     }
