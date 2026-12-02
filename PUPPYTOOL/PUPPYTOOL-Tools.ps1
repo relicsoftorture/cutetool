@@ -10,6 +10,7 @@
     nvpi        NVIDIA Profile Inspector (Orbmu2k, GitHub)
     nvclean     NVCleanstall (TechPowerUp, SourceForge mirror)
     cru         Custom Resolution Utility (ToastyX, monitortests.com) + auto-import of the PUPPYOS XG270 fastscan profile
+    restart64   CRU's graphics-driver restart (applies CRU changes without a reboot; not while a game runs)
     hwinfo      HWiNFO64 portable (hwinfo.com)
     rawaccel    Raw Accel GUI (checks GitHub, tells you when a new version exists)
     afterburner MSI Afterburner (has its own updater)
@@ -135,6 +136,23 @@ function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusT
     return $e
 }
 
+# CRU (ToastyX): newest version from the monitortests.com thread; used by 'cru' and 'restart64'
+function Update-Cru {
+    $inst = Get-Installed 'cru'; L ("installed: {0}" -f $(if ($inst) { $inst } else { 'not installed' }))
+    $latest = $null
+    try {
+        $p = (Invoke-WebRequest 'https://www.monitortests.com/forum/Thread-Custom-Resolution-Utility-CRU' -UseBasicParsing -UserAgent $UA -TimeoutSec 30).Content
+        $latest = [regex]::Matches($p, 'cru-(\d+\.\d+(?:\.\d+)?)\.zip') | ForEach-Object { [version]$_.Groups[1].Value } | Sort-Object -Descending | Select-Object -First 1
+    } catch { L ("update check failed: " + $_.Exception.Message) 'Yellow' }
+    if (-not $latest -and -not $inst) { $latest = [version]'1.5.3' }
+    if ($latest -and (Newer $latest.ToString() $inst)) {
+        $f = Join-Path $env:TEMP "cru-$latest.zip"
+        L "downloading CRU $latest..." 'Cyan'
+        try { Get-File "https://www.monitortests.com/download/cru/cru-$latest.zip" $f 'https://www.monitortests.com/forum/Thread-Custom-Resolution-Utility-CRU' } catch { Fail ("download failed: " + $_.Exception.Message) }
+        [void](Check-File $f $null); Install-To 'cru' $f; Set-Installed 'cru' $latest.ToString(); L "updated to $latest" 'Green'
+    } elseif ($latest) { L "up to date ($latest)" 'Green' }
+}
+
 New-Item -ItemType Directory -Path $TR -Force | Out-Null
 L "===== $Tool =====" 'Magenta'
 switch ($Tool) {
@@ -192,19 +210,7 @@ switch ($Tool) {
         if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
     }
     'cru' {
-        $inst = Get-Installed 'cru'; L ("installed: {0}" -f $(if ($inst) { $inst } else { 'not installed' }))
-        $latest = $null
-        try {
-            $p = (Invoke-WebRequest 'https://www.monitortests.com/forum/Thread-Custom-Resolution-Utility-CRU' -UseBasicParsing -UserAgent $UA -TimeoutSec 30).Content
-            $latest = [regex]::Matches($p, 'cru-(\d+\.\d+(?:\.\d+)?)\.zip') | ForEach-Object { [version]$_.Groups[1].Value } | Sort-Object -Descending | Select-Object -First 1
-        } catch { L ("update check failed: " + $_.Exception.Message) 'Yellow' }
-        if (-not $latest -and -not $inst) { $latest = [version]'1.5.3' }
-        if ($latest -and (Newer $latest.ToString() $inst)) {
-            $f = Join-Path $env:TEMP "cru-$latest.zip"
-            L "downloading CRU $latest..." 'Cyan'
-            try { Get-File "https://www.monitortests.com/download/cru/cru-$latest.zip" $f 'https://www.monitortests.com/forum/Thread-Custom-Resolution-Utility-CRU' } catch { Fail ("download failed: " + $_.Exception.Message) }
-            [void](Check-File $f $null); Install-To 'cru' $f; Set-Installed 'cru' $latest.ToString(); L "updated to $latest" 'Green'
-        } elseif ($latest) { L "up to date ($latest)" 'Green' }
+        Update-Cru
         $e = Find-Exe 'cru' 'CRU.exe'; if (-not $e) { Fail 'CRU.exe not found' }
         # PUPPYOS XG270 fastscan profile: imported automatically (keep/revert window, 20 s auto-revert)
         $ap = Join-Path $PSScriptRoot 'Apply-CRU-Profile.ps1'
@@ -212,6 +218,22 @@ switch ($Tool) {
             if ($NoLaunch) { & $ap -Install } else { L 'applying the PUPPYOS fastscan profile...' 'Cyan'; & $ap }
         }
         if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
+    }
+    'restart64' {
+        # CRU's restart64.exe restarts the graphics driver, so new CRU resolutions / refresh rates
+        # apply without a reboot. PUPPYTOOL refuses it while a game runs.
+        $e = Find-Exe 'cru' 'restart64.exe'
+        if (-not $e) { Update-Cru; $e = Find-Exe 'cru' 'restart64.exe' }
+        if (-not $e) { Fail 'restart64.exe not found in the CRU download' }
+        L 'Restarting the graphics driver: the screen goes black for a few seconds.' 'Yellow'
+        L 'It normally comes back on its own; if it stays black for more than ~20 s, reboot.' 'DarkGray'
+        Start-Sleep 2
+        $p = Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -PassThru -Wait
+        L ("restart64 exit code {0}" -f $p.ExitCode) 'Green'
+        # Afterburner re-applies its profile after a driver restart only when it is told to
+        $ab = Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburner.exe'
+        if ((Test-Path $ab) -and (Get-Process MSIAfterburner -ErrorAction SilentlyContinue)) { Start-Process $ab '-Profile1' -ErrorAction SilentlyContinue; L 'Afterburner profile 1 re-applied' 'DarkGray' }
+        Start-Sleep 2; exit 0
     }
     'hwinfo' {
         $inst = Get-Installed 'hwinfo'; L ("installed: {0}" -f $(if ($inst) { $inst } else { 'not installed' }))

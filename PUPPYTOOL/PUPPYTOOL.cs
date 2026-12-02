@@ -139,6 +139,8 @@ class Config
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
     public bool Core0Owned = false;   // PUPPYTOOL set the core-0 reservation (so it may remove it again)
     public bool FootstepEq = true;    // Equalizer APO footstep preset while a game runs (only if Equalizer APO is installed)   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
+    public string TrinityDir = "";    // PUPPYTRINITY folder when it isn't the default (%LOCALAPPDATA%\Programs\PUPPYTRINITY)
+    public bool GhAsked = false;      // GitHub token window shown once after install
     public DateTime Stamp = DateTime.MinValue;
     static List<string> Names(object o)
     {
@@ -165,7 +167,8 @@ class Config
             if (d.ContainsKey("highGames") && d["highGames"] is ArrayList) c.HighGames = Names(d["highGames"]);
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
-            c.FootstepEq = Flag(d, "footstepEq", true);
+            c.FootstepEq = Flag(d, "footstepEq", true); c.GhAsked = Flag(d, "ghAsked", false);
+            if (d.ContainsKey("trinityDir") && d["trinityDir"] != null) c.TrinityDir = d["trinityDir"].ToString();
             if (d.ContainsKey("timerRes") && d["timerRes"] != null) c.TimerRes = Convert.ToInt32(d["timerRes"]);
         }
         catch { }
@@ -178,6 +181,7 @@ class Config
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
             d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["footstepEq"] = FootstepEq;
+            d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
             Stamp = File.GetLastWriteTimeUtc(FilePath);
         }
@@ -317,7 +321,7 @@ class Hud : Form
             b.Click += delegate { app.Tool(tid); };
             toolsPanel.Controls.Add(b); toolButtons.Add(b);
         }
-        Label note = new Label(); note.Text = "Downloads come from each tool's official page (GitHub, TechPowerUp, ToastyX, HWiNFO)." + Environment.NewLine + "New lxeoz versions open their VirusTotal report first."; note.Font = new Font("Segoe UI", 8f); note.ForeColor = Theme.Muted; note.AutoSize = true; note.Location = new Point(18, 32 + 5 * 50 + 6);
+        Label note = new Label(); note.Text = "Downloads come from each tool's official page (GitHub, TechPowerUp, ToastyX, HWiNFO)." + Environment.NewLine + "New lxeoz versions open their VirusTotal report first."; note.Font = new Font("Segoe UI", 8f); note.ForeColor = Theme.Muted; note.AutoSize = true; note.Location = new Point(18, 32 + ((ToolDefs.Length + 1) / 2) * 50 + 6);
         toolsPanel.Controls.Add(note);
         Controls.Add(toolsPanel); toolsPanel.BringToFront(); tabHome.BringToFront(); tabTools.BringToFront();
 
@@ -337,9 +341,10 @@ class Hud : Form
     public static readonly string[][] ToolDefs = new string[][] {
         new string[] { "biosedit", "BiosEditor", "BIOS settings (lxeoz)" }, new string[] { "nvtoolkit", "NvToolKit", "NVIDIA driver (lxeoz)" },
         new string[] { "nvpi", "Profile Inspector", "NVIDIA profiles" }, new string[] { "nvprofile", "NVIDIA profile", "re-import PUPPYOS" },
-        new string[] { "nvclean", "NVCleanstall", "driver installer" }, new string[] { "cru", "CRU", "fastscan profile" },
-        new string[] { "hwinfo", "HWiNFO", "sensors" }, new string[] { "afterburner", "Afterburner", "GPU tune + fans" },
-        new string[] { "rawaccel", "Raw Accel", "mouse curve" }, new string[] { "scewin", "SCEWIN export", "hidden BIOS dump" } };
+        new string[] { "nvclean", "NVCleanstall", "driver installer" }, new string[] { "hwinfo", "HWiNFO", "sensors" },
+        new string[] { "cru", "CRU", "fastscan profile" }, new string[] { "restart64", "Restart64", "apply CRU, no reboot" },
+        new string[] { "afterburner", "Afterburner", "GPU tune + fans" }, new string[] { "rawaccel", "Raw Accel", "mouse curve" },
+        new string[] { "scewin", "SCEWIN export", "hidden BIOS dump" }, new string[] { "trinity", "PUPPYTRINITY", "art finder" } };
     static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "cru", "hwinfo" };
     void ShowTab(bool tools)
     {
@@ -352,6 +357,7 @@ class Hud : Form
                 string id = ToolDefs[i][0], v = "";
                 try { string f = Path.Combine(Path.Combine(tr, id), "version.txt"); if (File.Exists(f)) v = File.ReadAllText(f).Trim(); } catch { }
                 bool up = Array.IndexOf(Updatable, id) >= 0;
+                if (id == "trinity") { toolButtons[i].Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder  \u2022  auto-update" : "downloads on first click"; toolButtons[i].Invalidate(); continue; }
                 toolButtons[i].Sub = up ? (v.Length > 0 ? (v.StartsWith("v") ? v : "v" + v) + "  \u2022  auto-update" : "downloads on first click") : ToolDefs[i][2];
                 toolButtons[i].Invalidate();
             }
@@ -680,8 +686,8 @@ static class GitHub
     public const string Owner = "relicsoftorture";
     static readonly string TokenFile = Path.Combine(Config.Root, "github-token.bin");
     public static readonly GhApp[] Apps = {
-        new GhApp("puppytool", "PUPPYTOOL", "PUPPYTOOL/version.txt", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")),
-        new GhApp("trinity", "Trinity", "version.txt", "Install-Trinity.ps1", Path.Combine(Config.Root, @"Trinity\version.txt")) };
+        new GhApp("puppytool", "PUPPYTOOL", "PUPPYTOOL/version.txt", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")) };
+    // PUPPYTRINITY (relicsoftorture/trinity) ships a prebuilt zip instead - see class Trinity
     public static string Status = "";
     public static bool HasToken { get { return File.Exists(TokenFile); } }
     public static void SaveToken(string t)
@@ -762,9 +768,108 @@ static class GitHub
         string[] sub = Directory.GetDirectories(dir);
         return sub.Length == 1 && Directory.GetFiles(dir).Length == 0 ? sub[0] : dir;
     }
+    // one file from main (contents API, raw); big files answer with a redirect that must not get the token
+    public static string RawText(string repo, string path)
+    {
+        return Text("https://api.github.com/repos/" + Owner + "/" + repo + "/contents/" + path + "?ref=main", "application/vnd.github.raw");
+    }
+    public static void RawFile(string repo, string path, string file)
+    {
+        string url = "https://api.github.com/repos/" + Owner + "/" + repo + "/contents/" + path + "?ref=main";
+        using (HttpWebResponse r = Get(url, "application/vnd.github.raw", true, false))
+        {
+            if ((int)r.StatusCode / 100 != 3) { Save(r, file); return; }
+            url = r.Headers["Location"];
+        }
+        using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, file);
+    }
     static void Save(HttpWebResponse r, string file)
     {
         using (Stream i = r.GetResponseStream()) using (FileStream o = File.Create(file)) i.CopyTo(o);
+    }
+}
+
+// ---------------------------------------------------------------- PUPPYTRINITY (art finder)
+// relicsoftorture/trinity keeps the Windows build in download/PUPPYTRINITY.zip and the exe's SHA-256 in
+// download/SHA256.txt. A different hash than the installed exe = update. Installed per user in
+// %LOCALAPPDATA%\Programs\PUPPYTRINITY (its data folder "PUPPYTRINITY" sits next to the exe and is never
+// touched), only replaced while it isn't running, and started un-elevated through Explorer.
+static class Trinity
+{
+    public static readonly string DefaultDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\PUPPYTRINITY");
+    public static string Exe(Config c) { return Path.Combine(c.TrinityDir.Length > 0 ? c.TrinityDir : DefaultDir, "PUPPYTRINITY.exe"); }
+    public static bool Running() { return Process.GetProcessesByName("PUPPYTRINITY").Length > 0; }
+    // a copy already running from somewhere else (e.g. D:\PUPPYTRINITY) becomes the one that is updated
+    public static void Adopt(Config c)
+    {
+        if (File.Exists(Exe(c))) return;
+        foreach (Process p in Process.GetProcessesByName("PUPPYTRINITY"))
+        {
+            try { c.TrinityDir = Path.GetDirectoryName(p.MainModule.FileName); c.Save(); Log.W("PUPPYTRINITY: using " + c.TrinityDir); return; }
+            catch { }
+        }
+    }
+    static string Hash(string file)
+    {
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+        using (FileStream f = File.OpenRead(file))
+            return BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "").ToLowerInvariant();
+    }
+    // "" = up to date or updated (changed tells which), otherwise why it waits
+    public static string Update(Config c, bool gameRunning, out bool changed)
+    {
+        changed = false;
+        string[] parts = GitHub.RawText("trinity", "download/SHA256.txt").Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        string want = parts.Length > 0 ? parts[0].ToLowerInvariant() : "";
+        if (want.Length != 64) throw new Exception("download/SHA256.txt has no checksum");
+        string exe = Exe(c);
+        if (File.Exists(exe) && Hash(exe) == want) return "";
+        if (gameRunning) return "waits until your game closes";
+        if (Running()) return "waits until you close PUPPYTRINITY";
+        string tag = want.Substring(0, 12);
+        string zip = Path.Combine(Path.GetTempPath(), "PUPPYTRINITY-" + tag + ".zip");
+        string tmp = Path.Combine(Path.GetTempPath(), "PUPPYTRINITY-" + tag);
+        GitHub.RawFile("trinity", "download/PUPPYTRINITY.zip", zip);
+        if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+        System.IO.Compression.ZipFile.ExtractToDirectory(zip, tmp);
+        File.Delete(zip);
+        try
+        {
+            string[] found = Directory.GetFiles(tmp, "PUPPYTRINITY.exe", SearchOption.AllDirectories);
+            if (found.Length == 0) throw new Exception("PUPPYTRINITY.exe is not in the zip");
+            if (Hash(found[0]) != want) throw new Exception("checksum doesn't match SHA256.txt - not installed (retried at the next check)");
+            Directory.CreateDirectory(Path.GetDirectoryName(exe));
+            if (File.Exists(exe)) File.Copy(exe, Path.Combine(Path.GetDirectoryName(exe), "PUPPYTRINITY.prev.exe"), true);
+            File.Copy(found[0], exe, true);
+        }
+        finally { try { Directory.Delete(tmp, true); } catch { } }
+        Shortcut(exe);
+        changed = true;
+        Log.W("PUPPYTRINITY updated (" + tag + ") in " + Path.GetDirectoryName(exe));
+        return "";
+    }
+    // Start menu > PUPPYTRINITY
+    static void Shortcut(string exe)
+    {
+        try
+        {
+            string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "PUPPYTRINITY.lnk");
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            object sh = Activator.CreateInstance(t);
+            object l = t.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
+            Type lt = l.GetType();
+            lt.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, l, new object[] { exe });
+            lt.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, l, new object[] { Path.GetDirectoryName(exe) });
+            lt.InvokeMember("Description", System.Reflection.BindingFlags.SetProperty, null, l, new object[] { "PUPPYTRINITY - art finder" });
+            lt.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, l, null);
+        }
+        catch (Exception ex) { Log.W("PUPPYTRINITY shortcut: " + ex.Message); }
+    }
+    // PUPPYTOOL runs elevated; Explorer starts it with the normal (un-elevated) rights instead
+    public static void Launch(Config c)
+    {
+        string exe = Exe(c);
+        Process.Start("explorer.exe", "\"" + exe + "\"");
     }
 }
 
@@ -776,7 +881,7 @@ class GitHubForm : Form
         app = a; Text = "PUPPYTOOL - GitHub updates"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; TopMost = true;
         StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(500, 270); BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9.5f);
         Label l = new Label(); l.Location = new Point(14, 12); l.Size = new Size(472, 96);
-        l.Text = "PUPPYTOOL and Trinity update themselves from your private GitHub repos (relicsoftorture). Paste a read-only token:\r\n" +
+        l.Text = "PUPPYTOOL and PUPPYTRINITY install and update themselves from your private GitHub repos (relicsoftorture). Paste a read-only token:\r\n" +
                  "github.com > Settings > Developer settings > Fine-grained tokens > Generate.\r\n" +
                  "Repository access: only puppytool, trinity, puppyos.  Permissions > Contents: Read-only.\r\n" +
                  "It's stored encrypted for your Windows account - never in plain text.";
@@ -792,7 +897,8 @@ class GitHubForm : Form
             if (tok.Text.Trim().Length < 20) { st.Text = "That doesn't look like a GitHub token."; return; }
             GitHub.SaveToken(tok.Text); tok.Text = "";
             string err = GitHub.Test();
-            st.Text = err.Length == 0 ? "Token saved and working. Updates are checked at start and every 6 hours." : "Saved, but: " + err;
+            st.Text = err.Length == 0 ? "Token saved and working - getting the newest versions now (then at start and every 6 hours)." : "Saved, but: " + err;
+            if (err.Length == 0) app.CheckUpdates(true);
         };
         chk.Click += delegate { st.Text = "Checking..."; app.CheckUpdates(true); };
     }
@@ -1343,6 +1449,9 @@ class TrayApp : ApplicationContext
     void UpdateTick()
     {
         updMinutes++;
+        // 3.29.0: right after a PUPPYOS install there is no token yet - ask once, so the newest
+        // PUPPYTOOL / PUPPYTRINITY come straight from GitHub instead of the copy in the playbook
+        if (updMinutes == 1 && !GitHub.HasToken && !cfg.GhAsked) { cfg.GhAsked = true; cfg.Save(); new GitHubForm(this).Show(); }
         if (updMinutes == 1 && EqInstalled && cfg.FootstepEq && EqDetached())
             Balloon("Footstep EQ isn't attached to your playback device (new device or driver?) - HUD > Footstep EQ to re-attach.");
         if (updMinutes == 2 || updMinutes % 360 == 0) CheckUpdates(false);       // 2 min after start, then every 6 h
@@ -1353,9 +1462,12 @@ class TrayApp : ApplicationContext
         if (!GitHub.HasToken) { if (manual) Balloon("No GitHub token saved - tray menu > GitHub updates."); return; }
         updBusy = true;
         SynchronizationContext ui = SynchronizationContext.Current;
+        Trinity.Adopt(cfg);
+        bool gameNow = activeGame.Length > 0;
         ThreadPool.QueueUserWorkItem(delegate
         {
             List<string> found = new List<string>();
+            GitHub.Status = "";   // 3.29.0: one failed check no longer sticks as "Last check failed" forever
             foreach (GhApp a in GitHub.Apps)
             {
                 try
@@ -1377,6 +1489,13 @@ class TrayApp : ApplicationContext
                 }
                 catch (Exception ex) { Log.W("update " + a.Name + ": " + ex.Message); GitHub.Status = "Last check failed: " + ex.Message; }
             }
+            try
+            {
+                bool ch; string why = Trinity.Update(cfg, gameNow, out ch);
+                if (ch) found.Add("PUPPYTRINITY (done)");
+                else if (why.Length > 0) { Log.W("PUPPYTRINITY update " + why); if (manual) found.Add("PUPPYTRINITY update " + why); }
+            }
+            catch (Exception ex) { Log.W("update PUPPYTRINITY: " + ex.Message); GitHub.Status = "Last check failed: PUPPYTRINITY: " + ex.Message; }
             if (found.Count == 0 && GitHub.Status.StartsWith("Last check failed") == false) GitHub.Status = "Last check " + DateTime.Now.ToString("HH:mm") + ": up to date.";
             SendOrPostCallback done = delegate(object o)
             {
@@ -1759,10 +1878,42 @@ class TrayApp : ApplicationContext
         si.UseShellExecute = false; si.CreateNoWindow = !visible;
         try { Process.Start(si); } catch (Exception ex) { Log.W("start " + script + ": " + ex.Message); }
     }
+    public Config Cfg { get { return cfg; } }
     public void Tool(string id)
     {
         hud.Hide();
+        if (id == "restart64" && activeGame.Length > 0) { Balloon("Close the game first - restarting the graphics driver would crash it."); return; }
+        if (id == "trinity") { OpenTrinity(); return; }
         Ps(Path.Combine(Dir, "PUPPYTOOL-Tools.ps1"), "-Tool " + id, true);
+    }
+    // update check first (when a token is saved), then open - like the other tools
+    void OpenTrinity()
+    {
+        Trinity.Adopt(cfg);
+        bool have = File.Exists(Trinity.Exe(cfg));
+        if (!GitHub.HasToken)
+        {
+            if (have) { try { Trinity.Launch(cfg); } catch (Exception ex) { Balloon("PUPPYTRINITY could not start: " + ex.Message); } }
+            else { Balloon("PUPPYTRINITY downloads from your private GitHub repo - save a token first."); new GitHubForm(this).Show(); }
+            return;
+        }
+        Balloon(have ? "PUPPYTRINITY: checking for an update..." : "Downloading PUPPYTRINITY...");
+        SynchronizationContext ui = SynchronizationContext.Current;
+        bool gameNow = activeGame.Length > 0;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string msg = "";
+            try { bool ch; string why = Trinity.Update(cfg, gameNow, out ch); if (ch) msg = "PUPPYTRINITY updated."; else if (why.Length > 0) msg = "PUPPYTRINITY update " + why + "."; }
+            catch (Exception ex) { msg = "PUPPYTRINITY update check failed: " + ex.Message; Log.W(msg); }
+            SendOrPostCallback go = delegate(object o)
+            {
+                if (msg.Length > 0) Balloon(msg);
+                if (Trinity.Running()) return;   // already open (its window is in the taskbar)
+                if (!File.Exists(Trinity.Exe(cfg))) return;
+                try { Trinity.Launch(cfg); } catch (Exception ex) { Balloon("PUPPYTRINITY could not start: " + ex.Message); }
+            };
+            if (ui != null) ui.Post(go, null); else go(null);
+        });
     }
     public void Action(string id)
     {
