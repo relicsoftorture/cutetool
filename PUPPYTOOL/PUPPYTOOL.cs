@@ -138,7 +138,6 @@ class Config
     public List<string> NotGames = new List<string>();     // "Never a game": auto-detect skips these
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
     public bool Core0Owned = false;   // PUPPYTOOL set the core-0 reservation (so it may remove it again)
-    public bool MonitorOn = false; public List<string> MonDesk = new List<string>(), MonGame = new List<string>();   // DDC/CI looks, "E6=3"
     public bool FootstepEq = true;    // Equalizer APO footstep preset while a game runs (only if Equalizer APO is installed)   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
     public DateTime Stamp = DateTime.MinValue;
     static List<string> Names(object o)
@@ -166,9 +165,7 @@ class Config
             if (d.ContainsKey("highGames") && d["highGames"] is ArrayList) c.HighGames = Names(d["highGames"]);
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
-            c.MonitorOn = Flag(d, "monitorOn", false); c.FootstepEq = Flag(d, "footstepEq", true);
-            if (d.ContainsKey("monDesk") && d["monDesk"] is ArrayList) c.MonDesk = Names(d["monDesk"]);
-            if (d.ContainsKey("monGame") && d["monGame"] is ArrayList) c.MonGame = Names(d["monGame"]);
+            c.FootstepEq = Flag(d, "footstepEq", true);
             if (d.ContainsKey("timerRes") && d["timerRes"] != null) c.TimerRes = Convert.ToInt32(d["timerRes"]);
         }
         catch { }
@@ -180,7 +177,7 @@ class Config
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
-            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned; d["monitorOn"] = MonitorOn; d["monDesk"] = MonDesk; d["monGame"] = MonGame; d["footstepEq"] = FootstepEq;
+            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["footstepEq"] = FootstepEq;
             File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
             Stamp = File.GetLastWriteTimeUtc(FilePath);
         }
@@ -292,9 +289,9 @@ class Hud : Form
             new string[] { "Check PUPPYOS", "what is applied", "check" }, new string[] { "Mouse tuner", "finds your best curve", "curves" },
             new string[] { "Flush DNS", "network", "dns" }, new string[] { "Media bar", "restart", "media" },
             new string[] { "PUPPYOS Manual", "open folder", "manual" }, new string[] { "Settings", "games, apps to close", "games" },
-            new string[] { "Monitor profile", "PureXP in games", "monitor" }, new string[] { "Footstep EQ", "Moondrop Lan preset", "eq" },
-            new string[] { "Driver modder", "barebone NVIDIA driver", "driver" }, new string[] { "Match diary", "best settings so far", "diary" },
-            new string[] { "GitHub updates", "token, check now", "github" }, new string[] { "More...", "rollback, timer test, exit", "more" } };
+            new string[] { "Footstep EQ", "Moondrop Lan preset", "eq" }, new string[] { "Driver modder", "barebone NVIDIA driver", "driver" },
+            new string[] { "Match diary", "best settings so far", "diary" }, new string[] { "GitHub updates", "token, check now", "github" },
+            new string[] { "More...", "rollback, timer test, exit", "more" } };
         for (int i = 0; i < t.Length; i++)
         {
             string id = t[i][2];
@@ -608,205 +605,6 @@ static class TimerRes
 // interrupts that are explicitly pinned to it (your GPU, set by Vain Toolbox) still run there.
 // Soft rule: a program that pins its own threads to core 0, or a full-CPU stress test, can still use it.
 // Takes effect after a reboot. Only the core-0 bit is touched; other reserved cores are kept.
-// ---------------------------------------------------------------- monitor profile (DDC/CI)
-// Your monitor's own settings switched over the display cable: the "desktop look" and the "game
-// look" are learned once (you set them in the monitor menu, PUPPYTOOL reads what changed), then
-// applied when a game starts / ends. Settings the monitor doesn't expose over DDC/CI simply stay
-// as set in its menu.
-static class Ddc
-{
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct PHYSICAL_MONITOR { public IntPtr h; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string desc; }
-    [StructLayout(LayoutKind.Sequential)] struct POINT { public int x, y; }
-    [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT pt, uint flags);
-    [DllImport("dxva2.dll")] static extern bool GetNumberOfPhysicalMonitorsFromHMONITOR(IntPtr hMon, out uint n);
-    [DllImport("dxva2.dll")] static extern bool GetPhysicalMonitorsFromHMONITOR(IntPtr hMon, uint n, [Out] PHYSICAL_MONITOR[] arr);
-    [DllImport("dxva2.dll")] static extern bool DestroyPhysicalMonitors(uint n, PHYSICAL_MONITOR[] arr);
-    [DllImport("dxva2.dll")] static extern bool GetVCPFeatureAndVCPFeatureReply(IntPtr h, byte code, IntPtr type, out uint cur, out uint max);
-    [DllImport("dxva2.dll")] static extern bool SetVCPFeature(IntPtr h, byte code, uint val);
-    [DllImport("dxva2.dll")] static extern bool GetCapabilitiesStringLength(IntPtr h, out uint len);
-    [DllImport("dxva2.dll", CharSet = CharSet.Ansi)] static extern bool CapabilitiesRequestAndCapabilitiesReply(IntPtr h, StringBuilder s, uint len);
-    static readonly object gate = new object();
-    // never read-and-replayed: commands, input source, power, OSD/language, audio, timing info
-    static readonly byte[] Skip = { 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x08, 0x0B, 0x0C, 0x52, 0x60, 0x62, 0x8D, 0xAC, 0xAE, 0xB2, 0xB6, 0xC0, 0xC6, 0xC8, 0xC9, 0xCA, 0xCC, 0xD6, 0xDF };
-    public static string Name(byte c)
-    {
-        switch (c)
-        {
-            case 0x10: return "brightness"; case 0x12: return "contrast"; case 0x14: return "color preset";
-            case 0x16: return "red gain"; case 0x18: return "green gain"; case 0x1A: return "blue gain";
-            case 0x87: return "sharpness"; case 0x8A: return "saturation"; case 0x72: return "gamma"; case 0xDC: return "picture mode";
-        }
-        return "setting 0x" + c.ToString("X2") + (c >= 0xE0 ? " (ViewSonic-specific: PureXP / response time / black stabilization)" : "");
-    }
-    static PHYSICAL_MONITOR[] Open(out uint n)
-    {
-        POINT pt; pt.x = 0; pt.y = 0;
-        IntPtr hm = MonitorFromPoint(pt, 1);
-        n = 0; if (!GetNumberOfPhysicalMonitorsFromHMONITOR(hm, out n) || n == 0) return null;
-        PHYSICAL_MONITOR[] a = new PHYSICAL_MONITOR[n];
-        if (!GetPhysicalMonitorsFromHMONITOR(hm, n, a)) return null;
-        return a;
-    }
-    public static string Caps(out string name)
-    {
-        name = "";
-        lock (gate)
-        {
-            uint n; PHYSICAL_MONITOR[] a = Open(out n); if (a == null) return null;
-            try
-            {
-                name = a[0].desc; uint len;
-                if (!GetCapabilitiesStringLength(a[0].h, out len) || len == 0) return null;
-                StringBuilder sb = new StringBuilder((int)len + 1);
-                if (!CapabilitiesRequestAndCapabilitiesReply(a[0].h, sb, len)) return null;
-                return sb.ToString();
-            }
-            finally { DestroyPhysicalMonitors(n, a); }
-        }
-    }
-    // the top-level codes inside vcp( ... ) of the capabilities string
-    public static List<byte> Codes(string caps)
-    {
-        List<byte> l = new List<byte>();
-        int i = caps.IndexOf("vcp(", StringComparison.OrdinalIgnoreCase); if (i < 0) return l;
-        i += 4; int depth = 1; StringBuilder tok = new StringBuilder();
-        for (; i < caps.Length && depth > 0; i++)
-        {
-            char ch = caps[i];
-            if (ch == '(') { if (depth == 1) Flush(tok, l); depth++; }
-            else if (ch == ')') { if (depth == 1) Flush(tok, l); depth--; }
-            else if (depth == 1) { if (char.IsWhiteSpace(ch)) Flush(tok, l); else tok.Append(ch); }
-        }
-        return l;
-    }
-    static void Flush(StringBuilder t, List<byte> l)
-    {
-        if (t.Length == 0) return; byte b;
-        if (byte.TryParse(t.ToString(), System.Globalization.NumberStyles.HexNumber, null, out b) && Array.IndexOf(Skip, b) < 0 && !l.Contains(b)) l.Add(b);
-        t.Length = 0;
-    }
-    public static Dictionary<byte, uint> Read(List<byte> codes)
-    {
-        Dictionary<byte, uint> d = new Dictionary<byte, uint>();
-        lock (gate)
-        {
-            uint n; PHYSICAL_MONITOR[] a = Open(out n); if (a == null) return d;
-            try
-            {
-                foreach (byte c in codes)
-                {
-                    uint cur, max;
-                    if (GetVCPFeatureAndVCPFeatureReply(a[0].h, c, IntPtr.Zero, out cur, out max)) d[c] = cur;
-                    Thread.Sleep(50);                                      // DDC/CI needs a pause between commands
-                }
-            }
-            finally { DestroyPhysicalMonitors(n, a); }
-        }
-        return d;
-    }
-    // "E6=3" strings <-> values; returns how many were confirmed by reading back
-    public static int Apply(List<string> set, string what)
-    {
-        if (set == null || set.Count == 0) return 0;
-        int ok = 0; List<string> failed = new List<string>();
-        lock (gate)
-        {
-            uint n; PHYSICAL_MONITOR[] a = Open(out n); if (a == null) { Log.W("monitor: no DDC/CI connection"); return 0; }
-            try
-            {
-                foreach (string e in set)
-                {
-                    string[] kv = e.Split('='); byte c; uint v;
-                    if (kv.Length != 2 || !byte.TryParse(kv[0], System.Globalization.NumberStyles.HexNumber, null, out c) || !uint.TryParse(kv[1], out v)) continue;
-                    SetVCPFeature(a[0].h, c, v); Thread.Sleep(80);
-                    uint cur, max;
-                    if (GetVCPFeatureAndVCPFeatureReply(a[0].h, c, IntPtr.Zero, out cur, out max) && cur == v) ok++; else failed.Add(Name(c));
-                    Thread.Sleep(50);
-                }
-            }
-            finally { DestroyPhysicalMonitors(n, a); }
-        }
-        Log.W("monitor: " + what + " look - " + ok + "/" + set.Count + " settings confirmed" + (failed.Count > 0 ? ", not taken: " + string.Join(", ", failed.ToArray()) : ""));
-        return ok;
-    }
-}
-
-class MonitorWizard : Form
-{
-    Label info; VButton next, cancel; int step = 0; List<byte> codes; Dictionary<byte, uint> desk;
-    readonly TrayApp app;
-    public MonitorWizard(TrayApp a)
-    {
-        app = a; Text = "PUPPYOS monitor profile"; FormBorderStyle = FormBorderStyle.FixedToolWindow; TopMost = true; ShowInTaskbar = true;
-        StartPosition = FormStartPosition.Manual; Location = new Point(24, 24); ClientSize = new Size(520, 300); BackColor = Theme.Bg; ForeColor = Theme.Text;
-        info = new Label(); info.Location = new Point(16, 14); info.Size = new Size(488, 222); info.Font = new Font("Segoe UI", 10f); Controls.Add(info);
-        next = new VButton(); next.Text = "Next"; next.Location = new Point(300, 246); next.Size = new Size(100, 40); next.Click += delegate { Next(); }; Controls.Add(next);
-        cancel = new VButton(); cancel.Text = "Cancel"; cancel.Location = new Point(408, 246); cancel.Size = new Size(100, 40); cancel.Click += delegate { Close(); }; Controls.Add(cancel);
-        info.Text = "Reading your monitor over DDC/CI...";
-        next.Enabled = false;
-        Shown += delegate { Work(delegate { return Start(); }); };
-    }
-    delegate string Job();
-    void Work(Job j)
-    {
-        next.Enabled = false;
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            string t; try { t = j(); } catch (Exception ex) { t = "!" + ex.Message; }
-            try { BeginInvoke(new MethodInvoker(delegate { if (t.StartsWith("!")) { info.Text = t.Substring(1); next.Text = "Close"; step = 99; } else info.Text = t; next.Enabled = true; next.Invalidate(); })); } catch { }
-        });
-    }
-    string Start()
-    {
-        string name; string caps = Ddc.Caps(out name);
-        if (caps == null) return "!Your monitor didn't answer over DDC/CI.\r\n\r\nTurn DDC/CI on in the monitor's menu (Setup Menu > DDC/CI: On) and run this again. If it's on, try the DisplayPort cable directly into the GPU (no adapter).";
-        try { File.WriteAllText(Path.Combine(Config.Root, "monitor-caps.txt"), name + "\r\n" + caps); } catch { }
-        codes = Ddc.Codes(caps);
-        step = 1;
-        return "1/2  DESKTOP LOOK\r\n\r\nOpen your monitor's menu and set it the way you want it for normal use:\r\n" +
-               "   • PureXP: Off\r\n   • Response time (overdrive): Faster\r\n   • Brightness: what's comfortable for you\r\n\r\n" +
-               "Close the menu, then click Next. (" + codes.Count + " settings readable on " + name + ")";
-    }
-    void Next()
-    {
-        if (step == 99 || step == 3) { Close(); return; }
-        if (step == 1)
-        {
-            Work(delegate
-            {
-                desk = Ddc.Read(codes); step = 2;
-                return "2/2  GAME LOOK - clearest motion\r\n\r\nNow set the monitor the way you want it in games:\r\n" +
-                       "   • PureXP: Extreme   (Ultra = clearest motion but darkest; Light/Normal = brighter, less clear)\r\n" +
-                       "   • Brightness: 100   (strobing makes the picture darker)\r\n" +
-                       "   • Black Stabilization: 6 if dark corners are hard to see (optional)\r\n\r\n" +
-                       "PureXP is clean only while your FPS stays at or above 240 - below that you see double images. It also turns G-Sync/FreeSync off.\r\n\r\nClose the menu, then click Next.";
-            });
-            return;
-        }
-        if (step == 2)
-        {
-            Work(delegate
-            {
-                Dictionary<byte, uint> game = Ddc.Read(codes);
-                List<string> d = new List<string>(), g = new List<string>(); StringBuilder sb = new StringBuilder();
-                foreach (KeyValuePair<byte, uint> kv in game)
-                {
-                    uint dv; if (!desk.TryGetValue(kv.Key, out dv) || dv == kv.Value) continue;
-                    d.Add(kv.Key.ToString("X2") + "=" + dv); g.Add(kv.Key.ToString("X2") + "=" + kv.Value);
-                    sb.AppendLine("   • " + Ddc.Name(kv.Key) + ":  " + dv + "  →  " + kv.Value);
-                }
-                step = 3;
-                if (g.Count == 0) return "!Nothing changed that the monitor reports over DDC/CI, so PUPPYTOOL can't switch it.\r\n\r\nYou can still leave PureXP on in the monitor menu permanently (it then also strobes on the desktop).";
-                Ddc.Apply(d, "desktop");                                     // back to the desktop look now
-                app.SaveMonitorProfile(d, g);
-                return "Saved - PUPPYTOOL switches these when a game starts and back when it ends:\r\n\r\n" + sb.ToString() +
-                       "\r\nAnything you changed that isn't listed can't be controlled over the cable - it stays as set in the menu. The monitor is back on the desktop look now.";
-            });
-            next.Text = "Close";
-        }
-    }
-}
-
 // ---------------------------------------------------------------- match diary
 // Every match report is stamped with the settings that were active. After a few matches per
 // combination you can see which one gave the best 1% lows and the lowest input latency.
@@ -1600,18 +1398,6 @@ class TrayApp : ApplicationContext
         catch { }
     }
 
-    // ---- monitor profile
-    public void SaveMonitorProfile(List<string> desk, List<string> game)
-    {
-        cfg.MonDesk = desk; cfg.MonGame = game; cfg.MonitorOn = true; cfg.Save();
-        Log.W("monitor profile saved: desktop " + string.Join(" ", desk.ToArray()) + " | game " + string.Join(" ", game.ToArray()));
-    }
-    void MonitorLook(bool game)
-    {
-        if (!cfg.MonitorOn) return;
-        List<string> set = game ? cfg.MonGame : cfg.MonDesk;
-        ThreadPool.QueueUserWorkItem(delegate { try { Ddc.Apply(set, game ? "game" : "desktop"); } catch (Exception ex) { Log.W("monitor: " + ex.Message); } });
-    }
     // ---- footstep EQ (Equalizer APO)
     static readonly string EqDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"EqualizerAPO\config");
     static bool EqInstalled { get { return File.Exists(Path.Combine(EqDir, "puppyos-footsteps.txt")); } }
@@ -1644,7 +1430,6 @@ class TrayApp : ApplicationContext
         return "boost " + (cfg.ThreadBoost ? "on" + (Core0Active() ? "+core0" : "") : "off") +
                " | timer " + (cfg.TimerOn && cfg.TimerRes > 0 ? TimerRes.Ms(cfg.TimerRes) : "off") +
                " | curve " + CurveKey() +
-               " | monitor " + (cfg.MonitorOn ? "game look" : "-") +
                " | eq " + (EqInstalled && cfg.FootstepEq ? "on" : "off");
     }
     static bool c0Checked = false, c0Active = false;
@@ -1708,7 +1493,6 @@ class TrayApp : ApplicationContext
         {
             // Aim Tuner: game conditions (PUPPYOS plan, background apps moved, timer, monitor) - nothing closed or recorded
             if (cfg.ThreadBoost) Booster.Start(g, pid);
-            MonitorLook(true);
             if (cfg.TimerOn && cfg.TimerRes > 0) TimerRes.Apply(cfg.TimerRes);
             return;
         }
@@ -1723,14 +1507,14 @@ class TrayApp : ApplicationContext
         if (cfg.MatchReport) StartReport(g);
         if (cfg.ThreadBoost) BoostGame(g, pid);
         if (cfg.TimerOn && cfg.TimerRes > 0) TimerRes.Apply(cfg.TimerRes);
-        MonitorLook(true); FootstepEq(true);
+        FootstepEq(true);
     }
     void GameEnded()
     {
         string g = activeGame; activeGame = ""; activePid = 0; activeAuto = false;
         if (Booster.Active) Booster.Stop();
         TimerRes.Release();
-        MonitorLook(false); FootstepEq(false);
+        FootstepEq(false);
         Log.W("game ended: " + g);
         if (pmProc != null || smiProc != null) FinishReport(g);
         if (cfg.ReopenApps && closedPaths.Count > 0)
@@ -2010,7 +1794,6 @@ class TrayApp : ApplicationContext
                 catch (Exception ex) { Log.W("media: " + ex.Message); }
                 break;
             case "manual": hud.Hide(); try { Process.Start("explorer.exe", "\"" + manual + "\""); } catch { } break;
-            case "monitor": hud.Hide(); new MonitorWizard(this).Show(); break;
             case "github": hud.Hide(); new GitHubForm(this).Show(); break;
             case "more": ShowMenu(); break;
             case "eq":
