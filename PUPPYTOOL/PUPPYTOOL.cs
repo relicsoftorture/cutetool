@@ -406,7 +406,7 @@ class Hud : Form
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
 
         Label title = new Label(); title.Text = "PUPPYTOOL"; title.Font = new Font("Segoe UI Semibold", 16f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(58, 12);
-        Label sub = new Label(); sub.Text = (version.Length > 0 ? "v" + version + "  •  " : "") + "who's a good boy?"; sub.Font = new Font("Segoe UI", 8.5f); sub.ForeColor = Theme.Muted; sub.BackColor = Color.Transparent; sub.AutoSize = true; sub.Location = new Point(61, 42);
+        Label sub = new Label(); sub.Text = (version.Length > 0 ? "v" + version + "  \u2022  " : "") + "who's a good boy?"; sub.Font = new Font("Segoe UI", 8.5f); sub.ForeColor = Theme.Muted; sub.BackColor = Color.Transparent; sub.AutoSize = true; sub.Location = new Point(61, 42);
         Controls.Add(title); Controls.Add(sub);
 
         string[] names = { "Home", "Config", "Tools", "RPC" };
@@ -478,6 +478,9 @@ class Hud : Form
         Sec(t2, "PUPPYTOOL", 256);
         Act(t2, "GitHub updates", "token, check now", "github", 16, 276);
         Act(t2, "More...", "rollback, exit", "more", 194, 276);
+        Sec(t2, "DIAGNOSTICS", 332);
+        Act(t2, "Latency check", "DPC / ISR, drivers", "latency", 16, 352);
+        Act(t2, "Thread boost log", "what it moved, why", "boostlog", 194, 352);
 
         // ---- RPC: Discord Rich Presence
         Panel rp = pages[3];
@@ -534,10 +537,10 @@ class Hud : Form
             foreach (KeyValuePair<string, VButton> kv in toolBtns)
             {
                 string id = kv.Key, v = "";
-                if (id == "trinity") { kv.Value.Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder  •  auto-update" : "downloads on first click"; kv.Value.Invalidate(); continue; }
+                if (id == "trinity") { kv.Value.Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder  \u2022  auto-update" : "downloads on first click"; kv.Value.Invalidate(); continue; }
                 if (Array.IndexOf(Updatable, id) < 0) continue;
                 try { string f = Path.Combine(Path.Combine(tr, id), "version.txt"); if (File.Exists(f)) v = File.ReadAllText(f).Trim(); } catch { }
-                kv.Value.Sub = v.Length > 0 ? (v.StartsWith("v") ? v : "v" + v) + "  •  auto-update" : "downloads on first click";
+                kv.Value.Sub = v.Length > 0 ? (v.StartsWith("v") ? v : "v" + v) + "  \u2022  auto-update" : "downloads on first click";
                 kv.Value.Invalidate();
             }
         }
@@ -563,12 +566,12 @@ class Hud : Form
         bAuto.Selected = mode == "Auto"; bLow.Selected = mode == "LowLatency"; bDesk.Selected = mode == "Desktop";
         bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps closed in games";
         bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording games" : "frame times + latency";
-        bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "P-cores for the game" : (Booster.Active ? Booster.RestrainedCount + " apps moved" : (Core0.Set && !Core0Active ? "reboot for core 0" : "core 0 free"));
+        bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "P-cores for the game" : (Booster.Active ? Booster.RestrainedCount + " placed, " + Booster.DemotedCount + " lowered" + (Booster.Spilling ? " (wide)" : "") : (Core0.Set && !Core0Active ? "reboot for core 0" : "core 0 free"));
         bTimer.On = c.TimerOn && c.TimerRes > 0;
         bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "click to test (3 min)" : c.TimerRes == 0 ? "no gain - stays off" : TimerRes.Ms(c.TimerRes) + " ms in games";
         bEq.On = TrayApp.EqReady && c.FootstepEq; bEq.Sub = !TrayApp.EqReady ? "click to set up" : (TrayApp.EqNeedsAttach ? "re-attach (Config)" : "Moondrop Lan, in games");
         foreach (VButton b in new VButton[] { bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq }) b.Invalidate();
-        footer.Text = "• " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "• " + Config.LastMatch : "");
+        footer.Text = "\u2022 " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "\u2022 " + Config.LastMatch : "");
     }
     public void RefreshRpc(bool on, string status, bool shown, string details, string state, DateTime start, int type)
     {
@@ -1386,15 +1389,441 @@ class RpcForm : Form
     Label Lbl(string t, int x, int y, Color c) { Label l = new Label(); l.Text = t; l.Location = new Point(x, y); l.AutoSize = true; l.ForeColor = c; Controls.Add(l); return l; }
 }
 
+// ---------------------------------------------------------------- latency check (DPC / ISR / ready time, ETW)
+// ---------------------------------------------------------------- Latency check (DPC / ISR + scheduling)
+// What xperf -a dpcisr ("Away Latency") does, built in: a short Windows kernel trace (ETW, the "NT
+// Kernel Logger") of every DPC and interrupt (ISR), timed per driver, plus - from the scheduling guide -
+// how long the game's threads sat READY waiting for a CPU (ready time), which says more than CPU %.
+// System-wide trace only: no game process is opened or touched. Needs admin (PUPPYTOOL has it).
+class LatencyDriver { public string Name; public bool Isr; public long Count; public double SumUs, MaxUs; public long Over100, Over500, Over1000; }
+class LatencyProc { public int Pid; public string Name = ""; public long Waits; public double SumUs, MaxUs; }
+class LatencyReport
+{
+    public string Error = ""; public int Seconds; public DateTime When = DateTime.Now; public long EventsLost;
+    public List<LatencyDriver> Drivers = new List<LatencyDriver>();
+    public double[] CpuDpcUs = new double[0];          // DPC + ISR time per logical processor
+    public long DpcCount, IsrCount; public double MaxDpcUs, MaxIsrUs; public string MaxDpcDriver = "", MaxIsrDriver = "";
+    public bool Sched; public string GameName = ""; public int GamePid;
+    public long GameWaits; public double GameAvgUs, GameP95Us, GameP99Us, GameMaxUs;
+    public List<LatencyProc> TopReady = new List<LatencyProc>();
+    public string Verdict()
+    {
+        double m = Math.Max(MaxDpcUs, MaxIsrUs);
+        return m < 250 ? "Good - nothing will cause stutter or input lag" : m < 1000 ? "OK - short spikes, rarely noticeable" : m < 2000 ? "High - may cause stutters / audio crackle" : "Bad - a driver is blocking the CPU (" + (MaxDpcUs >= MaxIsrUs ? MaxDpcDriver : MaxIsrDriver) + ")";
+    }
+    public string Text()
+    {
+        System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+        StringBuilder sb = new StringBuilder();
+        sb.AppendLine("PUPPYTOOL latency check - " + When.ToString("yyyy-MM-dd HH:mm") + ", " + Seconds + " s");
+        if (Error.Length > 0) { sb.AppendLine("ERROR: " + Error); return sb.ToString(); }
+        sb.AppendLine("Verdict: " + Verdict());
+        sb.AppendLine(string.Format(ci, "Highest DPC {0:0} us ({1}), highest ISR {2:0} us ({3})", MaxDpcUs, MaxDpcDriver, MaxIsrUs, MaxIsrDriver));
+        sb.AppendLine(string.Format(ci, "{0:N0} DPCs, {1:N0} interrupts, {2} events lost", DpcCount, IsrCount, EventsLost));
+        sb.AppendLine();
+        sb.AppendLine("Driver                      Type   Count      Max us   Avg us   >100us  >500us  >1ms");
+        foreach (LatencyDriver d in Drivers)
+            sb.AppendLine(string.Format(ci, "{0,-27} {1,-5} {2,9:N0} {3,9:0.0} {4,8:0.0} {5,8:N0} {6,7:N0} {7,5:N0}", d.Name.Length > 27 ? d.Name.Substring(0, 27) : d.Name, d.Isr ? "ISR" : "DPC", d.Count, d.MaxUs, d.Count > 0 ? d.SumUs / d.Count : 0, d.Over100, d.Over500, d.Over1000));
+        sb.AppendLine();
+        sb.AppendLine("DPC + ISR time per CPU (ms):");
+        for (int i = 0; i < CpuDpcUs.Length; i++) sb.AppendLine(string.Format(ci, "  CPU {0,2}: {1,8:0.0}", i, CpuDpcUs[i] / 1000));
+        if (Sched)
+        {
+            sb.AppendLine();
+            if (GamePid > 0)
+                sb.AppendLine(string.Format(ci, "Ready time of {0} (time its threads waited for a free CPU): avg {1:0.0} us, p95 {2:0.0} us, p99 {3:0.0} us, max {4:0} us over {5:N0} waits", GameName, GameAvgUs, GameP95Us, GameP99Us, GameMaxUs, GameWaits));
+            else sb.AppendLine("No game was running - ready time measured for all apps.");
+            sb.AppendLine("Most ready time (waiting for a CPU):");
+            foreach (LatencyProc p in TopReady) sb.AppendLine(string.Format(ci, "  {0,-28} {1,10:0.0} ms total, avg {2,7:0.0} us, max {3,7:0} us", p.Name, p.SumUs / 1000, p.Waits > 0 ? p.SumUs / p.Waits : 0, p.MaxUs));
+        }
+        return sb.ToString();
+    }
+}
+
+static class LatencyTrace
+{
+    const string Logger = "NT Kernel Logger";
+    static readonly Guid SystemTrace = new Guid("9e814aad-3204-11d2-9a82-006008a86939");
+    static readonly Guid PerfInfo = new Guid("ce1dbfb4-137e-4da6-87b0-3f59aa102cbc");
+    static readonly Guid ThreadG = new Guid("3d6fa8d1-fe05-11d0-9dda-00c04fd7ba7c");
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern uint StartTraceW(out ulong handle, string name, IntPtr props);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern uint ControlTraceW(ulong handle, string name, IntPtr props, uint code);
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern ulong OpenTraceW(IntPtr logfile);
+    [DllImport("advapi32.dll")] static extern uint ProcessTrace(ulong[] handles, uint count, IntPtr start, IntPtr end);
+    [DllImport("advapi32.dll")] static extern uint CloseTrace(ulong handle);
+    [DllImport("kernel32.dll")] static extern bool QueryPerformanceFrequency(out long f);
+    [DllImport("psapi.dll", SetLastError = true)] static extern bool EnumDeviceDrivers([Out] IntPtr[] bases, uint cb, out uint needed);
+    [DllImport("psapi.dll", CharSet = CharSet.Unicode)] static extern uint GetDeviceDriverBaseNameW(IntPtr b, StringBuilder name, uint size);
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void RecordCb(IntPtr rec);
+
+    public static volatile bool Running;
+    static readonly string Marker = Path.Combine(Config.Root, "latency-trace.running");
+
+    static IntPtr Props(uint flags)
+    {
+        int size = 120 + 1024 * 2;
+        IntPtr p = Marshal.AllocHGlobal(size);
+        for (int i = 0; i < size; i++) Marshal.WriteByte(p, i, 0);
+        Marshal.WriteInt32(p, 0, size);
+        Marshal.Copy(SystemTrace.ToByteArray(), 0, new IntPtr(p.ToInt64() + 24), 16);
+        Marshal.WriteInt32(p, 40, 1);              // ClientContext: QPC time stamps
+        Marshal.WriteInt32(p, 44, 0x00020000);     // WNODE_FLAG_TRACED_GUID
+        Marshal.WriteInt32(p, 48, 256);            // buffer KB
+        Marshal.WriteInt32(p, 52, 64);             // min buffers
+        Marshal.WriteInt32(p, 56, 512);            // max buffers
+        Marshal.WriteInt32(p, 64, 0x00000100);     // EVENT_TRACE_REAL_TIME_MODE
+        Marshal.WriteInt32(p, 68, 1);              // flush every second
+        Marshal.WriteInt32(p, 72, (int)flags);
+        Marshal.WriteInt32(p, 116, 120);           // LoggerNameOffset
+        return p;
+    }
+    static void Stop(IntPtr p) { if (p != IntPtr.Zero) ControlTraceW(0, Logger, p, 1); }
+
+    // ------- per-run state (one trace at a time)
+    static long qpf; static Dictionary<ulong, LatencyDriver> byRoutine; static List<KeyValuePair<ulong, string>> modules;
+    static Dictionary<string, LatencyDriver> drivers; static double[] cpu;
+    static bool sched; static Dictionary<uint, int> threadPid; static Dictionary<uint, long> readyAt; static Dictionary<int, LatencyProc> procs;
+    static int gamePid; static List<float> gameWaits; static long dpcs, isrs;
+    static long PerfLo, PerfHi, ThrLo, ThrHi;
+
+    static void LoadModules()
+    {
+        modules = new List<KeyValuePair<ulong, string>>();
+        try { Process.EnterDebugMode(); } catch { }
+        uint need; IntPtr[] b = new IntPtr[2048];
+        if (!EnumDeviceDrivers(b, (uint)(b.Length * IntPtr.Size), out need)) return;
+        int n = (int)(need / IntPtr.Size);
+        for (int i = 0; i < n && i < b.Length; i++)
+        {
+            StringBuilder sb = new StringBuilder(260);
+            if (GetDeviceDriverBaseNameW(b[i], sb, 260) > 0) modules.Add(new KeyValuePair<ulong, string>((ulong)b[i].ToInt64(), sb.ToString()));
+        }
+        modules.Sort(delegate(KeyValuePair<ulong, string> x, KeyValuePair<ulong, string> y) { return x.Key.CompareTo(y.Key); });
+    }
+    static string ModuleOf(ulong a)
+    {
+        int lo = 0, hi = modules.Count - 1, best = -1;
+        while (lo <= hi) { int mid = (lo + hi) / 2; if (modules[mid].Key <= a) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+        return best >= 0 ? modules[best].Value : (a == 0 ? "unknown" : "0x" + a.ToString("x"));
+    }
+    static void OnRecord(IntPtr r)
+    {
+        try
+        {
+            long g0 = Marshal.ReadInt64(r, 24), g1 = Marshal.ReadInt64(r, 32);
+            int op = Marshal.ReadByte(r, 45);
+            long ts = Marshal.ReadInt64(r, 16);
+            IntPtr ud = Marshal.ReadIntPtr(r, 96); int ulen = Marshal.ReadInt16(r, 86) & 0xFFFF;
+            if (g0 == PerfLo && g1 == PerfHi)
+            {
+                bool isr = op == 67 || op == 50;
+                if (!(isr || op == 66 || op == 68 || op == 69) || ulen < 16) return;
+                long start = Marshal.ReadInt64(ud, 0); ulong routine = (ulong)Marshal.ReadInt64(ud, 8);
+                double us = (ts - start) * 1000000.0 / qpf;
+                if (us < 0 || us > 1000000) return;
+                LatencyDriver d;
+                ulong key = routine ^ (isr ? 1UL : 0UL);
+                if (!byRoutine.TryGetValue(key, out d))
+                {
+                    string m = ModuleOf(routine) + (isr ? "|isr" : "|dpc");
+                    if (!drivers.TryGetValue(m, out d)) { d = new LatencyDriver(); d.Name = m.Substring(0, m.Length - 4); d.Isr = isr; drivers[m] = d; }
+                    byRoutine[key] = d;
+                }
+                d.Count++; d.SumUs += us; if (us > d.MaxUs) d.MaxUs = us;
+                if (us > 100) d.Over100++; if (us > 500) d.Over500++; if (us > 1000) d.Over1000++;
+                if (isr) isrs++; else dpcs++;
+                int c = Marshal.ReadByte(r, 80); if (c < cpu.Length) cpu[c] += us;
+                return;
+            }
+            if (!sched || g0 != ThrLo || g1 != ThrHi) return;
+            if (op == 36 && ulen >= 16)          // CSwitch
+            {
+                uint nt = (uint)Marshal.ReadInt32(ud, 0), ot = (uint)Marshal.ReadInt32(ud, 4);
+                int ostate = Marshal.ReadByte(ud, 14);
+                long t0;
+                if (readyAt.TryGetValue(nt, out t0))
+                {
+                    readyAt.Remove(nt);
+                    double us = (ts - t0) * 1000000.0 / qpf;
+                    int pid; if (us >= 0 && us < 1000000 && threadPid.TryGetValue(nt, out pid) && pid != 0)
+                    {
+                        LatencyProc p; if (!procs.TryGetValue(pid, out p)) { p = new LatencyProc(); p.Pid = pid; procs[pid] = p; }
+                        p.Waits++; p.SumUs += us; if (us > p.MaxUs) p.MaxUs = us;
+                        if (pid == gamePid && gameWaits.Count < 4000000) gameWaits.Add((float)us);
+                    }
+                }
+                if (ostate == 1 || ostate == 7) readyAt[ot] = ts;     // preempted: Ready / DeferredReady
+            }
+            else if (op == 50 && ulen >= 4)      // ReadyThread
+            {
+                uint t = (uint)Marshal.ReadInt32(ud, 0); if (!readyAt.ContainsKey(t)) readyAt[t] = ts;
+            }
+            else if ((op == 1 || op == 3) && ulen >= 8)   // Thread start / rundown: ProcessId, ThreadId
+            {
+                threadPid[(uint)Marshal.ReadInt32(ud, 4)] = Marshal.ReadInt32(ud, 0);
+            }
+        }
+        catch { }
+    }
+
+    // blocks for `seconds` (call it on a worker thread). progress(0..100)
+    public static LatencyReport Run(int seconds, bool withSched, int game, string gameName, Action<int> progress)
+    {
+        LatencyReport rep = new LatencyReport(); rep.Seconds = seconds; rep.Sched = withSched; rep.GamePid = game; rep.GameName = gameName;
+        if (Running) { rep.Error = "a check is already running"; return rep; }
+        Running = true;
+        IntPtr props = IntPtr.Zero, lf = IntPtr.Zero, name = IntPtr.Zero; ulong session = 0, h = ulong.MaxValue;
+        RecordCb cb = OnRecord;
+        try
+        {
+            QueryPerformanceFrequency(out qpf);
+            byte[] pg = PerfInfo.ToByteArray(), tg = ThreadG.ToByteArray();
+            PerfLo = BitConverter.ToInt64(pg, 0); PerfHi = BitConverter.ToInt64(pg, 8); ThrLo = BitConverter.ToInt64(tg, 0); ThrHi = BitConverter.ToInt64(tg, 8);
+            byRoutine = new Dictionary<ulong, LatencyDriver>(); drivers = new Dictionary<string, LatencyDriver>(); cpu = new double[Environment.ProcessorCount];
+            sched = withSched; threadPid = new Dictionary<uint, int>(); readyAt = new Dictionary<uint, long>(); procs = new Dictionary<int, LatencyProc>();
+            gamePid = game; gameWaits = new List<float>(); dpcs = 0; isrs = 0;
+            LoadModules();
+            uint flags = 0x20 | 0x40;                         // DPC + INTERRUPT
+            if (withSched) flags |= 0x10 | 0x800 | 0x02;      // CSWITCH + DISPATCHER (ReadyThread) + THREAD (thread -> process)
+            props = Props(flags);
+            uint err = StartTraceW(out session, Logger, props);
+            if (err == 183 && File.Exists(Marker)) { Stop(props); Marshal.FreeHGlobal(props); props = Props(flags); err = StartTraceW(out session, Logger, props); }   // left over from a crash of ours
+            if (err == 183) { rep.Error = "another program is using the Windows kernel trace (LatencyMon, WPR, Process Hacker?) - close it and try again"; return rep; }
+            if (err != 0) { rep.Error = "could not start the kernel trace (error " + err + ")"; return rep; }
+            try { File.WriteAllText(Marker, DateTime.Now.ToString("o")); } catch { }
+            lf = Marshal.AllocHGlobal(448); for (int i = 0; i < 448; i++) Marshal.WriteByte(lf, i, 0);
+            name = Marshal.StringToHGlobalUni(Logger);
+            Marshal.WriteIntPtr(lf, 8, name);
+            Marshal.WriteInt32(lf, 28, 0x00000100 | 0x10000000 | 0x00001000);   // real time | event record | raw (QPC) time stamps
+            Marshal.WriteIntPtr(lf, 424, Marshal.GetFunctionPointerForDelegate(cb));
+            h = OpenTraceW(lf);
+            if (h == ulong.MaxValue) { rep.Error = "could not open the kernel trace (error " + Marshal.GetLastWin32Error() + ")"; Stop(props); return rep; }
+            ulong[] hs = new ulong[] { h };
+            Thread pt = new Thread(delegate() { ProcessTrace(hs, 1, IntPtr.Zero, IntPtr.Zero); });
+            pt.IsBackground = true; pt.Start();
+            for (int i = 0; i < seconds * 10; i++) { Thread.Sleep(100); if (progress != null && i % 5 == 0) progress(i * 10 / seconds); }
+            Stop(props);
+            rep.EventsLost = Marshal.ReadInt32(props, 88);
+            pt.Join(5000);
+            CloseTrace(h); h = ulong.MaxValue;
+            // ---- results
+            rep.DpcCount = dpcs; rep.IsrCount = isrs; rep.CpuDpcUs = cpu;
+            rep.Drivers.AddRange(drivers.Values);
+            rep.Drivers.Sort(delegate(LatencyDriver a, LatencyDriver b) { return b.MaxUs.CompareTo(a.MaxUs); });
+            foreach (LatencyDriver d in rep.Drivers)
+            {
+                if (d.Isr && d.MaxUs > rep.MaxIsrUs) { rep.MaxIsrUs = d.MaxUs; rep.MaxIsrDriver = d.Name; }
+                if (!d.Isr && d.MaxUs > rep.MaxDpcUs) { rep.MaxDpcUs = d.MaxUs; rep.MaxDpcDriver = d.Name; }
+            }
+            if (withSched)
+            {
+                Dictionary<int, string> names = new Dictionary<int, string>();
+                foreach (Process p in Process.GetProcesses()) { try { names[p.Id] = p.ProcessName; } catch { } p.Dispose(); }
+                List<LatencyProc> all = new List<LatencyProc>(procs.Values);
+                foreach (LatencyProc p in all) { string n; p.Name = names.TryGetValue(p.Pid, out n) ? n : "pid " + p.Pid; }
+                all.Sort(delegate(LatencyProc a, LatencyProc b) { return b.SumUs.CompareTo(a.SumUs); });
+                for (int i = 0; i < all.Count && i < 8; i++) rep.TopReady.Add(all[i]);
+                if (gameWaits.Count > 0)
+                {
+                    gameWaits.Sort(); double s = 0; foreach (float f in gameWaits) s += f;
+                    rep.GameWaits = gameWaits.Count; rep.GameAvgUs = s / gameWaits.Count;
+                    rep.GameP95Us = gameWaits[(int)(gameWaits.Count * 0.95)]; rep.GameP99Us = gameWaits[(int)(gameWaits.Count * 0.99)]; rep.GameMaxUs = gameWaits[gameWaits.Count - 1];
+                }
+            }
+            if (progress != null) progress(100);
+            return rep;
+        }
+        catch (Exception ex) { rep.Error = ex.Message; return rep; }
+        finally
+        {
+            if (h != ulong.MaxValue) CloseTrace(h);
+            if (props != IntPtr.Zero) { if (rep.Error.Length > 0) Stop(props); Marshal.FreeHGlobal(props); }
+            if (lf != IntPtr.Zero) Marshal.FreeHGlobal(lf);
+            if (name != IntPtr.Zero) Marshal.FreeHGlobal(name);
+            try { File.Delete(Marker); } catch { }
+            GC.KeepAlive(cb);
+            byRoutine = null; drivers = null; threadPid = null; readyAt = null; procs = null; gameWaits = null;
+            Running = false;
+        }
+    }
+}
+
+// summary cards + per-CPU bars of a latency report
+class LatencyView : Control
+{
+    public LatencyReport Rep; public int Progress = -1; public string Status = "Pick a length and press Start. Play normally while it runs - alt-tab into your game.";
+    public LatencyView() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); BackColor = Theme.Bg; }
+    static Color Grade(double us) { return us < 250 ? Color.FromArgb(90, 210, 140) : us < 1000 ? Color.FromArgb(240, 200, 80) : Theme.Low; }
+    void Card(Graphics g, RectangleF r, string head, string big, string small, Color dot)
+    {
+        using (GraphicsPath p = Theme.Round(r, 10)) { using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillPath(b, p); using (Pen pen = new Pen(Theme.Line)) g.DrawPath(pen, p); }
+        StringFormat sf = new StringFormat(); sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        using (Font hf = new Font("Segoe UI Semibold", 8f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(head, hf, mb, new RectangleF(r.X + 12, r.Y + 9, r.Width - 20, 16), sf);
+        if (dot != Color.Empty) using (SolidBrush db = new SolidBrush(dot)) g.FillEllipse(db, r.X + 12, r.Y + 37, 9, 9);
+        float x = r.X + (dot != Color.Empty ? 27 : 12);
+        using (Font bf = new Font("Segoe UI Semibold", 14f)) using (SolidBrush tb = new SolidBrush(Theme.Text)) g.DrawString(big, bf, tb, new RectangleF(x, r.Y + 26, r.Right - x - 8, 28), sf);
+        using (Font sfnt = new Font("Segoe UI", 8f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(small, sfnt, mb, new RectangleF(r.X + 12, r.Y + 58, r.Width - 20, 18), sf);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+        float w = Width;
+        if (Progress >= 0 && Progress < 100)
+        {
+            RectangleF tr = new RectangleF(0, 4, w - 1, 12);
+            using (GraphicsPath p = Theme.Round(tr, 6)) using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillPath(b, p);
+            RectangleF fr = new RectangleF(0, 4, Math.Max(12, (w - 1) * Progress / 100f), 12);
+            using (GraphicsPath p = Theme.Round(fr, 6)) using (LinearGradientBrush lb = new LinearGradientBrush(tr, Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
+            Theme.Paw(g, new RectangleF(fr.Right - 6, 0, 20, 20), Theme.Low, Theme.Accent, true);
+        }
+        using (Font f = new Font("Segoe UI", 9f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Status, f, mb, new RectangleF(0, 22, w, 20));
+        if (Rep == null) return;
+        if (Rep.Error.Length > 0) { using (Font f = new Font("Segoe UI Semibold", 10f)) using (SolidBrush rb = new SolidBrush(Theme.Low)) g.DrawString(Rep.Error, f, rb, new RectangleF(0, 48, w, 60)); return; }
+        float cw = (w - 3 * 10) / 4f, y = 48;
+        double worst = Math.Max(Rep.MaxDpcUs, Rep.MaxIsrUs);
+        string vd = Rep.Verdict(); int dash = vd.IndexOf(" - ");
+        Card(g, new RectangleF(0, y, cw, 84), "VERDICT", dash > 0 ? vd.Substring(0, dash) : vd, dash > 0 ? vd.Substring(dash + 3) : "", Grade(worst));
+        Card(g, new RectangleF(cw + 10, y, cw, 84), "HIGHEST DPC", Rep.MaxDpcUs.ToString("0", ci) + " \u00b5s", Rep.MaxDpcDriver, Grade(Rep.MaxDpcUs));
+        Card(g, new RectangleF(2 * (cw + 10), y, cw, 84), "HIGHEST ISR", Rep.MaxIsrUs.ToString("0", ci) + " \u00b5s", Rep.MaxIsrDriver, Grade(Rep.MaxIsrUs));
+        if (!Rep.Sched) Card(g, new RectangleF(3 * (cw + 10), y, cw, 84), "GAME READY TIME", "off", "turn on 'Game ready time'", Color.Empty);
+        else if (Rep.GamePid > 0 && Rep.GameWaits > 0) Card(g, new RectangleF(3 * (cw + 10), y, cw, 84), "READY TIME - " + Rep.GameName.ToUpperInvariant(), Rep.GameAvgUs.ToString("0.0", ci) + " \u00b5s avg", "p99 " + Rep.GameP99Us.ToString("0", ci) + " \u00b5s, max " + Rep.GameMaxUs.ToString("0", ci) + " \u00b5s", Rep.GameP99Us < 200 ? Color.FromArgb(90, 210, 140) : Rep.GameP99Us < 1000 ? Color.FromArgb(240, 200, 80) : Theme.Low);
+        else Card(g, new RectangleF(3 * (cw + 10), y, cw, 84), "READY TIME", "no game", "measured for all apps (list below)", Color.Empty);
+        // per-CPU DPC/ISR time: shows where the GPU and NIC interrupts land (core 0 = your GPU core)
+        y += 100;
+        using (Font hf = new Font("Segoe UI Semibold", 8f)) using (SolidBrush mb = new SolidBrush(Theme.Accent2)) g.DrawString("DPC + ISR TIME PER CPU", hf, mb, 0, y);
+        double mx = 1; foreach (double v in Rep.CpuDpcUs) if (v > mx) mx = v;
+        int n = Rep.CpuDpcUs.Length; if (n == 0) return;
+        float bw = (w - (n - 1) * 4) / n, bh = 58, by = y + 20;
+        using (Font lf = new Font("Segoe UI", 7f)) using (SolidBrush mb = new SolidBrush(Theme.Muted))
+            for (int i = 0; i < n; i++)
+            {
+                float x = i * (bw + 4), h = (float)(Rep.CpuDpcUs[i] / mx * bh);
+                using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillRectangle(b, x, by, bw, bh);
+                RectangleF br = new RectangleF(x, by + bh - Math.Max(1, h), bw, Math.Max(1, h));
+                using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(x, by, bw, bh + 1), Theme.Accent, i == 0 ? Theme.Low : Theme.Accent2, 90f)) g.FillRectangle(lb, br);
+                StringFormat c = new StringFormat(); c.Alignment = StringAlignment.Center;
+                g.DrawString(i.ToString(), lf, mb, new RectangleF(x - 4, by + bh + 2, bw + 8, 14), c);
+            }
+    }
+}
+
+class LatencyForm : Form
+{
+    readonly TrayApp app; readonly LatencyView view = new LatencyView(); readonly ListView list = new ListView();
+    readonly VButton b10, b30, b60, bSched, bStart, bSave, bFolder; int secs = 30; LatencyReport last;
+    static readonly string Dir = Path.Combine(Config.Root, "latency");
+    public LatencyForm(TrayApp a)
+    {
+        app = a;
+        Text = "PUPPYTOOL - Latency check"; FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9f); ClientSize = new Size(740, 660); ShowInTaskbar = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        try { Icon = Icon.FromHandle(Theme.PawBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
+        b10 = Btn("10 s", "quick look", 20, 76, 110); b30 = Btn("30 s", "recommended", 138, 76, 110); b60 = Btn("60 s", "a full fight", 256, 76, 110);
+        b10.Click += delegate { Pick(10); }; b30.Click += delegate { Pick(30); }; b60.Click += delegate { Pick(60); };
+        bSched = Btn("Game ready time", "scheduling check", 374, 76, 170); bSched.Toggle = true; bSched.On = true;
+        bSched.Click += delegate { bSched.On = !bSched.On; bSched.Invalidate(); };
+        bStart = Btn("Start", "", 552, 76, 168); bStart.Selected = true; bStart.Click += delegate { Start(); };
+        view.Location = new Point(20, 134); view.Size = new Size(700, 270); Controls.Add(view);
+        list.Location = new Point(20, 410); list.Size = new Size(700, 190); list.View = View.Details; list.FullRowSelect = true; list.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+        list.BackColor = Theme.Panel; list.ForeColor = Theme.Text; list.BorderStyle = BorderStyle.None; list.OwnerDraw = true;
+        list.DrawColumnHeader += delegate(object s, DrawListViewColumnHeaderEventArgs e)
+        {
+            using (SolidBrush b = new SolidBrush(Theme.PanelHi)) e.Graphics.FillRectangle(b, e.Bounds);
+            TextRenderer.DrawText(e.Graphics, e.Header.Text, new Font("Segoe UI Semibold", 8.5f), new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height), Theme.Accent2, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+        };
+        list.DrawItem += delegate(object s, DrawListViewItemEventArgs e) { };
+        list.DrawSubItem += delegate(object s, DrawListViewSubItemEventArgs e)
+        {
+            Color fg = Theme.Text;
+            if (e.ColumnIndex == 3) { double v; if (double.TryParse(e.SubItem.Text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) fg = v < 250 ? Theme.Text : v < 1000 ? Color.FromArgb(240, 200, 80) : Theme.Low; }
+            using (SolidBrush b = new SolidBrush(e.ItemIndex % 2 == 0 ? Theme.Panel : Theme.Card)) e.Graphics.FillRectangle(b, e.Bounds);
+            TextRenderer.DrawText(e.Graphics, e.SubItem.Text, list.Font, new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height), fg, TextFormatFlags.VerticalCenter | (e.ColumnIndex >= 2 ? TextFormatFlags.Right : TextFormatFlags.Left) | TextFormatFlags.EndEllipsis);
+        };
+        foreach (string[] c in new string[][] { new string[] { "Driver", "200" }, new string[] { "Type", "60" }, new string[] { "Count", "80" }, new string[] { "Max \u00b5s", "80" }, new string[] { "Avg \u00b5s", "70" }, new string[] { ">100 \u00b5s", "70" }, new string[] { ">500 \u00b5s", "70" }, new string[] { ">1 ms", "60" } })
+            list.Columns.Add(c[0], int.Parse(c[1]));
+        Controls.Add(list);
+        bSave = Btn("Copy report", "to the clipboard", 20, 608, 170); bSave.Click += delegate { if (last != null) { try { Clipboard.SetText(last.Text()); view.Status = "Report copied."; view.Invalidate(); } catch { } } };
+        bFolder = Btn("Reports folder", "every check is saved", 198, 608, 170); bFolder.Click += delegate { try { Directory.CreateDirectory(Dir); Process.Start("explorer.exe", "\"" + Dir + "\""); } catch { } };
+        Pick(30);
+        float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
+        if (k > 1.01f) Scale(new SizeF(k, k));
+    }
+    VButton Btn(string t, string sub, int x, int y, int w) { VButton b = new VButton(); b.Text = t; b.Sub = sub; b.Location = new Point(x, y); b.Size = new Size(w, 46); Controls.Add(b); return b; }
+    void Pick(int s) { secs = s; b10.Selected = s == 10; b30.Selected = s == 30; b60.Selected = s == 60; b10.Invalidate(); b30.Invalidate(); b60.Invalidate(); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        float k = e.Graphics.DpiX / 96f;
+        using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, 0, Width, 4), Theme.Low, Theme.Accent, 0f)) g.FillRectangle(lb, 0, 0, Width, 4 * k);
+        Theme.Paw(g, new RectangleF(20 * k, 16 * k, 40 * k, 40 * k), Theme.Low, Theme.Accent, true);
+        using (Font f = new Font("Segoe UI Semibold", 15f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString("Latency check", f, b, 68 * k, 14 * k);
+        using (Font f = new Font("Segoe UI", 8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString("DPC / ISR time of every driver, and how long your game waits for a CPU. Sniffs out what makes it stutter.", f, b, 70 * k, 44 * k);
+    }
+    void Start()
+    {
+        if (LatencyTrace.Running) return;
+        int gp = app.ActivePid; string gn = app.ActiveGame;
+        bool sch = bSched.On;
+        foreach (VButton b in new VButton[] { b10, b30, b60, bSched, bStart }) b.Enabled = false;
+        list.Items.Clear(); view.Rep = null; view.Progress = 0;
+        view.Status = "Recording " + secs + " s" + (gn.Length > 0 ? " - " + gn + " is running" : " - start a game now if you want its ready time") + ". Keep playing.";
+        view.Invalidate();
+        int s = secs;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            // the game may be started during the countdown - picked up at the start of the trace
+            int pid = app.ActivePid; string name = app.ActiveGame;
+            LatencyReport r = LatencyTrace.Run(s, sch, pid, name, delegate(int p) { try { BeginInvoke((MethodInvoker)delegate { view.Progress = p; view.Invalidate(); }); } catch { } });
+            string file = "";
+            try { Directory.CreateDirectory(Dir); file = Path.Combine(Dir, "latency-" + r.When.ToString("yyyyMMdd-HHmmss") + ".txt"); File.WriteAllText(file, r.Text()); } catch { }
+            Log.W("latency check: " + (r.Error.Length > 0 ? r.Error : r.Verdict()));
+            try { BeginInvoke((MethodInvoker)delegate { Show2(r); }); } catch { }
+            app.Notify(r.Error.Length > 0 ? "Latency check failed: " + r.Error : "Latency check done: " + r.Verdict());
+        });
+    }
+    void Show2(LatencyReport r)
+    {
+        last = r; view.Rep = r; view.Progress = -1;
+        view.Status = r.Error.Length > 0 ? "The check did not run." : string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0:N0} DPCs and {1:N0} interrupts in {2} s{3}. Saved in the reports folder.", r.DpcCount, r.IsrCount, r.Seconds, r.EventsLost > 0 ? " (" + r.EventsLost + " events lost)" : "");
+        list.BeginUpdate();
+        foreach (LatencyDriver d in r.Drivers)
+        {
+            System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+            ListViewItem it = new ListViewItem(d.Name);
+            it.SubItems.Add(d.Isr ? "ISR" : "DPC"); it.SubItems.Add(d.Count.ToString("N0", ci)); it.SubItems.Add(d.MaxUs.ToString("0.0", ci));
+            it.SubItems.Add((d.Count > 0 ? d.SumUs / d.Count : 0).ToString("0.0", ci)); it.SubItems.Add(d.Over100.ToString("N0", ci)); it.SubItems.Add(d.Over500.ToString("N0", ci)); it.SubItems.Add(d.Over1000.ToString("N0", ci));
+            list.Items.Add(it);
+        }
+        if (r.Sched && r.TopReady.Count > 0)
+        {
+            ListViewItem sep = new ListViewItem("\u2014 waiting for a CPU (ready time) \u2014"); for (int i = 0; i < 7; i++) sep.SubItems.Add(""); list.Items.Add(sep);
+            foreach (LatencyProc p in r.TopReady)
+            {
+                System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+                ListViewItem it = new ListViewItem(p.Name); it.SubItems.Add("ready"); it.SubItems.Add(p.Waits.ToString("N0", ci)); it.SubItems.Add(p.MaxUs.ToString("0.0", ci));
+                it.SubItems.Add((p.Waits > 0 ? p.SumUs / p.Waits : 0).ToString("0.0", ci)); it.SubItems.Add(""); it.SubItems.Add(""); it.SubItems.Add((p.SumUs / 1000).ToString("0.0", ci) + " ms");
+                list.Items.Add(it);
+            }
+        }
+        list.EndUpdate();
+        foreach (VButton b in new VButton[] { b10, b30, b60, bSched, bStart }) b.Enabled = true;
+        view.Invalidate();
+    }
+}
+
 // ---------------------------------------------------------------- tray app
 // ---------------------------------------------------------------- thread optimizer
 // While a game runs: the game gets High priority (through Windows' own IFEO PerfOptions, applied by
 // Windows when the game starts - PUPPYTOOL never opens the game process, so anti-cheat isn't
-// involved). Background programs in your session that use CPU (plus known background apps) are
-// moved to the E-cores (CPU sets), set to Below Normal CPU and Low I/O priority and Windows'
-// efficiency mode (EcoQoS) - so the P-cores stay free for the game. The moment you alt-tab to one
-// of them it gets its normal settings back (focus hook, no delay), so nothing lags or tears; when
-// it loses focus again it goes back to the E-cores. Everything is restored when the game closes.
+// involved). v2 (3.31.0): background programs in your session that use CPU (plus known background
+// apps) get the E-cores as a soft CPU set (a preference, not a hard affinity). Only while one is
+// really busy is it also lowered (Below Normal CPU, low I/O, EcoQoS when it has no visible window);
+// after ~16 s quiet it gets its priority back. Voice / music apps are only placed, never lowered.
+// If the E-cores stay saturated, the set is widened to every core but core 0 (starvation guard).
+// The moment you alt-tab to one of them it gets its normal settings back (focus hook, no delay);
+// when it loses focus again it goes back to the E-cores. Everything is restored when the game closes.
 // Never touched: Windows/system processes, audio, the shell, anti-cheat, overlays, recorders.
 // Timer resolution, game time only. Same method as valleyofdoom's micro-adjust-benchmark
 // (github.com/valleyofdoom/TimerResolution), written natively: request each resolution from
@@ -1921,15 +2350,27 @@ static class Booster
     // Normal and Above Normal are lowered (Chromium apps - Discord, Spotify, browsers - raise some of
     // their own helpers to Above Normal). High / Realtime are left alone: those are set on purpose.
     static bool Lowerable(uint pc) { return pc == NORMAL || pc == ABOVE_NORMAL; }
-    class Saved { public string Name; public uint Prio; public int Io; public bool Restrained; public bool Eco; public bool Denied; }
+    // 3.31.0 (rebuilt from the scheduling guide): two tiers.
+    //  Placed  - the soft CPU set (E-cores) for every background app: a preference, not a hard affinity,
+    //            so the scheduler keeps its freedom and nothing is forced.
+    //  Demoted - priority / I/O / EcoQoS only while the app really wants CPU. A waiting thread does not
+    //            compete with the game, and lowering an idle app only risks priority inversion (the game
+    //            or the audio engine waiting on a lock that app holds) for no gain.
+    class Saved { public string Name; public uint Prio; public int Io; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public bool Wide; }
     static readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
     static readonly Dictionary<int, TimeSpan> lastCpu = new Dictionary<int, TimeSpan>();
     static readonly object gate = new object();
-    static uint[] eCores = null; static bool topoDone = false;
+    static uint[] eCores = null, wideCores = null; static int[] eLps = null; static bool topoDone = false;
+    static PerformanceCounter[] eLoad; static int hotTicks, coolTicks; static bool spill;
     static int gamePid = 0; static string gameName = "", gameKey = ""; static DateTime lastTick = DateTime.MinValue;
     static int mySession = -1;
     public static bool Active { get { return gameName.Length > 0; } }
     public static int RestrainedCount { get { lock (gate) { int n = 0; foreach (Saved v in saved.Values) if (v.Restrained) n++; return n; } } }
+    public static int DemotedCount { get { lock (gate) { int n = 0; foreach (Saved v in saved.Values) if (v.Restrained && v.Demoted) n++; return n; } } }
+    public static bool Spilling { get { return spill; } }
+    // voice / music apps: placed on the E-cores, never lowered (a lowered voice app under load crackles,
+    // and the audio engine waits on it - classic priority inversion)
+    static readonly string[] PlaceOnly = new string[] { "discord", "spotify", "teams", "ms-teams", "slack", "zoom", "voicemeeter", "voicemeeterpro", "voicemeeter8", "voicemeeter8x64", "telegram", "whatsapp" };
 
     static readonly string[] Never = new string[] { "system", "idle", "registry", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsaiso", "svchost", "dwm",
         "fontdrvhost", "audiodg", "explorer", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp", "textinputhost", "ctfmon", "sihost", "taskhostw",
@@ -1950,18 +2391,20 @@ static class Booster
         try
         {
             if (!GetSystemCpuSetInformation(buf, len, out len, IntPtr.Zero, 0)) return;
-            List<uint> ids = new List<uint>(); List<byte> cls = new List<byte>();
+            List<uint> ids = new List<uint>(); List<byte> cls = new List<byte>(); List<int> lps = new List<int>();
             int off = 0;
             while (off < len)
             {
                 int size = Marshal.ReadInt32(buf, off); if (size <= 0) break;
-                if (Marshal.ReadInt32(buf, off + 4) == 0) { ids.Add((uint)Marshal.ReadInt32(buf, off + 8)); cls.Add(Marshal.ReadByte(buf, off + 18)); }
+                if (Marshal.ReadInt32(buf, off + 4) == 0) { ids.Add((uint)Marshal.ReadInt32(buf, off + 8)); lps.Add(Marshal.ReadByte(buf, off + 14) + 64 * Marshal.ReadInt16(buf, off + 12)); cls.Add(Marshal.ReadByte(buf, off + 18)); }
                 off += size;
             }
+            List<uint> wide = new List<uint>(); for (int i = 0; i < ids.Count; i++) if (lps[i] != 0) wide.Add(ids[i]);
+            wideCores = wide.ToArray();
             byte min = 255, max = 0; foreach (byte c in cls) { if (c < min) min = c; if (c > max) max = c; }
             if (ids.Count == 0 || min == max) { Log.W("thread boost: CPU is not hybrid - background apps keep all cores (priority/efficiency mode only)"); return; }
-            List<uint> e = new List<uint>(); for (int i = 0; i < ids.Count; i++) if (cls[i] == min) e.Add(ids[i]);
-            eCores = e.ToArray();
+            List<uint> e = new List<uint>(); List<int> el = new List<int>(); for (int i = 0; i < ids.Count; i++) if (cls[i] == min) { e.Add(ids[i]); el.Add(lps[i]); }
+            eCores = e.ToArray(); eLps = el.ToArray();
             Log.W("thread boost: " + eCores.Length + " E-cores used for background apps, " + (ids.Count - eCores.Length) + " P-cores kept for the game");
         }
         finally { Marshal.FreeHGlobal(buf); }
@@ -1996,7 +2439,7 @@ static class Booster
     {
         lock (gate)
         {
-            gameName = game; gamePid = pid; lastCpu.Clear(); lastTick = DateTime.MinValue; Core0.ResetLoad();
+            gameName = game; gamePid = pid; lastCpu.Clear(); lastTick = DateTime.MinValue; Core0.ResetLoad(); spill = false; hotTicks = 0; coolTicks = 0;
             // "FortniteClient-Win64-Shipping" -> "fortniteclient": the game's helper processes are left alone too
             string g = game.ToLowerInvariant(); int cut = g.IndexOfAny(new char[] { '-', '_', ' ', '.' }); gameKey = cut >= 4 ? g.Substring(0, cut) : g;
         }
@@ -2012,33 +2455,61 @@ static class Booster
             foreach (KeyValuePair<int, Saved> kv in saved) if (kv.Value.Restrained) { Restore(kv.Key, kv.Value); n++; }
             saved.Clear(); lastCpu.Clear(); gameName = ""; gamePid = 0;
         }
-        Log.W("thread boost OFF - " + n + " background apps restored");
+        Log.W("thread boost OFF - " + n + " background apps restored" + (spill ? " (E-cores were saturated at the end)" : ""));
+        spill = false;
         string c0 = Core0.LoadText(); if (c0.Length > 0) Log.W("thread boost: " + c0);
     }
 
-    static bool Restrain(int pid, Saved sv, bool eco)
+    // tier 1: the soft CPU set only
+    static bool Place(int pid, Saved sv)
     {
-        IntPtr h = OpenProcess(0x2000 | 0x0200 | 0x1000 | 0x0400, false, pid);   // set-limited, set-info, query-limited, query
+        IntPtr h = OpenProcess(0x2000 | 0x0400, false, pid);   // set-limited, query
         if (h == IntPtr.Zero) return false;
+        try
+        {
+            uint[] set = spill ? wideCores : eCores;
+            if (set != null) SetProcessDefaultCpuSets(h, set, (uint)set.Length);
+            sv.Wide = spill; sv.Restrained = true; return true;
+        }
+        finally { CloseHandle(h); }
+    }
+    // tier 2: only while the app is busy - BelowNormal, low I/O, and EcoQoS (Windows' own "efficiency
+    // work" hint that Thread Director follows) when it has no window you can see
+    static void Demote(int pid, Saved sv, bool eco)
+    {
+        IntPtr h = OpenProcess(0x0200 | 0x1000 | 0x0400, false, pid);   // set-info, query-limited, query
+        if (h == IntPtr.Zero) return;
         try
         {
             uint pc = GetPriorityClass(h); sv.Prio = pc;
             int io, r; sv.Io = NtQueryInformationProcess(h, 33, out io, 4, out r) == 0 ? io : 2;
             if (Lowerable(pc)) SetPriorityClass(h, BELOW_NORMAL);
             int low = 1; NtSetInformationProcess(h, 33, ref low, 4);
-            // efficiency mode (EcoQoS) only for apps without a visible window - a Discord call or video
-            // you can see on screen keeps full clock speed (it still runs on the E-cores)
             if (eco) { PPTS st = new PPTS(); st.Version = 1; st.ControlMask = 1; st.StateMask = 1; SetProcessInformation(h, 4, ref st, 12); }
-            sv.Eco = eco;
-            if (eCores != null) SetProcessDefaultCpuSets(h, eCores, (uint)eCores.Length);
-            sv.Restrained = true; return true;
+            sv.Eco = eco; sv.Demoted = true; sv.IdleTicks = 0;
         }
         finally { CloseHandle(h); }
     }
+    // undo tier 2 (the app went quiet, or it is restored completely)
+    static void Promote(int pid, Saved sv)
+    {
+        if (!sv.Demoted) return;
+        IntPtr h = OpenProcess(0x0200 | 0x1000, false, pid);
+        sv.Demoted = false;
+        if (h == IntPtr.Zero) return;
+        try
+        {
+            if (sv.Eco) { PPTS st = new PPTS(); st.Version = 1; st.ControlMask = 0; st.StateMask = 0; SetProcessInformation(h, 4, ref st, 12); }   // Windows decides again
+            int io = sv.Io; NtSetInformationProcess(h, 33, ref io, 4);
+            if (sv.Prio != 0 && GetPriorityClass(h) == BELOW_NORMAL) SetPriorityClass(h, sv.Prio);
+        }
+        finally { CloseHandle(h); sv.Eco = false; }
+    }
     // Chromium changes its helpers' priority by itself (tab hidden / shown, audio starts) - if a
-    // restrained process was raised again, lower it again and remember the new value for the restore.
+    // demoted process was raised again, lower it again and remember the new value for the restore.
     static void Enforce(int pid, Saved sv)
     {
+        if (!sv.Demoted) return;
         IntPtr h = OpenProcess(0x0200 | 0x1000, false, pid);
         if (h == IntPtr.Zero) return;
         try { uint pc = GetPriorityClass(h); if (Lowerable(pc)) { sv.Prio = pc; SetPriorityClass(h, BELOW_NORMAL); } }
@@ -2046,16 +2517,40 @@ static class Booster
     }
     static void Restore(int pid, Saved sv)
     {
-        IntPtr h = OpenProcess(0x2000 | 0x0200 | 0x1000, false, pid);
+        Promote(pid, sv);
+        IntPtr h = OpenProcess(0x2000, false, pid);
         if (h == IntPtr.Zero) { sv.Restrained = false; return; }
+        try { if (eCores != null) SetProcessDefaultCpuSets(h, null, 0); }
+        finally { CloseHandle(h); sv.Restrained = false; }
+    }
+    // Starvation guard: background apps must still get CPU. If the E-cores stay saturated, the soft
+    // set is widened to every core but core 0 - the apps keep their lower priority, so the game still
+    // wins any contended P-core - and narrowed again once the E-cores have room.
+    static void CheckSpill()
+    {
+        if (eLps == null || wideCores == null) return;
         try
         {
-            if (eCores != null) SetProcessDefaultCpuSets(h, null, 0);
-            if (sv.Eco) { PPTS st = new PPTS(); st.Version = 1; st.ControlMask = 0; st.StateMask = 0; SetProcessInformation(h, 4, ref st, 12); }   // Windows decides again
-            int io = sv.Io; NtSetInformationProcess(h, 33, ref io, 4);
-            if (sv.Prio != 0 && GetPriorityClass(h) == BELOW_NORMAL) SetPriorityClass(h, sv.Prio);
+            if (eLoad == null)
+            {
+                eLoad = new PerformanceCounter[eLps.Length];
+                for (int i = 0; i < eLps.Length; i++) { eLoad[i] = new PerformanceCounter("Processor Information", "% Processor Time", (eLps[i] / 64) + "," + (eLps[i] % 64), true); eLoad[i].NextValue(); }
+                return;
+            }
+            double sum = 0; foreach (PerformanceCounter c in eLoad) sum += c.NextValue();
+            double avg = sum / eLoad.Length;
+            if (avg > 90) { hotTicks++; coolTicks = 0; } else if (avg < 65) { coolTicks++; hotTicks = 0; } else { hotTicks = 0; coolTicks = 0; }
+            bool want = spill ? coolTicks < 3 : hotTicks >= 2;
+            if (want == spill) return;
+            spill = want;
+            int n = 0;
+            lock (gate)
+                foreach (KeyValuePair<int, Saved> kv in saved)
+                    if (kv.Value.Restrained && kv.Value.Wide != spill) { Place(kv.Key, kv.Value); n++; }
+            Log.W(spill ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "thread boost: E-cores saturated ({0:0}%) - {1} background apps may use the P-cores too, still at lower priority", avg, n)
+                        : "thread boost: E-cores have room again - background back on the E-cores");
         }
-        finally { CloseHandle(h); sv.Restrained = false; }
+        catch (Exception ex) { Log.W("thread boost: E-core load: " + ex.Message); eLps = null; }
     }
 
     // focus hook: the program you alt-tab to gets its normal settings back immediately
@@ -2080,13 +2575,14 @@ static class Booster
     {
         if (!Active) return;
         Core0.Sample();
+        CheckSpill();
         DateTime now = DateTime.Now; double dt = lastTick == DateTime.MinValue ? 0 : (now - lastTick).TotalMilliseconds; lastTick = now;
         if (mySession < 0) using (Process me = Process.GetCurrentProcess()) mySession = me.SessionId;
         int cores = Environment.ProcessorCount;
         Dictionary<int, PInfo> snap = Snapshot();
         HashSet<int> visible = VisiblePids();
         HashSet<int> alive = new HashSet<int>();
-        List<string> moved = new List<string>();
+        List<string> moved = new List<string>(), lowered = new List<string>(), raised = new List<string>();
         foreach (Process p in Process.GetProcesses())
         {
             try
@@ -2098,9 +2594,10 @@ static class Booster
                 if (Family(pid, gamePid, "", snap)) continue;   // the game's own child processes
                 TimeSpan cpu = p.TotalProcessorTime, prev;
                 bool busy = false;
-                lock (gate) { if (lastCpu.TryGetValue(pid, out prev) && dt > 0) busy = (cpu - prev).TotalMilliseconds / (dt * cores) > 0.01; lastCpu[pid] = cpu; }
+                // busy = more than 2 % of one core since the last pass: it is really competing for a CPU
+                lock (gate) { if (lastCpu.TryGetValue(pid, out prev) && dt > 0) busy = (cpu - prev).TotalMilliseconds / dt > 0.02; lastCpu[pid] = cpu; }
                 bool known = Array.IndexOf(Known, n) >= 0;
-                if (!known && !busy) continue;
+                if (!known && !busy) { lock (gate) { Saved q; if (saved.TryGetValue(pid, out q) && q.Demoted && ++q.IdleTicks >= 8) { Promote(pid, q); raised.Add(p.ProcessName); } } continue; }
                 lock (gate)
                 {
                     // the app you're using right now (and its helper processes) is never slowed down -
@@ -2110,8 +2607,15 @@ static class Booster
                     if (Family(pid, fg, fn, snap)) continue;
                     Saved sv;
                     if (!saved.TryGetValue(pid, out sv)) { sv = new Saved(); sv.Name = p.ProcessName; saved[pid] = sv; }
-                    if (sv.Restrained) Enforce(pid, sv);
-                    else if (!sv.Denied) { if (Restrain(pid, sv, !visible.Contains(pid))) moved.Add(p.ProcessName); else sv.Denied = true; }
+                    if (sv.Denied) continue;
+                    if (!sv.Restrained) { if (Place(pid, sv)) moved.Add(p.ProcessName); else { sv.Denied = true; continue; } }
+                    bool placeOnly = Array.IndexOf(PlaceOnly, n) >= 0;
+                    if (busy && !placeOnly)
+                    {
+                        if (sv.Demoted) { Enforce(pid, sv); sv.IdleTicks = 0; }
+                        else { bool eco = !visible.Contains(pid); Demote(pid, sv, eco); if (sv.Demoted) lowered.Add(p.ProcessName + (eco ? " (eco)" : "")); }
+                    }
+                    else if (sv.Demoted && ++sv.IdleTicks >= 8) { Promote(pid, sv); raised.Add(p.ProcessName); }   // quiet for ~16 s: full priority back, still on the E-cores
                 }
             }
             catch { }
@@ -2122,7 +2626,9 @@ static class Booster
             List<int> gone = new List<int>(); foreach (int k in saved.Keys) if (!alive.Contains(k)) gone.Add(k);
             foreach (int k in gone) { saved.Remove(k); lastCpu.Remove(k); }
         }
-        if (moved.Count > 0) Log.W("thread boost: background -> " + string.Join(", ", moved.ToArray()));
+        if (moved.Count > 0) Log.W("thread boost: placed on the E-cores -> " + string.Join(", ", moved.ToArray()));
+        if (lowered.Count > 0) Log.W("thread boost: busy, lowered (Below Normal, low I/O) -> " + string.Join(", ", lowered.ToArray()));
+        if (raised.Count > 0) Log.W("thread boost: quiet again, priority back -> " + string.Join(", ", raised.ToArray()));
     }
 }
 
@@ -2283,6 +2789,27 @@ class TrayApp : ApplicationContext
         hud.RefreshRpc(rpc.On, DiscordRpc.Status + spLine, json != null, d, st, start, rpc.Type);
     }
     void Balloon(string t) { tray.ShowBalloonTip(2500, "PUPPYTOOL", t, ToolTipIcon.Info); }
+    public void Notify(string t) { Balloon(t); }
+    // the Thread boost lines of puppytool.log, newest last
+    void OpenBoostLog()
+    {
+        try
+        {
+            string src = Path.Combine(Config.Root, "puppytool.log");
+            List<string> keep = new List<string>();
+            if (File.Exists(src))
+                foreach (string l in File.ReadAllLines(src))
+                    if (l.IndexOf("thread boost", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("core 0", StringComparison.OrdinalIgnoreCase) >= 0) keep.Add(l);
+            if (keep.Count > 400) keep.RemoveRange(0, keep.Count - 400);
+            if (keep.Count == 0) keep.Add("Nothing yet - Thread boost writes here while a game runs.");
+            string dst = Path.Combine(Config.Root, "thread-boost-log.txt");
+            File.WriteAllLines(dst, keep.ToArray());
+            Process.Start("notepad.exe", "\"" + dst + "\"");
+        }
+        catch (Exception ex) { Balloon("Could not open the log: " + ex.Message); }
+    }
+    public int ActivePid { get { return activePid; } }
+    public string ActiveGame { get { return activeGame; } }
 
     public void SetMode(string m) { cfg.Mode = m; cfg.Save(); Log.W("mode -> " + m); Tick(); }
 
@@ -2901,6 +3428,8 @@ class TrayApp : ApplicationContext
                 break;
             case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); break;
             case "timertest": hud.Hide(); RunTimerTest(); break;
+            case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
+            case "boostlog": hud.Hide(); OpenBoostLog(); break;
             case "driver": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-DriverModder.ps1"), "", false); break;
             case "diary":
                 {
