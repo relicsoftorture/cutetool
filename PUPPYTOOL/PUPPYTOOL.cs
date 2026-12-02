@@ -257,7 +257,7 @@ class Hud : Form
     {
         app = a;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(372, 754); KeyPreview = true;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(372, 812); KeyPreview = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
 
         Label title = new Label(); title.Text = "PUPPYTOOL"; title.Font = new Font("Segoe UI Semibold", 17f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(18, 14);
@@ -293,13 +293,14 @@ class Hud : Form
             new string[] { "Flush DNS", "network", "dns" }, new string[] { "Media bar", "restart", "media" },
             new string[] { "PUPPYOS Manual", "open folder", "manual" }, new string[] { "Settings", "games, apps to close", "games" },
             new string[] { "Monitor profile", "PureXP in games", "monitor" }, new string[] { "Footstep EQ", "Moondrop Lan preset", "eq" },
-            new string[] { "Driver modder", "barebone NVIDIA driver", "driver" }, new string[] { "Match diary", "best settings so far", "diary" } };
+            new string[] { "Driver modder", "barebone NVIDIA driver", "driver" }, new string[] { "Match diary", "best settings so far", "diary" },
+            new string[] { "GitHub updates", "token, check now", "github" }, new string[] { "More...", "rollback, timer test, exit", "more" } };
         for (int i = 0; i < t.Length; i++)
         {
             string id = t[i][2];
             Btn(t[i][0], t[i][1], 16 + (i % 2) * 174, 376 + (i / 2) * 50, 166, 44, delegate { app.Action(id); });
         }
-        footer = new Label(); footer.Font = new Font("Segoe UI", 8f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(340, 34); footer.Location = new Point(18, 718); footer.BackColor = Color.Transparent;
+        footer = new Label(); footer.Font = new Font("Segoe UI", 8f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(340, 34); footer.Location = new Point(18, 776); footer.BackColor = Color.Transparent;
         Controls.Add(footer);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
@@ -1363,6 +1364,8 @@ class TrayApp : ApplicationContext
     Config cfg = Config.Load();
     Hud hud;
     Icon icoLow, icoDesk;
+    ContextMenuStrip menu;
+    public void ShowMenu() { if (menu != null) menu.Show(Cursor.Position); }
     DateTime lastGame = DateTime.MinValue;
     bool hasDesk;
     ToolStripMenuItem mAuto, mLow, mDesk, mStatus;
@@ -1403,12 +1406,12 @@ class TrayApp : ApplicationContext
         Application.ApplicationExit += delegate { if (Booster.Active) Booster.Stop(); };
         HookForeground();
         if (!hasDesk) { mAuto.Enabled = false; mDesk.Enabled = false; }
-        tray.ContextMenuStrip = m;
+        menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
         tray.Icon = icoLow; tray.Text = "PUPPYTOOL"; tray.Visible = true;
         SyncCore0();
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
-        tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ToggleHud(); };
+        tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
         timer.Interval = 2000; timer.Tick += delegate { Tick(); }; timer.Start();
         Log.W("PUPPYTOOL (native) started, mode " + cfg.Mode + ", desktop plan " + hasDesk);
         Tick();
@@ -1417,17 +1420,23 @@ class TrayApp : ApplicationContext
     {
         ToolStripMenuItem i = new ToolStripMenuItem(text); i.ForeColor = Theme.Text; if (click != null) i.Click += click; m.Items.Add(i); return i;
     }
+    // tray icon: a paw (PUPPYtool) - mode colour blended into the PUPPYOS violet
     static Icon MakeIcon(Color c)
     {
         Bitmap bmp = new Bitmap(32, 32);
         using (Graphics g = Graphics.FromImage(bmp))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, 0, 32, 32), c, Theme.Accent, 45f)) g.FillEllipse(b, 1, 1, 30, 30);
-            using (Font f = new Font("Segoe UI", 15, FontStyle.Bold, GraphicsUnit.Pixel))
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(0, 0, 32, 32), c, Theme.Accent, 60f))
+            using (Pen edge = new Pen(Color.FromArgb(150, 20, 10, 35), 1.2f))
             {
-                StringFormat sf = new StringFormat(); sf.Alignment = StringAlignment.Center; sf.LineAlignment = StringAlignment.Center;
-                g.DrawString("P", f, Brushes.White, new RectangleF(0, 1, 32, 32), sf);
+                RectangleF[] parts = {
+                    new RectangleF(8.5f, 14.5f, 15f, 13.5f),   // main pad
+                    new RectangleF(2.5f, 10f, 7f, 8.5f),       // outer toes
+                    new RectangleF(22.5f, 10f, 7f, 8.5f),
+                    new RectangleF(8f, 3f, 7f, 9f),            // inner toes
+                    new RectangleF(17f, 3f, 7f, 9f) };
+                foreach (RectangleF r in parts) { g.FillEllipse(b, r); g.DrawEllipse(edge, r); }
             }
         }
         return Icon.FromHandle(bmp.GetHicon());
@@ -1559,11 +1568,9 @@ class TrayApp : ApplicationContext
                     string dir = GitHub.Fetch(a, latest);
                     string inst = Path.Combine(dir, a.Installer);
                     if (!File.Exists(inst)) { Log.W("update: " + a.Installer + " missing in the release zip"); continue; }
-                    try { File.WriteAllText(Path.Combine(Config.Root, "update-notes-" + a.Repo + ".txt"), a.Name + " updated to " + latest + "
-
-" + notes); } catch { }
+                    try { File.WriteAllText(Path.Combine(Config.Root, "update-notes-" + a.Repo + ".txt"), a.Name + " updated to " + latest + "\r\n\r\n" + notes); } catch { }
                     found.Add(a.Name + " " + latest);
-                    ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "" + inst + "" -FromUpdate");
+                    ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + inst + "\" -FromUpdate");
                     si.UseShellExecute = false; si.CreateNoWindow = true;
                     Process.Start(si);                                     // the PUPPYTOOL installer restarts PUPPYTOOL itself
                 }
@@ -1586,9 +1593,7 @@ class TrayApp : ApplicationContext
             foreach (string f in Directory.GetFiles(Config.Root, "update-notes-*.txt"))
             {
                 string t = File.ReadAllText(f); File.Delete(f);
-                string first = t.Split(new string[] { "
-", "
-" }, StringSplitOptions.RemoveEmptyEntries)[0];
+                string first = t.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)[0];
                 Balloon(first + " - details: PUPPYOS Manual changelog / GitHub release.");
             }
         }
@@ -2006,6 +2011,8 @@ class TrayApp : ApplicationContext
                 break;
             case "manual": hud.Hide(); try { Process.Start("explorer.exe", "\"" + manual + "\""); } catch { } break;
             case "monitor": hud.Hide(); new MonitorWizard(this).Show(); break;
+            case "github": hud.Hide(); new GitHubForm(this).Show(); break;
+            case "more": ShowMenu(); break;
             case "eq":
                 if (!EqInstalled) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); }
                 else { cfg.FootstepEq = !cfg.FootstepEq; cfg.Save(); FootstepEq(activeGame.Length > 0); Balloon(cfg.FootstepEq ? "Footstep EQ ON - active while a game runs." : "Footstep EQ OFF."); }
