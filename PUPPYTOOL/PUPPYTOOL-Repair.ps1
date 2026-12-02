@@ -1,0 +1,74 @@
+<#
+    PUPPYTOOL-Repair.ps1 - re-applies the PUPPYOS parts that Windows updates, driver installs or
+    apps can undo. Safe to run any time. Log: C:\ProgramData\PUPPYOS\repair.log
+#>
+$ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'PUPPYTOOL-Common.ps1')
+function L($m) { PT-Log 'repair.log' $m }
+L '===== PUPPYTOOL Repair ====='
+
+# 1. below-normal priority for background apps
+$ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+foreach ($e in 'Discord.exe', 'steam.exe', 'steamwebhelper.exe', 'Spotify.exe') {
+    $k = "$ifeo\$e\PerfOptions"
+    New-Item -Path $k -Force | Out-Null
+    New-ItemProperty -Path $k -Name CpuPriorityClass -PropertyType DWord -Value 5 -Force | Out-Null
+}
+L 'background app priorities (BelowNormal) set'
+
+# 2. Raw Accel: PUPPYOS curve back + logon task + apply now
+$ra = Join-Path $env:ProgramFiles 'RawAccel'
+$apply = Join-Path $PT.Root 'Apply-RawAccel.ps1'
+if ((Test-Path (Join-Path $ra 'writer.exe')) -and (Test-Path $apply)) {
+    if (-not (Get-ScheduledTask -TaskName 'PUPPYOS Raw Accel' -ErrorAction SilentlyContinue)) {
+        PT-RegisterLogonTask 'PUPPYOS Raw Accel' 'powershell.exe' ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $apply) $PT.Root 'PT5S'
+        L 'Raw Accel logon task re-created'
+    }
+    & $apply
+    L ('Raw Accel: ' + (Get-Content (Join-Path $PT.Root 'rawaccel-apply.log') -Tail 1))
+} else { L 'Raw Accel not installed - skipped' }
+
+# 3. MSI Afterburner logon task (applies profile 1)
+$ab = Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburner.exe'
+if (Test-Path $ab) {
+    if (-not (Get-ScheduledTask -TaskName 'PUPPYOS Afterburner' -ErrorAction SilentlyContinue)) {
+        PT-RegisterLogonTask 'PUPPYOS Afterburner' $ab '-Profile1' (Split-Path $ab)
+        L 'Afterburner logon task re-created'
+    } else { L 'Afterburner logon task OK' }
+} else { L 'Afterburner not installed - skipped' }
+
+# 4. PUPPYTOOL itself + Desktop power plan
+if (-not (Get-ScheduledTask -TaskName 'PUPPYTOOL' -ErrorAction SilentlyContinue)) {
+    PT-RegisterPuppytoolTask
+    L 'PUPPYTOOL logon task re-created'
+}
+if (-not (Get-ScheduledTask -TaskName 'PUPPYTOOL Clean' -ErrorAction SilentlyContinue)) {
+    PT-RegisterLogonTask 'PUPPYTOOL Clean' 'wscript.exe' ('"{0}" "{1}"' -f (Join-Path $PT.Dir 'PUPPYTOOL-Hidden.vbs'), (Join-Path $PT.Dir 'PUPPYTOOL-Clean.ps1')) $PT.Dir 'PT5S'
+    L 'PUPPYTOOL Clean logon task re-created'
+}
+L ('PUPPYOS Low Latency plan present: {0} | Desktop plan: {1}' -f (PT-PlanExists $PT.LowGuid), (PT-EnsureDesktopPlan))
+
+# 5. media bar startup shortcut
+$mb = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\PUPPYOS Media Bar.lnk'
+if (-not (Test-Path $mb) -and (Test-Path (Join-Path $PT.Root 'PUPPYOS-MediaBar.vbs'))) {
+    $w = New-Object -ComObject WScript.Shell; $l = $w.CreateShortcut($mb)
+    $l.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
+    $l.Arguments = '"' + (Join-Path $PT.Root 'PUPPYOS-MediaBar.vbs') + '"'; $l.WorkingDirectory = $PT.Root; $l.Save()
+    L 'media bar startup shortcut re-created'
+}
+
+# 6. NVIDIA: dynamic P-states off (driver updates reset it)
+$gpu = Join-Path $PT.Root 'PUPPYOS-GPU.ps1'
+if (Test-Path $gpu) { & $gpu; L 'NVIDIA P-state script run' }
+
+# 7. keep Windows on this version (no automatic upgrade to 24H2/25H2)
+$wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+New-Item -Path $wu -Force | Out-Null
+New-ItemProperty -Path $wu -Name TargetReleaseVersion -PropertyType DWord -Value 1 -Force | Out-Null
+New-ItemProperty -Path $wu -Name ProductVersion -PropertyType String -Value 'Windows 11' -Force | Out-Null
+New-ItemProperty -Path $wu -Name TargetReleaseVersionInfo -PropertyType String -Value '23H2' -Force | Out-Null
+L 'feature-upgrade block (stay on 23H2) set'
+
+L 'done - opening the check report'
+$chk = Join-Path $PT.Root 'Check-PUPPYOS.ps1'
+if (Test-Path $chk) { & $chk }

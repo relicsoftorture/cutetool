@@ -1,0 +1,115 @@
+<#
+    Check-PUPPYOS.ps1 - PUPPYOS
+    Read-only. Shows in plain words which PUPPYOS parts applied. Changes nothing.
+    Started by "Check PUPPYOS.bat" on the desktop. Also saved to C:\ProgramData\PUPPYOS\check.txt
+#>
+$ErrorActionPreference = 'SilentlyContinue'
+trap { Write-Host ('check error: ' + $_); continue }
+$out = New-Object System.Collections.Generic.List[string]
+function Row([string]$what, [bool]$ok, [string]$detail) {
+    $tag = if ($ok) { '[ OK ]' } else { '[ -- ]' }
+    $out.Add(('{0} {1,-30} {2}' -f $tag, $what, $detail))
+}
+function Reg($path, $name) { (Get-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue).$name }
+$PD = Join-Path $env:ProgramData 'PUPPYOS'
+
+# wallpaper
+$wp = Reg 'HKCU:\Control Panel\Desktop' 'Wallpaper'
+Row 'Wallpaper' ($wp -like '*PUPPYOS*') "$wp"
+
+# manual folder
+$man = Join-Path $env:PUBLIC 'Desktop\PUPPYOS Manual'
+Row 'Manual folder on desktop' (Test-Path (Join-Path $man 'CRU')) $man
+
+# NIC driver
+$nic = Get-PnpDevice -Class Net | Where-Object { $_.InstanceId -like 'PCI\VEN_10EC&DEV_8125*' } | Select-Object -First 1
+if ($nic) {
+    $v = (Get-PnpDeviceProperty -InstanceId $nic.InstanceId -KeyName 'DEVPKEY_Device_DriverVersion').Data
+    $ok = $false; try { $ok = ([version]$v) -eq ([version]'1125.31.50.603') } catch { }
+    Row 'NIC driver (yours = 1125.31.50.603)' $ok ("{0} | status {1}" -f $v, $nic.Status)
+} else { Row 'NIC driver' $false 'Realtek 2.5GbE not found' }
+
+# network tweaks
+$nl = Join-Path $PD 'network.log'
+$applied = (Test-Path $nl) -and (Select-String -Path $nl -Pattern 'PUPPYOS-Network.bat exit code' -Quiet)
+$pending = [bool](Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' 'PUPPYOS Network')
+Row 'Network tweaks (your .bat)' $applied $(if ($applied) { 'applied' } elseif ($pending) { 'waiting - runs at next sign-in' } else { 'not applied' })
+
+# IMOD (xHCIImodDisable.exe, its own log per user)
+$tl = Join-Path $env:LOCALAPPDATA 'xHCI IMOD\Log.txt'
+$last = if (Test-Path $tl) { @(Select-String -Path $tl -Pattern 'run complete' | Select-Object -Last 1) } else { @() }
+$imodOk = $last.Count -and ($last[0].Line -match 'run complete: (\d+) of (\d+)') -and ($Matches[1] -eq $Matches[2]) -and ([int]$Matches[2] -gt 0)
+Row 'USB IMOD disabled' $imodOk $(if ($last.Count) { ($last[0].Line -replace '^.*run complete: ', '') } else { 'no run logged yet - see ' + $tl })
+$bl = Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Config' 'VulnerableDriverBlocklistEnable'
+Row 'Vulnerable driver blocklist' $true $(if ($bl -eq 0) { 'OFF' } else { 'ON (blocks WinRing0/InpOut -> IMOD cannot run)' })
+$vgk = Get-Service vgk
+Row 'Vanguard (Valorant) installed' $true $(if ($vgk) { 'yes - may also block the IMOD drivers' } else { 'no' })
+
+# misc
+Row 'Auto sign-in' ((Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' 'AutoAdminLogon') -eq '1') 'set up at the first sign-in after the install'
+Row 'UAC off (EnableLUA=0)' ((Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableLUA') -eq 0) ''
+Row 'NUL device present' ((Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\Null' 'Start') -ne 4) 'must be OK, apps break otherwise'
+$cru = @(Get-PnpDevice -Class Monitor -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'DISPLAY\VSCF638\*' })
+$cruOk = $false; foreach ($m in $cru) { if (Get-ItemProperty -Path ("HKLM:\SYSTEM\CurrentControlSet\Enum\" + $m.InstanceId + '\Device Parameters\EDID_OVERRIDE') -Name '0' -ErrorAction SilentlyContinue) { $cruOk = $true } }
+Row 'CRU fastscan profile (XG270)' $cruOk $(if (-not $cru.Count) { 'XG270 not connected' } elseif ($cruOk) { 'EDID override active' } else { 'not applied - PUPPYTOOL > Tools > CRU' })
+$mb = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*PUPPYOS-MediaBar.ps1*' }
+Row 'Media bar running' ([bool]$mb) $(if ($mb) { 'shows while something plays' } else { 'not running - see media-bar.log' })
+Row 'Memory compression off' (-not (Get-Process -Name 'Memory Compression' -ErrorAction SilentlyContinue)) 'off because Vain disables SysMain'
+Row 'Everything search' (Test-Path (Join-Path $env:ProgramFiles 'Everything\Everything.exe')) ''
+Row 'Raw Accel' (Test-Path (Join-Path $env:ProgramFiles 'RawAccel\writer.exe')) ''
+$ral = Join-Path $PD 'rawaccel-apply.log'
+$raLast = if (Test-Path $ral) { (Get-Content $ral -Tail 1) } else { '' }
+Row 'Raw Accel applies at logon' ([bool](Get-ScheduledTask -TaskName 'PUPPYOS Raw Accel') -and $raLast -match 'writer exit 0') $(if ($raLast) { ($raLast -replace '^\S+\s+\S+\s+', '') } elseif ((Get-Service rawaccel).Status -eq 'Running') { 'driver running, not applied yet - sign out/in' } else { 'driver NOT running - reboot once' })
+$abt = Get-ScheduledTask -TaskName 'PUPPYOS Afterburner'
+Row 'Afterburner at logon (profile 1)' ([bool]$abt) $(if (Test-Path (Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburner.exe')) { 'installed' } else { 'not installed' })
+$ps = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl').Win32PrioritySeparation
+Row 'Win32PrioritySeparation' $true ('0x{0:X}' -f $ps)
+Row 'Spotify (SpotX)' (Test-Path (Join-Path $env:APPDATA 'Spotify\Spotify.exe')) ''
+Row '.NET Framework 3.5' ("$((Get-WindowsOptionalFeature -Online -FeatureName NetFx3 -ErrorAction SilentlyContinue).State)" -eq 'Enabled') ''
+$nv = @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue } | Where-Object { $_.ProviderName -match 'NVIDIA' })
+Row 'NVIDIA dynamic P-states off' (@($nv | Where-Object { $_.DisableDynamicPstate -eq 1 }).Count -gt 0) $(if ($nv.Count) { '' } else { 'no NVIDIA driver installed yet' })
+Row 'Device Cleanup' (Test-Path (Join-Path $env:ProgramFiles 'DeviceCleanup')) ''
+$ptp = @(Get-Process PUPPYTOOL -ErrorAction SilentlyContinue) + @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match '[\\/]PUPPYTOOL\.ps1' })
+$ptp = @($ptp | Where-Object { $_ })
+Row 'PUPPYTOOL (tray)' ([bool]$ptp.Count) $(if ($ptp.Count) { 'running - right-click the P icon in the tray' } elseif (Get-ScheduledTask -TaskName 'PUPPYTOOL') { 'not running - starts at sign-in, or Start menu > PUPPYTOOL' } else { 'not installed' })
+Row 'PUPPYOS Desktop plan' ([bool]((powercfg /list) -match '77777777-7777-7777-7777-777777777778')) 'used by PUPPYTOOL when no game runs'
+$cl = Join-Path $PD 'puppytool-clean.json'
+$clj = $null; try { $clj = Get-Content $cl -Raw | ConvertFrom-Json } catch { }
+Row 'Startup cleaner' ([bool]$clj) $(if ($clj) { "last run $($clj.last), $($clj.freedMB) MB freed" } else { 'not run yet - runs 90 s after sign-in' })
+$ptc = $null; try { $ptc = Get-Content (Join-Path $PD 'puppytool.json') -Raw | ConvertFrom-Json } catch { }
+$tbOn = -not ($ptc -and $ptc.threadBoost -eq $false)
+$tbLast = @(Select-String -Path (Join-Path $PD 'puppytool.log') -Pattern 'thread boost' -ErrorAction SilentlyContinue | Select-Object -Last 1)
+Row 'Thread boost (game mode)' $tbOn $(if (-not $tbOn) { 'off - PUPPYTOOL > Thread boost' } elseif ($tbLast.Count) { ($tbLast[0].Line -replace '^\S+\s+\S+\s+', '') } else { 'on - starts with the next game' })
+Row 'Timer resolution (games)' $true $(if (-not ($ptc -and $ptc.timerTested)) { 'not tested - PUPPYTOOL > Timer res' } elseif ([int]$ptc.timerRes -le 0) { 'tested: no gain over 1 ms, off' } else { '{0} ms, {1}' -f ([int]$ptc.timerRes / 10000).ToString('0.000', [Globalization.CultureInfo]::InvariantCulture), $(if ($ptc.timerOn) { 'on while gaming' } else { 'off' }) })
+$rcs = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' -Name ReservedCpuSets -ErrorAction SilentlyContinue).ReservedCpuSets
+$core0 = $rcs -and $rcs.Length -gt 0 -and ($rcs[0] -band 1)
+$gpuPin = 'not pinned'
+foreach ($d in @(Get-PnpDevice -Class Display -Status OK -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\*' })) {
+    $o = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Enum\$($d.InstanceId)\Device Parameters\Interrupt Management\Affinity Policy" -ErrorAction SilentlyContinue
+    if ($o -and $o.DevicePolicy -eq 4 -and $o.AssignmentSetOverride) {
+        $m = [BitConverter]::ToUInt64([byte[]]($o.AssignmentSetOverride + (,[byte]0 * 8))[0..7], 0)
+        $gpuPin = 'CPU ' + (@(0..63 | Where-Object { $m -band ([uint64]1 -shl $_) }) -join ',')
+    }
+}
+Row 'Core 0 kept free (Thread boost)' ([bool]$core0) $(if ($core0) { "core 0 reserved - GPU interrupts: $gpuPin (after a reboot)" } else { 'not reserved - turn Thread boost on in PUPPYTOOL, then reboot' })
+Row 'Stay on 23H2 (no forced upgrade)' ((Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' 'TargetReleaseVersionInfo') -eq '23H2') ''
+$ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
+$low = @('Discord.exe','steam.exe','steamwebhelper.exe','Spotify.exe' | Where-Object { (Reg "$ifeo\$_\PerfOptions" 'CpuPriorityClass') -eq 5 })
+Row 'Below-normal priority apps' ($low.Count -eq 4) ("{0} of 4 set: {1}" -f $low.Count, ($low -join ', '))
+$live = @(Get-Process -Name 'Discord', 'steam', 'steamwebhelper', 'Spotify' -ErrorAction SilentlyContinue | Group-Object Name | ForEach-Object { '{0}={1}' -f $_.Name, (($_.Group | ForEach-Object { "$($_.PriorityClass)" } | Sort-Object -Unique) -join '/') })
+Row '  ...running right now' (-not ($live -match '(=|/)(Normal|AboveNormal|High|RealTime)(/|$)') -or -not $live.Count) $(if ($live.Count) { $live -join ', ' } else { 'none of them running - start Discord/Spotify and run the check again' })
+$ml = Join-Path $PD 'mtu.log'
+$mtuLine = if (Test-Path $ml) { @(Select-String -Path $ml -Pattern '-> MTU \d+|not changed' | Select-Object -Last 1) } else { @() }
+Row 'Auto MTU' ([bool]$mtuLine.Count) $(if ($mtuLine.Count) { ($mtuLine[0].Line -replace '^\S+\s+\S+\s+', '') } else { 'not run yet - runs once at first sign-in' })
+
+$hdr = "PUPPYOS check - {0}`r`n[ OK ] = applied   [ -- ] = not applied`r`n" -f (Get-Date)
+$text = $hdr + ($out -join "`r`n")
+Write-Host $text
+# Save and open the result in Notepad, so it never just flashes and closes - whether started from
+# the desktop .bat or by double-clicking this .ps1.
+$file = Join-Path $PD 'check.txt'
+try { Set-Content -LiteralPath $file -Value $text -Encoding UTF8 -ErrorAction Stop }
+catch { $file = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PUPPYOS-check.txt'; Set-Content -LiteralPath $file -Value $text -Encoding UTF8 }
+$opened = $false
+try { Start-Process notepad.exe -ArgumentList ('"' + $file + '"') -ErrorAction Stop; $opened = $true } catch { }
+if (-not $opened) { Write-Host ''; Write-Host "Saved to $file"; Read-Host 'Press Enter to close' | Out-Null }

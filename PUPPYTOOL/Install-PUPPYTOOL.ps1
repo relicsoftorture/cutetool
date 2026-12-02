@@ -1,0 +1,105 @@
+<#
+    Install-PUPPYTOOL.ps1 - PUPPYOS
+    Copies PUPPYTOOL to C:\ProgramData\PUPPYOS\PUPPYTOOL, creates the "PUPPYOS Desktop" power plan,
+    writes default settings (Auto mode, Fortnite / Valorant / Minecraft), the logon task "PUPPYTOOL"
+    and a Start menu shortcut, blocks the automatic feature upgrade, and starts it when run by a
+    signed-in user. Log: C:\ProgramData\PUPPYOS\puppytool.log
+    -FromUpdate  run by PUPPYTOOL's GitHub updater (from the unpacked release): the current version is
+                 kept in C:\ProgramData\PUPPYOS\PUPPYTOOL.prev first (tray > Roll back PUPPYTOOL)
+    -Rollback    run from PUPPYTOOL.prev: puts that version back
+    Also installs the extras that ride along in the puppytool release (Check PUPPYOS, media bar,
+    CRU profiles) so an update covers what the old Apply-x.bat files did.
+#>
+param([switch]$FromUpdate, [switch]$Rollback)
+$ErrorActionPreference = 'Continue'
+. (Join-Path $PSScriptRoot 'PUPPYTOOL-Common.ps1')
+New-Item -ItemType Directory -Path $PT.Dir -Force | Out-Null
+function L($m) { PT-Log 'puppytool.log' $m }
+L ('===== Install-PUPPYTOOL {0}{1}{2} =====' -f $(try { (Get-Content (Join-Path $PSScriptRoot 'version.txt') -ErrorAction Stop).Trim() } catch { '?' }), $(if ($FromUpdate) { ' (GitHub update)' }), $(if ($Rollback) { ' (rollback)' }))
+# stop a running PUPPYTOOL (native or script) so the new version starts. 3.24.2: matches only
+# ...\PUPPYTOOL.ps1 and never this script - "Install-PUPPYTOOL.ps1" used to match and kill itself
+Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '[\\/]PUPPYTOOL\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Start-Sleep -Milliseconds 600
+# keep the running version for rollback (not when this IS the rollback)
+if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.cs'))) {
+    $prev = Join-Path $PT.Root 'PUPPYTOOL.prev'
+    Remove-Item $prev -Recurse -Force -ErrorAction SilentlyContinue
+    Copy-Item $PT.Dir $prev -Recurse -Force
+    Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
+    L ('previous version kept in {0}' -f $prev)
+}
+foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'AimTuner.cs', 'PUPPYTOOL-FootstepEQ.ps1', 'PUPPYTOOL-DriverModder.ps1') {
+    $src = Join-Path $PSScriptRoot $f
+    if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
+}
+# extras from the release zip (..\Extras) or the playbook (..\)
+foreach ($c in (Join-Path $PSScriptRoot '..\Extras\Check-PUPPYOS.ps1'), (Join-Path $PSScriptRoot '..\Check-PUPPYOS.ps1')) {
+    if (Test-Path $c) { Copy-Item $c (Join-Path $PT.Root 'Check-PUPPYOS.ps1') -Force; break }
+}
+$mb = Join-Path $PSScriptRoot '..\Extras\MediaBar\Install-MediaBar.ps1'
+if ($FromUpdate -and (Test-Path $mb)) {
+    $new = Get-FileHash (Join-Path $PSScriptRoot '..\Extras\MediaBar\PUPPYOS-MediaBar.ps1') -ErrorAction SilentlyContinue
+    $old = Get-FileHash (Join-Path $PT.Root 'PUPPYOS-MediaBar.ps1') -ErrorAction SilentlyContinue
+    if (-not $old -or -not $new -or $new.Hash -ne $old.Hash) { & $mb; L 'media bar updated' }
+}
+
+# Build the native HUD (PUPPYTOOL.exe) with Windows' built-in .NET Framework compiler - no
+# downloads. Falls back to the PowerShell tray version if the build fails (see puppytool.log).
+$exe = Join-Path $PT.Dir 'PUPPYTOOL.exe'
+Remove-Item $exe -Force -ErrorAction SilentlyContinue
+$csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (Test-Path $csc) {
+    $out = & $csc /nologo /target:winexe /optimize+ /platform:x64 ('/out:' + $exe) `
+        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
+        /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
+        (Join-Path $PT.Dir 'PUPPYTOOL.cs') 2>&1
+    if ((Test-Path $exe) -and $LASTEXITCODE -eq 0) { L 'native PUPPYTOOL.exe built' }
+    else { L ('native build FAILED - using the PowerShell tray version: ' + (($out | Out-String).Trim() -replace '\s+', ' ')); Remove-Item $exe -Force -ErrorAction SilentlyContinue }
+} else { L 'csc.exe not found - using the PowerShell tray version' }
+# Aim Tuner (Raw Accel curve finder) - separate exe, started from PUPPYTOOL > Mouse tuner
+$tun = Join-Path $PT.Dir 'PUPPYOS-AimTuner.exe'
+if (Test-Path $csc) {
+    Get-Process 'PUPPYOS-AimTuner' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Remove-Item $tun -Force -ErrorAction SilentlyContinue
+    $out = & $csc /nologo /target:winexe /optimize+ /platform:x64 ('/out:' + $tun) `
+        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll (Join-Path $PT.Dir 'AimTuner.cs') 2>&1
+    if ((Test-Path $tun) -and $LASTEXITCODE -eq 0) { L 'Aim Tuner built' } else { L ('Aim Tuner build FAILED: ' + (($out | Out-String).Trim() -replace '\s+', ' ')) }
+}
+if (-not (Test-Path $PT.Config)) { PT-WriteConfig (PT-DefaultConfig) }
+# CRU profiles (also kept here in case the Manual folder is deleted)
+$cruSrc = Join-Path $PSScriptRoot '..\Manual\CRU'
+if (-not (Test-Path $cruSrc)) { $cruSrc = Join-Path $PSScriptRoot '..\CRU' }
+if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU') -Force | Out-Null; Copy-Item (Join-Path $cruSrc '*.bin') (Join-Path $PT.Root 'CRU') -Force }
+L ('Desktop power plan: {0}' -f (PT-EnsureDesktopPlan))
+foreach ($old in (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\PUPPYTOOL.lnk')) { if (Test-Path $old) { Remove-Item $old -Force } }
+try {
+    PT-RegisterPuppytoolTask
+    L ('logon task "PUPPYTOOL" created ({0})' -f $(if (Test-Path $exe) { 'native' } else { 'script' }))
+    PT-RegisterLogonTask 'PUPPYTOOL Clean' 'wscript.exe' ('"{0}" "{1}"' -f (Join-Path $PT.Dir 'PUPPYTOOL-Hidden.vbs'), (Join-Path $PT.Dir 'PUPPYTOOL-Clean.ps1')) $PT.Dir 'PT5S'
+    L 'logon task "PUPPYTOOL Clean" created (runs 90 s after sign-in, background priority)'
+} catch { L ('logon task failed: ' + $_.Exception.Message) }
+try {
+    $w = New-Object -ComObject WScript.Shell
+    $l = $w.CreateShortcut((Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\PUPPYTOOL.lnk'))
+    if (Test-Path $exe) { $l.TargetPath = $exe; $l.Arguments = '' }
+    else { $l.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'; $l.Arguments = '"' + (Join-Path $PT.Dir 'PUPPYTOOL.vbs') + '"' }
+    $l.WorkingDirectory = $PT.Dir
+    $l.Description = 'PUPPYTOOL - PUPPYOS tray tool'; $l.Save()
+} catch { }
+# PUPPYOS GPU fan curve into MSI Afterburner (once; re-run Set-GPUFanCurve.ps1 to apply it again)
+if ((Test-Path (Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburner.exe')) -and -not (Test-Path (Join-Path $PT.Root 'gpu-fancurve-v2.done'))) {
+    & (Join-Path $PT.Dir 'Set-GPUFanCurve.ps1')
+    L 'GPU fan curve v2 written to Afterburner'
+}
+$wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
+New-Item -Path $wu -Force | Out-Null
+New-ItemProperty -Path $wu -Name TargetReleaseVersion -PropertyType DWord -Value 1 -Force | Out-Null
+New-ItemProperty -Path $wu -Name ProductVersion -PropertyType String -Value 'Windows 11' -Force | Out-Null
+New-ItemProperty -Path $wu -Name TargetReleaseVersionInfo -PropertyType String -Value '23H2' -Force | Out-Null
+L 'feature-upgrade block (stay on 23H2) set'
+if ($env:USERNAME -notlike '*$') {
+    if (Test-Path $exe) { Start-Process $exe } else { Start-Process wscript.exe ('"' + (Join-Path $PT.Dir 'PUPPYTOOL.vbs') + '"') }
+    L 'started'
+} else { L 'install-time run - starts at the next sign-in' }
+exit 0
