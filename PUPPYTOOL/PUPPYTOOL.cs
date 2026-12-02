@@ -574,7 +574,7 @@ class Hud : Form
     {
         bRpcHome.On = on; bRpcTab.On = on;
         bRpcHome.Sub = on ? (status.StartsWith("Connected") ? "showing on Discord" : "waiting for Discord") : "show PUPPYOS on Discord";
-        bRpcTab.Sub = on ? status : "off";
+        bRpcTab.Sub = on ? status.Split('\n')[0].Trim() : "off";
         rpcStatus.Text = on ? status : "Off - your Discord profile shows nothing from PUPPYTOOL.";
         preview.Shown = on && shown; preview.Status = on ? "Hidden while a game runs (your setting)." : "Turn it on to show this on your profile.";
         if (on && !shown) preview.Shown = false;
@@ -932,6 +932,41 @@ static class DiscordRpc
     }
 }
 
+// What Spotify is playing, read from the Spotify app's own window title ("Artist - Song") - no login,
+// no Spotify API. Paused / ads / closed = nothing. Works with SpotX too.
+static class Spotify
+{
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int n);
+    [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+    public static void Now(out string song, out string artist)
+    {
+        string so = "", ar = "";
+        HashSet<uint> pids = new HashSet<uint>();
+        foreach (Process p in Process.GetProcessesByName("Spotify")) { pids.Add((uint)p.Id); p.Dispose(); }
+        if (pids.Count > 0)
+            EnumWindows(delegate(IntPtr h, IntPtr l)
+            {
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                if (!pids.Contains(pid)) return true;
+                int n = GetWindowTextLength(h); if (n < 4) return true;
+                StringBuilder sb = new StringBuilder(n + 1); GetWindowText(h, sb, n + 1);
+                string t = sb.ToString(); int i = t.IndexOf(" - ");
+                if (i <= 0 || t.StartsWith("Spotify") || t == "Advertisement") return true;
+                ar = t.Substring(0, i).Trim(); so = t.Substring(i + 3).Trim();
+                return false;
+            }, IntPtr.Zero);
+        song = so; artist = ar;
+    }
+    public static bool Used(RpcSettings r)
+    {
+        string all = (r.Details + r.State + r.GameDetails + r.GameState + r.LargeText + r.SmallText + r.B1Label + r.B2Label).ToLowerInvariant();
+        return all.Contains("spotify>") || all.Contains("spotify}") || all.Contains("song>") || all.Contains("song}") || all.Contains("artist>") || all.Contains("artist}");
+    }
+}
+
 class RpcForm : Form
 {
     readonly RpcSettings s;
@@ -958,7 +993,9 @@ class RpcForm : Form
         timer = Combo("Timer", new string[] { "Off", "Since PUPPYTOOL started", "Per game (desktop: since PUPPYTOOL started)" }, Math.Max(0, Math.Min(2, s.Timer)), ref y);
         Label bl = Lbl("Button 1", 14, y + 3); b1l = Box(130, y, 130, s.B1Label); b1u = Box(266, y, 280, s.B1Url); y += 30;
         Label bl2 = Lbl("Button 2", 14, y + 3); b2l = Box(130, y, 130, s.B2Label); b2u = Box(266, y, 280, s.B2Url); y += 30;
-        Lbl("Button: label (max 32) + https:// link. Placeholders: {game} {plan} {version} {lastfps}", 14, y, Theme.Muted); y += 26;
+        Lbl("Button: label (max 32) + https:// link. Placeholders: {game} {plan} {version} {lastfps}", 14, y, Theme.Muted); y += 18;
+        Lbl("Spotify: <spotify> = song - artists, or <song> / <artist>. A line with them is left out while", 14, y, Theme.Muted); y += 18;
+        Lbl("nothing plays. Read from the Spotify app on this PC - no login needed.", 14, y, Theme.Muted); y += 26;
         err = Lbl("", 14, y, Theme.Low); err.AutoSize = false; err.Size = new Size(254, 34);
         Button ok = new Button(); ok.Text = "Save"; ok.Location = new Point(276, y); ok.Size = new Size(84, 30);
         Button def = new Button(); def.Text = "Defaults"; def.Location = new Point(368, y); def.Size = new Size(84, 30);
@@ -1871,15 +1908,27 @@ class TrayApp : ApplicationContext
     {
         if (versionText == null) { try { versionText = File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim(); } catch { versionText = ""; } }
         string game = GameTitle(activeGame);
+        string song = "", artist = "";
+        if (rpc.On && Spotify.Used(rpc)) { try { Spotify.Now(out song, out artist); } catch { } }
+        string now = song.Length > 0 ? song + " - " + artist : "";
         Func<string, string> fill = delegate(string t)
         {
-            return (t ?? "").Replace("{game}", game).Replace("{plan}", plan).Replace("{version}", versionText)
-                            .Replace("{lastfps}", Config.LastFps.Length > 0 ? Config.LastFps + " FPS" : "");
+            t = t ?? "";
+            string tl = t.ToLowerInvariant();
+            bool sp = tl.Contains("<spotify>") || tl.Contains("{spotify}") || tl.Contains("<song>") || tl.Contains("{song}") || tl.Contains("<artist>") || tl.Contains("{artist}");
+            if (sp && song.Length == 0) return "";            // nothing playing: the line is left out
+            foreach (string[] kv in new string[][] { new string[] { "spotify", now }, new string[] { "song", song }, new string[] { "artist", artist },
+                new string[] { "game", game }, new string[] { "plan", plan }, new string[] { "version", versionText },
+                new string[] { "lastfps", Config.LastFps.Length > 0 ? Config.LastFps + " FPS" : "" } })
+            {
+                t = System.Text.RegularExpressions.Regex.Replace(t, "[<{]" + kv[0] + "[>}]", kv[1].Replace("$", "$$"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            }
+            return t;
         };
         string d, st; DateTime start;
         string json = rpc.Activity(inGame, fill, appStart, gameStart, out d, out st, out start);
         DiscordRpc.Set(rpc.On, rpc.AppId.Trim(), json);
-        hud.RefreshRpc(rpc.On, DiscordRpc.Status, json != null, d, st, start, rpc.Type);
+        hud.RefreshRpc(rpc.On, DiscordRpc.Status + (now.Length > 0 ? Environment.NewLine + "Spotify: " + now : ""), json != null, d, st, start, rpc.Type);
     }
     void Balloon(string t) { tray.ShowBalloonTip(2500, "PUPPYTOOL", t, ToolTipIcon.Info); }
 
