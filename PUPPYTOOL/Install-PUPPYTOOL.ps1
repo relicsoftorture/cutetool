@@ -71,6 +71,9 @@ if (-not (Test-Path $PT.Config)) { PT-WriteConfig (PT-DefaultConfig) }
 $cruSrc = Join-Path $PSScriptRoot '..\Manual\CRU'
 if (-not (Test-Path $cruSrc)) { $cruSrc = Join-Path $PSScriptRoot '..\CRU' }
 if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU') -Force | Out-Null; Copy-Item (Join-Path $cruSrc '*.bin') (Join-Path $PT.Root 'CRU') -Force }
+# 3.28.3: footstep EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
+$eqs = Join-Path $PT.Dir 'PUPPYTOOL-FootstepEQ.ps1'
+if (Test-Path $eqs) { & $eqs -Register }
 L ('Desktop power plan: {0}' -f (PT-EnsureDesktopPlan))
 foreach ($old in (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\PUPPYTOOL.lnk')) { if (Test-Path $old) { Remove-Item $old -Force } }
 try {

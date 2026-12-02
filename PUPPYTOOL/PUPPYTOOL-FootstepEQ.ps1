@@ -5,6 +5,13 @@
               your IEMs are plugged into. Reboot afterwards (Equalizer APO needs it once).
     PUPPYTOOL then switches the preset on while a game runs and off on the desktop
     (config\puppyos-switch.txt). Toggle: PUPPYTOOL > Footstep EQ.
+    -Enforce  (3.28.3) run as SYSTEM at every boot by the task "PUPPYOS Footstep EQ": Equalizer APO
+              runs as a Windows sound enhancement, so it re-allows enhancements (Disable_SysFx = 0)
+              on the playback devices Equalizer APO is attached to (PUPPYOS turns enhancements off
+              at install), resets the switch to off, puts back missing presets / the config.txt
+              include, and writes footstep-eq-status.txt (PUPPYTOOL warns when no active playback
+              device has Equalizer APO attached - new device / driver reinstall).
+    -Register (Install-PUPPYTOOL) creates that task and runs it once, if Equalizer APO is installed.
 
     Preset for Moondrop Lan (neutral-bright IEM: mild bass shelf, leaner lower mids, a peak around
     5 kHz). Footsteps live around 150-400 Hz (the thud) and 1.5-4 kHz (the scuff), gunfire and
@@ -17,7 +24,7 @@
       - preamp -5 dB so the boosts can't clip
     Log: C:\ProgramData\PUPPYOS\footstep-eq.log
 #>
-param([switch]$Install)
+param([switch]$Install, [switch]$Enforce, [switch]$Register)
 $ErrorActionPreference = 'Continue'
 $Root = Join-Path $env:ProgramData 'PUPPYOS'
 function L($m) { $l = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m; Write-Host $l; Add-Content -LiteralPath (Join-Path $Root 'footstep-eq.log') -Value $l -ErrorAction SilentlyContinue }
@@ -35,20 +42,91 @@ Filter: ON PK Fc 5000 Hz Gain -3 dB Q 3
 Filter: ON HSC Fc 9000 Hz Gain -2 dB Q 0.71
 '@
 
-function Write-Presets {
-    Set-Content -LiteralPath (Join-Path $Cfg 'puppyos-footsteps.txt') -Value $preset -Encoding ASCII
+function Write-Presets([switch]$KeepEdits) {
+    $fs = Join-Path $Cfg 'puppyos-footsteps.txt'
+    if (-not $KeepEdits -or -not (Test-Path $fs)) { Set-Content -LiteralPath $fs -Value $preset -Encoding ASCII }
     $sw = Join-Path $Cfg 'puppyos-switch.txt'
-    if (-not (Test-Path $sw)) { Set-Content -LiteralPath $sw -Value '# PUPPYOS: footstep EQ off (desktop)' -Encoding ASCII }
+    # boot / install: no game running, so the switch starts off (PUPPYTOOL turns it on in a game)
+    Set-Content -LiteralPath $sw -Value '# PUPPYOS: footstep EQ off (desktop)' -Encoding ASCII
     $main = Join-Path $Cfg 'config.txt'
     $want = "# PUPPYOS - the footstep EQ is switched on while a game runs (PUPPYTOOL > Footstep EQ)`r`nInclude: puppyos-switch.txt"
-    if ((Test-Path $main) -and -not ((Get-Content $main -Raw) -match 'puppyos-switch')) {
-        Copy-Item $main (Join-Path $Cfg ('config.before-puppyos-{0}.txt' -f (Get-Date -Format 'yyyyMMdd-HHmm'))) -Force
+    $has = (Test-Path $main) -and ((Get-Content $main -Raw) -match 'Include:\s*puppyos-switch\.txt')
+    if (-not $has) {
+        if (Test-Path $main) { Copy-Item $main (Join-Path $Cfg ('config.before-puppyos-{0}.txt' -f (Get-Date -Format 'yyyyMMdd-HHmm'))) -Force }
+        Set-Content -LiteralPath $main -Value $want -Encoding ASCII
+        L 'config.txt include written'
     }
-    Set-Content -LiteralPath $main -Value $want -Encoding ASCII
-    L 'presets written (puppyos-footsteps.txt, puppyos-switch.txt, config.txt)'
+    L 'presets ok (puppyos-footsteps.txt, puppyos-switch.txt off, config.txt include)'
 }
 
-if (-not $Install) { if (Test-Path $Cfg) { Write-Presets }; exit 0 }
+# playback devices Equalizer APO is attached to: its "Child APOs" key (one subkey per device GUID)
+# or its CLSID in the device's FxProperties
+$SysFx = '{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5'   # PKEY_AudioEndpoint_Disable_SysFx
+function Get-EqDevices {
+    $child = @(Get-ChildItem 'HKLM:\SOFTWARE\EqualizerAPO\Child APOs' -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName.Trim('{}').ToLower() })
+    $base = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio\Render'
+    foreach ($dev in @(Get-ChildItem $base -ErrorAction SilentlyContinue)) {
+        $id = $dev.PSChildName.Trim('{}').ToLower()
+        $fx = Get-ItemProperty (Join-Path $dev.PSPath 'FxProperties') -ErrorAction SilentlyContinue
+        $clsid = $false
+        if ($fx) { foreach ($p in $fx.PSObject.Properties) { if ("$($p.Value)" -match 'EACD2258-FCAC-4FF4-B36D-419E924A6D79') { $clsid = $true; break } } }
+        $name = (Get-ItemProperty (Join-Path $dev.PSPath 'Properties') -Name '{a45c254e-df1c-4efd-8020-67d146a850e0},2' -ErrorAction SilentlyContinue).'{a45c254e-df1c-4efd-8020-67d146a850e0},2'
+        [pscustomobject]@{
+            Key      = $dev.PSPath
+            Name     = $(if ($name) { $name } else { $dev.PSChildName })
+            Active   = ((Get-ItemProperty $dev.PSPath -Name DeviceState -ErrorAction SilentlyContinue).DeviceState -eq 1)
+            Attached = (($child -contains $id) -or $clsid)
+            SysFxOff = ($fx -and $fx.$SysFx -eq 1)
+        }
+    }
+}
+
+function Register-EqTask {
+    try {
+        $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Enforce' -f (Join-Path $Root 'PUPPYTOOL\PUPPYTOOL-FootstepEQ.ps1'))
+        $trg = New-ScheduledTaskTrigger -AtStartup
+        $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName 'PUPPYOS Footstep EQ' -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
+        L 'task "PUPPYOS Footstep EQ" registered (SYSTEM, at startup)'
+        Start-ScheduledTask -TaskName 'PUPPYOS Footstep EQ' -ErrorAction SilentlyContinue
+    } catch { L ('task registration failed: ' + $_.Exception.Message) }
+}
+
+if ($Register) { if (Test-Path (Join-Path $EqRoot 'Configurator.exe')) { Register-EqTask }; exit 0 }   # Install-PUPPYTOOL
+
+if ($Enforce) {
+    $status = Join-Path $Root 'footstep-eq-status.txt'
+    if (-not (Test-Path (Join-Path $EqRoot 'Configurator.exe'))) { Set-Content $status 'NOT INSTALLED' -Encoding ASCII; exit 0 }
+    L '===== Footstep EQ enforce ====='
+    if (Test-Path $Cfg) { Write-Presets -KeepEdits }
+    $devs = @(Get-EqDevices)
+    $att = @($devs | Where-Object { $_.Attached })
+    # nothing detected as attached (unknown Equalizer APO layout): allow enhancements on every active
+    # playback device rather than leave the EQ bypassed
+    $targets = $(if ($att.Count) { $att } else { @($devs | Where-Object { $_.Active }) })
+    $changed = 0
+    foreach ($d in $targets) {
+        if (-not $d.SysFxOff) { continue }
+        try {
+            New-ItemProperty -Path (Join-Path $d.Key 'FxProperties') -Name $SysFx -Value 0 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+            $changed++; L ('  enhancements allowed again on "{0}" (Equalizer APO was bypassed)' -f $d.Name)
+        } catch { L ('  "{0}": {1}' -f $d.Name, $_.Exception.Message) }
+    }
+    if ($changed) {
+        # the audio engine reads Disable_SysFx when it opens the device - restart it so it counts now
+        try { Restart-Service Audiosrv -Force -ErrorAction Stop; L 'Windows Audio restarted' } catch { L ('Windows Audio restart failed (applies after a reboot): ' + $_.Exception.Message) }
+    }
+    $actAtt = @($att | Where-Object { $_.Active })
+    if ($actAtt.Count) { $line = 'OK ' + (($actAtt | ForEach-Object { $_.Name }) -join ', ') }
+    elseif ($att.Count) { $line = 'NOT ATTACHED - Equalizer APO is only on unplugged devices: ' + (($att | ForEach-Object { $_.Name }) -join ', ') }
+    else { $line = 'NOT ATTACHED - no playback device has Equalizer APO' }
+    Set-Content $status $line -Encoding ASCII
+    L ('status: ' + $line)
+    exit 0
+}
+
+if (-not $Install) { if (Test-Path $Cfg) { Write-Presets -KeepEdits }; exit 0 }
 
 L '===== Footstep EQ install ====='
 if (-not (Test-Path (Join-Path $EqRoot 'Configurator.exe'))) {
@@ -76,4 +154,7 @@ Add-Type -AssemblyName System.Windows.Forms
     'PUPPYOS Footstep EQ', 'OK', 'Information')
 $conf = Join-Path $EqRoot 'Configurator.exe'
 if (Test-Path $conf) { Start-Process $conf -Wait }
-L 'Configurator closed - footstep EQ ready (after the reboot Equalizer APO asks for)'
+L 'Configurator closed'
+# boot-time keeper: enhancements allowed on the attached device, presets / include checked
+Register-EqTask
+L 'footstep EQ ready (after the reboot Equalizer APO asks for)'

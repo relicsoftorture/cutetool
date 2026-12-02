@@ -1207,6 +1207,7 @@ class TrayApp : ApplicationContext
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
         tray.Icon = icoLow; tray.Text = "PUPPYTOOL"; tray.Visible = true;
         SyncCore0();
+        FootstepEq(false);   // 3.28.3: never left on after a crash / reboot mid-game (a running game switches it back on)
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
@@ -1342,6 +1343,8 @@ class TrayApp : ApplicationContext
     void UpdateTick()
     {
         updMinutes++;
+        if (updMinutes == 1 && EqInstalled && cfg.FootstepEq && EqDetached())
+            Balloon("Footstep EQ isn't attached to your playback device (new device or driver?) - HUD > Footstep EQ to re-attach.");
         if (updMinutes == 2 || updMinutes % 360 == 0) CheckUpdates(false);       // 2 min after start, then every 6 h
     }
     public void CheckUpdates(bool manual)
@@ -1406,6 +1409,12 @@ class TrayApp : ApplicationContext
         if (!EqInstalled) return;
         try { File.WriteAllText(Path.Combine(EqDir, "puppyos-switch.txt"), game && cfg.FootstepEq ? "Include: puppyos-footsteps.txt\r\n" : "# PUPPYOS: footstep EQ off (desktop)\r\n"); }
         catch (Exception ex) { Log.W("footstep EQ: " + ex.Message); }
+    }
+    // 3.28.3: written at every boot by the SYSTEM task "PUPPYOS Footstep EQ" (PUPPYTOOL-FootstepEQ.ps1 -Enforce)
+    static bool EqDetached()
+    {
+        try { return File.ReadAllText(Path.Combine(Config.Root, "footstep-eq-status.txt")).StartsWith("NOT ATTACHED"); }
+        catch { return false; }
     }
     // ---- settings stamp for the match diary
     static string CurveKey()
@@ -1797,7 +1806,7 @@ class TrayApp : ApplicationContext
             case "github": hud.Hide(); new GitHubForm(this).Show(); break;
             case "more": ShowMenu(); break;
             case "eq":
-                if (!EqInstalled) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); }
+                if (!EqInstalled || EqDetached()) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); }   // install, or re-attach in the Configurator
                 else { cfg.FootstepEq = !cfg.FootstepEq; cfg.Save(); FootstepEq(activeGame.Length > 0); Balloon(cfg.FootstepEq ? "Footstep EQ ON - active while a game runs." : "Footstep EQ OFF."); }
                 break;
             case "driver": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-DriverModder.ps1"), "", false); break;

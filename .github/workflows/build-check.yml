@@ -19,3 +19,12 @@ jobs:
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll PUPPYTOOL\AimTuner.cs
           $b = $LASTEXITCODE
           if ($a -ne 0 -or $b -ne 0) { exit 1 }
+      - name: Parse every PowerShell script
+        shell: pwsh
+        run: |
+          $bad = 0
+          Get-ChildItem -Recurse -Include *.ps1 | ForEach-Object {
+            $e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$e)
+            if ($e) { $bad++; $e | ForEach-Object { Write-Host ('{0}:{1} {2}' -f $_.Extent.File, $_.Extent.StartLineNumber, $_.Message) } }
+          }
+          if ($bad) { exit 1 }
