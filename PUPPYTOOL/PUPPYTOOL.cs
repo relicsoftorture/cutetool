@@ -1028,46 +1028,71 @@ static class SpotifyApi
                              "&code_challenge_method=S256&code_challenge=" + challenge + "&state=" + state + "&scope=" + Uri.EscapeDataString("user-read-currently-playing user-read-playback-state");
                 Process.Start("explorer.exe", "\"" + url + "\"");
                 DateTime end = DateTime.Now.AddMinutes(3);
-                Dictionary<string, string> q = null;
-                while (q == null)
+                bool done2 = false; string fail = "";
+                while (!done2)
                 {
                     if (DateTime.Now > end) throw new Exception("no answer from the Spotify login within 3 minutes - try again");
                     bool pending;
                     try { pending = l.Pending(); } catch (InvalidOperationException) { throw new Exception("replaced by a newer login"); }
                     if (!pending) { Thread.Sleep(200); continue; }
-                    using (System.Net.Sockets.TcpClient c = l.AcceptTcpClient())
+                    // 3.30.2: one connection failing (browsers open empty "pre-connections") no longer ends the login
+                    try
                     {
-                        c.ReceiveTimeout = 5000; c.SendTimeout = 5000;
-                        System.Net.Sockets.NetworkStream ns = c.GetStream();
-                        StreamReader sr = new StreamReader(ns, Encoding.ASCII);
-                        string first = sr.ReadLine() ?? "", line;
-                        while ((line = sr.ReadLine()) != null && line.Length > 0) { }      // rest of the request headers
-                        string[] parts = first.Split(' ');
-                        string path = parts.Length > 1 ? parts[1] : "";
-                        bool cb = path.StartsWith("/callback");
-                        if (cb)
+                        using (System.Net.Sockets.TcpClient c = l.AcceptTcpClient())
                         {
-                            q = new Dictionary<string, string>();
-                            int qi = path.IndexOf('?');
-                            if (qi >= 0)
-                                foreach (string kv in path.Substring(qi + 1).Split('&'))
+                            c.ReceiveTimeout = 5000; c.SendTimeout = 5000;
+                            System.Net.Sockets.NetworkStream ns = c.GetStream();
+                            StreamReader sr = new StreamReader(ns, Encoding.ASCII);
+                            string first = sr.ReadLine() ?? "", line;
+                            while ((line = sr.ReadLine()) != null && line.Length > 0) { }      // rest of the request headers
+                            string[] parts = first.Split(' ');
+                            string path = parts.Length > 1 ? parts[1] : "";
+                            bool cb = path.StartsWith("/callback");
+                            string title = "", detail = "";
+                            if (cb)
+                            {
+                                Dictionary<string, string> q = new Dictionary<string, string>();
+                                int qi = path.IndexOf('?');
+                                if (qi >= 0)
+                                    foreach (string kv in path.Substring(qi + 1).Split('&'))
+                                    {
+                                        int eq = kv.IndexOf('='); if (eq <= 0) continue;
+                                        q[kv.Substring(0, eq)] = Uri.UnescapeDataString(kv.Substring(eq + 1).Replace('+', ' '));
+                                    }
+                                string code, st, e;
+                                q.TryGetValue("code", out code); q.TryGetValue("state", out st); q.TryGetValue("error", out e);
+                                Log.W("spotify login: callback " + (code != null ? "with a code" : "without a code") + ", state " + (st == state ? "matches" : "from another login") + (e != null ? ", error " + e : ""));
+                                if (st != state)
                                 {
-                                    int eq = kv.IndexOf('='); if (eq <= 0) continue;
-                                    q[kv.Substring(0, eq)] = Uri.UnescapeDataString(kv.Substring(eq + 1).Replace('+', ' '));
+                                    // a tab from an older Log in click - keep waiting for the newest one
+                                    title = "This tab is from an older login"; detail = "Close it and use the tab from your latest Log in click (or click Log in again).";
                                 }
+                                else if (e != null || code == null)
+                                {
+                                    title = "Spotify login didn't work"; detail = "Spotify said: " + (e ?? "no code returned"); fail = detail; done2 = true;
+                                }
+                                else
+                                {
+                                    try
+                                    {
+                                        Take(Token("grant_type=authorization_code&code=" + Uri.EscapeDataString(code) + "&redirect_uri=" + Uri.EscapeDataString(Redirect) +
+                                                   "&client_id=" + Uri.EscapeDataString(cid) + "&code_verifier=" + verifier));
+                                        title = "PUPPYTOOL is connected to Spotify"; detail = "You can close this tab.";
+                                    }
+                                    catch (Exception tex) { title = "Spotify login didn't work"; detail = tex.Message; fail = tex.Message; }
+                                    done2 = true;
+                                }
+                            }
+                            byte[] page = Encoding.UTF8.GetBytes(!cb ? "not found" : "<html><body style='background:#120a1f;color:#ede7ff;font-family:Segoe UI,sans-serif;text-align:center;padding:90px 40px'><h2>" +
+                                System.Net.WebUtility.HtmlEncode(title) + "</h2><p>" + System.Net.WebUtility.HtmlEncode(detail) + "</p></body></html>");
+                            byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 " + (cb ? "200 OK" : "404 Not Found") + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + page.Length + "\r\nConnection: close\r\n\r\n");
+                            ns.Write(head, 0, head.Length); ns.Write(page, 0, page.Length); ns.Flush();
                         }
-                        bool good = cb && q.ContainsKey("code") && q.ContainsKey("state") && q["state"] == state;
-                        byte[] page = Encoding.UTF8.GetBytes(!cb ? "not found" : "<html><body style='background:#120a1f;color:#ede7ff;font-family:Segoe UI,sans-serif;text-align:center;padding-top:90px'><h2>" +
-                            (good ? "PUPPYTOOL is connected to Spotify" : "Spotify login didn't work") + "</h2><p>You can close this tab.</p></body></html>");
-                        byte[] head = Encoding.ASCII.GetBytes("HTTP/1.1 " + (cb ? "200 OK" : "404 Not Found") + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + page.Length + "\r\nConnection: close\r\n\r\n");
-                        ns.Write(head, 0, head.Length); ns.Write(page, 0, page.Length); ns.Flush();
                     }
+                    catch (IOException) { }
+                    catch (System.Net.Sockets.SocketException) { }
                 }
-                string code, st, e;
-                q.TryGetValue("code", out code); q.TryGetValue("state", out st); q.TryGetValue("error", out e);
-                if (code == null || st != state) throw new Exception(e != null ? "Spotify said: " + e : "the login answer didn't match - try again");
-                Take(Token("grant_type=authorization_code&code=" + Uri.EscapeDataString(code) + "&redirect_uri=" + Uri.EscapeDataString(Redirect) +
-                           "&client_id=" + Uri.EscapeDataString(cid) + "&code_verifier=" + verifier));
+                if (fail.Length > 0) throw new Exception(fail);
                 lock (gate) loaded = true;
                 clientId = cid; Status = "Logged in"; Log.W("spotify: logged in");
             }
