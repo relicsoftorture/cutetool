@@ -718,6 +718,7 @@ class RpcSettings
     public int Type = 0;     // 0 Playing, 2 Listening to, 3 Watching, 5 Competing in
     public int Timer = 2;    // 0 off, 1 since PUPPYTOOL started, 2 per game (desktop: since PUPPYTOOL started)
     public string B1Label = "", B1Url = "", B2Label = "", B2Url = "";
+    public string SpotifyClientId = "";
     static string S(Dictionary<string, object> d, string k, string def) { return d.ContainsKey(k) && d[k] != null ? d[k].ToString() : def; }
     public static RpcSettings Load()
     {
@@ -735,6 +736,7 @@ class RpcSettings
             if (d.ContainsKey("type") && d["type"] != null) s.Type = Convert.ToInt32(d["type"]);
             if (d.ContainsKey("timer") && d["timer"] != null) s.Timer = Convert.ToInt32(d["timer"]);
             s.B1Label = S(d, "b1Label", ""); s.B1Url = S(d, "b1Url", ""); s.B2Label = S(d, "b2Label", ""); s.B2Url = S(d, "b2Url", "");
+            s.SpotifyClientId = S(d, "spotifyClientId", "");
         }
         catch (Exception ex) { Log.W("discord rpc settings: " + ex.Message); }
         return s;
@@ -746,7 +748,7 @@ class RpcSettings
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["on"] = On; d["appId"] = AppId; d["details"] = Details; d["state"] = State; d["gameDetails"] = GameDetails; d["gameState"] = GameState;
             d["hideInGame"] = HideInGame; d["largeImage"] = LargeImage; d["largeText"] = LargeText; d["smallImage"] = SmallImage; d["smallText"] = SmallText;
-            d["type"] = Type; d["timer"] = Timer; d["b1Label"] = B1Label; d["b1Url"] = B1Url; d["b2Label"] = B2Label; d["b2Url"] = B2Url;
+            d["type"] = Type; d["timer"] = Timer; d["b1Label"] = B1Label; d["b1Url"] = B1Url; d["b2Label"] = B2Label; d["b2Url"] = B2Url; d["spotifyClientId"] = SpotifyClientId;
             File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
         }
         catch (Exception ex) { Log.W("discord rpc settings: " + ex.Message); }
@@ -932,8 +934,173 @@ static class DiscordRpc
     }
 }
 
+// Spotify account login (your own free Spotify developer app, PKCE - no client secret, no password
+// in PUPPYTOOL). Reads only "what's playing" (user-read-currently-playing) every 5 s while the RPC
+// uses <spotify>. Refresh token saved encrypted for your Windows account (DPAPI).
+static class SpotifyApi
+{
+    public const string Redirect = "http://127.0.0.1:43821/callback";
+    static readonly string TokenFile = Path.Combine(Config.Root, "spotify-token.bin");
+    static readonly object gate = new object();
+    static string access = "", refresh = "", song = "", artist = ""; static DateTime expires = DateTime.MinValue, fresh = DateTime.MinValue;
+    static bool loaded = false;
+    static Thread poller; static volatile bool wantPoll; static volatile string clientId = "";
+    public static volatile string Status = "";
+    public static bool LoggedIn { get { Load(); lock (gate) return refresh.Length > 0; } }
+    static void Load()
+    {
+        lock (gate)
+        {
+            if (loaded) return; loaded = true;
+            try { refresh = Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(File.ReadAllBytes(TokenFile), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)).Trim(); } catch { }
+        }
+    }
+    static void SaveRefresh()
+    {
+        try { File.WriteAllBytes(TokenFile, System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(refresh), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); }
+        catch (Exception ex) { Log.W("spotify: token not saved: " + ex.Message); }
+    }
+    public static void Logout()
+    {
+        lock (gate) { access = ""; refresh = ""; song = ""; artist = ""; expires = DateTime.MinValue; fresh = DateTime.MinValue; loaded = true; }
+        try { File.Delete(TokenFile); } catch { }
+        Status = "Logged out"; Log.W("spotify: logged out");
+    }
+    // true = the account answered in the last 30 s (song "" = nothing playing)
+    public static bool Current(out string so, out string ar)
+    {
+        lock (gate) { so = song; ar = artist; return (DateTime.Now - fresh).TotalSeconds < 30; }
+    }
+    static string Rand(int n)
+    {
+        const string abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        byte[] b = new byte[n]; using (System.Security.Cryptography.RNGCryptoServiceProvider r = new System.Security.Cryptography.RNGCryptoServiceProvider()) r.GetBytes(b);
+        StringBuilder sb = new StringBuilder(); foreach (byte x in b) sb.Append(abc[x % abc.Length]); return sb.ToString();
+    }
+    static Dictionary<string, object> Json(string t) { return (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(t); }
+    static Dictionary<string, object> Token(string form)
+    {
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+        HttpWebRequest r = (HttpWebRequest)WebRequest.Create("https://accounts.spotify.com/api/token");
+        r.Method = "POST"; r.ContentType = "application/x-www-form-urlencoded"; r.UserAgent = "PUPPYTOOL"; r.Timeout = 20000;
+        byte[] b = Encoding.ASCII.GetBytes(form); r.ContentLength = b.Length;
+        using (Stream st = r.GetRequestStream()) st.Write(b, 0, b.Length);
+        try { using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse()) using (StreamReader sr = new StreamReader(resp.GetResponseStream())) return Json(sr.ReadToEnd()); }
+        catch (WebException ex)
+        {
+            string body = ""; try { using (StreamReader sr = new StreamReader(ex.Response.GetResponseStream())) body = sr.ReadToEnd(); } catch { }
+            throw new Exception("Spotify login: " + (body.Length > 0 ? body : ex.Message));
+        }
+    }
+    static void Take(Dictionary<string, object> r)
+    {
+        lock (gate)
+        {
+            access = Convert.ToString(r["access_token"]);
+            expires = DateTime.UtcNow.AddSeconds((r.ContainsKey("expires_in") ? Convert.ToDouble(r["expires_in"]) : 3600) - 60);
+            if (r.ContainsKey("refresh_token") && r["refresh_token"] != null) { refresh = Convert.ToString(r["refresh_token"]); SaveRefresh(); }
+        }
+    }
+    // opens the Spotify login in your browser; done("") = logged in, otherwise the problem
+    public static void Login(string cid, Action<string> done)
+    {
+        Thread t = new Thread(delegate()
+        {
+            string err = ""; HttpListener l = null;
+            try
+            {
+                string verifier = Rand(64), state = Rand(16), challenge;
+                using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                    challenge = Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+                l = new HttpListener(); l.Prefixes.Add(Redirect + "/"); l.Start();
+                string url = "https://accounts.spotify.com/authorize?client_id=" + Uri.EscapeDataString(cid) + "&response_type=code&redirect_uri=" + Uri.EscapeDataString(Redirect) +
+                             "&code_challenge_method=S256&code_challenge=" + challenge + "&state=" + state + "&scope=" + Uri.EscapeDataString("user-read-currently-playing user-read-playback-state");
+                Process.Start("explorer.exe", "\"" + url + "\"");
+                IAsyncResult ar = l.BeginGetContext(null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(180000)) throw new Exception("no answer from the Spotify login within 3 minutes - try again");
+                HttpListenerContext ctx = l.EndGetContext(ar);
+                string code = ctx.Request.QueryString["code"], st = ctx.Request.QueryString["state"], e = ctx.Request.QueryString["error"];
+                bool ok = code != null && st == state;
+                byte[] page = Encoding.UTF8.GetBytes("<html><body style='background:#120a1f;color:#ede7ff;font-family:Segoe UI,sans-serif;text-align:center;padding-top:90px'><h2>" +
+                    (ok ? "PUPPYTOOL is connected to Spotify" : "Spotify login didn't work") + "</h2><p>You can close this tab.</p></body></html>");
+                ctx.Response.ContentType = "text/html; charset=utf-8"; ctx.Response.OutputStream.Write(page, 0, page.Length); ctx.Response.Close();
+                if (!ok) throw new Exception(e != null ? "Spotify said: " + e : "the login answer didn't match - try again");
+                Take(Token("grant_type=authorization_code&code=" + Uri.EscapeDataString(code) + "&redirect_uri=" + Uri.EscapeDataString(Redirect) +
+                           "&client_id=" + Uri.EscapeDataString(cid) + "&code_verifier=" + verifier));
+                lock (gate) loaded = true;
+                clientId = cid; Status = "Logged in"; Log.W("spotify: logged in");
+            }
+            catch (Exception ex) { err = ex.Message; Log.W("spotify login: " + ex.Message); }
+            finally { try { if (l != null) l.Close(); } catch { } }
+            done(err);
+        });
+        t.IsBackground = true; t.Start();
+    }
+    public static void Poll(bool want, string cid)
+    {
+        wantPoll = want; clientId = cid ?? "";
+        if (want && poller == null) { poller = new Thread(Loop); poller.IsBackground = true; poller.Name = "Spotify"; poller.Start(); }
+    }
+    static void Loop()
+    {
+        int wait = 1000;
+        while (true)
+        {
+            Thread.Sleep(wait); wait = 5000;
+            if (!wantPoll || clientId.Length == 0 || !LoggedIn) continue;
+            try
+            {
+                string tok, rf; DateTime ex0; lock (gate) { tok = access; rf = refresh; ex0 = expires; }
+                if (tok.Length == 0 || DateTime.UtcNow > ex0)
+                {
+                    Take(Token("grant_type=refresh_token&refresh_token=" + Uri.EscapeDataString(rf) + "&client_id=" + Uri.EscapeDataString(clientId)));
+                    lock (gate) tok = access;
+                }
+                HttpWebRequest r = (HttpWebRequest)WebRequest.Create("https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode");
+                r.UserAgent = "PUPPYTOOL"; r.Timeout = 15000; r.Headers["Authorization"] = "Bearer " + tok;
+                string so = "", ar = "";
+                using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
+                {
+                    if ((int)resp.StatusCode == 200)
+                    {
+                        string body; using (StreamReader sr = new StreamReader(resp.GetResponseStream())) body = sr.ReadToEnd();
+                        Dictionary<string, object> j = body.Trim().Length > 0 ? Json(body) : new Dictionary<string, object>();
+                        bool playing = j.ContainsKey("is_playing") && j["is_playing"] != null && Convert.ToBoolean(j["is_playing"]);
+                        Dictionary<string, object> item = j.ContainsKey("item") ? j["item"] as Dictionary<string, object> : null;
+                        if (playing && item != null)
+                        {
+                            so = Convert.ToString(item.ContainsKey("name") ? item["name"] : "");
+                            List<string> names = new List<string>();
+                            object[] arts = item.ContainsKey("artists") ? item["artists"] as object[] : null;
+                            if (arts != null) foreach (object o in arts) { Dictionary<string, object> d = o as Dictionary<string, object>; if (d != null && d.ContainsKey("name")) names.Add(Convert.ToString(d["name"])); }
+                            Dictionary<string, object> show = item.ContainsKey("show") ? item["show"] as Dictionary<string, object> : null;
+                            if (names.Count == 0 && show != null && show.ContainsKey("name")) names.Add(Convert.ToString(show["name"]));
+                            ar = string.Join(", ", names.ToArray());
+                        }
+                    }
+                }
+                lock (gate) { song = so; artist = ar; fresh = DateTime.Now; }
+                Status = "Logged in";
+            }
+            catch (WebException ex)
+            {
+                HttpWebResponse h = ex.Response as HttpWebResponse; int code = h != null ? (int)h.StatusCode : 0;
+                if (code == 401) { lock (gate) access = ""; wait = 1000; }
+                else if (code == 429) { int ra = 30; try { ra = int.Parse(h.Headers["Retry-After"]); } catch { } wait = Math.Min(300, Math.Max(5, ra)) * 1000; Status = "Spotify asked to slow down - waiting " + (wait / 1000) + " s"; }
+                else if (code == 403) { Status = "Spotify refused (403) - is your account added to the app (Dashboard > User Management)?"; wait = 60000; }
+                else { Status = "Spotify: " + ex.Message; wait = 15000; }
+            }
+            catch (Exception ex)
+            {
+                if (ex.Message.Contains("invalid_grant")) { Logout(); Status = "Spotify login expired - log in again (RPC > Customize)"; }
+                else { Status = "Spotify: " + ex.Message; wait = 15000; }
+            }
+        }
+    }
+}
+
 // What Spotify is playing, read from the Spotify app's own window title ("Artist - Song") - no login,
-// no Spotify API. Paused / ads / closed = nothing. Works with SpotX too.
+// no Spotify API. Fallback when you're not logged in (or the account doesn't answer). Paused / ads / closed = nothing.
 static class Spotify
 {
     delegate bool EnumProc(IntPtr h, IntPtr l);
@@ -970,7 +1137,7 @@ static class Spotify
 class RpcForm : Form
 {
     readonly RpcSettings s;
-    TextBox appId, det, sta, gdet, gsta, limg, ltxt, simg, stxt, b1l, b1u, b2l, b2u; CheckBox hide; ComboBox type, timer; Label err;
+    TextBox appId, det, sta, gdet, gsta, limg, ltxt, simg, stxt, b1l, b1u, b2l, b2u, spCid; CheckBox hide; ComboBox type, timer; Label err, spSt;
     public RpcForm(RpcSettings settings)
     {
         s = settings;
@@ -988,6 +1155,35 @@ class RpcForm : Form
         Head("Pictures (an art asset name from your app, or an https:// image link)", ref y);
         limg = Field("Big picture", s.LargeImage, ref y, null); ltxt = Field("Big hover text", s.LargeText, ref y, null);
         simg = Field("Small picture", s.SmallImage, ref y, null); stxt = Field("Small hover text", s.SmallText, ref y, null);
+        Head("Spotify account (for <spotify>)", ref y);
+        spCid = Field("Client ID", s.SpotifyClientId, ref y, "developer.spotify.com/dashboard > Create app (Web API) > Client ID");
+        Lbl("Redirect URI", 14, y + 3);
+        TextBox ru = Box(130, y, 300, SpotifyApi.Redirect); ru.ReadOnly = true; y += 24;
+        Lbl("add exactly this as the app's Redirect URI, then Log in", 130, y, Theme.Muted); y += 22;
+        Button spIn = new Button(); spIn.Text = "Log in to Spotify"; spIn.Location = new Point(130, y); spIn.Size = new Size(130, 28);
+        Button spOut = new Button(); spOut.Text = "Log out"; spOut.Location = new Point(266, y); spOut.Size = new Size(80, 28);
+        Button spDash = new Button(); spDash.Text = "Spotify dashboard"; spDash.Location = new Point(352, y); spDash.Size = new Size(130, 28);
+        foreach (Button b in new Button[] { spIn, spOut, spDash }) { b.FlatStyle = FlatStyle.Flat; b.BackColor = Theme.PanelHi; b.ForeColor = Theme.Text; b.FlatAppearance.BorderColor = Theme.Accent; Controls.Add(b); }
+        y += 32;
+        spSt = Lbl(SpotifyApi.LoggedIn ? "Logged in - your song comes from your Spotify account." : "Not logged in - the song is read from the Spotify app's window.", 130, y, Theme.Muted); y += 26;
+        spDash.Click += delegate { try { Process.Start("explorer.exe", "\"https://developer.spotify.com/dashboard\""); } catch { } };
+        spOut.Click += delegate { SpotifyApi.Logout(); spSt.Text = "Logged out - the song is read from the Spotify app's window."; };
+        spIn.Click += delegate
+        {
+            string cid = spCid.Text.Trim();
+            if (!System.Text.RegularExpressions.Regex.IsMatch(cid, "^[0-9a-fA-F]{32}$")) { spSt.Text = "The Client ID is 32 letters/numbers (Spotify dashboard > your app > Settings)."; return; }
+            spSt.Text = "Log in in the browser tab that opened (up to 3 minutes)..."; spIn.Enabled = false;
+            SpotifyApi.Login(cid, delegate(string e)
+            {
+                if (IsDisposed || !IsHandleCreated) { if (e.Length == 0) { s.SpotifyClientId = cid; s.Save(); } return; }
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    spIn.Enabled = true;
+                    if (e.Length == 0) { s.SpotifyClientId = cid; s.Save(); spSt.Text = "Logged in - your song comes from your Spotify account."; }
+                    else spSt.Text = e.Length > 90 ? e.Substring(0, 90) + "..." : e;
+                });
+            });
+        };
         Head("Extras", ref y);
         type = Combo("Activity", new string[] { "Playing", "Listening to", "Watching", "Competing in" }, s.Type == 2 ? 1 : s.Type == 3 ? 2 : s.Type == 5 ? 3 : 0, ref y);
         timer = Combo("Timer", new string[] { "Off", "Since PUPPYTOOL started", "Per game (desktop: since PUPPYTOOL started)" }, Math.Max(0, Math.Min(2, s.Timer)), ref y);
@@ -995,7 +1191,7 @@ class RpcForm : Form
         Label bl2 = Lbl("Button 2", 14, y + 3); b2l = Box(130, y, 130, s.B2Label); b2u = Box(266, y, 280, s.B2Url); y += 30;
         Lbl("Button: label (max 32) + https:// link. Placeholders: {game} {plan} {version} {lastfps}", 14, y, Theme.Muted); y += 18;
         Lbl("Spotify: <spotify> = song - artists, or <song> / <artist>. A line with them is left out while", 14, y, Theme.Muted); y += 18;
-        Lbl("nothing plays. Read from the Spotify app on this PC - no login needed.", 14, y, Theme.Muted); y += 26;
+        Lbl("nothing plays. From your Spotify account when logged in (above), else from the Spotify app.", 14, y, Theme.Muted); y += 26;
         err = Lbl("", 14, y, Theme.Low); err.AutoSize = false; err.Size = new Size(254, 34);
         Button ok = new Button(); ok.Text = "Save"; ok.Location = new Point(276, y); ok.Size = new Size(84, 30);
         Button def = new Button(); def.Text = "Defaults"; def.Location = new Point(368, y); def.Size = new Size(84, 30);
@@ -1021,6 +1217,7 @@ class RpcForm : Form
         s.LargeImage = limg.Text.Trim(); s.LargeText = ltxt.Text; s.SmallImage = simg.Text.Trim(); s.SmallText = stxt.Text;
         int[] types = { 0, 2, 3, 5 }; s.Type = types[Math.Max(0, type.SelectedIndex)]; s.Timer = Math.Max(0, timer.SelectedIndex);
         s.B1Label = b1l.Text.Trim(); s.B1Url = b1u.Text.Trim(); s.B2Label = b2l.Text.Trim(); s.B2Url = b2u.Text.Trim();
+        s.SpotifyClientId = spCid.Text.Trim();
         return true;
     }
     void Head(string t, ref int y) { y += 4; Label l = Lbl(t, 14, y, Theme.Accent2); l.Font = new Font("Segoe UI Semibold", 8.5f); y += 22; }
@@ -1908,8 +2105,14 @@ class TrayApp : ApplicationContext
     {
         if (versionText == null) { try { versionText = File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim(); } catch { versionText = ""; } }
         string game = GameTitle(activeGame);
-        string song = "", artist = "";
-        if (rpc.On && Spotify.Used(rpc)) { try { Spotify.Now(out song, out artist); } catch { } }
+        string song = "", artist = "", spSrc = "";
+        bool useSp = rpc.On && Spotify.Used(rpc);
+        SpotifyApi.Poll(useSp && rpc.SpotifyClientId.Length > 0, rpc.SpotifyClientId);
+        if (useSp)
+        {
+            if (rpc.SpotifyClientId.Length > 0 && SpotifyApi.LoggedIn && SpotifyApi.Current(out song, out artist)) spSrc = "account";
+            else { try { Spotify.Now(out song, out artist); } catch { } spSrc = "app window"; }
+        }
         string now = song.Length > 0 ? song + " - " + artist : "";
         Func<string, string> fill = delegate(string t)
         {
@@ -1928,7 +2131,9 @@ class TrayApp : ApplicationContext
         string d, st; DateTime start;
         string json = rpc.Activity(inGame, fill, appStart, gameStart, out d, out st, out start);
         DiscordRpc.Set(rpc.On, rpc.AppId.Trim(), json);
-        hud.RefreshRpc(rpc.On, DiscordRpc.Status + (now.Length > 0 ? Environment.NewLine + "Spotify: " + now : ""), json != null, d, st, start, rpc.Type);
+        string spLine = !useSp ? "" : Environment.NewLine + "Spotify (" + spSrc + "): " + (now.Length > 0 ? now : "nothing playing") +
+                        (spSrc == "app window" && rpc.SpotifyClientId.Length > 0 && SpotifyApi.Status.Length > 0 && SpotifyApi.Status != "Logged in" ? "  \u2022  " + SpotifyApi.Status : "");
+        hud.RefreshRpc(rpc.On, DiscordRpc.Status + spLine, json != null, d, st, start, rpc.Type);
     }
     void Balloon(string t) { tray.ShowBalloonTip(2500, "PUPPYTOOL", t, ToolTipIcon.Info); }
 
