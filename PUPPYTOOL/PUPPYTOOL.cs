@@ -934,7 +934,8 @@ static class DiscordRpc
     }
 }
 
-// Spotify account login (your own free Spotify developer app, PKCE - no client secret, no password
+// Optional - Spotify's Web API only works for Spotify Premium accounts. Without it, Windows' media
+// sessions (above) are used. Spotify account login (your own free Spotify developer app, PKCE - no client secret, no password
 // in PUPPYTOOL). Reads only "what's playing" (user-read-currently-playing) every 5 s while the RPC
 // uses <spotify>. Refresh token saved encrypted for your Windows account (DPAPI).
 static class SpotifyApi
@@ -1165,6 +1166,83 @@ static class SpotifyApi
     }
 }
 
+// What Spotify plays, from Windows' media sessions (GlobalSystemMediaTransportControls) - the same
+// source as the volume flyout and the PUPPYOS media bar. Works with Spotify Free / SpotX, no login.
+// WinRT is reached by reflection (like the media bar's PowerShell does), so nothing extra to compile.
+// Polled every 3 s on its own thread while the RPC uses <spotify>.
+static class MediaSession
+{
+    static readonly object gate = new object();
+    static object mgr; static bool tried; static System.Reflection.MethodInfo asTask; static Type tMgr, tProps;
+    static string song = "", artist = ""; static DateTime fresh = DateTime.MinValue;
+    static Thread worker; static volatile bool want;
+    public static volatile string Status = "";
+    public static void Poll(bool on)
+    {
+        want = on;
+        if (on && worker == null) { worker = new Thread(Loop); worker.IsBackground = true; worker.Name = "Media session"; worker.Start(); }
+    }
+    // true = Windows answered in the last 15 s (song "" = Spotify isn't playing)
+    public static bool Current(out string so, out string ar) { lock (gate) { so = song; ar = artist; return (DateTime.Now - fresh).TotalSeconds < 15; } }
+    static object P(object o, string name) { return o == null ? null : o.GetType().GetProperty(name).GetValue(o, null); }
+    static object M(object o, string name) { return o == null ? null : o.GetType().GetMethod(name, Type.EmptyTypes).Invoke(o, null); }
+    static object Await(object op, Type t)
+    {
+        System.Threading.Tasks.Task task = (System.Threading.Tasks.Task)asTask.MakeGenericMethod(t).Invoke(null, new object[] { op });
+        if (!task.Wait(3000) || task.IsFaulted) return null;
+        return task.GetType().GetProperty("Result").GetValue(task, null);
+    }
+    static bool Init()
+    {
+        if (tried) return mgr != null;
+        tried = true;
+        try
+        {
+            tMgr = Type.GetType("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime", true);
+            tProps = Type.GetType("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime", true);
+            System.Reflection.Assembly wr = System.Reflection.Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+            foreach (System.Reflection.MethodInfo m in wr.GetType("System.WindowsRuntimeSystemExtensions", true).GetMethods())
+            {
+                System.Reflection.ParameterInfo[] ps = m.GetParameters();
+                if (m.Name == "AsTask" && ps.Length == 1 && ps[0].ParameterType.Name == "IAsyncOperation`1") { asTask = m; break; }
+            }
+            if (asTask == null) throw new Exception("AsTask not found");
+            mgr = Await(tMgr.GetMethod("RequestAsync").Invoke(null, null), tMgr);
+            if (mgr == null) throw new Exception("Windows didn't hand out the media session manager");
+            Log.W("media session: ready");
+        }
+        catch (Exception ex) { mgr = null; Status = "Windows media sessions unavailable"; Log.W("media session: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); }
+        return mgr != null;
+    }
+    static void Loop()
+    {
+        while (true)
+        {
+            Thread.Sleep(3000);
+            if (!want) continue;
+            if (!Init()) { Thread.Sleep(60000); tried = false; continue; }   // try again in a minute
+            try
+            {
+                string so = "", ar = "";
+                object sessions = M(mgr, "GetSessions");
+                foreach (object se in (System.Collections.IEnumerable)sessions)
+                {
+                    string app = Convert.ToString(P(se, "SourceAppUserModelId"));
+                    if (app.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    object info = M(se, "GetPlaybackInfo");
+                    if (Convert.ToString(P(info, "PlaybackStatus")) != "Playing") break;
+                    object props = Await(M(se, "TryGetMediaPropertiesAsync"), tProps);
+                    so = Convert.ToString(P(props, "Title")).Trim(); ar = Convert.ToString(P(props, "Artist")).Trim();
+                    break;
+                }
+                lock (gate) { song = so; artist = ar; fresh = DateTime.Now; }
+                Status = "ok";
+            }
+            catch (Exception ex) { Status = "media session: " + ex.Message; Log.W("media session: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); Thread.Sleep(10000); }
+        }
+    }
+}
+
 // What Spotify is playing, read from the Spotify app's own window title ("Artist - Song") - no login,
 // no Spotify API. Fallback when you're not logged in (or the account doesn't answer). Paused / ads / closed = nothing.
 static class Spotify
@@ -1221,7 +1299,7 @@ class RpcForm : Form
         Head("Pictures (an art asset name from your app, or an https:// image link)", ref y);
         limg = Field("Big picture", s.LargeImage, ref y, null); ltxt = Field("Big hover text", s.LargeText, ref y, null);
         simg = Field("Small picture", s.SmallImage, ref y, null); stxt = Field("Small hover text", s.SmallText, ref y, null);
-        Head("Spotify account (for <spotify>)", ref y);
+        Head("Spotify account - optional, needs Spotify Premium (without it Windows' media info is used)", ref y);
         spCid = Field("Client ID", s.SpotifyClientId, ref y, "developer.spotify.com/dashboard > Create app (Web API) > Client ID");
         Lbl("Redirect URI", 14, y + 3);
         TextBox ru = Box(130, y, 300, SpotifyApi.Redirect); ru.ReadOnly = true; y += 24;
@@ -1231,9 +1309,9 @@ class RpcForm : Form
         Button spDash = new Button(); spDash.Text = "Spotify dashboard"; spDash.Location = new Point(352, y); spDash.Size = new Size(130, 28);
         foreach (Button b in new Button[] { spIn, spOut, spDash }) { b.FlatStyle = FlatStyle.Flat; b.BackColor = Theme.PanelHi; b.ForeColor = Theme.Text; b.FlatAppearance.BorderColor = Theme.Accent; Controls.Add(b); }
         y += 32;
-        spSt = Lbl(SpotifyApi.LoggedIn ? "Logged in - your song comes from your Spotify account." : "Not logged in - the song is read from the Spotify app's window.", 130, y, Theme.Muted); y += 26;
+        spSt = Lbl(SpotifyApi.LoggedIn ? "Logged in - your song comes from your Spotify account." : "Not logged in - the song comes from Windows' media info (works with Free).", 130, y, Theme.Muted); y += 26;
         spDash.Click += delegate { try { Process.Start("explorer.exe", "\"https://developer.spotify.com/dashboard\""); } catch { } };
-        spOut.Click += delegate { SpotifyApi.Logout(); spSt.Text = "Logged out - the song is read from the Spotify app's window."; };
+        spOut.Click += delegate { SpotifyApi.Logout(); spSt.Text = "Logged out - the song comes from Windows' media info."; };
         spIn.Click += delegate
         {
             string cid = spCid.Text.Trim();
@@ -1257,7 +1335,7 @@ class RpcForm : Form
         Label bl2 = Lbl("Button 2", 14, y + 3); b2l = Box(130, y, 130, s.B2Label); b2u = Box(266, y, 280, s.B2Url); y += 30;
         Lbl("Button: label (max 32) + https:// link. Placeholders: {game} {plan} {version} {lastfps}", 14, y, Theme.Muted); y += 18;
         Lbl("Spotify: <spotify> = song - artists, or <song> / <artist>. A line with them is left out while", 14, y, Theme.Muted); y += 18;
-        Lbl("nothing plays. From your Spotify account when logged in (above), else from the Spotify app.", 14, y, Theme.Muted); y += 26;
+        Lbl("nothing plays. Read from Windows' media info (Spotify Free works) - no login needed.", 14, y, Theme.Muted); y += 26;
         err = Lbl("", 14, y, Theme.Low); err.AutoSize = false; err.Size = new Size(254, 34);
         Button ok = new Button(); ok.Text = "Save"; ok.Location = new Point(276, y); ok.Size = new Size(84, 30);
         Button def = new Button(); def.Text = "Defaults"; def.Location = new Point(368, y); def.Size = new Size(84, 30);
@@ -2173,10 +2251,13 @@ class TrayApp : ApplicationContext
         string game = GameTitle(activeGame);
         string song = "", artist = "", spSrc = "";
         bool useSp = rpc.On && Spotify.Used(rpc);
-        SpotifyApi.Poll(useSp && rpc.SpotifyClientId.Length > 0, rpc.SpotifyClientId);
+        bool acct = useSp && rpc.SpotifyClientId.Length > 0 && SpotifyApi.LoggedIn;
+        SpotifyApi.Poll(acct, rpc.SpotifyClientId);
+        MediaSession.Poll(useSp);
         if (useSp)
         {
-            if (rpc.SpotifyClientId.Length > 0 && SpotifyApi.LoggedIn && SpotifyApi.Current(out song, out artist)) spSrc = "account";
+            if (acct && SpotifyApi.Current(out song, out artist)) spSrc = "account";
+            else if (MediaSession.Current(out song, out artist)) spSrc = "Windows media";
             else { try { Spotify.Now(out song, out artist); } catch { } spSrc = "app window"; }
         }
         string now = song.Length > 0 ? song + " - " + artist : "";
