@@ -38,6 +38,9 @@ foreach ($c in (Join-Path $PSScriptRoot '..\Extras\Check-PUPPYOS.ps1'), (Join-Pa
     if (Test-Path $c) { Copy-Item $c (Join-Path $PT.Root 'Check-PUPPYOS.ps1') -Force; break }
 }
 # 3.32.0: the media bar is built into PUPPYTOOL (Tray customization) - the old standalone one is retired by PUPPYTOOL itself
+# PawnIO modules (CPU temperature, LGPL-2.1, SHA-256 checked by PUPPYTOOL before use)
+$pio = Join-Path $PSScriptRoot 'pawnio'
+if ((Test-Path $pio) -and ((Resolve-Path $pio).Path -ne (Join-Path $PT.Dir 'pawnio'))) { New-Item -ItemType Directory (Join-Path $PT.Dir 'pawnio') -Force | Out-Null; Copy-Item (Join-Path $pio '*') (Join-Path $PT.Dir 'pawnio') -Force }
 # OS update files: the checklist script + NVIDIA profile, from the release zip (..\Extras) or the playbook (..\)
 foreach ($f in 'Apply-Checklist.ps1', 'PUPPYOS-Base.nip') {
     foreach ($c in (Join-Path $PSScriptRoot ('..\Extras\' + $f)), (Join-Path $PSScriptRoot ('..\' + $f))) {
@@ -50,11 +53,17 @@ foreach ($f in 'Apply-Checklist.ps1', 'PUPPYOS-Base.nip') {
 $exe = Join-Path $PT.Dir 'PUPPYTOOL.exe'
 Remove-Item $exe -Force -ErrorAction SilentlyContinue
 $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+# UI Automation (where the taskbar's app buttons end - the sensor bar's 'After apps' / 'Left side' positions)
+$wpf = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
+$uia = @()
+if ((Test-Path (Join-Path $wpf 'UIAutomationClient.dll')) -and (Test-Path (Join-Path $wpf 'UIAutomationTypes.dll')) -and (Test-Path (Join-Path $wpf 'WindowsBase.dll'))) {
+    $uia = @('/define:UIA', ('/r:' + (Join-Path $wpf 'UIAutomationClient.dll')), ('/r:' + (Join-Path $wpf 'UIAutomationTypes.dll')), ('/r:' + (Join-Path $wpf 'WindowsBase.dll')))
+}
 if (Test-Path $csc) {
     $out = & $csc /nologo /target:winexe /optimize+ /platform:x64 ('/out:' + $exe) `
         /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
         /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
-        ('/win32manifest:' + (Join-Path $PT.Dir 'PUPPYTOOL.manifest')) (Join-Path $PT.Dir 'PUPPYTOOL.cs') 2>&1
+        ('/win32manifest:' + (Join-Path $PT.Dir 'PUPPYTOOL.manifest')) $uia (Join-Path $PT.Dir 'PUPPYTOOL.cs') 2>&1
     if ((Test-Path $exe) -and $LASTEXITCODE -eq 0) { L 'native PUPPYTOOL.exe built' }
     else { L ('native build FAILED - using the PowerShell tray version: ' + (($out | Out-String).Trim() -replace '\s+', ' ')); Remove-Item $exe -Force -ErrorAction SilentlyContinue }
 } else { L 'csc.exe not found - using the PowerShell tray version' }
