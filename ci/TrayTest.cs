@@ -23,6 +23,7 @@ static class TrayTest
                 for (int j = 0; j < Z; j++) for (int i = 0; i < Z; i++) bmp.SetPixel(x * Z + i, y * Z + j, c);
             }
             Directory.CreateDirectory("shots"); bmp.Save(Path.Combine("shots", name));
+            Console.WriteLine("PNG " + name + " " + Convert.ToBase64String(File.ReadAllBytes(Path.Combine("shots", name))));
         }
     }
     [STAThread]
