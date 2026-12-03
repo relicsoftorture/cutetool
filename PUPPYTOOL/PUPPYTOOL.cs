@@ -4300,9 +4300,9 @@ class TrayForm : PWindow
 
         // ---- bottom: CPU sensor + speed test
         PCard cc = new PCard(this, "CPU sensor & speed test", 20, 526, 680, 86);
-        pawn = Ui.Wrap(cc, "", 14, 36, 388, 40, Theme.Text, 8.5f);
-        ip = Ui.Button(cc, "Turn on CPU temperature", 410, 38, 170, 34, true, delegate { TrayHost.CpuTempSetup(); });
-        st = Ui.Button(cc, "Speed test", 586, 38, 80, 34, false, delegate { TrayHost.SpeedTest(); });
+        pawn = Ui.Wrap(cc, "", 14, 36, 352, 40, Theme.Text, 8.5f);
+        ip = Ui.Button(cc, "Turn on CPU temperature", 372, 38, 196, 34, true, delegate { TrayHost.CpuTempSetup(); });
+        st = Ui.Button(cc, "Speed test", 576, 38, 90, 34, false, delegate { TrayHost.SpeedTest(); });
 
         Ui.Wrap(this, "Readings pause while a game runs. Text on the taskbar stays white.", 22, 634, 520, 20, Theme.Muted, 8f);
         Ui.Button(this, "Done", 588, 626, 112, 36, true, delegate { Close(); });
