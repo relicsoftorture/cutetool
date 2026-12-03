@@ -37,6 +37,10 @@ static class UiTest
     {
         Program_Dpi();
         Application.EnableVisualStyles();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += delegate(object o, ThreadExceptionEventArgs e) { Console.WriteLine("FAIL thread: " + e.Exception); };
+        AppDomain.CurrentDomain.UnhandledException += delegate(object o, UnhandledExceptionEventArgs e) { Console.WriteLine("FAIL unhandled: " + e.ExceptionObject); };
+        AppDomain.CurrentDomain.ProcessExit += delegate { Console.WriteLine("process exit"); };
         int fail = 0;
         try
         {
@@ -45,9 +49,11 @@ static class UiTest
             c.CloseList = new List<string>(new string[] { "EADesktop", "OneDrive" });
             using (SettingsForm f = new SettingsForm(c, "RobloxPlayerBeta")) Snap(f, "settings.png", null);
 
+            Console.WriteLine("rpc form...");
             RpcSettings rs = new RpcSettings(); rs.AppId = "1234567890123456789";
             using (RpcForm f = new RpcForm(rs))
             {
+                Console.WriteLine("rpc form built");
                 Snap(f, "rpc-status.png", null);
                 PSeg tabs = Get<PSeg>(f, "tabs");
                 tabs.Selected = 1; Pump(200); Shot(new Rectangle(f.Location, f.Size), "rpc-pictures.png");
@@ -55,6 +61,7 @@ static class UiTest
                 Get<PSeg>(f, "pvMode").Selected = 1; tabs.Selected = 2; Pump(200); Shot(new Rectangle(f.Location, f.Size), "rpc-buttons-ingame.png");
             }
 
+            Console.WriteLine("tray form...");
             TrayHost.S = new TraySettings(); TrayHost.S.MediaOn = true; TrayHost.S.SensorsOn = true;
             using (TrayForm f = new TrayForm()) Snap(f, "tray.png", null);
 
