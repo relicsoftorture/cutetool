@@ -43,6 +43,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\TrayTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Windows look (settings, Discord RPC, tray customization, latency check, menus)
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $wpf = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
+          $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
+          & $csc /nologo /target:exe /platform:x64 /main:UiTest /out:UiTest.exe $uia `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs ci\UiTest.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\UiTest.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Bar pictures
         uses: actions/upload-artifact@v4
         with:
