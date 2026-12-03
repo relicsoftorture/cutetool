@@ -84,6 +84,9 @@ if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU')
 # 3.28.3: footstep EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
 $eqs = Join-Path $PT.Dir 'PUPPYTOOL-FootstepEQ.ps1'
 if (Test-Path $eqs) { & $eqs -Register }
+# a desktop plan shipped by the power plan editor lives beside Executables; copy it in so PT-EnsureDesktopPlan uses it
+$deskPow = Join-Path (Split-Path $PSScriptRoot -Parent) 'PUPPYOS_Desktop.pow'
+if (Test-Path $deskPow) { Copy-Item -LiteralPath $deskPow -Destination (Join-Path $PT.Dir 'PUPPYOS_Desktop.pow') -Force }
 L ('Desktop power plan: {0}' -f (PT-EnsureDesktopPlan))
 foreach ($old in (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\PUPPYTOOL.lnk')) { if (Test-Path $old) { Remove-Item $old -Force } }
 try {
