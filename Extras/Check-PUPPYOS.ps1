@@ -55,7 +55,7 @@ Row 'CRU fastscan profile (XG270)' $cruOk $(if (-not $cru.Count) { 'XG270 not co
 $pt = Get-Process -Name 'PUPPYTOOL' -ErrorAction SilentlyContinue
 Row 'Taskbar bars (PUPPYTOOL Tray customization)' ([bool]$pt) $(if ($pt) { 'media bar / sensors / batteries run inside PUPPYTOOL' } else { 'PUPPYTOOL is not running' })
 Row 'PawnIO (CPU temperature)' ((Test-Path (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll'))) 'PUPPYTOOL > Tray customization > Sensors > Install PawnIO'
-Row 'Checklist tweaks applied' (Test-Path (Join-Path $PD 'checklist.log')) 'see checklist.log
+Row 'Checklist tweaks applied' (Test-Path (Join-Path $PD 'checklist.log')) 'see checklist.log'
 Row 'Memory compression off' (-not (Get-Process -Name 'Memory Compression' -ErrorAction SilentlyContinue)) 'off because Vain disables SysMain'
 Row 'Everything search' (Test-Path (Join-Path $env:ProgramFiles 'Everything\Everything.exe')) ''
 Row 'Raw Accel' (Test-Path (Join-Path $env:ProgramFiles 'RawAccel\writer.exe')) ''
