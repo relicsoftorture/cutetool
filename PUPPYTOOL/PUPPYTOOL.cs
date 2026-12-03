@@ -651,7 +651,7 @@ class PInput : Control
     public bool ReadOnly { set { Box.ReadOnly = value; Box.BackColor = Theme.Panel; Box.ForeColor = value ? Theme.Muted : Theme.Text; } }
     void Lay()
     {
-        int px = Math.Max(10, Height * 10 / 34);
+        int px = Box.Multiline ? 10 : Math.Max(10, Height * 10 / 34);
         if (Box.Multiline) Box.SetBounds(px, 7, Width - px - 3, Height - 12);
         else Box.SetBounds(px, (Height - Box.PreferredHeight) / 2 + 1, Width - px * 2, Box.PreferredHeight);
     }

@@ -19,7 +19,9 @@ static class UiTest
         {
             using (Graphics g = Graphics.FromImage(b)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
             Directory.CreateDirectory("shots"); string f = Path.Combine("shots", name); b.Save(f, ImageFormat.Png);
-            Console.WriteLine("PNG " + name + " " + Convert.ToBase64String(File.ReadAllBytes(f)));
+            // the log drops very long lines, so the picture goes out in pieces
+            string b64 = Convert.ToBase64String(File.ReadAllBytes(f));
+            for (int i = 0, n = 0; i < b64.Length; i += 16000, n++) Console.WriteLine("PNGPART " + name + " " + n + " " + b64.Substring(i, Math.Min(16000, b64.Length - i)));
         }
     }
     static void Snap(Form f, string name, Action before)
