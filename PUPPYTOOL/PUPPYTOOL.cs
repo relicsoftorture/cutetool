@@ -112,6 +112,17 @@ static class Power
         }
         catch (Exception e) { Log.W("power plan rename: " + e.Message); }
     }
+    public static void Rename(Guid g, string name, string desc)
+    {
+        try
+        {
+            Guid gg = g;
+            byte[] n = Encoding.Unicode.GetBytes((name ?? "") + "\0"), d = Encoding.Unicode.GetBytes((desc ?? "") + "\0");
+            PowerWriteFriendlyName(IntPtr.Zero, ref gg, IntPtr.Zero, IntPtr.Zero, n, (uint)n.Length);
+            PowerWriteDescription(IntPtr.Zero, ref gg, IntPtr.Zero, IntPtr.Zero, d, (uint)d.Length);
+        }
+        catch (Exception e) { Log.W("rename plan: " + e.Message); }
+    }
     public static bool Exists(string s)
     {
         try
@@ -4641,6 +4652,52 @@ static class GitHub
         }
         using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, file);
     }
+    // --- write side (power plan editor): a single commit on main via the Git Data API
+    static string Req(string method, string url, string body)
+    {
+        ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+        HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
+        r.Method = method; r.UserAgent = "PUPPYTOOL"; r.Accept = "application/vnd.github+json"; r.Timeout = 60000;
+        string t = Token(); if (t == null) throw new Exception("no GitHub token saved");
+        r.Headers["Authorization"] = "Bearer " + t; r.Headers["X-GitHub-Api-Version"] = "2022-11-28";
+        if (body != null) { r.ContentType = "application/json"; byte[] b = Encoding.UTF8.GetBytes(body); r.ContentLength = b.Length; using (Stream st = r.GetRequestStream()) st.Write(b, 0, b.Length); }
+        using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse()) using (StreamReader sr = new StreamReader(resp.GetResponseStream())) return sr.ReadToEnd();
+    }
+    static Dictionary<string, object> J(string s) { return (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(s); }
+    static string Sv(object o, params string[] keys) { foreach (string k in keys) { Dictionary<string, object> d = o as Dictionary<string, object>; if (d == null || !d.ContainsKey(k)) return ""; o = d[k]; } return Convert.ToString(o); }
+    // commits several files in one commit on main; "" = ok, else a plain-words error
+    public static string Commit(string repo, string[] paths, byte[][] blobs, string message)
+    {
+        try
+        {
+            System.Web.Script.Serialization.JavaScriptSerializer js = new System.Web.Script.Serialization.JavaScriptSerializer(); js.MaxJsonLength = 64 * 1024 * 1024;
+            string api = "https://api.github.com/repos/" + Owner + "/" + repo;
+            string headSha = Sv(J(Req("GET", api + "/git/ref/heads/main", null)), "object", "sha");
+            if (headSha.Length == 0) return "GitHub: couldn't read the main branch.";
+            string baseTree = Sv(J(Req("GET", api + "/git/commits/" + headSha, null)), "tree", "sha");
+            List<object> tree = new List<object>();
+            for (int i = 0; i < paths.Length; i++)
+            {
+                Dictionary<string, object> bb = new Dictionary<string, object>(); bb["content"] = Convert.ToBase64String(blobs[i]); bb["encoding"] = "base64";
+                string blobSha = Sv(J(Req("POST", api + "/git/blobs", js.Serialize(bb))), "sha");
+                Dictionary<string, object> te = new Dictionary<string, object>(); te["path"] = paths[i]; te["mode"] = "100644"; te["type"] = "blob"; te["sha"] = blobSha;
+                tree.Add(te);
+            }
+            Dictionary<string, object> tb = new Dictionary<string, object>(); tb["base_tree"] = baseTree; tb["tree"] = tree;
+            string newTree = Sv(J(Req("POST", api + "/git/trees", js.Serialize(tb))), "sha");
+            Dictionary<string, object> cb = new Dictionary<string, object>(); cb["message"] = message; cb["tree"] = newTree; cb["parents"] = new object[] { headSha };
+            string newCommit = Sv(J(Req("POST", api + "/git/commits", js.Serialize(cb))), "sha");
+            if (newCommit.Length == 0) return "GitHub: commit failed.";
+            Dictionary<string, object> pb = new Dictionary<string, object>(); pb["sha"] = newCommit;
+            Req("PATCH", api + "/git/refs/heads/main", js.Serialize(pb));
+            return "";
+        }
+        catch (WebException ex)
+        {
+            try { using (StreamReader sr = new StreamReader(ex.Response.GetResponseStream())) return "GitHub: " + Sv(J(sr.ReadToEnd()), "message"); } catch { return "GitHub: " + ex.Message; }
+        }
+        catch (Exception ex) { return ex.Message; }
+    }
     static void Save(HttpWebResponse r, string file)
     {
         using (Stream i = r.GetResponseStream()) using (FileStream o = File.Create(file)) i.CopyTo(o);
@@ -5324,6 +5381,596 @@ static class Booster
     }
 }
 
+// ================================================================ power plan editor (3.35.0): read EVERY setting
+// Reads the full power-setting tree (subgroups -> settings -> possible values), hidden ones included,
+// straight from Windows' own powrprof API - not from any third-party tool. Each setting and value
+// carries Windows' own name/description; PDocs fills the gaps (labelled verified / inferred).
+static class PowerCfg
+{
+    // POWER_DATA_ACCESSOR
+    const int ACCESS_SCHEME = 16, ACCESS_SUBGROUP = 17, ACCESS_INDIVIDUAL_SETTING = 18;
+    const uint ERROR_SUCCESS = 0, ERROR_MORE_DATA = 234, ERROR_NO_MORE_ITEMS = 259;
+
+    [DllImport("powrprof.dll")] static extern uint PowerEnumerate(IntPtr root, IntPtr scheme, IntPtr sub, int flags, uint index, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadFriendlyName(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadDescription(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadPossibleFriendlyName(IntPtr root, IntPtr sub, IntPtr setting, uint index, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadPossibleDescription(IntPtr root, IntPtr sub, IntPtr setting, uint index, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadPossibleValue(IntPtr root, IntPtr sub, IntPtr setting, ref uint type, uint index, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadValueMin(IntPtr root, IntPtr sub, IntPtr setting, ref uint v);
+    [DllImport("powrprof.dll")] static extern uint PowerReadValueMax(IntPtr root, IntPtr sub, IntPtr setting, ref uint v);
+    [DllImport("powrprof.dll")] static extern uint PowerReadValueIncrement(IntPtr root, IntPtr sub, IntPtr setting, ref uint v);
+    [DllImport("powrprof.dll")] static extern uint PowerReadValueUnitsSpecifier(IntPtr root, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadSettingAttributes(IntPtr sub, IntPtr setting);
+    [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, ref uint idx);
+    [DllImport("powrprof.dll")] static extern uint PowerReadDCValueIndex(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, ref uint idx);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteACValueIndex(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, uint idx);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteDCValueIndex(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, uint idx);
+    [DllImport("powrprof.dll")] static extern uint PowerSetActiveScheme(IntPtr root, IntPtr scheme);
+    [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+
+    static IntPtr P(Guid g) { IntPtr p = Marshal.AllocHGlobal(16); Marshal.Copy(g.ToByteArray(), 0, p, 16); return p; }
+    static void F(IntPtr p) { if (p != IntPtr.Zero) Marshal.FreeHGlobal(p); }
+    static string Str(byte[] b, uint len) { int n = (int)len; if (n > b.Length) n = b.Length; string s = Encoding.Unicode.GetString(b, 0, n); int z = s.IndexOf('\0'); return z >= 0 ? s.Substring(0, z) : s; }
+
+    // one possible value of an enumerated setting
+    public class PVal { public uint Value; public string Name = "", Desc = ""; }
+    public class PSetting
+    {
+        public Guid Sub, Id; public string Name = "", Desc = "", Units = "";
+        public bool Hidden, IsRange; public uint Min, Max, Inc, Ac, Dc;
+        public List<PVal> Vals = new List<PVal>();
+        // index (enum) or raw value (range) -> text for the bar/summary
+        public string Units2 { get { return Units.Length > 0 ? " " + Units : ""; } }
+        // a setting Windows lists as 0..N identical entries, or whose values share one label, is really a number
+        public bool Numericish()
+        {
+            if (IsRange) return true;
+            if (Vals.Count <= 8) return false;
+            bool contig = true; for (int i = 0; i < Vals.Count; i++) if (Vals[i].Value != (uint)i) { contig = false; break; }
+            if (contig) return true;
+            Dictionary<string, bool> names = new Dictionary<string, bool>(); foreach (PVal v in Vals) names[v.Name] = true;
+            return names.Count <= 2;
+        }
+        public uint RawOf(uint idx) { if (IsRange) return idx; int i = (int)idx; return i >= 0 && i < Vals.Count ? Vals[i].Value : idx; }
+        public uint IndexFor(uint raw) { if (IsRange) return raw; int best = 0; long bd = long.MaxValue; for (int i = 0; i < Vals.Count; i++) { long d = Math.Abs((long)Vals[i].Value - raw); if (d < bd) { bd = d; best = i; } } return (uint)best; }
+        public string Show(uint v)
+        {
+            if (IsRange) return v + Units2;
+            if (Numericish()) { int i = (int)v; return ((i >= 0 && i < Vals.Count) ? Vals[i].Value : v) + Units2; }
+            int j = (int)v; return j >= 0 && j < Vals.Count && Vals[j].Name.Length > 0 ? Vals[j].Name : "Value " + v;
+        }
+    }
+    public class PSub { public Guid Id; public string Name = ""; public List<PSetting> Settings = new List<PSetting>(); }
+
+    static byte[] ReadStr(StrFn fn) { byte[] b = new byte[2048]; uint n = (uint)b.Length; uint r = fn(b, ref n); if (r == ERROR_MORE_DATA) { b = new byte[n]; r = fn(b, ref n); } if (r != ERROR_SUCCESS) return null; byte[] o = new byte[n]; Array.Copy(b, o, (int)Math.Min(n, b.Length)); return o; }
+    delegate uint StrFn(byte[] b, ref uint n);
+
+    static List<Guid> Enum(Guid scheme, Guid? sub, int flags)
+    {
+        List<Guid> list = new List<Guid>(); IntPtr ps = P(scheme), pu = sub == null ? IntPtr.Zero : P(sub.Value);
+        try
+        {
+            for (uint i = 0; ; i++)
+            {
+                byte[] b = new byte[16]; uint n = 16;
+                uint r = PowerEnumerate(IntPtr.Zero, ps, pu, flags, i, b, ref n);
+                if (r != ERROR_SUCCESS) break;
+                list.Add(new Guid(b));
+            }
+        }
+        finally { F(ps); F(pu); }
+        return list;
+    }
+
+    static string Name(Guid sub, Guid? setting)
+    {
+        IntPtr pu = P(sub), pg = setting == null ? IntPtr.Zero : P(setting.Value);
+        try { byte[] o = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadFriendlyName(IntPtr.Zero, IntPtr.Zero, pu, pg, b, ref n); }); return o == null ? "" : Str(o, (uint)o.Length); }
+        finally { F(pu); F(pg); }
+    }
+    static string Desc(Guid sub, Guid setting)
+    {
+        IntPtr pu = P(sub), pg = P(setting);
+        try { byte[] o = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadDescription(IntPtr.Zero, IntPtr.Zero, pu, pg, b, ref n); }); return o == null ? "" : Str(o, (uint)o.Length); }
+        finally { F(pu); F(pg); }
+    }
+
+    public static List<PSub> Read(Guid scheme)
+    {
+        List<PSub> subs = new List<PSub>();
+        foreach (Guid sg in Enum(scheme, null, ACCESS_SUBGROUP))
+        {
+            PSub sub = new PSub(); sub.Id = sg; sub.Name = Name(sg, null); if (sub.Name.Length == 0) sub.Name = "(group " + Short(sg) + ")";
+            foreach (Guid st in Enum(scheme, sg, ACCESS_INDIVIDUAL_SETTING))
+            {
+                PSetting s = new PSetting(); s.Sub = sg; s.Id = st; s.Name = Name(sg, st); s.Desc = Desc(sg, st);
+                if (s.Name.Length == 0) s.Name = "(setting " + Short(st) + ")";
+                IntPtr pu = P(sg), pg = P(st);
+                s.Hidden = (PowerReadSettingAttributes(pu, pg) & 1) != 0;
+                try
+                {
+                    // possible values -> enumerated; none -> range
+                    for (uint i = 0; ; i++)
+                    {
+                        byte[] vb = new byte[8]; uint vn = 8, type = 0;
+                        if (PowerReadPossibleValue(IntPtr.Zero, pu, pg, ref type, i, vb, ref vn) != ERROR_SUCCESS) break;
+                        PVal pv = new PVal(); pv.Value = vn >= 4 ? BitConverter.ToUInt32(vb, 0) : 0;
+                        byte[] nm = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadPossibleFriendlyName(IntPtr.Zero, pu, pg, i, b, ref n); });
+                        byte[] ds = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadPossibleDescription(IntPtr.Zero, pu, pg, i, b, ref n); });
+                        pv.Name = nm == null ? "" : Str(nm, (uint)nm.Length); pv.Desc = ds == null ? "" : Str(ds, (uint)ds.Length);
+                        s.Vals.Add(pv);
+                        if (i > 256) break;
+                    }
+                    if (s.Vals.Count == 0)
+                    {
+                        s.IsRange = true;
+                        uint mn = 0, mx = 0, inc = 0; PowerReadValueMin(IntPtr.Zero, pu, pg, ref mn); PowerReadValueMax(IntPtr.Zero, pu, pg, ref mx); PowerReadValueIncrement(IntPtr.Zero, pu, pg, ref inc);
+                        s.Min = mn; s.Max = mx; s.Inc = inc == 0 ? 1 : inc;
+                        byte[] u = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadValueUnitsSpecifier(IntPtr.Zero, pu, pg, b, ref n); });
+                        s.Units = u == null ? "" : Str(u, (uint)u.Length);
+                    }
+                    uint ac = 0, dc = 0;
+                    IntPtr psc = P(scheme);
+                    try { PowerReadACValueIndex(IntPtr.Zero, psc, pu, pg, ref ac); PowerReadDCValueIndex(IntPtr.Zero, psc, pu, pg, ref dc); }
+                    finally { F(psc); }
+                    s.Ac = ac; s.Dc = dc;
+                }
+                finally { F(pu); F(pg); }
+                sub.Settings.Add(s);
+            }
+            subs.Add(sub);
+        }
+        return subs;
+    }
+
+    public static bool Write(Guid scheme, PSetting s, bool ac, uint v)
+    {
+        IntPtr psc = P(scheme), pu = P(s.Sub), pg = P(s.Id);
+        try
+        {
+            uint r = ac ? PowerWriteACValueIndex(IntPtr.Zero, psc, pu, pg, v) : PowerWriteDCValueIndex(IntPtr.Zero, psc, pu, pg, v);
+            if (r != ERROR_SUCCESS) return false;
+            // re-assert the scheme so a change to the active plan takes effect now
+            IntPtr cur; if (PowerGetActiveScheme(IntPtr.Zero, out cur) == ERROR_SUCCESS) { Guid g = (Guid)Marshal.PtrToStructure(cur, typeof(Guid)); LocalFree(cur); if (g == scheme) { IntPtr a = P(scheme); try { PowerSetActiveScheme(IntPtr.Zero, a); } finally { F(a); } } }
+            return true;
+        }
+        finally { F(psc); F(pu); F(pg); }
+    }
+
+    // powercfg handles create / export / delete / rename cleanly, and we already shell it elsewhere
+    public static Guid Duplicate(Guid source)
+    {
+        string outp = Run("/duplicatescheme " + source.ToString("D"));
+        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(outp, "[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
+        return m.Success ? new Guid(m.Value) : Guid.Empty;
+    }
+    public static bool Export(Guid scheme, string path) { Run("/export \"" + path + "\" " + scheme.ToString("D")); return File.Exists(path); }
+    public static void Delete(Guid scheme) { Run("/delete " + scheme.ToString("D")); }
+    public static List<Guid> List()
+    {
+        List<Guid> g = new List<Guid>();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(Run("/list"), "[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")) g.Add(new Guid(m.Value));
+        return g;
+    }
+    static string Run(string args)
+    {
+        try
+        {
+            ProcessStartInfo psi = new ProcessStartInfo("powercfg.exe", args); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
+            using (Process p = Process.Start(psi)) { string o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd(); p.WaitForExit(5000); return o; }
+        }
+        catch (Exception e) { Log.W("powercfg " + args + ": " + e.Message); return ""; }
+    }
+    public static string Short(Guid g) { string s = g.ToString(); return s.Substring(0, 8); }
+}
+
+// Plain-language explanations for power settings, keyed by the setting's GUID. Windows already ships a
+// name + description for almost every setting (shown as "Technical"); this is the dead-simple version.
+// Kind: 0 = plain rewrite of documented behaviour, 1 = my practical take (shown as "my note").
+class PDoc
+{
+    public string Simple, Gaming; public int Kind;
+    public PDoc(string s, int k, string g) { Simple = s; Kind = k; Gaming = g; }
+}
+static class PowerDocs
+{
+    static readonly Dictionary<Guid, PDoc> map = new Dictionary<Guid, PDoc>();
+    static void A(string guid, int kind, string simple) { map[new Guid(guid)] = new PDoc(simple, kind, null); }
+    static void A(string guid, int kind, string simple, string gaming) { map[new Guid(guid)] = new PDoc(simple, kind, gaming); }
+    public static PDoc Get(Guid id) { PDoc d; return map.TryGetValue(id, out d) ? d : null; }
+
+    static PowerDocs()
+    {
+        // ---- Processor power management
+        A("893dee8e-2bef-41e0-89c6-b55d0929964c", 0, "How slow your CPU is allowed to run when it isn't busy, as a percent of full speed. Lower saves power and heat; higher keeps it ready to react instantly.", "Many set this to 100% so the CPU never downclocks mid-game. The trade-off is more heat and power use while idle.");
+        A("bc5038f7-23e0-4960-96da-33abaf5935ec", 0, "The fastest your CPU is allowed to run, as a percent of full speed. 100% means no limit.", "Leave at 100%. Lowering it caps your CPU and costs FPS.");
+        A("be337238-0d82-4146-a960-4f3749d470c7", 0, "Controls Turbo Boost - letting the CPU briefly run faster than its normal speed when something needs the power.", "Keep it on an 'Aggressive' mode for full speed. 'Disabled' locks out Turbo and loses performance.");
+        A("45bcc044-d885-43e2-8605-ee0ec6e96b59", 0, "How eagerly the CPU reaches for Turbo Boost, from 0 (rarely) to 100 (whenever it can).", "100 for the snappiest response.");
+        A("94d3a615-a899-4ac5-ae2b-e4d8f634367f", 0, "When the CPU gets hot: 'Active' speeds up the fans first, 'Passive' slows the CPU down first.", "'Active' keeps full speed and lets the fans deal with the heat.");
+        A("5d76a2ca-e8c0-402f-a133-2158492d58ad", 1, "Stops the CPU cores from ever going into their low-power sleep states. Keeping them always awake can shave off tiny delays but runs much hotter and uses more power.", "Some chase latency by disabling idle, but it runs hot for little real gain. Leave enabled unless you're testing.");
+        A("3b04d4fd-1cc7-4f23-ab1c-d1337819c4bb", 0, "Lets the CPU slow itself down to save power or manage heat. Turning it off pushes it to hold full clocks.", "Off can help hold clocks, but the chip will still slow down if it gets too hot - that's a safety limit.");
+        A("0cc5b647-c1df-4637-891a-dec35c318583", 0, "The fewest CPU cores Windows keeps awake. The rest can be 'parked' (put to sleep) when idle. 100% = never park any core.", "100% keeps every core awake so none has to wake up mid-game.");
+        A("ea062031-0e34-4ff1-9b6d-eb1059334028", 0, "The most CPU cores Windows is allowed to keep awake. 100% = all of them.", "100% lets the game use every core.");
+        A("06cadf0e-64ed-448a-8927-ce7bf90eb35d", 0, "How busy the CPU has to get before Windows ramps it up to a higher speed. Lower = speeds up sooner.");
+        A("12a0ab44-fe28-4fa9-b3bd-4b64f44960a6", 0, "How quiet the CPU has to get before Windows slows it back down.");
+        A("465e1f50-b610-473a-ab58-00d1077dc418", 1, "How Windows decides to raise CPU speed - 'Ideal' balances, 'Rocket' jumps straight to full speed.", "'Rocket' reaches full clocks fastest.");
+        A("36687f9e-e3a5-4dbf-b1dc-15eb381c6863", 0, "Energy-vs-performance preference: 0 means go all-out for speed, 100 means save as much power as possible.", "Lower values favour performance.");
+        A("75b0ae3f-bce0-45a7-8c89-c9611c25e100", 0, "A hard speed cap for the CPU, in MHz. 0 means no cap (full speed).", "Leave at 0 unless you're deliberately limiting the chip.");
+        A("8baa4a8a-ea50-4b28-82d6-9e3b20d5a8e2", 1, "Lets the CPU manage its own speed in hardware instead of Windows steering it. Modern Intel/AMD chips do this well.", "Fine to leave on; your 14700KF handles its own boosting.");
+        A("4b92d758-5811-4e3c-9f79-7f8e5a8b93f1", 1, "Deep tuning for how quickly the CPU drops into a lighter idle level. Almost no one needs to change this.");
+        A("7b224883-b3cc-4d79-819f-8374152cbe7c", 1, "Deep tuning for how quickly the CPU climbs out of idle. Almost no one needs to change this.");
+        A("7f2f5cfa-f10c-4823-b5e1-e93ae85f46b5", 1, "On chips with fast 'P' cores and efficient 'E' cores (like your 14700KF), this steers how work is shared between them.");
+        A("93b8b6dc-0698-4d1c-9ee4-0644e900c85d", 1, "How Windows schedules work across your fast P-cores and efficient E-cores.");
+        A("4d2b0152-7d5c-498b-88e2-34345392a2c5", 1, "How often (in ms) Windows re-checks whether to change CPU speed. Advanced; the default is fine.");
+
+        // ---- Sleep
+        A("29f6c1db-86da-48c5-9fdb-f2b67b1f44da", 0, "How long the PC sits with nothing happening before it goes to sleep. 0 = never sleep.");
+        A("9d7815a6-7ee4-497e-8888-515a05f02364", 0, "How long before the PC saves everything to disk and fully powers down (hibernate). 0 = never.");
+        A("94ac6d29-73ce-41a6-809f-6363ba21b47e", 0, "A sleep mode that also saves your work to disk, so nothing is lost if the power cuts out while asleep.");
+        A("bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d", 0, "Lets scheduled tasks (updates, maintenance) wake the PC from sleep on their own. Off = only you wake it.", "Off stops the PC waking itself up overnight.");
+        A("7bc4a2f9-d8fc-4469-b07b-33eb785aaca0", 0, "After the PC wakes by itself (say, for an update), how long before it goes back to sleep.");
+        A("abfc2519-3608-4c2a-94ea-171b0ed546ab", 0, "Whether sleep is allowed at all. Off removes Sleep completely.");
+
+        // ---- USB
+        A("48e6b7a6-50f5-4782-a5d4-53bb8f07e226", 0, "Lets Windows quietly power down a USB device that looks idle to save energy. It can make a gaming mouse or keyboard briefly 'sleep' and cause a hitch.", "Turn OFF so your mouse and keyboard never nod off mid-game.");
+
+        // ---- PCI Express
+        A("ee12f906-d277-404b-b6da-e5fa1a576df5", 0, "Lets big parts like your graphics card and SSD drop into a low-power mode when idle. 'Off' keeps them fully awake for the lowest latency; the saving modes can add tiny delays.", "'Off' for the lowest latency.");
+
+        // ---- Hard disk
+        A("6738e2c4-e8a5-4a42-b16a-e040e769756e", 0, "Powers a drive down after it's been unused for this many minutes. 0 = never.", "0 avoids a drive spinning back up mid-session. Matters for hard drives, not SSDs.");
+        A("0b2d69d7-a2a1-449c-9680-f91c70521c60", 0, "How hard SATA drives (SSD/HDD) try to save power when idle. 'Active' means no power saving and the quickest response.", "'Active' keeps SATA drives fully awake.");
+        A("dab60367-53fe-4fbc-825e-521d069d2456", 1, "A gentler version of the SATA power-saving above, letting the drive ease into low-power states.");
+        A("d639518a-e56f-4119-abfc-55b1eeca4e3e", 1, "How long your main NVMe SSD waits before dropping into a deeper sleep to save power. Higher (or 0) keeps it awake and quickest to respond.");
+        A("d3d55efd-c1ff-424e-9dc3-441be7833010", 1, "Same idea as the primary NVMe timeout, for an even deeper sleep level.");
+
+        // ---- Display
+        A("3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e", 0, "Turns the monitor off after this many idle minutes. 0 = never.");
+        A("17aaa29b-8b43-4b94-aafe-35f64daaf1ee", 0, "Dims the screen after this many idle minutes to save power, before fully turning it off.");
+        A("aded5e82-b909-4619-9949-f5d71dac0bcb", 0, "Screen brightness level.");
+        A("fbd9aa66-9553-4097-ba44-ed6e9d65eab8", 0, "Lets a light sensor auto-adjust brightness to the room. Off = fixed brightness.");
+
+        // ---- Power buttons and lid
+        A("7648efa3-dd9c-4e3e-b566-50f929386280", 0, "What pressing the physical power button does - shut down, sleep, hibernate, or nothing.");
+        A("96996bc0-ad50-47ec-923b-6f41874dd9eb", 0, "What pressing a dedicated sleep button does.");
+        A("5ca83367-6e45-459f-a27b-476b1d01c936", 0, "On a laptop, what closing the lid does.");
+        A("a7066653-8d6c-40a8-910e-a1f54b84c7e5", 0, "What the Start-menu power button is set to do by default.");
+
+        // ---- Multimedia
+        A("10778347-1370-4ee0-8bbd-33bdacaade49", 0, "While playing video, lean toward better picture quality or toward saving power.");
+        A("03680956-93bc-4294-bba6-4e0f09bb717f", 0, "Whether the PC is allowed to sleep while other devices are streaming media from it.");
+        A("34c7b99f-9a6d-4b3c-8dc7-b6693b78cef4", 0, "How the PC optimises video playback when it's running on battery vs plugged in.");
+
+        // ---- Wireless
+        A("12bbebe6-58d6-4636-95bb-3217ef867c1a", 0, "How much the Wi-Fi card saves power. 'Maximum Performance' keeps it fully awake for the lowest latency.", "'Maximum Performance' if you ever game on Wi-Fi.");
+
+        // ---- Idle Resiliency
+        A("d502f7ee-1dc7-4efd-a55d-f04b6f5c0545", 1, "A very deep low-power idle state. PUPPYOS turns this off so the system doesn't take a moment to 'wake up'.");
+
+        // ---- Graphics
+        A("dd848b2a-6b6e-41bd-a7e4-33cf0b6c8f6c", 1, "Which GPU Windows prefers for apps by default on systems with more than one.");
+
+        // ---- Battery (laptops)
+        A("637ea02f-bbcb-4015-8e2c-a1c7b9c0b546", 0, "What the PC does when the battery hits the critical level - sleep, hibernate or shut down.");
+        A("8183ba9a-e910-48da-8769-14ae6dc1170a", 0, "The battery percent Windows treats as 'low' and warns you.");
+        A("9a66d8d7-4ff7-4ef9-b5a2-5a326ca2a469", 0, "The battery percent Windows treats as 'critical' and takes action.");
+    }
+}
+
+// one selectable row in the settings list: name (+ hidden badge) and the current value
+class PRow : Control
+{
+    public readonly PowerCfg.PSetting S; bool sel, hover; public bool Ac = true;
+    public event EventHandler Picked;
+    public PRow(PowerCfg.PSetting s, int w)
+    {
+        S = s; SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        Size = new Size(w, 42); BackColor = Theme.Card; Cursor = Cursors.Hand;
+    }
+    public bool Selected { get { return sel; } set { sel = value; Invalidate(); } }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnClick(EventArgs e) { if (Picked != null) Picked(this, EventArgs.Empty); base.OnClick(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        RectangleF r = new RectangleF(2, 2, Width - 4, Height - 4);
+        using (GraphicsPath p = Theme.Round(r, 7))
+        {
+            if (sel) using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width + 1, r.Height), Color.FromArgb(70, Theme.Low), Color.FromArgb(70, Theme.Accent), 0f)) g.FillPath(b, p);
+            else if (hover) using (SolidBrush b = new SolidBrush(Theme.PanelHi)) g.FillPath(b, p);
+        }
+        StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        using (Font f = Ui.Reg(9.5f)) using (SolidBrush b = new SolidBrush(sel ? Color.White : Theme.Text)) g.DrawString(S.Name, f, b, new RectangleF(12, 0, Width - 150, Height), sf);
+        if (S.Hidden) using (Font f = Ui.Reg(7f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString("hidden", f, b, 12, Height - 15);
+        string val = S.Show(Ac ? S.Ac : S.Dc);
+        sf.Alignment = StringAlignment.Far;
+        using (Font f = Ui.Semi(9f)) using (SolidBrush b = new SolidBrush(sel ? Color.White : Theme.Accent2)) g.DrawString(val, f, b, new RectangleF(Width - 150, 0, 138, Height), sf);
+    }
+}
+
+class PowerForm : PWindow
+{
+    Guid scheme; string role; bool isNew, ac = true; string newName = "";
+    List<PowerCfg.PSub> model; PowerCfg.PSub grp; PowerCfg.PSetting sel;
+    readonly ListBox groups = new ListBox(); readonly Panel rows = new Panel();
+    PSeg planSeg, acSeg; Label title, src, simple, gaming, tech, techHdr; Panel editHost; VButton enumBtn; PInput numBox; Label numHint, valDesc; Label statusL;
+    int gHover = -1;
+
+    public PowerForm() : this(PickInitial(), InitRole()) { }
+    static Guid PickInitial() { if (Power.Exists(Power.LowGuid)) return new Guid(Power.LowGuid); IntPtr p; if (Power_GetActive(out p)) { Guid g = (Guid)Marshal.PtrToStructure(p, typeof(Guid)); return g; } return new Guid("381b4222-f694-41f0-9685-ff5bb260df2e"); }
+    static string InitRole() { return Power.Exists(Power.LowGuid) ? "gaming" : "other"; }
+    [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
+    static bool Power_GetActive(out IntPtr p) { return PowerGetActiveScheme(IntPtr.Zero, out p) == 0; }
+
+    public PowerForm(Guid initial, string initialRole) : base("Power plans", "Every Windows power setting in plain words. Edits apply to the chosen plan straight away.", 1040, 728, true)
+    {
+        scheme = initial; role = initialRole;
+        // top strip
+        Ui.Text(this, "Plan", 22, 86, Theme.Muted, 8f, false);
+        planSeg = new PSeg(this, new string[] { "Gaming", "Desktop", "New\u2026" }, role == "desktop" ? 1 : 0, 20, 104, 300);
+        planSeg.Changed += delegate { PlanPick(); };
+        Ui.Text(this, "Power source", 360, 86, Theme.Muted, 8f, false);
+        acSeg = new PSeg(this, new string[] { "Plugged in", "On battery" }, 0, 358, 104, 240);
+        acSeg.Changed += delegate { ac = acSeg.Selected == 0; foreach (Control c in rows.Controls) { PRow pr = c as PRow; if (pr != null) { pr.Ac = ac; pr.Invalidate(); } } if (sel != null) ShowSetting(sel); };
+        statusL = Ui.Wrap(this, PlanName(), 612, 92, 300, 40, Theme.Muted, 8.5f);
+
+        // groups (left)
+        PCard lc = new PCard(this, "", 20, 150, 232, 500);
+        groups.BorderStyle = BorderStyle.None; groups.BackColor = Theme.Card; groups.ForeColor = Theme.Text; groups.Font = Ui.Reg(9.5f);
+        groups.DrawMode = DrawMode.OwnerDrawFixed; groups.ItemHeight = 34; groups.IntegralHeight = false; groups.SetBounds(8, 8, 216, 484);
+        groups.DrawItem += DrawGroup; groups.SelectedIndexChanged += delegate { if (groups.SelectedIndex >= 0 && model != null) ShowGroup(model[groups.SelectedIndex]); };
+        groups.MouseMove += delegate(object s, MouseEventArgs e) { int i = groups.IndexFromPoint(e.Location); if (i != gHover) { gHover = i; groups.Invalidate(); } };
+        groups.MouseLeave += delegate { gHover = -1; groups.Invalidate(); };
+        groups.HandleCreated += delegate { Ui.DarkScroll(groups); };
+        lc.Controls.Add(groups);
+
+        // settings (centre)
+        PCard cc = new PCard(this, "Settings", 264, 150, 456, 500);
+        rows.SetBounds(8, 34, 440, 458); rows.BackColor = Theme.Card; rows.AutoScroll = true;
+        rows.HandleCreated += delegate { Ui.DarkScroll(rows); };
+        cc.Controls.Add(rows);
+
+        // docs + editor (right)
+        PCard rc = new PCard(this, "What it does", 732, 150, 288, 500);
+        title = Ui.Wrap(rc, "", 16, 40, 256, 44, Theme.Text, 11f); title.Font = Ui.Semi(11f);
+        src = Ui.Text(rc, "", 16, 86, Theme.Accent2, 7.5f, true);
+        simple = Ui.Wrap(rc, "", 16, 108, 258, 92, Theme.Text, 9.5f);
+        gaming = Ui.Wrap(rc, "", 16, 206, 258, 60, Theme.Low, 9f);
+        editHost = new Panel(); editHost.SetBounds(16, 270, 258, 86); editHost.BackColor = Theme.Card; rc.Controls.Add(editHost);
+        valDesc = Ui.Wrap(rc, "", 16, 360, 258, 54, Theme.Muted, 8.5f);
+        techHdr = Ui.Text(rc, "Technical (Windows)", 16, 418, Theme.Muted, 7.5f, true);
+        tech = Ui.Wrap(rc, "", 16, 436, 258, 54, Theme.Muted, 8.5f);
+        enumBtn = new VButton(); enumBtn.Compact = true; enumBtn.SetBounds(0, 26, 258, 34); enumBtn.Click += delegate { EnumMenu(); }; editHost.Controls.Add(enumBtn);
+        numBox = new PInput(editHost, "", 0, 26, 150, 34, false); numBox.Box.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Enter) { CommitNum(); e.SuppressKeyPress = true; } }; numBox.Box.LostFocus += delegate { CommitNum(); };
+        numHint = Ui.Text(editHost, "", 160, 36, Theme.Muted, 8.5f, false);
+        Ui.Text(editHost, "Value", 0, 6, Theme.Muted, 8f, false);
+
+        // footer
+        Ui.Button(this, "Export .pow\u2026", 20, 666, 150, 38, false, delegate { DoExport(); });
+        Ui.Button(this, "Send to GitHub\u2026", 180, 666, 170, 38, false, delegate { DoSend(); });
+        Ui.Button(this, "Done", 916, 666, 104, 38, true, delegate { Close(); });
+
+        Load += delegate { LoadModel(); };
+        Finish();
+        groups.ItemHeight = (int)(34 * Dpi);
+    }
+
+    string PlanName() { string n = Power.Name(scheme.ToString("D")); return (n.Length > 0 ? n : "plan") + "  \u00b7  " + scheme.ToString("D").Substring(0, 8); }
+    void LoadModel()
+    {
+        model = PowerCfg.Read(scheme);
+        groups.Items.Clear();
+        foreach (PowerCfg.PSub s in model) groups.Items.Add(s.Name);
+        statusL.Text = PlanName();
+        if (model.Count > 0) { groups.SelectedIndex = 0; }
+    }
+    void PlanPick()
+    {
+        int i = planSeg.Selected;
+        if (i == 0) { if (!Power.Exists(Power.LowGuid)) { statusL.Text = "No PUPPYOS gaming plan on this PC."; return; } scheme = new Guid(Power.LowGuid); role = "gaming"; isNew = false; }
+        else if (i == 1) { if (!Power.Exists(Power.DeskGuid)) { statusL.Text = "No PUPPYOS desktop plan on this PC."; return; } scheme = new Guid(Power.DeskGuid); role = "desktop"; isNew = false; }
+        else { NewPlan(); return; }
+        LoadModel();
+    }
+    void NewPlan()
+    {
+        using (NameForm nf = new NameForm())
+            if (nf.ShowDialog(this) == DialogResult.OK && nf.Value.Length > 0)
+            {
+                Guid baseG = Power.Exists(Power.LowGuid) ? new Guid(Power.LowGuid) : scheme;
+                Guid g = PowerCfg.Duplicate(baseG);
+                if (g == Guid.Empty) { statusL.Text = "Couldn't create the plan."; return; }
+                Power.Rename(g, nf.Value, "Made in PUPPYTOOL");
+                scheme = g; role = "new"; isNew = true; newName = nf.Value; LoadModel();
+            }
+            else planSeg.Selected = role == "desktop" ? 1 : 0;
+    }
+    void DrawGroup(object s, DrawItemEventArgs e)
+    {
+        if (e.Index < 0) return;
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (SolidBrush bg = new SolidBrush(Theme.Card)) g.FillRectangle(bg, e.Bounds);
+        bool sl = (e.State & DrawItemState.Selected) != 0;
+        RectangleF r = new RectangleF(e.Bounds.X + 3, e.Bounds.Y + 2, e.Bounds.Width - 6, e.Bounds.Height - 4);
+        if (sl) using (GraphicsPath p = Theme.Round(r, 7)) using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width + 1, r.Height), Theme.Low, Theme.Accent, 0f)) g.FillPath(b, p);
+        else if (e.Index == gHover) using (GraphicsPath p = Theme.Round(r, 7)) using (SolidBrush b = new SolidBrush(Theme.PanelHi)) g.FillPath(b, p);
+        StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        using (SolidBrush tb = new SolidBrush(sl ? Color.White : Theme.Text)) g.DrawString(groups.Items[e.Index].ToString(), groups.Font, tb, new RectangleF(r.X + 10, r.Y, r.Width - 14, r.Height), sf);
+    }
+    void ShowGroup(PowerCfg.PSub sub)
+    {
+        grp = sub; rows.SuspendLayout(); rows.Controls.Clear();
+        int y = 0, w = rows.ClientSize.Width - 4;
+        foreach (PowerCfg.PSetting s in sub.Settings)
+        {
+            PRow row = new PRow(s, w); row.Ac = ac; row.Location = new Point(0, y); row.Picked += delegate(object o, EventArgs e) { Select((PRow)o); };
+            rows.Controls.Add(row); y += 44;
+        }
+        rows.ResumeLayout(); rows.AutoScrollPosition = new Point(0, 0);
+        if (sub.Settings.Count > 0) { Select((PRow)rows.Controls[0]); }
+    }
+    void Select(PRow row) { foreach (Control c in rows.Controls) { PRow pr = c as PRow; if (pr != null) pr.Selected = pr == row; } sel = row.S; ShowSetting(sel); }
+
+    void ShowSetting(PowerCfg.PSetting s)
+    {
+        title.Text = s.Name;
+        PDoc d = PowerDocs.Get(s.Id);
+        if (d != null) { simple.Text = d.Simple; src.Text = d.Kind == 0 ? "PLAIN LANGUAGE" : "MY NOTE"; }
+        else if (s.Desc.Length > 0) { simple.Text = s.Desc; src.Text = "FROM WINDOWS"; }
+        else { simple.Text = "No description is available for this setting. It's an advanced one most people never change."; src.Text = "UNDOCUMENTED"; }
+        gaming.Text = d != null && d.Gaming != null ? "For gaming: " + d.Gaming : "";
+        tech.Text = s.Desc; techHdr.Visible = s.Desc.Length > 0;
+        uint cur = ac ? s.Ac : s.Dc;
+        if (s.Numericish())
+        {
+            enumBtn.Visible = false; numBox.Visible = true; numHint.Visible = true;
+            uint min = s.IsRange ? s.Min : (s.Vals.Count > 0 ? s.Vals[0].Value : 0);
+            uint max = s.IsRange ? s.Max : (s.Vals.Count > 0 ? s.Vals[s.Vals.Count - 1].Value : 0);
+            numBox.Text = s.RawOf(cur).ToString(); numHint.Text = min + " - " + max + s.Units2;
+            valDesc.Text = "";
+        }
+        else
+        {
+            enumBtn.Visible = true; numBox.Visible = false; numHint.Visible = false;
+            int idx = (int)cur; enumBtn.Text = (idx >= 0 && idx < s.Vals.Count ? s.Vals[idx].Name : "Value " + cur) + "   \u25be";
+            valDesc.Text = idx >= 0 && idx < s.Vals.Count ? s.Vals[idx].Desc : "";
+        }
+    }
+    void EnumMenu()
+    {
+        if (sel == null) return;
+        ContextMenuStrip m = new ContextMenuStrip(); m.ShowImageMargin = false; m.ShowCheckMargin = true;
+        uint cur = ac ? sel.Ac : sel.Dc;
+        for (int i = 0; i < sel.Vals.Count; i++)
+        {
+            int idx = i; ToolStripMenuItem it = new ToolStripMenuItem(sel.Vals[i].Name.Length > 0 ? sel.Vals[i].Name : "Value " + sel.Vals[i].Value);
+            it.Checked = i == (int)cur; it.Click += delegate { SetValue((uint)idx); };
+            m.Items.Add(it);
+        }
+        Ui.StyleMenu(m); m.Show(enumBtn, new Point(0, enumBtn.Height));
+    }
+    void CommitNum()
+    {
+        if (sel == null || !numBox.Visible) return;
+        uint v; if (!uint.TryParse(numBox.Text.Trim(), out v)) { ShowSetting(sel); return; }
+        if (sel.IsRange) { if (v < sel.Min) v = sel.Min; if (v > sel.Max) v = sel.Max; SetValue(v); }
+        else SetValue(sel.IndexFor(v));
+    }
+    void SetValue(uint v)
+    {
+        if (!PowerCfg.Write(scheme, sel, ac, v)) { statusL.Text = "Couldn't write that value."; return; }
+        if (ac) sel.Ac = v; else sel.Dc = v;
+        ShowSetting(sel);
+        foreach (Control c in rows.Controls) { PRow pr = c as PRow; if (pr != null && pr.S == sel) pr.Invalidate(); }
+        statusL.Text = "Saved. " + PlanName();
+    }
+    void DoExport()
+    {
+        using (SaveFileDialog sfd = new SaveFileDialog())
+        {
+            sfd.Filter = "Power plan (*.pow)|*.pow"; sfd.FileName = SafeName() + ".pow";
+            if (sfd.ShowDialog(this) == DialogResult.OK) statusL.Text = PowerCfg.Export(scheme, sfd.FileName) ? "Exported." : "Export failed.";
+        }
+    }
+    string SafeName() { string n = Power.Name(scheme.ToString("D")); if (n.Length == 0) n = "plan"; foreach (char c in Path.GetInvalidFileNameChars()) n = n.Replace(c, '-'); return n; }
+    void DoSend()
+    {
+        using (SendForm sf = new SendForm(role, SafeName()))
+            if (sf.ShowDialog(this) == DialogResult.OK)
+            {
+                statusL.Text = "Sending to GitHub\u2026";
+                string err = GitHubPlans.Send(scheme, sf.Target, sf.PlanTitle, sf.Note);
+                statusL.Text = err.Length == 0 ? "Sent - a new PUPPYOS release is building on GitHub." : err;
+            }
+    }
+}
+
+// tiny themed prompt for a new plan's name
+class NameForm : PWindow
+{
+    PInput box; public string Value = "";
+    public NameForm() : base("New power plan", "It starts as a copy of your gaming plan.", 420, 230, false)
+    {
+        box = new PInput(this, "", 24, 96, 372, 36, false); box.Cue = "Name for the new plan";
+        Ui.Button(this, "Cancel", 190, 170, 100, 36, false, delegate { DialogResult = DialogResult.Cancel; });
+        Ui.Button(this, "Create", 300, 170, 96, 36, true, delegate { Value = box.Text.Trim(); DialogResult = DialogResult.OK; });
+        Finish();
+    }
+}
+
+// builds the GitHub commit that ships an edited/created plan into PUPPYOS (one commit on main -> the
+// repo's release workflow then publishes the new version). Can't be exercised in CI (it writes to the
+// real repo), so it's defensive and reports every failure in plain words.
+static class GitHubPlans
+{
+    public static string Send(Guid scheme, string target, string title, string note)
+    {
+        try
+        {
+            if (!GitHub.HasToken) return "No GitHub token saved yet - add one in GitHub updates first.";
+            string tmp = Path.Combine(Path.GetTempPath(), "puppyos-send.pow");
+            if (File.Exists(tmp)) File.Delete(tmp);
+            if (!PowerCfg.Export(scheme, tmp)) return "Couldn't export the plan to a .pow file.";
+            byte[] pow = File.ReadAllBytes(tmp); File.Delete(tmp);
+
+            string conf = GitHub.RawText("puppyos", "playbook.conf");
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(conf, "<Version>(\\d+)\\.(\\d+)\\.(\\d+)</Version>");
+            if (!m.Success) return "Couldn't read the PUPPYOS version from playbook.conf.";
+            string ver = m.Groups[1].Value + "." + m.Groups[2].Value + "." + (int.Parse(m.Groups[3].Value) + 1);
+            string newConf = conf.Substring(0, m.Index) + "<Version>" + ver + "</Version>" + conf.Substring(m.Index + m.Length);
+
+            string path, role;
+            if (target == "gaming") { path = "Executables/PUPPYOS_Low_Latency.pow"; role = "gaming (Low Latency) plan"; }
+            else if (target == "desktop") { path = "Executables/PUPPYOS_Desktop.pow"; role = "desktop (Quiet) plan"; }
+            else { path = "Executables/plans/" + Slug(title) + ".pow"; role = "extra plan \"" + title + "\""; }
+
+            string log = "# PUPPYOS " + ver + "\r\n\r\n- Power plan: " + (target == "alongside" ? "added the " : "updated the ") + role + " from PUPPYTOOL's power plan editor.\r\n";
+            if (note.Length > 0) log += "- " + note + "\r\n";
+
+            string[] paths = { path, "playbook.conf", "Documentation/CHANGELOG-" + ver + ".md" };
+            byte[][] blobs = { pow, Encoding.UTF8.GetBytes(newConf), Encoding.UTF8.GetBytes(log) };
+            string msg = "PUPPYOS " + ver + ": " + (target == "alongside" ? ("add power plan \"" + title + "\"") : ("update " + role)) + " (PUPPYTOOL editor)";
+            return GitHub.Commit("puppyos", paths, blobs, msg);
+        }
+        catch (Exception ex) { Log.W("send plan: " + ex); return ex.Message; }
+    }
+    static string Slug(string s)
+    {
+        StringBuilder sb = new StringBuilder();
+        foreach (char c in (s ?? "").ToLowerInvariant()) sb.Append(char.IsLetterOrDigit(c) ? c : '-');
+        string o = sb.ToString(); while (o.Contains("--")) o = o.Replace("--", "-"); o = o.Trim('-');
+        return o.Length > 0 ? o : "plan";
+    }
+}
+
+// asks where the plan should go, then warns it will cut a release
+class SendForm : PWindow
+{
+    readonly string[] map; PSeg seg; PInput tb, nb;
+    public string Target = "alongside", PlanTitle = "", Note = "";
+    public SendForm(string role, string defaultTitle) : base("Send to GitHub", "Commits to the puppyos repo (main) and publishes a new PUPPYOS release.", 470, 360, false)
+    {
+        TopMost = true;
+        string[] opts;
+        if (role == "gaming") { opts = new string[] { "Replace the gaming plan", "Add as a new plan" }; map = new string[] { "gaming", "alongside" }; }
+        else if (role == "desktop") { opts = new string[] { "Replace the desktop plan", "Add as a new plan" }; map = new string[] { "desktop", "alongside" }; }
+        else { opts = new string[] { "Add as a new plan", "Replace gaming", "Replace desktop" }; map = new string[] { "alongside", "gaming", "desktop" }; }
+        Ui.Text(this, "What to do", 24, 86, Theme.Muted, 8f, false);
+        seg = new PSeg(this, opts, 0, 24, 104, 422);
+        Ui.Text(this, "Plan name on GitHub", 24, 150, Theme.Muted, 8f, false);
+        tb = new PInput(this, defaultTitle, 24, 168, 422, 34, false);
+        Ui.Text(this, "Changelog note (optional)", 24, 210, Theme.Muted, 8f, false);
+        nb = new PInput(this, "", 24, 228, 422, 34, false); nb.Cue = "e.g. lowered idle timeouts for less latency";
+        Ui.Wrap(this, "New installs of PUPPYOS will use this plan. A new version is published right after.", 24, 272, 422, 34, Theme.Low, 8.5f);
+        Ui.Button(this, "Cancel", 230, 312, 100, 36, false, delegate { DialogResult = DialogResult.Cancel; });
+        Ui.Button(this, "Send & release", 338, 312, 108, 36, true, delegate { Target = map[seg.Selected]; PlanTitle = tb.Text.Trim(); Note = nb.Text.Trim(); DialogResult = DialogResult.OK; });
+        Finish();
+    }
+}
+
 class TrayApp : ApplicationContext
 {
     readonly NotifyIcon tray = new NotifyIcon();
@@ -5358,6 +6005,8 @@ class TrayApp : ApplicationContext
         mAuto = Item(m, "Auto - Low Latency while a game runs", delegate { SetMode("Auto"); });
         mLow = Item(m, "Always Low Latency", delegate { SetMode("LowLatency"); });
         mDesk = Item(m, "Always Quiet (Desktop plan)", delegate { SetMode("Desktop"); });
+        m.Items.Add(new ToolStripSeparator());
+        Item(m, "Power plans...", delegate { new PowerForm().Show(); });
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Open PUPPYTOOL", delegate { ShowHud(); });
         Item(m, "Repair PUPPYOS", delegate { Action("repair"); });
@@ -6129,6 +6778,7 @@ class TrayApp : ApplicationContext
             case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); break;
             case "timertest": hud.Hide(); RunTimerTest(); break;
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
+            case "powerplans": hud.Hide(); new PowerForm().Show(); break;
             case "boostlog": hud.Hide(); OpenBoostLog(); break;
             case "driver": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-DriverModder.ps1"), "", false); break;
             case "diary":

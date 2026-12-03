@@ -81,6 +81,11 @@ static class UiTest
 
             using (LatencyForm f = new LatencyForm(null)) Snap(f, "latency.png", null);
 
+            Console.WriteLine("power form...");
+            using (PowerForm f = new PowerForm()) Snap(f, "power.png", null);
+            using (NameForm f = new NameForm()) Snap(f, "nameform.png", null);
+            using (SendForm f = new SendForm("gaming", "PUPPYOS")) Snap(f, "sendform.png", null);
+
             ContextMenuStrip m = new ContextMenuStrip(); m.ShowImageMargin = false; m.ShowCheckMargin = true;
             ToolStripMenuItem t = new ToolStripMenuItem("PUPPYTOOL 3.34.0 - Auto"); t.Enabled = false; m.Items.Add(t);
             m.Items.Add(new ToolStripSeparator());
