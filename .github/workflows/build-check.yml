@@ -47,8 +47,11 @@ jobs:
         shell: pwsh
         run: |
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          & $csc /nologo /target:exe /platform:x64 /main:PlanTest /out:PlanTest.exe `
-            /r:System.dll /r:System.Management.dll PUPPYTOOL\PUPPYTOOL.cs ci\PlanTest.cs
+          $wpf = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
+          $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
+          & $csc /nologo /target:exe /platform:x64 /main:PlanTest /out:PlanTest.exe $uia `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs ci\PlanTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\PlanTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
