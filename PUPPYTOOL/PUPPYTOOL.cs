@@ -3030,7 +3030,7 @@ class TsBar : Form
     public void Draw(bool force)
     {
         if (!IsHandleCreated || IsDisposed) return;
-        G.RECT tr = new G.RECT(0, 0, 0, 40);
+        G.RECT tr = new G.RECT(0, 0, 1000, 48);                                        // no taskbar (test): a 48 px horizontal one
         if (Tb != IntPtr.Zero) GetWindowRect(Tb, out tr);
         bool vert = tr.bottom - tr.top > tr.right - tr.left;
         int Hh = vert ? 0 : tr.bottom - tr.top, VW = tr.right - tr.left;
