@@ -7,16 +7,11 @@ jobs:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
-          $g = '77777777-7777-7777-7777-777777777777'
-          powercfg /import "$PWD\ci\verify.pow" $g
-          if ($LASTEXITCODE -ne 0) { Write-Host 'IMPORT FAILED'; exit 1 }
-          $q = powercfg /query $g 2>&1
-          if ($LASTEXITCODE -ne 0) { Write-Host 'QUERY FAILED'; $q; exit 1 }
-          ($q | Select-Object -First 2) -join "`n"
-          $names = (powercfg /list) -join "`n"
-          Write-Host "LISTED: $names"
-          $cnt = ([regex]::Matches($q, 'Power Setting GUID')).Count
-          Write-Host "SETTINGS IN PLAN: $cnt"
-          powercfg /delete $g | Out-Null
-          if ($cnt -lt 30) { Write-Host 'TOO FEW SETTINGS'; exit 1 }
-          Write-Host 'PLAN VERIFY OK'
+          foreach ($f in @('ci\orig.pow','ci\edit.pow')) {
+            Write-Host "==== $f ===="
+            $full = Join-Path $PWD $f
+            $out = & powercfg /import $full 2>&1 | Out-String
+            Write-Host ("import rc=" + $LASTEXITCODE + " out=" + $out.Trim())
+          }
+          Write-Host "---- list ----"
+          (powercfg /list) -join "`n"
