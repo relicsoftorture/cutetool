@@ -29,7 +29,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
     Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
     L ('previous version kept in {0}' -f $prev)
 }
-foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'AimTuner.cs', 'PUPPYTOOL-FootstepEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1') {
+foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'AimTuner.cs', 'PUPPYTOOL-FootstepEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
@@ -54,7 +54,7 @@ if (Test-Path $csc) {
     $out = & $csc /nologo /target:winexe /optimize+ /platform:x64 ('/out:' + $exe) `
         /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
         /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
-        (Join-Path $PT.Dir 'PUPPYTOOL.cs') 2>&1
+        ('/win32manifest:' + (Join-Path $PT.Dir 'PUPPYTOOL.manifest')) (Join-Path $PT.Dir 'PUPPYTOOL.cs') 2>&1
     if ((Test-Path $exe) -and $LASTEXITCODE -eq 0) { L 'native PUPPYTOOL.exe built' }
     else { L ('native build FAILED - using the PowerShell tray version: ' + (($out | Out-String).Trim() -replace '\s+', ' ')); Remove-Item $exe -Force -ErrorAction SilentlyContinue }
 } else { L 'csc.exe not found - using the PowerShell tray version' }

@@ -1957,7 +1957,7 @@ class TaskbarWidget : Form
     [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
     [StructLayout(LayoutKind.Sequential)] struct MONINFO { public int cbSize; public WRECT rcMonitor; public WRECT rcWork; public uint dwFlags; }
 
-    public bool Docked; IntPtr dockedTo; bool pushOk = true;
+    public bool Docked, Floating; IntPtr dockedTo; bool pushOk = true;
     protected int BarW = 10, BarH = 10;
     public TaskbarWidget(string title)
     {
@@ -2009,9 +2009,29 @@ class TaskbarWidget : Form
     {
         bool resized = w != BarW || h != BarH;
         BarW = w; BarH = h;
-        SetWindowPos(Handle, IntPtr.Zero, x, y, w, h, 0x0010 | 0x0004);   // NOACTIVATE | NOZORDER
+        if (Floating)
+        {
+            WRECT t; IntPtr tb = Taskbar();
+            if (tb != IntPtr.Zero && GetWindowRect(tb, out t)) { x += t.Left; y += t.Top; }
+            SetWindowPos(Handle, new IntPtr(-1), x, y, w, h, 0x0010);         // TOPMOST, NOACTIVATE
+        }
+        else SetWindowPos(Handle, IntPtr.Zero, x, y, w, h, 0x0010 | 0x0004);   // NOACTIVATE | NOZORDER
         if (resized) Render();
     }
+    // Windows refused a layered child window: float above the taskbar instead (hidden for fullscreen apps)
+    void Undock()
+    {
+        SetParent(Handle, IntPtr.Zero);
+        long style = GetWindowLongPtr(Handle, -16).ToInt64();
+        style = (style & ~0x40000000L) | 0x80000000L;
+        SetWindowLongPtr(Handle, -16, new IntPtr(style));
+        long ex = GetWindowLongPtr(Handle, -20).ToInt64() | 0x00000008L;
+        SetWindowLongPtr(Handle, -20, new IntPtr(ex));
+        Docked = false; Floating = true; dockedTo = IntPtr.Zero;
+        Log.W("tray: " + Text + " can't be docked into the taskbar - floating above it instead");
+    }
+    // floating only: hidden while something is fullscreen (docked bars are hidden by Windows itself)
+    public bool BlockedByFullscreen() { return Floating && FullscreenActive(); }
     public virtual void Render() { }
     public virtual bool Place() { return false; }
 
@@ -2031,6 +2051,7 @@ class TaskbarWidget : Form
             if (hb != IntPtr.Zero) DeleteObject(hb);
             DeleteDC(mem); ReleaseDC(IntPtr.Zero, screen);
         }
+        if (!pushOk && Docked) { Undock(); Place(); }
     }
     public bool PushOk { get { return pushOk; } }
 
@@ -2090,7 +2111,7 @@ class MediaWidget : TaskbarWidget
         bool h = MediaSession.Bar(out ti, out ar, out pl);
         bool changed = h != has || ti != title || ar != artist || pl != playing;
         has = h; title = ti; artist = ar; playing = pl;
-        if (has && Place()) { if (changed) Render(); if (!Visible) Show(); }
+        if (has && !BlockedByFullscreen() && Place()) { if (changed) Render(); if (!Visible) Show(); }
         else if (Visible) Hide();
     }
     public override bool Place()
@@ -3109,6 +3130,7 @@ class InfoWidget : TaskbarWidget
         string ns = sb.ToString() + S.Rows + S.Offset;
         segs = all;
         if (ns != sig) { sig = ns; if (Place()) Render(); }
+        else Place();   // the notification area grows / shrinks with its icons: follow it
         if (card != null && card.Visible) card.Fill(d, bats, MicState);
     }
     static Seg Make(string l, string v, Color c) { Seg s = new Seg(); s.Label = l; s.Value = v; s.Col = c; return s; }
@@ -3129,7 +3151,7 @@ class InfoWidget : TaskbarWidget
     }
     public override bool Place()
     {
-        int tw, th; if (!TaskbarSize(out tw, out th) || segs.Count == 0) { if (Visible) Hide(); return false; }
+        int tw, th; if (!TaskbarSize(out tw, out th) || segs.Count == 0 || BlockedByFullscreen()) { if (Visible) Hide(); return false; }
         scale = th / 48f;
         int rows = S.Rows == 1 ? 1 : 2; float lh = rows == 1 ? th * 0.42f : th * 0.36f;
         colW.Clear(); float total = 0, gap = 12f * scale;
@@ -3347,7 +3369,7 @@ static class TrayHost
     static TrayApp app; static SynchronizationContext ui;
     static MediaWidget media; static InfoWidget info; static HotkeyWindow hk;
     static readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
-    static bool game; static DateTime lastInfo = DateTime.MinValue;
+    static bool game; static DateTime lastInfo = DateTime.MinValue, retryAt = DateTime.MinValue;
     static TrayForm form;
 
     public static void Start(TrayApp a)
@@ -3386,11 +3408,11 @@ static class TrayHost
             if (S.SensorsOn) Sensors.Start();
             Batteries.S = S; Batteries.Wanted = S.BattOn;
             if (S.BattOn) { Batteries.Start(); Batteries.RefreshNow(); }
-            if (S.MediaOn && media == null) { media = new MediaWidget(S); IntPtr h = media.Handle; if (!media.DockIn()) Log.W("tray: media bar could not dock into the taskbar"); media.Begin(); }
+            if (S.MediaOn && media == null && TaskbarWidget.Taskbar() != IntPtr.Zero) { media = new MediaWidget(S); IntPtr h = media.Handle; if (!media.DockIn()) { Log.W("tray: media bar could not dock into the taskbar"); media.Dispose(); media = null; } else media.Begin(); }
             else if (!S.MediaOn && media != null) { media.Dispose(); media = null; }
             if (media != null) { media.S = S; media.Render(); }
             bool wantInfo = S.SensorsOn || S.BattOn || S.MicShow;
-            if (wantInfo && info == null) { info = new InfoWidget(S); IntPtr h = info.Handle; if (!info.DockIn()) Log.W("tray: sensors/batteries could not dock into the taskbar"); info.OpenSettings = OpenForm; }
+            if (wantInfo && info == null && TaskbarWidget.Taskbar() != IntPtr.Zero) { info = new InfoWidget(S); IntPtr h = info.Handle; if (!info.DockIn()) { Log.W("tray: sensors/batteries could not dock into the taskbar"); info.Dispose(); info = null; } else info.OpenSettings = OpenForm; }
             else if (!wantInfo && info != null) { info.Dispose(); info = null; }
             if (info != null) { info.S = S; lastInfo = DateTime.MinValue; }
             if (S.MicKey)
@@ -3415,6 +3437,8 @@ static class TrayHost
                 if (info != null) { info.Dispose(); info = null; }
                 Apply(); return;
             }
+            if (((S.MediaOn && media == null) || ((S.SensorsOn || S.BattOn || S.MicShow) && info == null)) && DateTime.Now > retryAt && TaskbarWidget.Taskbar() != IntPtr.Zero)
+            { retryAt = DateTime.Now.AddSeconds(15); Apply(); return; }
             bool hidden = game || TaskbarWidget.FullscreenActive();
             Sensors.Paused = hidden;
             MediaSession.BarWanted = media != null && !hidden;
