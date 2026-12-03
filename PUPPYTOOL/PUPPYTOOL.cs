@@ -840,8 +840,6 @@ class Hud : Form
         Act(h, "Repair PUPPYOS", "re-apply tweaks", "repair", 194, 406);
         Sec(h, "TASKBAR", 462);
         bTray = Btn(h, "Tray customization", "media bar, sensors", 16, 482, 348, 44, delegate { app.Action("tray"); });
-        Sec(h, "PLAN EDITOR", 528);
-        Btn(h, "Power plans", "see & edit every setting, create plans", 16, 548, 348, 44, delegate { app.Action("powerplans"); });
 
         // ---- Config: everything that tunes the PC (display, NVIDIA, BIOS, input, audio)
         Panel c = pages[1];
@@ -883,6 +881,8 @@ class Hud : Form
         Sec(t2, "DIAGNOSTICS", 332);
         Act(t2, "Latency check", "DPC / ISR, drivers", "latency", 16, 352);
         Act(t2, "Thread boost log", "what it moved, why", "boostlog", 194, 352);
+        Sec(t2, "POWER PLANS", 404);
+        Btn(t2, "Power plan editor", "every setting, plain words - create / edit", 16, 424, 348, 44, delegate { app.Action("powerplans"); });
 
         // ---- RPC: Discord Rich Presence
         Panel rp = pages[3];
