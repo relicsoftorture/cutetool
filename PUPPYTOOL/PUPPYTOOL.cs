@@ -1971,7 +1971,7 @@ class TaskbarWidget : Form
     protected override bool ShowWithoutActivation { get { return true; } }
 
     public static IntPtr Taskbar() { return FindWindow("Shell_TrayWnd", null); }
-    public bool Dock()
+    public bool DockIn()
     {
         IntPtr tb = Taskbar();
         if (tb == IntPtr.Zero) return false;
@@ -2400,7 +2400,7 @@ static class Sensors
                     if (en.Name.Equals("IntelMSR.bin", StringComparison.OrdinalIgnoreCase))
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(ModulePath));
-                        en.ExtractToFile(ModulePath, true);
+                        System.IO.Compression.ZipFileExtensions.ExtractToFile(en, ModulePath, true);
                         string h; using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create()) h = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(ModulePath))).Replace("-", "").ToLowerInvariant();
                         Log.W("sensors: PawnIO IntelMSR module from " + url + " (SHA-256 " + h + ")");
                         break;
@@ -3386,11 +3386,11 @@ static class TrayHost
             if (S.SensorsOn) Sensors.Start();
             Batteries.S = S; Batteries.Wanted = S.BattOn;
             if (S.BattOn) { Batteries.Start(); Batteries.RefreshNow(); }
-            if (S.MediaOn && media == null) { media = new MediaWidget(S); IntPtr h = media.Handle; if (!media.Dock()) Log.W("tray: media bar could not dock into the taskbar"); media.Begin(); }
+            if (S.MediaOn && media == null) { media = new MediaWidget(S); IntPtr h = media.Handle; if (!media.DockIn()) Log.W("tray: media bar could not dock into the taskbar"); media.Begin(); }
             else if (!S.MediaOn && media != null) { media.Dispose(); media = null; }
             if (media != null) { media.S = S; media.Render(); }
             bool wantInfo = S.SensorsOn || S.BattOn || S.MicShow;
-            if (wantInfo && info == null) { info = new InfoWidget(S); IntPtr h = info.Handle; if (!info.Dock()) Log.W("tray: sensors/batteries could not dock into the taskbar"); info.OpenSettings = OpenForm; }
+            if (wantInfo && info == null) { info = new InfoWidget(S); IntPtr h = info.Handle; if (!info.DockIn()) Log.W("tray: sensors/batteries could not dock into the taskbar"); info.OpenSettings = OpenForm; }
             else if (!wantInfo && info != null) { info.Dispose(); info = null; }
             if (info != null) { info.S = S; lastInfo = DateTime.MinValue; }
             if (S.MicKey)
