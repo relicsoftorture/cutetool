@@ -5324,6 +5324,177 @@ static class Booster
     }
 }
 
+// ================================================================ power plan editor (3.35.0): read EVERY setting
+// Reads the full power-setting tree (subgroups -> settings -> possible values), hidden ones included,
+// straight from Windows' own powrprof API - not from any third-party tool. Each setting and value
+// carries Windows' own name/description; PDocs fills the gaps (labelled verified / inferred).
+static class PowerCfg
+{
+    // POWER_DATA_ACCESSOR
+    const int ACCESS_SCHEME = 16, ACCESS_SUBGROUP = 17, ACCESS_INDIVIDUAL_SETTING = 18;
+    const uint ERROR_SUCCESS = 0, ERROR_MORE_DATA = 234, ERROR_NO_MORE_ITEMS = 259;
+
+    [DllImport("powrprof.dll")] static extern uint PowerEnumerate(IntPtr root, IntPtr scheme, IntPtr sub, int flags, uint index, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadFriendlyName(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadDescription(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadPossibleFriendlyName(IntPtr root, IntPtr sub, IntPtr setting, uint index, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadPossibleDescription(IntPtr root, IntPtr sub, IntPtr setting, uint index, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadPossibleValue(IntPtr root, IntPtr sub, IntPtr setting, ref uint type, uint index, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadValueMin(IntPtr root, IntPtr sub, IntPtr setting, ref uint v);
+    [DllImport("powrprof.dll")] static extern uint PowerReadValueMax(IntPtr root, IntPtr sub, IntPtr setting, ref uint v);
+    [DllImport("powrprof.dll")] static extern uint PowerReadValueIncrement(IntPtr root, IntPtr sub, IntPtr setting, ref uint v);
+    [DllImport("powrprof.dll")] static extern uint PowerReadValueUnitsSpecifier(IntPtr root, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadSettingAttributes(IntPtr sub, IntPtr setting);
+    [DllImport("powrprof.dll")] static extern uint PowerReadACValueIndex(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, ref uint idx);
+    [DllImport("powrprof.dll")] static extern uint PowerReadDCValueIndex(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, ref uint idx);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteACValueIndex(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, uint idx);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteDCValueIndex(IntPtr root, IntPtr scheme, IntPtr sub, IntPtr setting, uint idx);
+    [DllImport("powrprof.dll")] static extern uint PowerSetActiveScheme(IntPtr root, IntPtr scheme);
+    [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
+    [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+
+    static IntPtr P(Guid g) { IntPtr p = Marshal.AllocHGlobal(16); Marshal.Copy(g.ToByteArray(), 0, p, 16); return p; }
+    static void F(IntPtr p) { if (p != IntPtr.Zero) Marshal.FreeHGlobal(p); }
+    static string Str(byte[] b, uint len) { int n = (int)len; if (n > b.Length) n = b.Length; string s = Encoding.Unicode.GetString(b, 0, n); int z = s.IndexOf('\0'); return z >= 0 ? s.Substring(0, z) : s; }
+
+    // one possible value of an enumerated setting
+    public class PVal { public uint Value; public string Name = "", Desc = ""; }
+    public class PSetting
+    {
+        public Guid Sub, Id; public string Name = "", Desc = "", Units = "";
+        public bool Hidden, IsRange; public uint Min, Max, Inc, Ac, Dc;
+        public List<PVal> Vals = new List<PVal>();
+        // index (enum) or raw value (range) -> text for the bar/summary
+        public string Show(uint v)
+        {
+            if (!IsRange) { for (int i = 0; i < Vals.Count; i++) if (i == (int)v) return Vals[i].Name.Length > 0 ? Vals[i].Name : ("Value " + Vals[i].Value); return "Index " + v; }
+            return v.ToString() + (Units.Length > 0 ? " " + Units : "");
+        }
+    }
+    public class PSub { public Guid Id; public string Name = ""; public List<PSetting> Settings = new List<PSetting>(); }
+
+    static byte[] ReadStr(StrFn fn) { byte[] b = new byte[2048]; uint n = (uint)b.Length; uint r = fn(b, ref n); if (r == ERROR_MORE_DATA) { b = new byte[n]; r = fn(b, ref n); } if (r != ERROR_SUCCESS) return null; byte[] o = new byte[n]; Array.Copy(b, o, (int)Math.Min(n, b.Length)); return o; }
+    delegate uint StrFn(byte[] b, ref uint n);
+
+    static List<Guid> Enum(Guid scheme, Guid? sub, int flags)
+    {
+        List<Guid> list = new List<Guid>(); IntPtr ps = P(scheme), pu = sub == null ? IntPtr.Zero : P(sub.Value);
+        try
+        {
+            for (uint i = 0; ; i++)
+            {
+                byte[] b = new byte[16]; uint n = 16;
+                uint r = PowerEnumerate(IntPtr.Zero, ps, pu, flags, i, b, ref n);
+                if (r != ERROR_SUCCESS) break;
+                list.Add(new Guid(b));
+            }
+        }
+        finally { F(ps); F(pu); }
+        return list;
+    }
+
+    static string Name(Guid sub, Guid? setting)
+    {
+        IntPtr pu = P(sub), pg = setting == null ? IntPtr.Zero : P(setting.Value);
+        try { byte[] o = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadFriendlyName(IntPtr.Zero, IntPtr.Zero, pu, pg, b, ref n); }); return o == null ? "" : Str(o, (uint)o.Length); }
+        finally { F(pu); F(pg); }
+    }
+    static string Desc(Guid sub, Guid setting)
+    {
+        IntPtr pu = P(sub), pg = P(setting);
+        try { byte[] o = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadDescription(IntPtr.Zero, IntPtr.Zero, pu, pg, b, ref n); }); return o == null ? "" : Str(o, (uint)o.Length); }
+        finally { F(pu); F(pg); }
+    }
+
+    public static List<PSub> Read(Guid scheme)
+    {
+        List<PSub> subs = new List<PSub>();
+        foreach (Guid sg in Enum(scheme, null, ACCESS_SUBGROUP))
+        {
+            PSub sub = new PSub(); sub.Id = sg; sub.Name = Name(sg, null); if (sub.Name.Length == 0) sub.Name = "(group " + Short(sg) + ")";
+            foreach (Guid st in Enum(scheme, sg, ACCESS_INDIVIDUAL_SETTING))
+            {
+                PSetting s = new PSetting(); s.Sub = sg; s.Id = st; s.Name = Name(sg, st); s.Desc = Desc(sg, st);
+                if (s.Name.Length == 0) s.Name = "(setting " + Short(st) + ")";
+                IntPtr pu = P(sg), pg = P(st);
+                s.Hidden = (PowerReadSettingAttributes(pu, pg) & 1) != 0;
+                try
+                {
+                    // possible values -> enumerated; none -> range
+                    for (uint i = 0; ; i++)
+                    {
+                        byte[] vb = new byte[8]; uint vn = 8, type = 0;
+                        if (PowerReadPossibleValue(IntPtr.Zero, pu, pg, ref type, i, vb, ref vn) != ERROR_SUCCESS) break;
+                        PVal pv = new PVal(); pv.Value = vn >= 4 ? BitConverter.ToUInt32(vb, 0) : 0;
+                        byte[] nm = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadPossibleFriendlyName(IntPtr.Zero, pu, pg, i, b, ref n); });
+                        byte[] ds = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadPossibleDescription(IntPtr.Zero, pu, pg, i, b, ref n); });
+                        pv.Name = nm == null ? "" : Str(nm, (uint)nm.Length); pv.Desc = ds == null ? "" : Str(ds, (uint)ds.Length);
+                        s.Vals.Add(pv);
+                        if (i > 256) break;
+                    }
+                    if (s.Vals.Count == 0)
+                    {
+                        s.IsRange = true;
+                        uint mn = 0, mx = 0, inc = 0; PowerReadValueMin(IntPtr.Zero, pu, pg, ref mn); PowerReadValueMax(IntPtr.Zero, pu, pg, ref mx); PowerReadValueIncrement(IntPtr.Zero, pu, pg, ref inc);
+                        s.Min = mn; s.Max = mx; s.Inc = inc == 0 ? 1 : inc;
+                        byte[] u = ReadStr(delegate(byte[] b, ref uint n) { return PowerReadValueUnitsSpecifier(IntPtr.Zero, pu, pg, b, ref n); });
+                        s.Units = u == null ? "" : Str(u, (uint)u.Length);
+                    }
+                    uint ac = 0, dc = 0;
+                    IntPtr psc = P(scheme);
+                    try { PowerReadACValueIndex(IntPtr.Zero, psc, pu, pg, ref ac); PowerReadDCValueIndex(IntPtr.Zero, psc, pu, pg, ref dc); }
+                    finally { F(psc); }
+                    s.Ac = ac; s.Dc = dc;
+                }
+                finally { F(pu); F(pg); }
+                sub.Settings.Add(s);
+            }
+            subs.Add(sub);
+        }
+        return subs;
+    }
+
+    public static bool Write(Guid scheme, PSetting s, bool ac, uint v)
+    {
+        IntPtr psc = P(scheme), pu = P(s.Sub), pg = P(s.Id);
+        try
+        {
+            uint r = ac ? PowerWriteACValueIndex(IntPtr.Zero, psc, pu, pg, v) : PowerWriteDCValueIndex(IntPtr.Zero, psc, pu, pg, v);
+            if (r != ERROR_SUCCESS) return false;
+            // re-assert the scheme so a change to the active plan takes effect now
+            IntPtr cur; if (PowerGetActiveScheme(IntPtr.Zero, out cur) == ERROR_SUCCESS) { Guid g = (Guid)Marshal.PtrToStructure(cur, typeof(Guid)); LocalFree(cur); if (g == scheme) { IntPtr a = P(scheme); try { PowerSetActiveScheme(IntPtr.Zero, a); } finally { F(a); } } }
+            return true;
+        }
+        finally { F(psc); F(pu); F(pg); }
+    }
+
+    // powercfg handles create / export / delete / rename cleanly, and we already shell it elsewhere
+    public static Guid Duplicate(Guid source)
+    {
+        string outp = Run("/duplicatescheme " + source.ToString("D"));
+        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(outp, "[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}");
+        return m.Success ? new Guid(m.Value) : Guid.Empty;
+    }
+    public static bool Export(Guid scheme, string path) { Run("/export \"" + path + "\" " + scheme.ToString("D")); return File.Exists(path); }
+    public static void Delete(Guid scheme) { Run("/delete " + scheme.ToString("D")); }
+    public static List<Guid> List()
+    {
+        List<Guid> g = new List<Guid>();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(Run("/list"), "[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")) g.Add(new Guid(m.Value));
+        return g;
+    }
+    static string Run(string args)
+    {
+        try
+        {
+            ProcessStartInfo psi = new ProcessStartInfo("powercfg.exe", args); psi.UseShellExecute = false; psi.CreateNoWindow = true; psi.RedirectStandardOutput = true; psi.RedirectStandardError = true;
+            using (Process p = Process.Start(psi)) { string o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd(); p.WaitForExit(5000); return o; }
+        }
+        catch (Exception e) { Log.W("powercfg " + args + ": " + e.Message); return ""; }
+    }
+    public static string Short(Guid g) { string s = g.ToString(); return s.Substring(0, 8); }
+}
+
 class TrayApp : ApplicationContext
 {
     readonly NotifyIcon tray = new NotifyIcon();

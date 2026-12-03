@@ -43,6 +43,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\TrayTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Power plan engine (read every setting, create/write/export)
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /main:PlanTest /out:PlanTest.exe `
+            /r:System.dll /r:System.Management.dll PUPPYTOOL\PUPPYTOOL.cs ci\PlanTest.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\PlanTest.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Windows look (settings, Discord RPC, tray customization, latency check, menus)
         shell: pwsh
         run: |
