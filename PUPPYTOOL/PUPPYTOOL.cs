@@ -3027,6 +3027,7 @@ class TsBar : Form
 
     // rows: 0 auto, 1 one, 2 two
     public int Rows; public int Pos; public int Shift;
+    public int[] LastPx;   // last frame, premultiplied ARGB (CI saves it as a picture)
     public void Draw(bool force)
     {
         if (!IsHandleCreated || IsDisposed) return;
@@ -3143,6 +3144,7 @@ class TsBar : Form
                 }
             }
             Marshal.Copy(px, 0, pxp, px.Length);
+            LastPx = px;
             G.SelectObject(mdc, bmp);
             G.SIZE sz = new G.SIZE(); sz.cx = Wd; sz.cy = Hh; G.POINT src = new G.POINT(0, 0);
             G.BLEND bf = new G.BLEND(); bf.alpha = 255; bf.format = 1;

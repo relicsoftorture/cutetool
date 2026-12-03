@@ -43,6 +43,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\TrayTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Bar pictures
+        uses: actions/upload-artifact@v4
+        with:
+          name: tray-shots
+          path: shots/
       - name: Parse every PowerShell script
         shell: pwsh
         run: |
