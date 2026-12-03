@@ -93,7 +93,7 @@ function Check-File($path, $signer, [switch]$Optional) {
     } else { L "SHA-256 $hash (not signed by its author)" 'DarkGray' }
     return $hash
 }
-# installs a downloaded .zip or .exe into Tools\<id> (old copy replaced, tool settings kept)
+# installs a downloaded .zip / .7z / .exe into Tools\<id> (old copy replaced, tool settings kept)
 function Install-To($id, $file) {
     $dir = Join-Path $TR $id
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -104,6 +104,23 @@ function Install-To($id, $file) {
         $src = if ($items.Count -eq 1 -and $items[0].PSIsContainer) { $items[0].FullName } else { $tmp }
         Copy-Item (Join-Path $src '*') $dir -Recurse -Force
         Remove-Item $tmp -Recurse -Force
+    } elseif ($file -match '\.7z$') {
+        # Prefer 7-Zip if present (common on systems that use BiosEditor)
+        $7z = @(Get-Command 7z -ErrorAction SilentlyContinue).Source
+        if (-not $7z) { $7z = @(Get-Item 'C:\Program Files\7-Zip\7z.exe','C:\Program Files (x86)\7-Zip\7z.exe' -ErrorAction SilentlyContinue).FullName | Select-Object -First 1 }
+        if ($7z) {
+            $tmp = Join-Path $env:TEMP ("pt-" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory $tmp -Force | Out-Null
+            & $7z x $file "-o$tmp" -y | Out-Null
+            $items = @(Get-ChildItem $tmp)
+            $src = if ($items.Count -eq 1 -and $items[0].PSIsContainer) { $items[0].FullName } else { $tmp }
+            Copy-Item (Join-Path $src '*') $dir -Recurse -Force
+            Remove-Item $tmp -Recurse -Force
+        } else {
+            # No 7-Zip: just place the archive so the user can extract it once
+            Copy-Item $file (Join-Path $dir (Split-Path $file -Leaf)) -Force
+            L '7-Zip not found - placed the .7z archive. Extract it with 7-Zip then re-run the tool.' 'Yellow'
+        }
     } else { Copy-Item $file (Join-Path $dir (Split-Path $file -Leaf)) -Force }
     Get-ChildItem $dir -Recurse -File | Unblock-File
     Remove-Item $file -Force -ErrorAction SilentlyContinue
@@ -157,7 +174,7 @@ New-Item -ItemType Directory -Path $TR -Force | Out-Null
 L "===== $Tool =====" 'Magenta'
 switch ($Tool) {
     'biosedit' {
-        $e = Update-GitHubTool 'biosedit' 'lxeoz/BiosEditor' '\.(exe|zip)$' '*.exe' -VirusTotal
+        $e = Update-GitHubTool 'biosedit' 'lxeoz/BiosEditor' '\.(exe|zip|7z)$' '*.exe' -VirusTotal
         # BiosEditor reads/writes through SCEWIN: put the PUPPYOS copy next to it (and in .\SCEWIN)
         $sce = Get-ChildItem $Manual -Directory -Filter 'SCEWIN*' -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($sce) {
@@ -280,9 +297,10 @@ switch ($Tool) {
     'scewin' {
         $sce = Get-ChildItem $Manual -Directory -Filter 'SCEWIN*' -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $sce) { Fail 'SCEWIN folder not found in PUPPYOS Manual' }
-        L 'AMI does not publish SCEWIN updates - using the PUPPYOS copy. Exporting the hidden BIOS settings to nvram.txt...' 'DarkGray'
-        Start-Process (Join-Path $sce.FullName 'Export.bat') -WorkingDirectory $sce.FullName
-        Start-Process explorer.exe ('"' + $sce.FullName + '"'); Done
+        $exe = Join-Path $sce.FullName 'SCEWIN_64.exe'
+        if (-not (Test-Path $exe)) { Fail 'SCEWIN_64.exe not found' }
+        L 'SCEWIN is a fixed tool from AMI (no updates)' 'DarkGray'
+        if (-not $NoLaunch) { Start-Process $exe -WorkingDirectory $sce.FullName }; Done
     }
-    default { Fail "unknown tool '$Tool'" }
+    default { Fail "unknown tool: $Tool" }
 }
