@@ -840,6 +840,8 @@ class Hud : Form
         Act(h, "Repair PUPPYOS", "re-apply tweaks", "repair", 194, 406);
         Sec(h, "TASKBAR", 462);
         bTray = Btn(h, "Tray customization", "media bar, sensors", 16, 482, 348, 44, delegate { app.Action("tray"); });
+        Sec(h, "PLAN EDITOR", 528);
+        Btn(h, "Power plans", "see & edit every setting, create plans", 16, 548, 348, 44, delegate { app.Action("powerplans"); });
 
         // ---- Config: everything that tunes the PC (display, NVIDIA, BIOS, input, audio)
         Panel c = pages[1];
