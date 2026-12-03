@@ -5422,10 +5422,24 @@ static class PowerCfg
         public bool Hidden, IsRange; public uint Min, Max, Inc, Ac, Dc;
         public List<PVal> Vals = new List<PVal>();
         // index (enum) or raw value (range) -> text for the bar/summary
+        public string Units2 { get { return Units.Length > 0 ? " " + Units : ""; } }
+        // a setting Windows lists as 0..N identical entries, or whose values share one label, is really a number
+        public bool Numericish()
+        {
+            if (IsRange) return true;
+            if (Vals.Count <= 8) return false;
+            bool contig = true; for (int i = 0; i < Vals.Count; i++) if (Vals[i].Value != (uint)i) { contig = false; break; }
+            if (contig) return true;
+            Dictionary<string, bool> names = new Dictionary<string, bool>(); foreach (PVal v in Vals) names[v.Name] = true;
+            return names.Count <= 2;
+        }
+        public uint RawOf(uint idx) { if (IsRange) return idx; int i = (int)idx; return i >= 0 && i < Vals.Count ? Vals[i].Value : idx; }
+        public uint IndexFor(uint raw) { if (IsRange) return raw; int best = 0; long bd = long.MaxValue; for (int i = 0; i < Vals.Count; i++) { long d = Math.Abs((long)Vals[i].Value - raw); if (d < bd) { bd = d; best = i; } } return (uint)best; }
         public string Show(uint v)
         {
-            if (!IsRange) { for (int i = 0; i < Vals.Count; i++) if (i == (int)v) return Vals[i].Name.Length > 0 ? Vals[i].Name : ("Value " + Vals[i].Value); return "Index " + v; }
-            return v.ToString() + (Units.Length > 0 ? " " + Units : "");
+            if (IsRange) return v + Units2;
+            if (Numericish()) { int i = (int)v; return ((i >= 0 && i < Vals.Count) ? Vals[i].Value : v) + Units2; }
+            int j = (int)v; return j >= 0 && j < Vals.Count && Vals[j].Name.Length > 0 ? Vals[j].Name : "Value " + v;
         }
     }
     public class PSub { public Guid Id; public string Name = ""; public List<PSetting> Settings = new List<PSetting>(); }
@@ -5800,9 +5814,6 @@ class PowerForm : PWindow
     }
     void Select(PRow row) { foreach (Control c in rows.Controls) { PRow pr = c as PRow; if (pr != null) pr.Selected = pr == row; } sel = row.S; ShowSetting(sel); }
 
-    // percent-style setting: Windows lists 0..N as "possible values" with one description - show a number box
-    static bool Numericish(PowerCfg.PSetting s) { if (s.IsRange) return true; if (s.Vals.Count <= 8) return false; for (int i = 0; i < s.Vals.Count; i++) if (s.Vals[i].Value != (uint)i) return false; return true; }
-
     void ShowSetting(PowerCfg.PSetting s)
     {
         title.Text = s.Name;
@@ -5813,12 +5824,13 @@ class PowerForm : PWindow
         gaming.Text = d != null && d.Gaming != null ? "For gaming: " + d.Gaming : "";
         tech.Text = s.Desc; techHdr.Visible = s.Desc.Length > 0;
         uint cur = ac ? s.Ac : s.Dc;
-        if (Numericish(s))
+        if (s.Numericish())
         {
             enumBtn.Visible = false; numBox.Visible = true; numHint.Visible = true;
-            uint min = s.IsRange ? s.Min : 0, max = s.IsRange ? s.Max : (uint)(s.Vals.Count - 1);
-            numBox.Text = cur.ToString(); numHint.Text = min + " - " + max + (s.Units.Length > 0 ? " " + s.Units : "");
-            valDesc.Text = s.Vals.Count > 0 && s.Vals[0].Desc.Length > 0 ? "" : "";
+            uint min = s.IsRange ? s.Min : (s.Vals.Count > 0 ? s.Vals[0].Value : 0);
+            uint max = s.IsRange ? s.Max : (s.Vals.Count > 0 ? s.Vals[s.Vals.Count - 1].Value : 0);
+            numBox.Text = s.RawOf(cur).ToString(); numHint.Text = min + " - " + max + s.Units2;
+            valDesc.Text = "";
         }
         else
         {
@@ -5844,9 +5856,8 @@ class PowerForm : PWindow
     {
         if (sel == null || !numBox.Visible) return;
         uint v; if (!uint.TryParse(numBox.Text.Trim(), out v)) { ShowSetting(sel); return; }
-        uint min = sel.IsRange ? sel.Min : 0, max = sel.IsRange ? sel.Max : (uint)(sel.Vals.Count - 1);
-        if (v < min) v = min; if (v > max) v = max;
-        SetValue(v);
+        if (sel.IsRange) { if (v < sel.Min) v = sel.Min; if (v > sel.Max) v = sel.Max; SetValue(v); }
+        else SetValue(sel.IndexFor(v));
     }
     void SetValue(uint v)
     {
