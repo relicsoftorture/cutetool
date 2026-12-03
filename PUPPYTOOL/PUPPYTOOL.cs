@@ -3660,6 +3660,9 @@ class TrayForm : Form
 // If the E-cores stay saturated, the set is widened to every core but core 0 (starvation guard).
 // The moment you alt-tab to one of them it gets its normal settings back (focus hook, no delay);
 // when it loses focus again it goes back to the E-cores. Everything is restored when the game closes.
+// v3 (3.32.0): smart CPU reserving (a spill only lends idle P-cores - never core 0 or the game's two
+// busiest), Windows' batch workers on the E-cores (E-core optimizer), DWM kept on the P-cores, and
+// leftover Windows diagnostic ETW sessions stopped for the game.
 // Never touched: Windows/system processes, audio, the shell, anti-cheat, overlays, recorders.
 // Timer resolution, game time only. Same method as valleyofdoom's micro-adjust-benchmark
 // (github.com/valleyofdoom/TimerResolution), written natively: request each resolution from
@@ -4192,12 +4195,16 @@ static class Booster
     //  Demoted - priority / I/O / EcoQoS only while the app really wants CPU. A waiting thread does not
     //            compete with the game, and lowering an idle app only risks priority inversion (the game
     //            or the audio engine waiting on a lock that app holds) for no gain.
-    class Saved { public string Name; public uint Prio; public int Io; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public bool Wide; }
+    class Saved { public string Name; public uint Prio; public int Io; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public bool Wide; public int Ver; public bool Sys; }
     static readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
     static readonly Dictionary<int, TimeSpan> lastCpu = new Dictionary<int, TimeSpan>();
     static readonly object gate = new object();
     static uint[] eCores = null, wideCores = null; static int[] eLps = null; static bool topoDone = false;
     static PerformanceCounter[] eLoad; static int hotTicks, coolTicks; static bool spill;
+    // 3.32.0: P-cores (without core 0) for the smart spill and the DWM rule
+    static uint[] pIds = null; static int[] pLps = null; static PerformanceCounter[] pLoad;
+    static uint[] spillSet = null; static int setVer = 0, spillCount = 0, sysCount = 0; static List<string> etwStopped = new List<string>();
+    static readonly List<int> dwmPids = new List<int>();
     static int gamePid = 0; static string gameName = "", gameKey = ""; static DateTime lastTick = DateTime.MinValue;
     static int mySession = -1;
     public static bool Active { get { return gameName.Length > 0; } }
@@ -4214,6 +4221,12 @@ static class Booster
         "vgc", "vgtray", "vgk", "easyanticheat", "easyanticheat_eos", "beservice", "faceit", "faceitclient", "puppytool", "powershell", "pwsh", "rawaccel", "writer",
         "msiafterburner", "rtss", "rtsshooksloader64", "encoderserver", "nvcontainer", "nvdisplay.container", "nvidia overlay", "nvidia share", "obs64", "obs32",
         "taskmgr", "lockapp", "logonui", "userinit", "presentmon", "nvidia-smi", "wscript", "cmd" };
+    // E-core optimizer: Windows' own batch workers (session 0). They never serve the game, so while it
+    // runs they get the E-cores, EcoQoS and low I/O, whether busy or not - Windows Update, indexing,
+    // compatibility scans, defrag. Protected processes (Defender) refuse it and are skipped.
+    static readonly string[] SysWorkers = new string[] { "searchindexer", "searchprotocolhost", "searchfilterhost", "tiworker", "trustedinstaller", "mousocoreworker",
+        "usocoreworker", "wuauclt", "compattelrunner", "sihclient", "waasmedicagent", "musnotification", "musnotificationux", "mobsync", "defrag", "dfrgui", "cleanmgr",
+        "dismhost", "devicecensus", "aggregatorhost", "sppsvc", "wsqmcons", "spoolsv", "msiexec", "tracerpt", "provtool", "omadmclient" };
     static readonly string[] Known = new string[] { "discord", "spotify", "steam", "steamwebhelper", "epicgameslauncher", "epicwebhelper", "chrome", "msedge", "firefox",
         "brave", "opera", "vivaldi", "onedrive", "msedgewebview2", "everything", "riotclientservices", "riotclientux", "riotclientuxrender", "eadesktop", "battle.net",
         "upc", "galaxyclient", "flow.launcher", "sharex", "widgets", "phoneexperiencehost", "crossdeviceservice", "teams", "ms-teams", "slack", "telegram", "whatsapp" };
@@ -4241,6 +4254,8 @@ static class Booster
             if (ids.Count == 0 || min == max) { Log.W("thread boost: CPU is not hybrid - background apps keep all cores (priority/efficiency mode only)"); return; }
             List<uint> e = new List<uint>(); List<int> el = new List<int>(); for (int i = 0; i < ids.Count; i++) if (cls[i] == min) { e.Add(ids[i]); el.Add(lps[i]); }
             eCores = e.ToArray(); eLps = el.ToArray();
+            List<uint> pi = new List<uint>(); List<int> pl = new List<int>(); for (int i = 0; i < ids.Count; i++) if (cls[i] != min && lps[i] != 0) { pi.Add(ids[i]); pl.Add(lps[i]); }
+            pIds = pi.ToArray(); pLps = pl.ToArray();
             Log.W("thread boost: " + eCores.Length + " E-cores used for background apps, " + (ids.Count - eCores.Length) + " P-cores kept for the game");
         }
         finally { Marshal.FreeHGlobal(buf); }
@@ -4280,6 +4295,10 @@ static class Booster
             string g = game.ToLowerInvariant(); int cut = g.IndexOfAny(new char[] { '-', '_', ' ', '.' }); gameKey = cut >= 4 ? g.Substring(0, cut) : g;
         }
         Topology();
+        if (mySession < 0) using (Process me = Process.GetCurrentProcess()) mySession = me.SessionId;
+        spillCount = 0; sysCount = 0; spillSet = null; setVer++;
+        DwmRule(true);
+        ThreadPool.QueueUserWorkItem(delegate { TrimEtw(); });
         Log.W("thread boost ON for " + game);
     }
     public static void Stop()
@@ -4291,8 +4310,9 @@ static class Booster
             foreach (KeyValuePair<int, Saved> kv in saved) if (kv.Value.Restrained) { Restore(kv.Key, kv.Value); n++; }
             saved.Clear(); lastCpu.Clear(); gameName = ""; gamePid = 0;
         }
-        Log.W("thread boost OFF - " + n + " background apps restored" + (spill ? " (E-cores were saturated at the end)" : ""));
-        spill = false;
+        DwmRule(false);
+        Log.W("thread boost OFF - " + n + " processes restored (" + sysCount + " Windows workers on the E-cores), P-cores lent out " + spillCount + "x" + (etwStopped.Count > 0 ? ", " + etwStopped.Count + " ETW sessions were stopped" : ""));
+        spill = false; spillSet = null; eLoad = null; pLoad = null;
         string c0 = Core0.LoadText(); if (c0.Length > 0) Log.W("thread boost: " + c0);
     }
 
@@ -4303,9 +4323,9 @@ static class Booster
         if (h == IntPtr.Zero) return false;
         try
         {
-            uint[] set = spill ? wideCores : eCores;
+            uint[] set = spill && spillSet != null ? spillSet : eCores;
             if (set != null) SetProcessDefaultCpuSets(h, set, (uint)set.Length);
-            sv.Wide = spill; sv.Restrained = true; return true;
+            sv.Wide = spill; sv.Ver = setVer; sv.Restrained = true; return true;
         }
         finally { CloseHandle(h); }
     }
@@ -4362,31 +4382,126 @@ static class Booster
     // Starvation guard: background apps must still get CPU. If the E-cores stay saturated, the soft
     // set is widened to every core but core 0 - the apps keep their lower priority, so the game still
     // wins any contended P-core - and narrowed again once the E-cores have room.
+    // Starvation guard + smart CPU reserving (3.32.0). Background apps must still get CPU: if the
+    // E-cores stay saturated, the soft set is widened - but only to the P-cores the game isn't using.
+    // Core 0 (GPU interrupts) and the two busiest P-cores (the game's main / render threads) stay
+    // reserved, and so does any P-core above 60 %. The set only changes when it has to (every
+    // change migrates threads, which costs cache), and goes back to the E-cores once they have room.
+    static PerformanceCounter[] Counters(int[] lps)
+    {
+        PerformanceCounter[] c = new PerformanceCounter[lps.Length];
+        for (int i = 0; i < lps.Length; i++) { c[i] = new PerformanceCounter("Processor Information", "% Processor Time", (lps[i] / 64) + "," + (lps[i] % 64), true); c[i].NextValue(); }
+        return c;
+    }
+    static uint[] CoolSet(double[] pl)
+    {
+        List<uint> set = new List<uint>(eCores);
+        if (pIds == null || pl == null) return set.ToArray();
+        int[] order = new int[pl.Length]; for (int i = 0; i < order.Length; i++) order[i] = i;
+        Array.Sort(order, delegate(int x, int y) { return pl[y].CompareTo(pl[x]); });
+        for (int k = 2; k < order.Length; k++) if (pl[order[k]] < 60) set.Add(pIds[order[k]]);
+        return set.ToArray();
+    }
+    static int hotPTicks;
     static void CheckSpill()
     {
         if (eLps == null || wideCores == null) return;
         try
         {
-            if (eLoad == null)
-            {
-                eLoad = new PerformanceCounter[eLps.Length];
-                for (int i = 0; i < eLps.Length; i++) { eLoad[i] = new PerformanceCounter("Processor Information", "% Processor Time", (eLps[i] / 64) + "," + (eLps[i] % 64), true); eLoad[i].NextValue(); }
-                return;
-            }
+            if (eLoad == null) { eLoad = Counters(eLps); if (pLps != null) pLoad = Counters(pLps); return; }
             double sum = 0; foreach (PerformanceCounter c in eLoad) sum += c.NextValue();
             double avg = sum / eLoad.Length;
+            double[] pl = null;
+            if (pLoad != null) { pl = new double[pLoad.Length]; for (int i = 0; i < pl.Length; i++) pl[i] = pLoad[i].NextValue(); }
             if (avg > 90) { hotTicks++; coolTicks = 0; } else if (avg < 65) { coolTicks++; hotTicks = 0; } else { hotTicks = 0; coolTicks = 0; }
             bool want = spill ? coolTicks < 3 : hotTicks >= 2;
-            if (want == spill) return;
-            spill = want;
+            uint[] next = null;
+            if (want && !spill) next = CoolSet(pl);
+            else if (want && spill && pl != null && spillSet != null)
+            {
+                // a P-core we lent out got busy (the game moved there): take it back
+                bool hot = false;
+                foreach (uint id in spillSet) { int k = Array.IndexOf(pIds, id); if (k >= 0 && pl[k] > 85) hot = true; }
+                hotPTicks = hot ? hotPTicks + 1 : 0;
+                if (hotPTicks >= 2) { next = CoolSet(pl); hotPTicks = 0; }
+            }
+            if (want == spill && next == null) return;
+            if (next != null && spillSet != null && next.Length == spillSet.Length && new HashSet<uint>(next).SetEquals(spillSet)) return;
+            if (want && next != null && next.Length == eCores.Length) { if (!spill) return; }   // no cool P-core: stay on the E-cores
+            spill = want; spillSet = want ? next ?? spillSet : null; setVer++;
+            if (want) spillCount++;
             int n = 0;
             lock (gate)
                 foreach (KeyValuePair<int, Saved> kv in saved)
-                    if (kv.Value.Restrained && kv.Value.Wide != spill) { Place(kv.Key, kv.Value); n++; }
-            Log.W(spill ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "thread boost: E-cores saturated ({0:0}%) - {1} background apps may use the P-cores too, still at lower priority", avg, n)
+                    if (kv.Value.Restrained && !kv.Value.Sys && kv.Value.Ver != setVer) { Place(kv.Key, kv.Value); n++; }
+            Log.W(spill ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "thread boost: E-cores saturated ({0:0}%) - {1} background apps may also use {2} idle P-core(s), still at lower priority; core 0 and the game's busiest P-cores stay reserved", avg, n, spillSet.Length - eCores.Length)
                         : "thread boost: E-cores have room again - background back on the E-cores");
         }
-        catch (Exception ex) { Log.W("thread boost: E-core load: " + ex.Message); eLps = null; }
+        catch (Exception ex) { Log.W("thread boost: core load: " + ex.Message); eLps = null; }
+    }
+
+    // Fewer ETW sessions in game: Windows diagnostic trace sessions that are still running get stopped
+    // (each one costs CPU cycles on every event it records). Only this list - never Event Log,
+    // Defender, security, anti-cheat or anything unknown. They come back on the next boot if Windows
+    // starts them; PUPPYOS already turns most of them off at boot (WMI Autologger).
+    static readonly string[] EtwTrim = new string[] { "Circular Kernel Context Logger", "DiagLog", "Diagtrack-Listener", "WdiContextLog", "LwtNetLog", "WiFiSession",
+        "NetCore", "RadioMgr", "SQMLogger", "ScreenOnPowerStudyTraceSession", "SleepStudyTraceSession", "UserNotPresentTraceSession", "Cellcore", "CloudExperienceHostOobe",
+        "SpoolerLogger", "MSDTC_TRACE_SESSION", "Microsoft-Windows-Rdp-Graphics-RdpIdd-Trace", "WindowsUpdate_trace_log", "PerfDiag Logger", "TileStore", "ReadyBoot" };
+    static void TrimEtw()
+    {
+        try
+        {
+            ProcessStartInfo si = new ProcessStartInfo("logman.exe", "query -ets"); si.UseShellExecute = false; si.CreateNoWindow = true; si.RedirectStandardOutput = true;
+            string outp; using (Process p = Process.Start(si)) { outp = p.StandardOutput.ReadToEnd(); p.WaitForExit(15000); }
+            List<string> running = new List<string>(), stopped = new List<string>();
+            foreach (string line in outp.Split('\n'))
+            {
+                string l = line.TrimEnd('\r');
+                int cut = l.IndexOf("   "); string name = (cut > 0 ? l.Substring(0, cut) : l).Trim();
+                if (name.Length == 0 || name.StartsWith("---") || name.StartsWith("Data Collector") || name.StartsWith("The command")) continue;
+                running.Add(name);
+                foreach (string t in EtwTrim)
+                    if (string.Equals(t, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ProcessStartInfo st = new ProcessStartInfo("logman.exe", "stop \"" + name + "\" -ets"); st.UseShellExecute = false; st.CreateNoWindow = true; st.RedirectStandardOutput = true;
+                        using (Process p = Process.Start(st)) { p.StandardOutput.ReadToEnd(); p.WaitForExit(10000); if (p.ExitCode == 0) stopped.Add(name); }
+                    }
+            }
+            lock (gate) etwStopped = stopped;
+            Log.W("thread boost: " + running.Count + " ETW sessions running" + (stopped.Count > 0 ? ", stopped for this game: " + string.Join(", ", stopped.ToArray()) : " - none on the stop list"));
+        }
+        catch (Exception ex) { Log.W("thread boost: ETW: " + ex.Message); }
+    }
+
+    // DWM rule: the compositor keeps all P-cores except core 0 as its soft CPU set while a game runs -
+    // never an E-core under load, never next to the GPU's interrupts. Priority untouched (DWM sets its own).
+    static void DwmRule(bool on)
+    {
+        if (pIds == null || pIds.Length == 0) return;
+        try
+        {
+            if (on)
+            {
+                foreach (Process p in Process.GetProcessesByName("dwm"))
+                {
+                    try
+                    {
+                        if (p.SessionId != mySession && mySession >= 0) continue;
+                        IntPtr h = OpenProcess(0x2000, false, p.Id);
+                        if (h == IntPtr.Zero) { Log.W("thread boost: DWM rule: access denied"); continue; }
+                        try { if (SetProcessDefaultCpuSets(h, pIds, (uint)pIds.Length)) { dwmPids.Add(p.Id); Log.W("thread boost: DWM kept on " + pIds.Length + " P-cores (not core 0, not the E-cores)"); } }
+                        finally { CloseHandle(h); }
+                    }
+                    finally { p.Dispose(); }
+                }
+            }
+            else
+            {
+                foreach (int pid in dwmPids) { IntPtr h = OpenProcess(0x2000, false, pid); if (h != IntPtr.Zero) { SetProcessDefaultCpuSets(h, null, 0); CloseHandle(h); } }
+                dwmPids.Clear();
+            }
+        }
+        catch (Exception ex) { Log.W("thread boost: DWM rule: " + ex.Message); }
     }
 
     // focus hook: the program you alt-tab to gets its normal settings back immediately
@@ -4424,8 +4539,24 @@ static class Booster
             try
             {
                 int pid = p.Id; alive.Add(pid);
-                if (pid == gamePid || p.SessionId != mySession) continue;
+                if (pid == gamePid) continue;
                 string n = p.ProcessName.ToLowerInvariant();
+                if (Array.IndexOf(SysWorkers, n) >= 0)
+                {
+                    if (pid == Fg()) continue;   // an installer / cleanup window you're using right now
+                    lock (gate)
+                    {
+                        Saved w;
+                        if (!saved.TryGetValue(pid, out w)) { w = new Saved(); w.Name = p.ProcessName; w.Sys = true; saved[pid] = w; }
+                        if (!w.Denied && !w.Restrained)
+                        {
+                            if (Place(pid, w)) { Demote(pid, w, true); sysCount++; moved.Add(p.ProcessName); }
+                            else w.Denied = true;
+                        }
+                    }
+                    continue;
+                }
+                if (p.SessionId != mySession) continue;
                 if (n == gameName.ToLowerInvariant() || (gameKey.Length >= 4 && n.StartsWith(gameKey)) || Array.IndexOf(Never, n) >= 0 || n.StartsWith("easyanticheat") || n.Contains("crashreport") || n.StartsWith("unrealcef") || n.StartsWith("vgc")) continue;
                 if (Family(pid, gamePid, "", snap)) continue;   // the game's own child processes
                 TimeSpan cpu = p.TotalProcessorTime, prev;
@@ -5125,8 +5256,25 @@ class TrayApp : ApplicationContext
         return r.ToString();
     }
 
+    // 3.32.0: the OS side of this release (your ticked checklist items, ThreadDpcEnable / PowerThrottlingOff
+    // back to default) on an already-installed PUPPYOS - once, 2 minutes after start, never during a game
+    int osUpd = 0; DateTime started = DateTime.Now;
+    void OsUpdate()
+    {
+        string marker = Path.Combine(Config.Root, "os-update-3.32.done"), script = Path.Combine(Dir, "PUPPYOS-Update-3.32.ps1");
+        if (osUpd == 0)
+        {
+            if (File.Exists(marker) || !File.Exists(script)) { osUpd = 2; return; }
+            if (activeGame.Length > 0 || (DateTime.Now - started).TotalSeconds < 120) return;
+            osUpd = 1; Log.W("PUPPYOS 3.32.0 OS update started (os-update.log)");
+            Balloon("Applying the PUPPYOS 3.32.0 changes (your checklist picks) in the background...");
+            Ps(script, "", false);
+        }
+        else if (osUpd == 1 && File.Exists(marker)) { osUpd = 2; Balloon("PUPPYOS 3.32.0 changes applied - reboot once to finish (services, boot, VBS, HDCP)."); }
+    }
     void Tick()
     {
+        try { OsUpdate(); } catch (Exception ex) { Log.W("os update: " + ex.Message); osUpd = 2; }
         try
         {
             if (File.Exists(Config.FilePath) && File.GetLastWriteTimeUtc(Config.FilePath) != cfg.Stamp) cfg = Config.Load();

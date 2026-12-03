@@ -48,14 +48,12 @@ if (-not (Get-ScheduledTask -TaskName 'PUPPYTOOL Clean' -ErrorAction SilentlyCon
 }
 L ('PUPPYOS Low Latency plan present: {0} | Desktop plan: {1}' -f (PT-PlanExists $PT.LowGuid), (PT-EnsureDesktopPlan))
 
-# 5. media bar startup shortcut
+# 5. 3.32.0: the media bar, sensors and batteries live inside PUPPYTOOL (Tray customization).
+#    The old standalone media bar's startup shortcut is removed, and the 3.32.0 OS update runs if it never did.
 $mb = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\PUPPYOS Media Bar.lnk'
-if (-not (Test-Path $mb) -and (Test-Path (Join-Path $PT.Root 'PUPPYOS-MediaBar.vbs'))) {
-    $w = New-Object -ComObject WScript.Shell; $l = $w.CreateShortcut($mb)
-    $l.TargetPath = Join-Path $env:SystemRoot 'System32\wscript.exe'
-    $l.Arguments = '"' + (Join-Path $PT.Root 'PUPPYOS-MediaBar.vbs') + '"'; $l.WorkingDirectory = $PT.Root; $l.Save()
-    L 'media bar startup shortcut re-created'
-}
+if (Test-Path $mb) { Remove-Item $mb -Force; L 'old media bar startup shortcut removed (built into PUPPYTOOL now)' }
+$upd = Join-Path $PSScriptRoot 'PUPPYOS-Update-3.32.ps1'
+if ((Test-Path $upd) -and -not (Test-Path (Join-Path $PT.Root 'os-update-3.32.done'))) { & $upd; L 'PUPPYOS 3.32.0 OS update applied (os-update.log)' }
 
 # 6. NVIDIA: dynamic P-states off (driver updates reset it)
 $gpu = Join-Path $PT.Root 'PUPPYOS-GPU.ps1'
