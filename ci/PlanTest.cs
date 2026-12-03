@@ -16,7 +16,7 @@ static class PlanTest
         Console.WriteLine("active scheme " + scheme);
 
         List<PowerCfg.PSub> subs = PowerCfg.Read(scheme);
-        int settings = 0, hidden = 0, range = 0, vals = 0, sDoc = 0, vDoc = 0, undoc = 0;
+        int settings = 0, hidden = 0, range = 0, vals = 0, sDoc = 0, vDoc = 0, undoc = 0, plain = 0;
         foreach (PowerCfg.PSub sub in subs)
         {
             Console.WriteLine("== " + sub.Name + "  {" + PowerCfg.Short(sub.Id) + "}  (" + sub.Settings.Count + ")");
@@ -24,7 +24,8 @@ static class PlanTest
             {
                 settings++; if (s.Hidden) hidden++; if (s.IsRange) range++;
                 if (s.Desc.Length > 0) sDoc++; else undoc++;
-                string line = "   " + (s.Hidden ? "[H] " : "    ") + s.Name + "  {" + PowerCfg.Short(s.Id) + "}  ";
+                bool hasPlain = PowerDocs.Get(s.Id) != null; if (hasPlain) plain++;
+                string line = "   " + (s.Hidden ? "[H] " : "    ") + (hasPlain ? "[DOC] " : "      ") + s.Name + "  {" + s.Id.ToString("D") + "}  ";
                 line += s.IsRange ? ("range " + s.Min + ".." + s.Max + " " + s.Units + "  AC=" + s.Ac + " DC=" + s.Dc)
                                   : ("AC=" + s.Show(s.Ac) + " | DC=" + s.Show(s.Dc));
                 Console.WriteLine(line);
@@ -34,7 +35,7 @@ static class PlanTest
             }
         }
         Console.WriteLine(string.Format("TOTALS subgroups={0} settings={1} hidden={2} range={3} values={4} | windows-doc settings={5} undoc={6} value-doc={7}",
-            subs.Count, settings, hidden, range, vals, sDoc, undoc, vDoc));
+            subs.Count, settings, hidden, range, vals, sDoc, undoc, vDoc) + " plain-language=" + plain);
         if (subs.Count < 5) { Console.WriteLine("FAIL: too few subgroups"); fail++; }
         if (settings < 30) { Console.WriteLine("FAIL: too few settings"); fail++; }
         if (hidden < 1) { Console.WriteLine("FAIL: no hidden settings found (hidden read broken)"); fail++; }
