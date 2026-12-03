@@ -80,6 +80,38 @@ static class Power
         Guid g = (Guid)Marshal.PtrToStructure(p, typeof(Guid)); LocalFree(p); return g.ToString();
     }
     public static bool Set(string s) { Guid g = new Guid(s); return PowerSetActiveScheme(IntPtr.Zero, ref g) == 0; }
+    [DllImport("powrprof.dll")] static extern uint PowerReadFriendlyName(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteFriendlyName(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerWriteDescription(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, uint size);
+    // the name you chose for the low-latency plan (3.25.0). The .pow carries an older name, and on some
+    // installs the playbook's rename step didn't stick - PUPPYTOOL puts it back at start.
+    public const string LowName = "PUPPYOS", LowDesc = "For all the good boys.";
+    public static string Name(string s)
+    {
+        try
+        {
+            Guid g = new Guid(s); uint n = 0;
+            if (PowerReadFriendlyName(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, null, ref n) != 0 || n == 0) return "";
+            byte[] b = new byte[n];
+            if (PowerReadFriendlyName(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, b, ref n) != 0) return "";
+            return Encoding.Unicode.GetString(b, 0, (int)n).TrimEnd('\0');
+        }
+        catch { return ""; }
+    }
+    public static void EnsureLowName()
+    {
+        try
+        {
+            if (!Exists(LowGuid)) return;
+            string cur = Name(LowGuid); if (cur == LowName) return;
+            Guid g = new Guid(LowGuid);
+            byte[] n = Encoding.Unicode.GetBytes(LowName + "\0"), d = Encoding.Unicode.GetBytes(LowDesc + "\0");
+            uint r1 = PowerWriteFriendlyName(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, n, (uint)n.Length);
+            uint r2 = PowerWriteDescription(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, d, (uint)d.Length);
+            Log.W("power plan renamed: '" + cur + "' -> '" + LowName + "'" + (r1 != 0 || r2 != 0 ? " (failed: " + r1 + "/" + r2 + ")" : ""));
+        }
+        catch (Exception e) { Log.W("power plan rename: " + e.Message); }
+    }
     public static bool Exists(string s)
     {
         try
@@ -5316,6 +5348,7 @@ class TrayApp : ApplicationContext
         foreach (string g in cfg.HighGames) if (GameDetect.Ignored(g, "")) { Booster.SetGameHigh(g, false); wrong.Add(g); Log.W("thread boost: High priority removed from " + g + " (not a game)"); }
         if (wrong.Count > 0) { foreach (string g in wrong) cfg.HighGames.Remove(g); cfg.Save(); }
         hasDesk = Power.Exists(Power.DeskGuid);
+        Power.EnsureLowName();
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
         hud = new Hud(this);
         ContextMenuStrip m = new ContextMenuStrip();

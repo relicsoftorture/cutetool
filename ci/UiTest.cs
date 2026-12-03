@@ -44,6 +44,18 @@ static class UiTest
         AppDomain.CurrentDomain.UnhandledException += delegate(object o, UnhandledExceptionEventArgs e) { Console.WriteLine("FAIL unhandled: " + e.ExceptionObject); };
         AppDomain.CurrentDomain.ProcessExit += delegate { Console.WriteLine("process exit"); };
         int fail = 0;
+        // 3.34.2: the low-latency plan gets its name back ("PUPPYOS")
+        try
+        {
+            Run("powercfg", "/duplicatescheme 381b4222-f694-41f0-9685-ff5bb260df2e " + Power.LowGuid);
+            Run("powercfg", "/changename " + Power.LowGuid + " \"PUPPYOS LOW LATENCY (old)\" \"old\"");
+            Console.WriteLine("plan name before: " + Power.Name(Power.LowGuid));
+            Power.EnsureLowName();
+            string n = Power.Name(Power.LowGuid); Console.WriteLine("plan name after: " + n);
+            if (n != Power.LowName) { Console.WriteLine("FAIL: plan name"); fail++; }
+            Run("powercfg", "/delete " + Power.LowGuid);
+        }
+        catch (Exception e) { Console.WriteLine("FAIL plan name: " + e.Message); fail++; }
         try
         {
             Config c = new Config();
@@ -83,9 +95,10 @@ static class UiTest
             m.Close();
         }
         catch (Exception e) { Console.WriteLine("FAIL: " + e); fail++; }
-        Console.WriteLine(fail == 0 ? "ui check OK" : "ui check failed");
+        Console.WriteLine(fail == 0 ? "ui check OK" : fail + " ui check(s) failed");
         return fail == 0 ? 0 : 1;
     }
+    static void Run(string f, string a) { using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(f, a) { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(); }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     static void Program_Dpi() { try { SetProcessDPIAware(); } catch { } }
 }
