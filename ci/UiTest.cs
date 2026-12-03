@@ -1,0 +1,91 @@
+// CI only: opens the PUPPYTOOL windows (settings, Discord RPC, tray customization, latency check, the
+// menus) on the runner's desktop and prints screenshots as base64 PNG lines, so the look can be checked.
+// Compiled with PUPPYTOOL.cs: csc /main:UiTest ... PUPPYTOOL\PUPPYTOOL.cs ci\UiTest.cs
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Reflection;
+using System.Threading;
+using System.Windows.Forms;
+
+static class UiTest
+{
+    static void Pump(int ms) { DateTime end = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < end) { Application.DoEvents(); Thread.Sleep(15); } }
+    static void Shot(Rectangle r, string name)
+    {
+        using (Bitmap b = new Bitmap(r.Width, r.Height))
+        {
+            using (Graphics g = Graphics.FromImage(b)) g.CopyFromScreen(r.Location, Point.Empty, r.Size);
+            Directory.CreateDirectory("shots"); string f = Path.Combine("shots", name); b.Save(f, ImageFormat.Png);
+            // the log drops very long lines, so the picture goes out in pieces
+            string b64 = Convert.ToBase64String(File.ReadAllBytes(f));
+            for (int i = 0, n = 0; i < b64.Length; i += 16000, n++) Console.WriteLine("PNGPART " + name + " " + n + " " + b64.Substring(i, Math.Min(16000, b64.Length - i)));
+        }
+    }
+    static void Snap(Form f, string name, Action before)
+    {
+        f.StartPosition = FormStartPosition.Manual; f.Location = new Point(20, 20); f.TopMost = true;
+        f.Show(); Pump(400);
+        if (before != null) { before(); Pump(250); }
+        Shot(new Rectangle(f.Location, f.Size), name);
+        Console.WriteLine(name + ": " + f.Width + " x " + f.Height);
+    }
+    static void Field(object o, string n, object v) { o.GetType().GetField(n, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(o, v); }
+    static T Get<T>(object o, string n) { return (T)o.GetType().GetField(n, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(o); }
+    [STAThread]
+    static int Main()
+    {
+        Program_Dpi();
+        Application.EnableVisualStyles();
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+        Application.ThreadException += delegate(object o, ThreadExceptionEventArgs e) { Console.WriteLine("FAIL thread: " + e.Exception); };
+        AppDomain.CurrentDomain.UnhandledException += delegate(object o, UnhandledExceptionEventArgs e) { Console.WriteLine("FAIL unhandled: " + e.ExceptionObject); };
+        AppDomain.CurrentDomain.ProcessExit += delegate { Console.WriteLine("process exit"); };
+        int fail = 0;
+        try
+        {
+            Config c = new Config();
+            c.Games = new List<string>(new string[] { "FortniteClient-Win64-Shipping", "VALORANT-Win64-Shipping", "javaw" });
+            c.CloseList = new List<string>(new string[] { "EADesktop", "OneDrive" });
+            using (SettingsForm f = new SettingsForm(c, "RobloxPlayerBeta")) Snap(f, "settings.png", null);
+
+            Console.WriteLine("rpc form...");
+            RpcSettings rs = new RpcSettings(); rs.AppId = "1234567890123456789";
+            using (RpcForm f = new RpcForm(rs))
+            {
+                Console.WriteLine("rpc form built");
+                Snap(f, "rpc-status.png", null);
+                PSeg tabs = Get<PSeg>(f, "tabs");
+                tabs.Selected = 1; Pump(200); Shot(new Rectangle(f.Location, f.Size), "rpc-pictures.png");
+                tabs.Selected = 3; Pump(200); Shot(new Rectangle(f.Location, f.Size), "rpc-spotify.png");
+                Get<PSeg>(f, "pvMode").Selected = 1; tabs.Selected = 2; Pump(200); Shot(new Rectangle(f.Location, f.Size), "rpc-buttons-ingame.png");
+            }
+
+            Console.WriteLine("tray form...");
+            TrayHost.S = new TraySettings(); TrayHost.S.MediaOn = true; TrayHost.S.SensorsOn = true;
+            using (TrayForm f = new TrayForm()) Snap(f, "tray.png", null);
+
+            using (LatencyForm f = new LatencyForm(null)) Snap(f, "latency.png", null);
+
+            ContextMenuStrip m = new ContextMenuStrip(); m.ShowImageMargin = false; m.ShowCheckMargin = true;
+            ToolStripMenuItem t = new ToolStripMenuItem("PUPPYTOOL 3.34.0 - Auto"); t.Enabled = false; m.Items.Add(t);
+            m.Items.Add(new ToolStripSeparator());
+            ToolStripMenuItem a = new ToolStripMenuItem("Auto - Low Latency while a game runs"); a.Checked = true; m.Items.Add(a);
+            m.Items.Add(new ToolStripMenuItem("Always Low Latency"));
+            ToolStripMenuItem sub = new ToolStripMenuItem("Position"); sub.DropDownItems.Add(new ToolStripMenuItem("Next to tray")); m.Items.Add(sub);
+            m.Items.Add(new ToolStripSeparator()); m.Items.Add(new ToolStripMenuItem("Exit PUPPYTOOL"));
+            Ui.StyleMenu(m);
+            m.Show(new Point(40, 40)); Pump(300);
+            m.Items[3].Select(); Pump(200);
+            Shot(new Rectangle(m.Bounds.X - 4, m.Bounds.Y - 4, m.Bounds.Width + 8, m.Bounds.Height + 8), "menu.png");
+            m.Close();
+        }
+        catch (Exception e) { Console.WriteLine("FAIL: " + e); fail++; }
+        Console.WriteLine(fail == 0 ? "ui check OK" : "ui check failed");
+        return fail == 0 ? 0 : 1;
+    }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    static void Program_Dpi() { try { SetProcessDPIAware(); } catch { } }
+}

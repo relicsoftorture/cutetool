@@ -245,17 +245,40 @@ class VButton : Control
     public bool Selected; public string Sub = ""; public Color Dot = Color.Empty;
     public bool Toggle; public bool On;     // on/off setting: a switch on the right
     public bool Tab;                        // tab bar: a pill when selected
+    public bool Primary, Compact;           // 3.34.0: gradient main button / plain centred button
     bool hover, down;
     public VButton() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent; Cursor = Cursors.Hand; }
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+    protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        if (Primary || Compact)
+        {
+            using (GraphicsPath p = Theme.Round(r, Math.Min(10f * Ui.K(g), Height / 2f - 1)))
+            {
+                if (Primary && Enabled)
+                {
+                    using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 0, Width + 1, Height), Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
+                    if (hover || down) using (SolidBrush hb = new SolidBrush(Color.FromArgb(down ? 44 : 26, 255, 255, 255))) g.FillPath(hb, p);
+                }
+                else
+                {
+                    using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(26, 15, 43) : down ? Theme.PanelHi : hover ? Color.FromArgb(40, 23, 66) : Theme.Panel)) g.FillPath(b, p);
+                    using (Pen pen = new Pen(Enabled && hover ? Color.FromArgb(150, Theme.Accent) : Theme.Line, 1f)) g.DrawPath(pen, p);
+                }
+            }
+            sf.Alignment = StringAlignment.Center;
+            using (Font f = new Font("Segoe UI Semibold", 9.5f)) using (SolidBrush tb = new SolidBrush(!Enabled ? Color.FromArgb(140, Theme.Muted) : Primary || hover ? Color.White : Theme.Text))
+                g.DrawString(Text, f, tb, new RectangleF(4, 0, Width - 8, Height), sf);
+            return;
+        }
         if (Tab)
         {
             if (Selected) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (LinearGradientBrush lb = new LinearGradientBrush(r, Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
@@ -383,6 +406,338 @@ class RpcPreview : Control
                 string el = (t.TotalHours >= 1 ? ((int)t.TotalHours).ToString() + ":" + t.Minutes.ToString("00") : t.Minutes.ToString()) + ":" + t.Seconds.ToString("00") + " elapsed";
                 g.DrawString(el, f, mb, new RectangleF(x, 92 * u, w, 18 * u), sf);
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- UI kit (3.34.0): PUPPYTOOL-styled windows, inputs, switches, menus
+static class Ui
+{
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string id);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
+    [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+    // Windows 11: rounded corners (2 = round, 3 = small round) and a violet window border. False on Windows 10.
+    public static bool Round(IntPtr h, bool small)
+    {
+        try
+        {
+            int v = small ? 3 : 2;
+            if (DwmSetWindowAttribute(h, 33, ref v, 4) != 0) return false;
+            int c = (Theme.Accent.B << 16) | (Theme.Accent.G << 8) | Theme.Accent.R;   // COLORREF
+            DwmSetWindowAttribute(h, 34, ref c, 4);
+            return true;
+        }
+        catch { return false; }
+    }
+    public static void DarkScroll(Control c) { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { } }
+    public static Font Semi(float pt) { return new Font("Segoe UI Semibold", pt); }
+    public static Font Reg(float pt) { return new Font("Segoe UI", pt); }
+    public static float K(Graphics g) { return Math.Max(1f, g.DpiX / 96f); }
+    public static Label Text(Control parent, string t, int x, int y, Color c, float pt, bool semi)
+    {
+        Label l = new Label(); l.Text = t; l.Location = new Point(x, y); l.AutoSize = true; l.ForeColor = c; l.BackColor = Color.Transparent;
+        l.Font = semi ? Semi(pt) : Reg(pt); parent.Controls.Add(l); return l;
+    }
+    public static Label Wrap(Control parent, string t, int x, int y, int w, int h, Color c, float pt)
+    {
+        Label l = new Label(); l.Text = t; l.Location = new Point(x, y); l.AutoSize = false; l.Size = new Size(w, h); l.ForeColor = c; l.BackColor = Color.Transparent;
+        l.Font = Reg(pt); parent.Controls.Add(l); return l;
+    }
+    public static VButton Button(Control parent, string t, int x, int y, int w, int h, bool primary, EventHandler click)
+    {
+        VButton b = new VButton(); b.Text = t; b.Location = new Point(x, y); b.Size = new Size(w, h); b.Primary = primary; b.Compact = true;
+        if (click != null) b.Click += click; parent.Controls.Add(b); return b;
+    }
+    // menus: rounded dark list, pink-violet hover pill, gradient check boxes (tray icon, sensor bar)
+    public static void StyleMenu(ToolStripDropDown m)
+    {
+        m.Renderer = new PawMenu(); m.Font = Reg(9.5f); m.BackColor = Theme.Card; m.Padding = new Padding(3, 5, 3, 5);
+        m.HandleCreated += delegate { Round(m.Handle, true); };
+        if (m.IsHandleCreated) Round(m.Handle, true);
+        foreach (ToolStripItem it in m.Items)
+        {
+            it.ForeColor = Theme.Text;
+            ToolStripMenuItem mi = it as ToolStripMenuItem;
+            if (mi == null) continue;
+            mi.Padding = new Padding(2, 4, 2, 4);
+            if (mi.DropDownItems.Count > 0) StyleMenu(mi.DropDown);
+        }
+    }
+}
+
+class PawMenu : ToolStripRenderer
+{
+    protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+    {
+        using (SolidBrush b = new SolidBrush(Theme.Card)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+    }
+    protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+    {
+        // Windows 11 draws the rounded violet border itself (Ui.Round); this is the Windows 10 look
+        using (Pen p = new Pen(Color.FromArgb(120, Theme.Accent), 1f)) e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+    }
+    protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
+    protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+    {
+        if (!e.Item.Selected || !e.Item.Enabled) return;
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        RectangleF r = new RectangleF(3, 1, e.Item.Width - 6, e.Item.Height - 2);
+        using (GraphicsPath p = Theme.Round(r, 7))
+        {
+            using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width + 1, r.Height), Color.FromArgb(80, Theme.Low), Color.FromArgb(80, Theme.Accent), 0f)) g.FillPath(lb, p);
+            using (Pen pen = new Pen(Color.FromArgb(120, Theme.Low), 1f)) g.DrawPath(pen, p);
+        }
+    }
+    protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+    {
+        e.TextColor = !e.Item.Enabled ? Color.FromArgb(150, Theme.Muted) : e.Item.Selected ? Color.White : Theme.Text;
+        base.OnRenderItemText(e);
+    }
+    protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        Rectangle r = e.ImageRectangle; float s = Math.Min(r.Width, r.Height) - 2;
+        RectangleF b = new RectangleF(r.X + (r.Width - s) / 2, r.Y + (r.Height - s) / 2, s, s);
+        using (GraphicsPath p = Theme.Round(b, s * 0.3f)) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(b.X, b.Y, b.Width + 1, b.Height + 1), Theme.Low, Theme.Accent, 45f)) g.FillPath(lb, p);
+        using (Pen pen = new Pen(Color.White, Math.Max(1.6f, s / 9f)))
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+            g.DrawLines(pen, new PointF[] { new PointF(b.X + b.Width * 0.25f, b.Y + b.Height * 0.52f), new PointF(b.X + b.Width * 0.43f, b.Y + b.Height * 0.7f), new PointF(b.X + b.Width * 0.76f, b.Y + b.Height * 0.32f) });
+        }
+    }
+    protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+    {
+        int y = e.Item.Height / 2;
+        using (Pen p = new Pen(Theme.Line, 1f)) e.Graphics.DrawLine(p, 10, y, e.Item.Width - 10, y);
+    }
+    protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = e.Item != null && e.Item.Selected ? Color.White : Theme.Accent2; base.OnRenderArrow(e); }
+}
+
+// borderless PUPPYTOOL window: paw + title + subtitle header, close (and minimise) button, drag by the header,
+// gradient top edge, rounded corners on Windows 11. Content starts at y = HeadH (96-dpi layout, Finish() scales it).
+class PWindow : Form
+{
+    public const int HeadH = 72;
+    readonly string title, sub; readonly bool canMin; bool dwmRound;
+    int hoverBtn = 0;   // 1 close, 2 minimise
+    public PWindow(string title, string sub, int w, int h, bool minimise)
+    {
+        this.title = title; this.sub = sub; canMin = minimise;
+        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ShowInTaskbar = true; KeyPreview = true;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "PUPPYTOOL - " + title;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
+        try { Icon = Icon.FromHandle(Theme.PawBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
+    }
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams cp = base.CreateParams; if (canMin) cp.Style |= 0x00020000; return cp; }   // WS_MINIMIZEBOX: taskbar click minimises
+    }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); dwmRound = Ui.Round(Handle, false); }
+    // call at the end of the constructor: the layout is in 96-dpi pixels, fonts already scale
+    protected void Finish() { float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f; if (k > 1.01f) Scale(new SizeF(k, k)); }
+    float dpi = 0; protected float Dpi { get { if (dpi == 0) using (Graphics g = CreateGraphics()) dpi = Math.Max(1f, g.DpiX / 96f); return dpi; } }
+    Rectangle CloseRect { get { float k = Dpi; int s = (int)(30 * k); return new Rectangle(ClientSize.Width - s - (int)(16 * k), (int)(18 * k), s, s); } }
+    Rectangle MinRect { get { Rectangle c = CloseRect; return new Rectangle(c.X - c.Width - (int)(4 * Dpi), c.Y, c.Width, c.Height); } }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        float k = Dpi; int W = ClientSize.Width, H = ClientSize.Height;
+        // soft pink glow behind the paw, gradient top edge
+        using (GraphicsPath gp = new GraphicsPath())
+        {
+            gp.AddEllipse(-70 * k, -90 * k, 280 * k, 200 * k);
+            using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(40, Theme.Low); pb.SurroundColors = new Color[] { Color.FromArgb(0, Theme.Low) }; g.FillPath(pb, gp); }
+        }
+        using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 0, W + 1, 4), Theme.Low, Theme.Accent, 0f)) g.FillRectangle(lb, 0, 0, W, 3 * k);
+        Theme.Paw(g, new RectangleF(20 * k, 19 * k, 34 * k, 34 * k), Theme.Low, Theme.Accent, true);
+        using (Font f = Ui.Semi(14f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(title, f, b, 64 * k, 12 * k);
+        using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(sub, f, b, 66 * k, 41 * k);
+        using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(20 * k, 0, W - 40 * k + 1, 2), Color.FromArgb(110, Theme.Accent), Color.FromArgb(0, Theme.Accent), 0f))
+        using (Pen p = new Pen(lb, 1f)) g.DrawLine(p, 20 * k, (HeadH - 4) * k, W - 20 * k, (HeadH - 4) * k);
+        DrawBtn(g, CloseRect, hoverBtn == 1, true);
+        if (canMin) DrawBtn(g, MinRect, hoverBtn == 2, false);
+        if (!dwmRound) using (Pen p = new Pen(Color.FromArgb(110, Theme.Accent), 1f)) g.DrawRectangle(p, 0, 0, W - 1, H - 1);
+    }
+    void DrawBtn(Graphics g, Rectangle r, bool hot, bool close)
+    {
+        if (hot) using (GraphicsPath p = Theme.Round(r, r.Height / 2f)) using (SolidBrush b = new SolidBrush(close ? Color.FromArgb(220, Theme.Low) : Theme.PanelHi)) g.FillPath(b, p);
+        float c = r.Width * 0.32f, cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f;
+        using (Pen pen = new Pen(hot ? Color.White : Theme.Muted, 1.6f * Dpi))
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round;
+            if (close) { g.DrawLine(pen, cx - c / 2, cy - c / 2, cx + c / 2, cy + c / 2); g.DrawLine(pen, cx + c / 2, cy - c / 2, cx - c / 2, cy + c / 2); }
+            else g.DrawLine(pen, cx - c / 2, cy, cx + c / 2, cy);
+        }
+    }
+    int HitBtn(Point p) { return CloseRect.Contains(p) ? 1 : canMin && MinRect.Contains(p) ? 2 : 0; }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        int h = HitBtn(e.Location);
+        if (h != hoverBtn) { hoverBtn = h; Invalidate(new Rectangle(0, 0, ClientSize.Width, (int)(HeadH * Dpi))); }
+        Cursor = h > 0 ? Cursors.Hand : Cursors.Default;
+        base.OnMouseMove(e);
+    }
+    protected override void OnMouseLeave(EventArgs e) { if (hoverBtn != 0) { hoverBtn = 0; Invalidate(); } base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left && HitBtn(e.Location) == 0 && e.Y < HeadH * Dpi)
+        { Ui.ReleaseCapture(); Ui.SendMessage(Handle, 0xA1, new IntPtr(2), IntPtr.Zero); }   // WM_NCLBUTTONDOWN on the caption: drag the window
+        base.OnMouseDown(e);
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        int h = e.Button == MouseButtons.Left ? HitBtn(e.Location) : 0;
+        if (h == 1) Dismiss();
+        else if (h == 2) WindowState = FormWindowState.Minimized;
+        base.OnMouseUp(e);
+    }
+    protected void Dismiss() { if (Modal) DialogResult = DialogResult.Cancel; else Close(); }
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.Escape) { Dismiss(); return true; }
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+}
+
+// rounded card that groups settings; its title has the little paw like the HUD sections
+class PCard : Panel
+{
+    public string Title = "", Hint = "";
+    public const int Head = 36;
+    public PCard(Control parent, string title, int x, int y, int w, int h)
+    {
+        Title = title; Location = new Point(x, y); Size = new Size(w, h); BackColor = Theme.Bg;
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        if (parent != null) parent.Controls.Add(this);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        float k = Ui.K(g);
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (GraphicsPath p = Theme.Round(r, 12 * k))
+        {
+            using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 0, Width, Height + 1), Color.FromArgb(33, 18, 54), Theme.Card, 90f)) g.FillPath(lb, p);
+            using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
+        }
+        if (Title.Length == 0) return;
+        Theme.Paw(g, new RectangleF(14 * k, 12 * k, 13 * k, 13 * k), Theme.Low, Theme.Accent, false);
+        string t = Title.ToUpperInvariant(); float tw;
+        using (Font f = Ui.Semi(8f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) { g.DrawString(t, f, b, 31 * k, 10 * k); tw = g.MeasureString(t, f).Width; }
+        if (Hint.Length > 0) using (Font f = Ui.Reg(8f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 33 * k + tw, 10 * k);
+    }
+}
+
+// text box in a rounded field; the border lights up pink-violet while you type in it
+class PInput : Control
+{
+    public readonly TextBox Box = new TextBox(); bool focus; string cue = "";
+    public PInput(Control parent, string value, int x, int y, int w, int h, bool multi)
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent; Location = new Point(x, y); Size = new Size(w, h); Cursor = Cursors.IBeam;
+        Box.BorderStyle = BorderStyle.None; Box.BackColor = Theme.Panel; Box.ForeColor = Theme.Text; Box.Font = Ui.Reg(9.5f); Box.Text = value ?? "";
+        Box.Multiline = multi; if (multi) { Box.ScrollBars = ScrollBars.Vertical; Box.AcceptsReturn = true; }
+        Box.GotFocus += delegate { focus = true; Invalidate(); }; Box.LostFocus += delegate { focus = false; Invalidate(); };
+        Box.HandleCreated += delegate { if (Box.Multiline) Ui.DarkScroll(Box); if (cue.Length > 0) Ui.SendMessage(Box.Handle, 0x1501, new IntPtr(1), cue); };
+        Controls.Add(Box); Lay();
+        if (parent != null) parent.Controls.Add(this);
+    }
+    // grey hint shown while the field is empty (EM_SETCUEBANNER, single-line only)
+    public string Cue { set { cue = value ?? ""; if (Box.IsHandleCreated) Ui.SendMessage(Box.Handle, 0x1501, new IntPtr(1), cue); } }
+    public override string Text { get { return Box.Text; } set { Box.Text = value; } }
+    public bool ReadOnly { set { Box.ReadOnly = value; Box.BackColor = Theme.Panel; Box.ForeColor = value ? Theme.Muted : Theme.Text; } }
+    void Lay()
+    {
+        int px = Box.Multiline ? 10 : Math.Max(10, Height * 10 / 34);
+        if (Box.Multiline) Box.SetBounds(px, 7, Width - px - 3, Height - 12);
+        else Box.SetBounds(px, (Height - Box.PreferredHeight) / 2 + 1, Width - px * 2, Box.PreferredHeight);
+    }
+    protected override void OnResize(EventArgs e) { base.OnResize(e); Lay(); }
+    protected override void OnMouseDown(MouseEventArgs e) { Box.Focus(); base.OnMouseDown(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
+        RectangleF r = new RectangleF(0.75f, 0.75f, Width - 2f, Height - 2f);
+        using (GraphicsPath p = Theme.Round(r, 8 * Ui.K(g)))
+        {
+            using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillPath(b, p);
+            if (focus) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 0, Width + 1, Height), Theme.Low, Theme.Accent, 0f)) using (Pen pen = new Pen(lb, 1.5f)) g.DrawPath(pen, p);
+            else using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
+        }
+    }
+}
+
+// label + switch on one line (replaces the plain check boxes)
+class PSwitch : Control
+{
+    bool on, hover;
+    public event EventHandler Changed;
+    public PSwitch(Control parent, string text, bool value, int x, int y, int w)
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent; Text = text; on = value; Location = new Point(x, y); Size = new Size(w, 28); Cursor = Cursors.Hand;
+        if (parent != null) parent.Controls.Add(this);
+    }
+    public bool Checked { get { return on; } set { if (on == value) return; on = value; Invalidate(); if (Changed != null) Changed(this, EventArgs.Empty); } }
+    // set without raising Changed (used to undo a change that isn't allowed)
+    public void Force(bool v) { on = v; Invalidate(); }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left && Enabled && ClientRectangle.Contains(e.Location)) Checked = !on; base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+    protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        float k = Ui.K(g);
+        RectangleF tr = new RectangleF(1, Height / 2f - 9 * k, 34 * k, 18 * k);
+        using (GraphicsPath tp = Theme.Round(tr, 9 * k))
+        {
+            if (on && Enabled) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(tr.X, tr.Y, tr.Width + 1, tr.Height), Theme.Low, Theme.Accent2, 0f)) g.FillPath(lb, tp);
+            else using (SolidBrush ob = new SolidBrush(hover && Enabled ? Color.FromArgb(80, 56, 120) : Color.FromArgb(58, 40, 90))) g.FillPath(ob, tp);
+        }
+        float kn = 14 * k;
+        using (SolidBrush kb = new SolidBrush(on && Enabled ? Color.White : Theme.Muted)) g.FillEllipse(kb, on ? tr.Right - kn - 2 * k : tr.X + 2 * k, tr.Y + 2 * k, kn, kn);
+        StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        using (Font f = Ui.Reg(9.5f)) using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(130, Theme.Muted) : hover ? Color.White : Theme.Text))
+            g.DrawString(Text, f, b, new RectangleF(tr.Right + 10 * k, 0, Width - tr.Right - 10 * k, Height), sf);
+    }
+}
+
+// segmented choice: a pill track, the chosen option filled with the PUPPYTOOL gradient (replaces drop-down lists)
+class PSeg : Control
+{
+    readonly string[] items; int sel, hover = -1;
+    public event EventHandler Changed;
+    public PSeg(Control parent, string[] items, int selected, int x, int y, int w)
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent; this.items = items; sel = Math.Max(0, Math.Min(items.Length - 1, selected)); Location = new Point(x, y); Size = new Size(w, 32); Cursor = Cursors.Hand;
+        if (parent != null) parent.Controls.Add(this);
+    }
+    public int Selected { get { return sel; } set { value = Math.Max(0, Math.Min(items.Length - 1, value)); if (value == sel) return; sel = value; Invalidate(); if (Changed != null) Changed(this, EventArgs.Empty); } }
+    int At(int x) { return Math.Max(0, Math.Min(items.Length - 1, (int)((x - 3) / ((Width - 6) / (float)items.Length)))); }
+    protected override void OnMouseMove(MouseEventArgs e) { int h = At(e.X); if (h != hover) { hover = h; Invalidate(); } base.OnMouseMove(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = -1; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left && Enabled && ClientRectangle.Contains(e.Location)) Selected = At(e.X); base.OnMouseUp(e); }
+    protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        using (GraphicsPath p = Theme.Round(r, r.Height / 2)) { using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillPath(b, p); using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p); }
+        float w = (Width - 6) / (float)items.Length;
+        StringFormat sf = new StringFormat(); sf.Alignment = StringAlignment.Center; sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        for (int i = 0; i < items.Length; i++)
+        {
+            RectangleF c = new RectangleF(3 + i * w, 3, w, Height - 7);
+            if (i == sel) using (GraphicsPath p = Theme.Round(c, c.Height / 2)) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(c.X, c.Y, c.Width + 1, c.Height), Enabled ? Theme.Low : Theme.PanelHi, Enabled ? Theme.Accent : Theme.PanelHi, 0f)) g.FillPath(lb, p);
+            else if (i == hover && Enabled) using (GraphicsPath p = Theme.Round(c, c.Height / 2)) using (SolidBrush hb = new SolidBrush(Theme.PanelHi)) g.FillPath(hb, p);
+            Color tc = !Enabled ? Color.FromArgb(130, Theme.Muted) : i == sel ? Color.White : i == hover ? Theme.Text : Theme.Muted;
+            using (Font f = i == sel ? Ui.Semi(9f) : Ui.Reg(9f)) using (SolidBrush b = new SolidBrush(tc)) g.DrawString(items[i], f, b, c, sf);
         }
     }
 }
@@ -596,44 +951,38 @@ class Hud : Form
     protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; } } // TOOLWINDOW
 }
 
-class SettingsForm : Form
+class SettingsForm : PWindow
 {
-    TextBox games, apps, notGames; CheckBox reopen;
+    PInput games, apps, notGames; PSwitch reopen;
     string autoGame;
-    public SettingsForm(Config c, string lastAuto)
+    public SettingsForm(Config c, string lastAuto) : base("Games & apps", "Which programs are games, what closes while you play, and what never counts as a game.", 720, 678, false)
     {
-        autoGame = lastAuto;
-        Text = "PUPPYTOOL settings"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9f);
-        ClientSize = new Size(440, 566); TopMost = true;
-        Controls.Add(Lbl("Games (power plan, app closer, match report) - process name, one per line.", 14, 12));
-        Controls.Add(Lbl("Games in Steam/Epic/Riot/Xbox/GOG/EA/Ubisoft folders or running fullscreen are found automatically.", 14, 30, Theme.Muted));
-        games = Box(14, 52, 300, 92, c.Games);
-        Button addRun = SmallBtn("Add running game...", 322, 52); addRun.Click += delegate { PickRunning(); };
-        Button addExe = SmallBtn("Add .exe file...", 322, 84); addExe.Click += delegate { PickExe(); };
-        if (autoGame.Length > 0) { Button addAuto = SmallBtn("Add " + (autoGame.Length > 14 ? autoGame.Substring(0, 14) : autoGame), 322, 116); addAuto.Click += delegate { AddGame(autoGame); }; }
-        Controls.Add(Lbl("Apps to close while a game runs - process name, one per line:", 14, 156));
-        apps = Box(14, 178, 412, 150, c.CloseList);
-        Controls.Add(Lbl("Ideas: EADesktop, Battle.net, upc (Ubisoft), GalaxyClient, OneDrive, Widgets", 14, 334, Theme.Muted));
-        Controls.Add(Lbl("Launchers a running game needs are never closed (Epic for Fortnite, Riot for Valorant).", 14, 354, Theme.Muted));
-        reopen = new CheckBox(); reopen.Text = "Reopen the closed apps (minimised) after the game"; reopen.Checked = c.ReopenApps;
-        reopen.Location = new Point(14, 384); reopen.AutoSize = true; reopen.ForeColor = Theme.Text; Controls.Add(reopen);
-        Controls.Add(Lbl("Never a game (auto-detect skips these; Vain apps are always skipped):", 14, 418));
-        notGames = Box(14, 440, 300, 68, c.NotGames);
-        if (autoGame.Length > 0) { Button ign = SmallBtn("Ignore " + (autoGame.Length > 11 ? autoGame.Substring(0, 11) : autoGame), 322, 440); ign.Click += delegate { AddTo(notGames, autoGame); }; }
-        Button ok = new Button(); ok.Text = "Save"; ok.DialogResult = DialogResult.OK; ok.Location = new Point(250, 522); ok.Size = new Size(84, 30);
-        Button no = new Button(); no.Text = "Cancel"; no.DialogResult = DialogResult.Cancel; no.Location = new Point(342, 522); no.Size = new Size(84, 30);
-        foreach (Button b in new Button[] { ok, no }) { b.FlatStyle = FlatStyle.Flat; b.BackColor = Theme.PanelHi; b.ForeColor = Theme.Text; b.FlatAppearance.BorderColor = Theme.Accent; Controls.Add(b); }
-        AcceptButton = ok; CancelButton = no;
+        autoGame = lastAuto ?? ""; TopMost = true;
+        string au = autoGame.Length > 16 ? autoGame.Substring(0, 16) + "\u2026" : autoGame;
+
+        PCard cg = new PCard(this, "Games", 20, 84, 680, 182); cg.Hint = "process name, one per line";
+        Ui.Wrap(cg, "Power plan, app closer and match report follow these. Games in Steam / Epic / Riot / Xbox / GOG / EA / Ubisoft folders or running fullscreen are found on their own.", 14, 34, 452, 34, Theme.Muted, 8f);
+        games = new PInput(cg, string.Join(Environment.NewLine, c.Games.ToArray()), 14, 72, 452, 96, true);
+        Ui.Button(cg, "Add running game\u2026", 480, 72, 186, 32, false, delegate { PickRunning(); });
+        Ui.Button(cg, "Add .exe file\u2026", 480, 110, 186, 32, false, delegate { PickExe(); });
+        if (autoGame.Length > 0) Ui.Button(cg, "Add " + au, 480, 148, 186, 32, false, delegate { AddTo(games, autoGame); });
+
+        PCard ca = new PCard(this, "Close while a game runs", 20, 276, 680, 186); ca.Hint = "process name, one per line";
+        apps = new PInput(ca, string.Join(Environment.NewLine, c.CloseList.ToArray()), 14, 40, 452, 100, true);
+        Ui.Wrap(ca, "Ideas: EADesktop, Battle.net, upc (Ubisoft), GalaxyClient, OneDrive, Widgets." + Environment.NewLine + Environment.NewLine +
+                    "Launchers a running game needs are never closed (Epic for Fortnite, Riot for Valorant).", 480, 40, 188, 100, Theme.Muted, 8f);
+        reopen = new PSwitch(ca, "Reopen the closed apps (minimised) after the game", c.ReopenApps, 14, 148, 652);
+
+        PCard cn = new PCard(this, "Never a game", 20, 472, 680, 138);
+        Ui.Wrap(cn, "Auto-detect skips these (Vain apps are always skipped).", 14, 34, 452, 20, Theme.Muted, 8f);
+        notGames = new PInput(cn, string.Join(Environment.NewLine, c.NotGames.ToArray()), 14, 58, 452, 66, true);
+        if (autoGame.Length > 0) Ui.Button(cn, "Ignore " + au, 480, 58, 186, 32, false, delegate { AddTo(notGames, autoGame); });
+
+        Ui.Button(this, "Cancel", 474, 626, 104, 36, false, delegate { DialogResult = DialogResult.Cancel; });
+        Ui.Button(this, "Save", 586, 626, 114, 36, true, delegate { DialogResult = DialogResult.OK; });
+        Finish();
     }
-    Button SmallBtn(string t, int x, int y)
-    {
-        Button b = new Button(); b.Text = t; b.Location = new Point(x, y); b.Size = new Size(104, 28); b.FlatStyle = FlatStyle.Flat;
-        b.BackColor = Theme.PanelHi; b.ForeColor = Theme.Text; b.FlatAppearance.BorderColor = Theme.Accent; b.Font = new Font("Segoe UI", 8f);
-        Controls.Add(b); return b;
-    }
-    void AddGame(string n) { AddTo(games, n); }
-    static void AddTo(TextBox box, string n)
+    static void AddTo(PInput box, string n)
     {
         n = n.Trim().Replace(".exe", ""); if (n.Length == 0) return;
         foreach (string l in Lines(box)) if (string.Equals(l, n, StringComparison.OrdinalIgnoreCase)) return;
@@ -644,7 +993,7 @@ class SettingsForm : Form
         using (OpenFileDialog d = new OpenFileDialog())
         {
             d.Filter = "Game (*.exe)|*.exe"; d.Title = "Pick the game's .exe";
-            if (d.ShowDialog(this) == DialogResult.OK) AddGame(Path.GetFileNameWithoutExtension(d.FileName));
+            if (d.ShowDialog(this) == DialogResult.OK) AddTo(games, Path.GetFileNameWithoutExtension(d.FileName));
         }
     }
     // list of running programs with a window - pick the game
@@ -657,27 +1006,10 @@ class SettingsForm : Form
             p.Dispose();
         }
         names.Sort(StringComparer.OrdinalIgnoreCase);
-        using (Form f = new Form())
-        {
-            f.Text = "Pick the running game"; f.FormBorderStyle = FormBorderStyle.FixedDialog; f.StartPosition = FormStartPosition.CenterParent;
-            f.ClientSize = new Size(300, 340); f.BackColor = Theme.Bg; f.ForeColor = Theme.Text; f.MaximizeBox = false; f.MinimizeBox = false; f.TopMost = true;
-            ListBox lb = new ListBox(); lb.Location = new Point(10, 10); lb.Size = new Size(280, 280); lb.BackColor = Theme.Panel; lb.ForeColor = Theme.Text; lb.BorderStyle = BorderStyle.FixedSingle;
-            lb.Items.AddRange(names.ToArray());
-            Button ok = new Button(); ok.Text = "Add"; ok.DialogResult = DialogResult.OK; ok.Location = new Point(206, 300); ok.Size = new Size(84, 30); ok.FlatStyle = FlatStyle.Flat; ok.BackColor = Theme.PanelHi;
-            lb.DoubleClick += delegate { f.DialogResult = DialogResult.OK; f.Close(); };
-            f.Controls.Add(lb); f.Controls.Add(ok); f.AcceptButton = ok;
-            if (f.ShowDialog(this) == DialogResult.OK && lb.SelectedItem != null) AddGame(lb.SelectedItem.ToString());
-        }
+        using (PickForm f = new PickForm(names))
+            if (f.ShowDialog(this) == DialogResult.OK && f.Picked.Length > 0) AddTo(games, f.Picked);
     }
-    static Label Lbl(string t, int x, int y) { return Lbl(t, x, y, Theme.Text); }
-    static Label Lbl(string t, int x, int y, Color col) { Label l = new Label(); l.Text = t; l.Location = new Point(x, y); l.AutoSize = true; l.ForeColor = col; return l; }
-    TextBox Box(int x, int y, int w, int h, List<string> items)
-    {
-        TextBox b = new TextBox(); b.Multiline = true; b.ScrollBars = ScrollBars.Vertical; b.Location = new Point(x, y); b.Size = new Size(w, h);
-        b.BackColor = Theme.Panel; b.ForeColor = Theme.Text; b.BorderStyle = BorderStyle.FixedSingle; b.Text = string.Join(Environment.NewLine, items.ToArray());
-        Controls.Add(b); return b;
-    }
-    static List<string> Lines(TextBox b)
+    static List<string> Lines(PInput b)
     {
         List<string> l = new List<string>();
         foreach (string x in b.Text.Split(new char[] { '\r', '\n', ',' }, StringSplitOptions.RemoveEmptyEntries)) { string n = x.Trim().Replace(".exe", ""); if (n.Length > 0 && !l.Contains(n)) l.Add(n); }
@@ -691,20 +1023,42 @@ class SettingsForm : Form
     }
 }
 
-class DarkColors : ProfessionalColorTable
+// "Add running game...": the programs that have a window, in a PUPPYTOOL list
+class PickForm : PWindow
 {
-    public override Color ToolStripDropDownBackground { get { return Theme.Bg; } }
-    public override Color ImageMarginGradientBegin { get { return Theme.Bg; } }
-    public override Color ImageMarginGradientMiddle { get { return Theme.Bg; } }
-    public override Color ImageMarginGradientEnd { get { return Theme.Bg; } }
-    public override Color MenuBorder { get { return Theme.Accent; } }
-    public override Color MenuItemBorder { get { return Theme.Accent; } }
-    public override Color MenuItemSelected { get { return Theme.PanelHi; } }
-    public override Color SeparatorDark { get { return Theme.PanelHi; } }
-    public override Color SeparatorLight { get { return Theme.Bg; } }
-    public override Color CheckBackground { get { return Theme.PanelHi; } }
-    public override Color CheckSelectedBackground { get { return Theme.Accent; } }
-    public override Color CheckPressedBackground { get { return Theme.Accent; } }
+    public string Picked = "";
+    readonly ListBox lb = new ListBox(); int hot = -1;
+    public PickForm(List<string> names) : base("Pick the running game", "Programs that have a window right now.", 380, 478, false)
+    {
+        TopMost = true; StartPosition = FormStartPosition.CenterParent;
+        PCard card = new PCard(this, "", 20, 84, 340, 330);
+        lb.BorderStyle = BorderStyle.None; lb.BackColor = Theme.Card; lb.ForeColor = Theme.Text; lb.Font = Ui.Reg(9.5f);
+        lb.DrawMode = DrawMode.OwnerDrawFixed; lb.ItemHeight = 30; lb.IntegralHeight = false; lb.SetBounds(8, 8, 324, 314);
+        lb.Items.AddRange(names.ToArray());
+        lb.HandleCreated += delegate { Ui.DarkScroll(lb); };
+        lb.DrawItem += delegate(object s, DrawItemEventArgs e)
+        {
+            if (e.Index < 0) return;
+            Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            using (SolidBrush bg = new SolidBrush(Theme.Card)) g.FillRectangle(bg, e.Bounds);
+            bool sel = (e.State & DrawItemState.Selected) != 0;
+            RectangleF r = new RectangleF(e.Bounds.X + 2, e.Bounds.Y + 2, e.Bounds.Width - 4, e.Bounds.Height - 4);
+            if (sel) using (GraphicsPath p = Theme.Round(r, 8)) using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width + 1, r.Height), Theme.Low, Theme.Accent, 0f)) g.FillPath(b, p);
+            else if (e.Index == hot) using (GraphicsPath p = Theme.Round(r, 8)) using (SolidBrush b = new SolidBrush(Theme.PanelHi)) g.FillPath(b, p);
+            Theme.Paw(g, new RectangleF(r.X + 8, r.Y + r.Height / 2 - 6, 12, 12), sel ? Color.White : Theme.Low, sel ? Color.White : Theme.Accent, false);
+            StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+            using (SolidBrush tb = new SolidBrush(sel ? Color.White : Theme.Text)) g.DrawString(lb.Items[e.Index].ToString(), lb.Font, tb, new RectangleF(r.X + 28, r.Y, r.Width - 32, r.Height), sf);
+        };
+        lb.MouseMove += delegate(object s, MouseEventArgs e) { int i = lb.IndexFromPoint(e.Location); if (i != hot) { hot = i; lb.Invalidate(); } };
+        lb.MouseLeave += delegate { hot = -1; lb.Invalidate(); };
+        lb.DoubleClick += delegate { if (lb.SelectedItem != null) { Picked = lb.SelectedItem.ToString(); DialogResult = DialogResult.OK; } };
+        card.Controls.Add(lb);
+        if (names.Count == 0) Ui.Wrap(card, "No program with a window is running.", 16, 16, 300, 40, Theme.Muted, 9f);
+        Ui.Button(this, "Cancel", 136, 426, 104, 36, false, delegate { DialogResult = DialogResult.Cancel; });
+        Ui.Button(this, "Add", 248, 426, 112, 36, true, delegate { if (lb.SelectedItem != null) { Picked = lb.SelectedItem.ToString(); DialogResult = DialogResult.OK; } });
+        Finish();
+        lb.ItemHeight = (int)(30 * Dpi);
+    }
 }
 
 // ---------------------------------------------------------------- Discord Rich Presence
@@ -1327,112 +1681,146 @@ static class Spotify
     }
 }
 
-class RpcForm : Form
+class RpcForm : PWindow
 {
     readonly RpcSettings s;
-    TextBox appId, det, sta, gdet, gsta, limg, ltxt, simg, stxt, b1l, b1u, b2l, b2u, spCid; CheckBox hide; ComboBox type, timer; Label err, spSt;
-    public RpcForm(RpcSettings settings)
+    PInput appId, det, sta, gdet, gsta, limg, ltxt, simg, stxt, b1l, b1u, b2l, b2u, spCid; PSwitch hide; PSeg type, timer, tabs, pvMode; Label err, spSt;
+    readonly Panel[] pages = new Panel[4]; RpcPreview pv;
+    static readonly int[] Types = { 0, 2, 3, 5 };
+    public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while PUPPYTOOL runs (Rich Presence, through the Discord app).", 880, 612, false)
     {
-        s = settings;
-        Text = "PUPPYTOOL - Discord RPC"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; TopMost = true;
-        StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9f);
-        ClientSize = new Size(560, 618);
-        int y = 12;
-        Head("Discord application", ref y);
-        appId = Field("Application ID", s.AppId, ref y, "discord.com/developers > your app > Application ID (numbers only)");
-        Head("On the desktop", ref y);
-        det = Field("Line 1", s.Details, ref y, null); sta = Field("Line 2", s.State, ref y, null);
-        Head("While a game runs", ref y);
-        gdet = Field("Line 1", s.GameDetails, ref y, null); gsta = Field("Line 2", s.GameState, ref y, null);
-        hide = new CheckBox(); hide.Text = "Show nothing while a game runs (only the game's own status)"; hide.Checked = s.HideInGame; hide.AutoSize = true; hide.Location = new Point(130, y); hide.ForeColor = Theme.Text; Controls.Add(hide); y += 28;
-        Head("Pictures (an art asset name from your app, or an https:// image link)", ref y);
-        limg = Field("Big picture", s.LargeImage, ref y, null); ltxt = Field("Big hover text", s.LargeText, ref y, null);
-        simg = Field("Small picture", s.SmallImage, ref y, null); stxt = Field("Small hover text", s.SmallText, ref y, null);
-        Head("Spotify account - optional, needs Spotify Premium (without it Windows' media info is used)", ref y);
-        spCid = Field("Client ID", s.SpotifyClientId, ref y, "developer.spotify.com/dashboard > Create app (Web API) > Client ID");
-        Lbl("Redirect URI", 14, y + 3);
-        TextBox ru = Box(130, y, 300, SpotifyApi.Redirect); ru.ReadOnly = true; y += 24;
-        Lbl("add exactly this as the app's Redirect URI, then Log in", 130, y, Theme.Muted); y += 22;
-        Button spIn = new Button(); spIn.Text = "Log in to Spotify"; spIn.Location = new Point(130, y); spIn.Size = new Size(130, 28);
-        Button spOut = new Button(); spOut.Text = "Log out"; spOut.Location = new Point(266, y); spOut.Size = new Size(80, 28);
-        Button spDash = new Button(); spDash.Text = "Spotify dashboard"; spDash.Location = new Point(352, y); spDash.Size = new Size(130, 28);
-        foreach (Button b in new Button[] { spIn, spOut, spDash }) { b.FlatStyle = FlatStyle.Flat; b.BackColor = Theme.PanelHi; b.ForeColor = Theme.Text; b.FlatAppearance.BorderColor = Theme.Accent; Controls.Add(b); }
-        y += 32;
-        spSt = Lbl(SpotifyApi.LoggedIn ? "Logged in - your song comes from your Spotify account." : "Not logged in - the song comes from Windows' media info (works with Free).", 130, y, Theme.Muted); y += 26;
-        spDash.Click += delegate { try { Process.Start("explorer.exe", "\"https://developer.spotify.com/dashboard\""); } catch { } };
-        spOut.Click += delegate { SpotifyApi.Logout(); spSt.Text = "Logged out - the song comes from Windows' media info."; };
+        s = settings; TopMost = true;
+        tabs = new PSeg(this, new string[] { "Status", "Pictures", "Buttons", "Spotify" }, 0, 20, 84, 520);
+        for (int i = 0; i < pages.Length; i++) { pages[i] = new Panel(); pages[i].BackColor = Theme.Bg; pages[i].SetBounds(20, 128, 520, 420); pages[i].Visible = i == 0; Controls.Add(pages[i]); }
+        tabs.Changed += delegate { for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == tabs.Selected; };
+
+        // ---- Status
+        Panel p = pages[0];
+        PCard ca = new PCard(p, "Discord application", 0, 0, 520, 104);
+        appId = new PInput(ca, s.AppId, 14, 38, 492, 34, false); appId.Cue = "Application ID (numbers only)";
+        Ui.Wrap(ca, "discord.com/developers \u203a your app \u203a Application ID. Its name is what Discord shows (\u201cPlaying \u2026\u201d).", 14, 78, 492, 20, Theme.Muted, 8f);
+        PCard cd = new PCard(p, "On the desktop", 0, 114, 520, 104);
+        det = Field(cd, "Line 1", s.Details, 14, 240); sta = Field(cd, "Line 2", s.State, 266, 240);
+        PCard cgm = new PCard(p, "While a game runs", 0, 228, 520, 140);
+        gdet = Field(cgm, "Line 1", s.GameDetails, 14, 240); gsta = Field(cgm, "Line 2", s.GameState, 266, 240);
+        hide = new PSwitch(cgm, "Show nothing while a game runs (only the game's own status)", s.HideInGame, 14, 100, 492);
+        Ui.Wrap(p, "Placeholders: {game} {plan} {version} {lastfps}.  Song: <spotify> (song - artist), <song>, <artist> \u2013 a line with them is left out while nothing plays.", 4, 376, 512, 40, Theme.Muted, 8f);
+
+        // ---- Pictures
+        p = pages[1];
+        PCard cl = new PCard(p, "Big picture", 0, 0, 520, 104);
+        limg = Field(cl, "Art asset name or https:// image link", s.LargeImage, 14, 240); ltxt = Field(cl, "Hover text", s.LargeText, 266, 240);
+        PCard cs = new PCard(p, "Small picture", 0, 114, 520, 104); cs.Hint = "the little badge on the big one";
+        simg = Field(cs, "Art asset name or https:// image link", s.SmallImage, 14, 240); stxt = Field(cs, "Hover text", s.SmallText, 266, 240);
+        Ui.Wrap(p, "Art assets: discord.com/developers \u203a your app \u203a Rich Presence \u203a Art Assets \u2013 type the name you gave the picture. A new upload can take a few minutes to show up.", 4, 228, 512, 40, Theme.Muted, 8f);
+
+        // ---- Buttons
+        p = pages[2];
+        PCard c1 = new PCard(p, "Button 1", 0, 0, 520, 104);
+        b1l = Field(c1, "Label (max 32)", s.B1Label, 14, 170); b1u = Field(c1, "Link", s.B1Url, 196, 310); b1u.Cue = "https://";
+        PCard c2 = new PCard(p, "Button 2", 0, 114, 520, 104);
+        b2l = Field(c2, "Label (max 32)", s.B2Label, 14, 170); b2u = Field(c2, "Link", s.B2Url, 196, 310); b2u.Cue = "https://";
+        Ui.Wrap(p, "Leave a label empty for no button. Placeholders work in labels too. Discord shows the buttons to other people \u2013 not always on your own profile.", 4, 228, 512, 40, Theme.Muted, 8f);
+
+        // ---- Spotify
+        p = pages[3];
+        PCard csp = new PCard(p, "Spotify account", 0, 0, 520, 262); csp.Hint = "optional \u2013 needs Spotify Premium";
+        Ui.Text(csp, "Client ID", 14, 36, Theme.Muted, 8f, false);
+        spCid = new PInput(csp, s.SpotifyClientId, 14, 54, 492, 34, false); spCid.Cue = "developer.spotify.com/dashboard \u203a Create app (Web API) \u203a Client ID";
+        Ui.Text(csp, "Redirect URI \u2013 add exactly this to the Spotify app, then log in", 14, 96, Theme.Muted, 8f, false);
+        PInput ru = new PInput(csp, SpotifyApi.Redirect, 14, 114, 384, 34, false); ru.ReadOnly = true;
+        VButton cp = Ui.Button(csp, "Copy", 406, 115, 100, 32, false, null);
+        cp.Click += delegate { try { Clipboard.SetText(SpotifyApi.Redirect); cp.Text = "Copied"; cp.Invalidate(); } catch { } };
+        VButton spIn = Ui.Button(csp, "Log in to Spotify", 14, 162, 160, 36, true, null);
+        Ui.Button(csp, "Log out", 182, 162, 100, 36, false, delegate { SpotifyApi.Logout(); spSt.Text = "Logged out \u2013 the song comes from Windows' media info."; });
+        Ui.Button(csp, "Spotify dashboard", 290, 162, 160, 36, false, delegate { try { Process.Start("explorer.exe", "\"https://developer.spotify.com/dashboard\""); } catch { } });
+        spSt = Ui.Wrap(csp, SpotifyApi.LoggedIn ? "Logged in \u2013 your song comes from your Spotify account." : "Not logged in \u2013 the song comes from Windows' media info.", 14, 210, 492, 40, Theme.Muted, 8.5f);
+        Ui.Wrap(p, "Without a login the song is read from Windows' media info, which works with Spotify Free and most players. The account only makes it more reliable.", 4, 272, 512, 40, Theme.Muted, 8f);
         spIn.Click += delegate
         {
             string cid = spCid.Text.Trim();
-            if (!System.Text.RegularExpressions.Regex.IsMatch(cid, "^[0-9a-fA-F]{32}$")) { spSt.Text = "The Client ID is 32 letters/numbers (Spotify dashboard > your app > Settings)."; return; }
-            spSt.Text = "Log in in the browser tab that opened (up to 3 minutes)..."; spIn.Enabled = false;
+            if (!System.Text.RegularExpressions.Regex.IsMatch(cid, "^[0-9a-fA-F]{32}$")) { spSt.Text = "The Client ID is 32 letters/numbers (Spotify dashboard \u203a your app \u203a Settings)."; return; }
+            spSt.Text = "Log in in the browser tab that opened (up to 3 minutes)\u2026"; spIn.Enabled = false;
             SpotifyApi.Login(cid, delegate(string e)
             {
                 if (IsDisposed || !IsHandleCreated) { if (e.Length == 0) { s.SpotifyClientId = cid; s.Save(); } return; }
                 BeginInvoke((MethodInvoker)delegate
                 {
                     spIn.Enabled = true;
-                    if (e.Length == 0) { s.SpotifyClientId = cid; s.Save(); spSt.Text = "Logged in - your song comes from your Spotify account."; }
-                    else spSt.Text = e.Length > 90 ? e.Substring(0, 90) + "..." : e;
+                    if (e.Length == 0) { s.SpotifyClientId = cid; s.Save(); spSt.Text = "Logged in \u2013 your song comes from your Spotify account."; }
+                    else spSt.Text = e.Length > 120 ? e.Substring(0, 120) + "\u2026" : e;
                 });
             });
         };
-        Head("Extras", ref y);
-        type = Combo("Activity", new string[] { "Playing", "Listening to", "Watching", "Competing in" }, s.Type == 2 ? 1 : s.Type == 3 ? 2 : s.Type == 5 ? 3 : 0, ref y);
-        timer = Combo("Timer", new string[] { "Off", "Since PUPPYTOOL started", "Per game (desktop: since PUPPYTOOL started)" }, Math.Max(0, Math.Min(2, s.Timer)), ref y);
-        Label bl = Lbl("Button 1", 14, y + 3); b1l = Box(130, y, 130, s.B1Label); b1u = Box(266, y, 280, s.B1Url); y += 30;
-        Label bl2 = Lbl("Button 2", 14, y + 3); b2l = Box(130, y, 130, s.B2Label); b2u = Box(266, y, 280, s.B2Url); y += 30;
-        Lbl("Button: label (max 32) + https:// link. Placeholders: {game} {plan} {version} {lastfps}", 14, y, Theme.Muted); y += 18;
-        Lbl("Spotify: <spotify> = song - artists, or <song> / <artist>. A line with them is left out while", 14, y, Theme.Muted); y += 18;
-        Lbl("nothing plays. Read from Windows' media info (Spotify Free works) - no login needed.", 14, y, Theme.Muted); y += 26;
-        err = Lbl("", 14, y, Theme.Low); err.AutoSize = false; err.Size = new Size(254, 34);
-        Button ok = new Button(); ok.Text = "Save"; ok.Location = new Point(276, y); ok.Size = new Size(84, 30);
-        Button def = new Button(); def.Text = "Defaults"; def.Location = new Point(368, y); def.Size = new Size(84, 30);
-        Button no = new Button(); no.Text = "Cancel"; no.DialogResult = DialogResult.Cancel; no.Location = new Point(460, y); no.Size = new Size(84, 30);
-        foreach (Button b in new Button[] { ok, def, no }) { b.FlatStyle = FlatStyle.Flat; b.BackColor = Theme.PanelHi; b.ForeColor = Theme.Text; b.FlatAppearance.BorderColor = Theme.Accent; Controls.Add(b); }
-        ok.Click += delegate { if (Apply()) { DialogResult = DialogResult.OK; Close(); } };
-        def.Click += delegate
-        {
-            RpcSettings d = new RpcSettings();
-            det.Text = d.Details; sta.Text = d.State; gdet.Text = d.GameDetails; gsta.Text = d.GameState; hide.Checked = d.HideInGame;
-            limg.Text = d.LargeImage; ltxt.Text = d.LargeText; simg.Text = d.SmallImage; stxt.Text = d.SmallText; type.SelectedIndex = 0; timer.SelectedIndex = d.Timer;
-            b1l.Text = ""; b1u.Text = ""; b2l.Text = ""; b2u.Text = "";
-        };
-        CancelButton = no;
-        ClientSize = new Size(560, y + 44);
+
+        // ---- right: live preview + activity
+        PCard cv = new PCard(this, "Preview", 560, 84, 300, 236);
+        pvMode = new PSeg(cv, new string[] { "Desktop", "In a game" }, 0, 14, 40, 272);
+        pv = new RpcPreview(); pv.SetBounds(14, 84, 272, 136); cv.Controls.Add(pv);
+        PCard cx = new PCard(this, "Activity", 560, 330, 300, 218);
+        Ui.Text(cx, "Shows as", 14, 36, Theme.Muted, 8f, false);
+        type = new PSeg(cx, new string[] { "Playing", "Listening", "Watching", "Competing" }, s.Type == 2 ? 1 : s.Type == 3 ? 2 : s.Type == 5 ? 3 : 0, 14, 54, 272);
+        Ui.Text(cx, "Timer", 14, 96, Theme.Muted, 8f, false);
+        timer = new PSeg(cx, new string[] { "Off", "Since start", "Per game" }, Math.Max(0, Math.Min(2, s.Timer)), 14, 114, 272);
+        Ui.Wrap(cx, "Since start = since PUPPYTOOL started. Per game = since the game started (on the desktop: since PUPPYTOOL started).", 14, 154, 272, 52, Theme.Muted, 8f);
+
+        // ---- footer
+        err = Ui.Wrap(this, "", 20, 562, 420, 36, Theme.Low, 8.5f);
+        Ui.Button(this, "Defaults", 518, 560, 104, 36, false, delegate { Defaults(); });
+        Ui.Button(this, "Cancel", 630, 560, 104, 36, false, delegate { DialogResult = DialogResult.Cancel; });
+        Ui.Button(this, "Save", 742, 560, 118, 36, true, delegate { if (Apply()) DialogResult = DialogResult.OK; });
+
+        foreach (PInput i in new PInput[] { det, sta, gdet, gsta }) i.Box.TextChanged += delegate { Preview(); };
+        hide.Changed += delegate { Preview(); }; type.Changed += delegate { Preview(); }; timer.Changed += delegate { Preview(); }; pvMode.Changed += delegate { Preview(); };
+        gdet.Box.GotFocus += delegate { pvMode.Selected = 1; }; gsta.Box.GotFocus += delegate { pvMode.Selected = 1; };
+        det.Box.GotFocus += delegate { pvMode.Selected = 0; }; sta.Box.GotFocus += delegate { pvMode.Selected = 0; };
+        Preview();
+        Finish();
+    }
+    PInput Field(Control card, string label, string value, int x, int w)
+    {
+        Ui.Text(card, label, x, 36, Theme.Muted, 8f, false);
+        return new PInput(card, value, x, 54, w, 34, false);
+    }
+    // sample values, so the preview reads like the real thing
+    static string Sample(string t)
+    {
+        t = t ?? "";
+        foreach (string[] kv in new string[][] { new string[] { "spotify", "Song name - Artist" }, new string[] { "song", "Song name" }, new string[] { "artist", "Artist" },
+            new string[] { "game", "Fortnite" }, new string[] { "plan", "Low Latency" }, new string[] { "version", TrayApp.VersionText }, new string[] { "lastfps", "240 FPS" } })
+            t = System.Text.RegularExpressions.Regex.Replace(t, "[<{]" + kv[0] + "[>}]", kv[1].Replace("$", "$$"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return t;
+    }
+    void Preview()
+    {
+        bool game = pvMode.Selected == 1;
+        pv.Shown = !(game && hide.Checked);
+        pv.Status = "Only the game's own status shows while a game runs.";
+        pv.Details = Sample(game ? gdet.Text : det.Text); pv.State = Sample(game ? gsta.Text : sta.Text);
+        pv.Type = Types[type.Selected];
+        pv.Start = timer.Selected == 0 ? DateTime.MinValue : DateTime.Now - (game && timer.Selected == 2 ? new TimeSpan(0, 23, 41) : new TimeSpan(1, 12, 5));
+        pv.Invalidate();
+    }
+    void Defaults()
+    {
+        RpcSettings d = new RpcSettings();
+        det.Text = d.Details; sta.Text = d.State; gdet.Text = d.GameDetails; gsta.Text = d.GameState; hide.Checked = d.HideInGame;
+        limg.Text = d.LargeImage; ltxt.Text = d.LargeText; simg.Text = d.SmallImage; stxt.Text = d.SmallText; type.Selected = 0; timer.Selected = d.Timer;
+        b1l.Text = ""; b1u.Text = ""; b2l.Text = ""; b2u.Text = "";
+        err.Text = "";
     }
     bool Apply()
     {
         string id = appId.Text.Trim();
-        if (id.Length > 0 && !RpcSettings.ValidId(id)) { err.Text = "The Application ID is a long number (17-20 digits)."; return false; }
-        foreach (TextBox u in new TextBox[] { b1u, b2u }) { string t = u.Text.Trim(); if (t.Length > 0 && !(t.StartsWith("https://") || t.StartsWith("http://"))) { err.Text = "Button links must start with https://"; return false; } }
+        if (id.Length > 0 && !RpcSettings.ValidId(id)) { err.Text = "The Application ID is a long number (17-20 digits)."; tabs.Selected = 0; return false; }
+        foreach (PInput u in new PInput[] { b1u, b2u }) { string t = u.Text.Trim(); if (t.Length > 0 && !(t.StartsWith("https://") || t.StartsWith("http://"))) { err.Text = "Button links must start with https://"; tabs.Selected = 2; return false; } }
         s.AppId = id; s.Details = det.Text; s.State = sta.Text; s.GameDetails = gdet.Text; s.GameState = gsta.Text; s.HideInGame = hide.Checked;
         s.LargeImage = limg.Text.Trim(); s.LargeText = ltxt.Text; s.SmallImage = simg.Text.Trim(); s.SmallText = stxt.Text;
-        int[] types = { 0, 2, 3, 5 }; s.Type = types[Math.Max(0, type.SelectedIndex)]; s.Timer = Math.Max(0, timer.SelectedIndex);
+        s.Type = Types[type.Selected]; s.Timer = timer.Selected;
         s.B1Label = b1l.Text.Trim(); s.B1Url = b1u.Text.Trim(); s.B2Label = b2l.Text.Trim(); s.B2Url = b2u.Text.Trim();
         s.SpotifyClientId = spCid.Text.Trim();
         return true;
     }
-    void Head(string t, ref int y) { y += 4; Label l = Lbl(t, 14, y, Theme.Accent2); l.Font = new Font("Segoe UI Semibold", 8.5f); y += 22; }
-    TextBox Field(string label, string value, ref int y, string hint)
-    {
-        Lbl(label, 14, y + 3); TextBox b = Box(130, y, 416, value); y += 28;
-        if (hint != null) { Lbl(hint, 130, y - 2, Theme.Muted); y += 20; }
-        return b;
-    }
-    ComboBox Combo(string label, string[] items, int sel, ref int y)
-    {
-        Lbl(label, 14, y + 3);
-        ComboBox c = new ComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.Items.AddRange(items); c.SelectedIndex = sel; c.Location = new Point(130, y); c.Width = 300;
-        c.BackColor = Theme.Panel; c.ForeColor = Theme.Text; c.FlatStyle = FlatStyle.Flat; Controls.Add(c); y += 30; return c;
-    }
-    TextBox Box(int x, int y, int w, string v)
-    {
-        TextBox b = new TextBox(); b.Location = new Point(x, y); b.Width = w; b.Text = v ?? ""; b.BackColor = Theme.Panel; b.ForeColor = Theme.Text; b.BorderStyle = BorderStyle.FixedSingle;
-        Controls.Add(b); return b;
-    }
-    Label Lbl(string t, int x, int y) { return Lbl(t, x, y, Theme.Text); }
-    Label Lbl(string t, int x, int y, Color c) { Label l = new Label(); l.Text = t; l.Location = new Point(x, y); l.AutoSize = true; l.ForeColor = c; Controls.Add(l); return l; }
 }
 
 // ---------------------------------------------------------------- latency check (DPC / ISR / ready time, ETW)
@@ -1754,29 +2142,28 @@ class LatencyView : Control
     }
 }
 
-class LatencyForm : Form
+class LatencyForm : PWindow
 {
     readonly TrayApp app; readonly LatencyView view = new LatencyView(); readonly ListView list = new ListView();
     readonly VButton b10, b30, b60, bSched, bStart, bSave, bFolder; int secs = 30; LatencyReport last;
     static readonly string Dir = Path.Combine(Config.Root, "latency");
-    public LatencyForm(TrayApp a)
+    public LatencyForm(TrayApp a) : base("Latency check", "DPC / ISR time of every driver, and how long your game waits for a CPU. Sniffs out what makes it stutter.", 740, 690, true)
     {
         app = a;
-        Text = "PUPPYTOOL - Latency check"; FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9f); ClientSize = new Size(740, 660); ShowInTaskbar = true;
-        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
-        try { Icon = Icon.FromHandle(Theme.PawBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
-        b10 = Btn("10 s", "quick look", 20, 76, 110); b30 = Btn("30 s", "recommended", 138, 76, 110); b60 = Btn("60 s", "a full fight", 256, 76, 110);
+        b10 = Btn("10 s", "quick look", 20, 86, 110); b30 = Btn("30 s", "recommended", 138, 86, 110); b60 = Btn("60 s", "a full fight", 256, 86, 110);
         b10.Click += delegate { Pick(10); }; b30.Click += delegate { Pick(30); }; b60.Click += delegate { Pick(60); };
-        bSched = Btn("Game ready time", "scheduling check", 374, 76, 170); bSched.Toggle = true; bSched.On = true;
+        bSched = Btn("Game ready time", "scheduling check", 374, 86, 170); bSched.Toggle = true; bSched.On = true;
         bSched.Click += delegate { bSched.On = !bSched.On; bSched.Invalidate(); };
-        bStart = Btn("Start", "", 552, 76, 168); bStart.Selected = true; bStart.Click += delegate { Start(); };
-        view.Location = new Point(20, 134); view.Size = new Size(700, 270); Controls.Add(view);
-        list.Location = new Point(20, 410); list.Size = new Size(700, 190); list.View = View.Details; list.FullRowSelect = true; list.HeaderStyle = ColumnHeaderStyle.Nonclickable;
-        list.BackColor = Theme.Panel; list.ForeColor = Theme.Text; list.BorderStyle = BorderStyle.None; list.OwnerDraw = true;
+        bStart = Btn("Start", "", 552, 86, 168); bStart.Primary = true; bStart.Click += delegate { Start(); };
+        view.Location = new Point(20, 146); view.Size = new Size(700, 270); Controls.Add(view);
+        PCard lc = new PCard(this, "Drivers", 20, 424, 700, 200); lc.Hint = "and, with Game ready time on, the apps that waited longest for a CPU";
+        list.Location = new Point(10, 34); list.Size = new Size(680, 156); list.View = View.Details; list.FullRowSelect = true; list.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+        list.BackColor = Theme.Card; list.ForeColor = Theme.Text; list.BorderStyle = BorderStyle.None; list.OwnerDraw = true; list.Font = new Font("Segoe UI", 9f);
+        list.HandleCreated += delegate { Ui.DarkScroll(list); };
         list.DrawColumnHeader += delegate(object s, DrawListViewColumnHeaderEventArgs e)
         {
-            using (SolidBrush b = new SolidBrush(Theme.PanelHi)) e.Graphics.FillRectangle(b, e.Bounds);
+            using (SolidBrush b = new SolidBrush(Theme.Card)) e.Graphics.FillRectangle(b, e.Bounds);
+            using (Pen ln = new Pen(Theme.Line)) e.Graphics.DrawLine(ln, e.Bounds.X, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
             TextRenderer.DrawText(e.Graphics, e.Header.Text, new Font("Segoe UI Semibold", 8.5f), new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height), Theme.Accent2, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
         };
         list.DrawItem += delegate(object s, DrawListViewItemEventArgs e) { };
@@ -1784,29 +2171,19 @@ class LatencyForm : Form
         {
             Color fg = Theme.Text;
             if (e.ColumnIndex == 3) { double v; if (double.TryParse(e.SubItem.Text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) fg = v < 250 ? Theme.Text : v < 1000 ? Color.FromArgb(240, 200, 80) : Theme.Low; }
-            using (SolidBrush b = new SolidBrush(e.ItemIndex % 2 == 0 ? Theme.Panel : Theme.Card)) e.Graphics.FillRectangle(b, e.Bounds);
+            using (SolidBrush b = new SolidBrush(e.ItemIndex % 2 == 0 ? Theme.Card : Color.FromArgb(31, 18, 51))) e.Graphics.FillRectangle(b, e.Bounds);
             TextRenderer.DrawText(e.Graphics, e.SubItem.Text, list.Font, new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height), fg, TextFormatFlags.VerticalCenter | (e.ColumnIndex >= 2 ? TextFormatFlags.Right : TextFormatFlags.Left) | TextFormatFlags.EndEllipsis);
         };
-        foreach (string[] c in new string[][] { new string[] { "Driver", "200" }, new string[] { "Type", "60" }, new string[] { "Count", "80" }, new string[] { "Max \u00b5s", "80" }, new string[] { "Avg \u00b5s", "70" }, new string[] { ">100 \u00b5s", "70" }, new string[] { ">500 \u00b5s", "70" }, new string[] { ">1 ms", "60" } })
+        foreach (string[] c in new string[][] { new string[] { "Driver", "190" }, new string[] { "Type", "60" }, new string[] { "Count", "80" }, new string[] { "Max \u00b5s", "80" }, new string[] { "Avg \u00b5s", "70" }, new string[] { ">100 \u00b5s", "70" }, new string[] { ">500 \u00b5s", "70" }, new string[] { ">1 ms", "60" } })
             list.Columns.Add(c[0], int.Parse(c[1]));
-        Controls.Add(list);
-        bSave = Btn("Copy report", "to the clipboard", 20, 608, 170); bSave.Click += delegate { if (last != null) { try { Clipboard.SetText(last.Text()); view.Status = "Report copied."; view.Invalidate(); } catch { } } };
-        bFolder = Btn("Reports folder", "every check is saved", 198, 608, 170); bFolder.Click += delegate { try { Directory.CreateDirectory(Dir); Process.Start("explorer.exe", "\"" + Dir + "\""); } catch { } };
+        lc.Controls.Add(list);
+        bSave = Btn("Copy report", "to the clipboard", 20, 632, 170); bSave.Click += delegate { if (last != null) { try { Clipboard.SetText(last.Text()); view.Status = "Report copied."; view.Invalidate(); } catch { } } };
+        bFolder = Btn("Reports folder", "every check is saved", 198, 632, 170); bFolder.Click += delegate { try { Directory.CreateDirectory(Dir); Process.Start("explorer.exe", "\"" + Dir + "\""); } catch { } };
         Pick(30);
-        float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
-        if (k > 1.01f) Scale(new SizeF(k, k));
+        Finish();
     }
     VButton Btn(string t, string sub, int x, int y, int w) { VButton b = new VButton(); b.Text = t; b.Sub = sub; b.Location = new Point(x, y); b.Size = new Size(w, 46); Controls.Add(b); return b; }
     void Pick(int s) { secs = s; b10.Selected = s == 10; b30.Selected = s == 30; b60.Selected = s == 60; b10.Invalidate(); b30.Invalidate(); b60.Invalidate(); }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        float k = e.Graphics.DpiX / 96f;
-        using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, 0, Width, 4), Theme.Low, Theme.Accent, 0f)) g.FillRectangle(lb, 0, 0, Width, 4 * k);
-        Theme.Paw(g, new RectangleF(20 * k, 16 * k, 40 * k, 40 * k), Theme.Low, Theme.Accent, true);
-        using (Font f = new Font("Segoe UI Semibold", 15f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString("Latency check", f, b, 68 * k, 14 * k);
-        using (Font f = new Font("Segoe UI", 8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString("DPC / ISR time of every driver, and how long your game waits for a CPU. Sniffs out what makes it stutter.", f, b, 70 * k, 44 * k);
-    }
     void Start()
     {
         if (LatencyTrace.Running) return;
@@ -3724,7 +4101,7 @@ static class TrayHost
     }
     public static void ShowMenu(TsBar b, Point at)
     {
-        ContextMenuStrip m = new ContextMenuStrip(); m.Renderer = new ToolStripProfessionalRenderer(new DarkColors()); m.ShowImageMargin = false; m.ShowCheckMargin = true;
+        ContextMenuStrip m = new ContextMenuStrip(); m.ShowImageMargin = false; m.ShowCheckMargin = true;
         for (int i = 0; i < Ts.N; i++)
         {
             int mm = i;
@@ -3771,6 +4148,7 @@ static class TrayHost
         Item(m.Items, "Tray customization...", false, delegate { OpenForm(); });
         Item(m.Items, "Hide the sensors", false, delegate { S.SensorsOn = false; Changed(); });
         foreach (ToolStripItem it in m.Items) { ToolStripMenuItem mi = it as ToolStripMenuItem; if (mi != null) foreach (ToolStripItem d in mi.DropDownItems) d.ForeColor = Theme.Text; }
+        Ui.StyleMenu(m);
         m.Show(at);
     }
     static string Speed(double bits) { return bits >= 1e9 ? (bits / 1e9).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " Gbps" : (bits / 1e6).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " Mbps"; }
@@ -3870,77 +4248,97 @@ static class TrayHost
 }
 
 // ---------------------------------------------------------------- Tray customization window
-class TrayForm : Form
+class TrayForm : PWindow
 {
-    readonly TraySettings s; Label pawn; Button ip;
-    public TrayForm()
+    readonly TraySettings s; Label pawn; VButton ip, st;
+    readonly PSwitch[] sens = new PSwitch[Ts.N]; PSeg layout, position, showOn; VButton ml, mr, rp;
+    public TrayForm() : base("Tray customization", "The media bar and the sensors (TraySense) on your taskbar. Changes apply right away.", 720, 678, true)
     {
         s = TrayHost.S;
-        Text = "PUPPYTOOL - Tray customization"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
-        StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9f);
-        ClientSize = new Size(500, 600);
-        int y = 10;
-        Head("Media bar", ref y);
-        Chk("Show the media bar in the middle of the taskbar", s.MediaOn, 16, ref y, delegate(bool v) { s.MediaOn = v; });
-        Chk("Show the artist under the song", s.MediaArtist, 16, ref y, delegate(bool v) { s.MediaArtist = v; });
-        y += 6; Head("Sensors (TraySense)", ref y);
-        Chk("Show the sensors on the taskbar", s.SensorsOn, 16, ref y, delegate(bool v) { s.SensorsOn = v; });
-        int y0 = y;
+        // ---- left: media bar + sensors
+        PCard cm = new PCard(this, "Media bar", 20, 84, 336, 112);
+        Sw(cm, "Media bar in the middle of the taskbar", s.MediaOn, 14, 40, 308, delegate(bool v) { s.MediaOn = v; });
+        Sw(cm, "Artist under the song", s.MediaArtist, 14, 72, 308, delegate(bool v) { s.MediaArtist = v; });
+
+        PCard cs = new PCard(this, "Sensors", 20, 206, 336, 310); cs.Hint = "TraySense";
+        PSwitch on = Sw(cs, "Show the sensors on the taskbar", s.SensorsOn, 14, 40, 308, delegate(bool v) { s.SensorsOn = v; });
         for (int i = 0; i < Ts.N; i++)
         {
-            int m = i; int x = i < 6 ? 16 : 260; if (i == 6) y = y0;
-            Chk(Ts.Names[m], ((s.Mask >> m) & 1) != 0, x, ref y, delegate(bool v) { int nm = v ? s.Mask | (1 << m) : s.Mask & ~(1 << m); if (nm != 0) s.Mask = nm; });
+            int m = i;
+            PSwitch sw = new PSwitch(cs, Short(Ts.Names[m]), ((s.Mask >> m) & 1) != 0, i < 6 ? 14 : 172, 80 + (i % 6) * 28, 152);
+            sw.Changed += delegate
+            {
+                int nm = sw.Checked ? s.Mask | (1 << m) : s.Mask & ~(1 << m);
+                if (nm == 0) { sw.Force(true); return; }                      // at least one reading stays on
+                s.Mask = nm;
+                if (m == Ts.CPUW && sw.Checked && Ts.pioState != 1) TrayHost.CpuTempSetup();
+                TrayHost.Changed();
+            };
+            sens[m] = sw;
         }
-        y = Math.Max(y, y0 + 6 * 26) + 6;
-        Combo("Show as", new string[] { "Big labels on the taskbar", "Tray icons" }, s.Mode, ref y, delegate(int i) { s.Mode = i; });
-        Combo("Position", new string[] { "Next to tray", "After apps", "Left side" }, s.Position, ref y, delegate(int i) { s.Position = i; s.Shift = 0; });
-        Combo("Layout", new string[] { "Auto", "One row", "Two rows" }, s.Layout, ref y, delegate(int i) { s.Layout = i; });
-        Combo("Show on", new string[] { "Main taskbar", "All taskbars", "Other monitors only" }, s.ShowOn, ref y, delegate(int i) { s.ShowOn = i; });
-        Combo("Refresh rate", new string[] { "1 second", "2 seconds", "5 seconds (lowest power)" }, s.Interval == 1000 ? 0 : s.Interval == 2000 ? 1 : 2, ref y, delegate(int i) { s.Interval = i == 0 ? 1000 : i == 1 ? 2000 : 5000; });
-        Button ml = Btn("Move left", 16, y, 100), mr = Btn("Move right", 122, y, 100), rp = Btn("Reset position", 228, y, 120), st = Btn("Speed test", 354, y, 120);
-        ml.Click += delegate { s.Shift -= 10; TrayHost.Changed(); }; mr.Click += delegate { s.Shift += 10; TrayHost.Changed(); };
-        rp.Click += delegate { s.Shift = 0; TrayHost.Changed(); }; st.Click += delegate { TrayHost.SpeedTest(); };
-        y += 38;
-        pawn = new Label(); pawn.AutoSize = false; pawn.Size = new Size(320, 34); pawn.Location = new Point(16, y + 2); pawn.ForeColor = Theme.Muted; Controls.Add(pawn);
-        ip = Btn("Turn on CPU temperature", 340, y, 144); ip.Click += delegate { TrayHost.CpuTempSetup(); };
-        y += 42;
-        Label n = new Label(); n.AutoSize = true; n.ForeColor = Theme.Muted; n.Location = new Point(16, y);
-        n.Text = "On the taskbar: hover a group for its graph, left-click = Task Manager, right-click = the same options." + Environment.NewLine +
-                 "Readings pause while a game runs. Text stays white.";
-        Controls.Add(n);
-        PawnText();
+        Ui.Wrap(cs, "On the taskbar: hover a group for its graph, left-click opens Task Manager, right-click has the same options.", 14, 256, 308, 44, Theme.Muted, 8f);
+        on.Changed += delegate { Enable(); };
+
+        // ---- right: look + placement
+        PCard cl = new PCard(this, "Look", 366, 84, 334, 218);
+        Ui.Text(cl, "Show as", 14, 36, Theme.Muted, 8f, false);
+        PSeg mode = Seg(cl, new string[] { "Big labels", "Tray icons" }, s.Mode, 54, delegate(int i) { s.Mode = i; });
+        mode.Changed += delegate { Enable(); };
+        Ui.Text(cl, "Layout", 14, 94, Theme.Muted, 8f, false);
+        layout = Seg(cl, new string[] { "Auto", "One row", "Two rows" }, s.Layout, 112, delegate(int i) { s.Layout = i; });
+        Ui.Text(cl, "Refresh  (5 s = lowest power)", 14, 152, Theme.Muted, 8f, false);
+        Seg(cl, new string[] { "1 s", "2 s", "5 s" }, s.Interval == 1000 ? 0 : s.Interval == 2000 ? 1 : 2, 170, delegate(int i) { s.Interval = i == 0 ? 1000 : i == 1 ? 2000 : 5000; });
+
+        PCard cp = new PCard(this, "Placement", 366, 312, 334, 204);
+        Ui.Text(cp, "Position", 14, 36, Theme.Muted, 8f, false);
+        position = Seg(cp, new string[] { "Next to tray", "After apps", "Left side" }, s.Position, 54, delegate(int i) { s.Position = i; s.Shift = 0; });
+        Ui.Text(cp, "Show on", 14, 94, Theme.Muted, 8f, false);
+        showOn = Seg(cp, new string[] { "Main taskbar", "All taskbars", "Other screens" }, s.ShowOn, 112, delegate(int i) { s.ShowOn = i; });
+        ml = Ui.Button(cp, "\u2190  Move", 14, 158, 98, 32, false, delegate { s.Shift -= 10; TrayHost.Changed(); });
+        mr = Ui.Button(cp, "Move  \u2192", 118, 158, 98, 32, false, delegate { s.Shift += 10; TrayHost.Changed(); });
+        rp = Ui.Button(cp, "Reset", 222, 158, 98, 32, false, delegate { s.Shift = 0; TrayHost.Changed(); });
+
+        // ---- bottom: CPU sensor + speed test
+        PCard cc = new PCard(this, "CPU sensor & speed test", 20, 526, 680, 86);
+        pawn = Ui.Wrap(cc, "", 14, 36, 352, 40, Theme.Text, 8.5f);
+        ip = Ui.Button(cc, "Turn on CPU temperature", 372, 38, 196, 34, true, delegate { TrayHost.CpuTempSetup(); });
+        st = Ui.Button(cc, "Speed test", 576, 38, 90, 34, false, delegate { TrayHost.SpeedTest(); });
+
+        Ui.Wrap(this, "Readings pause while a game runs. Text on the taskbar stays white.", 22, 634, 520, 20, Theme.Muted, 8f);
+        Ui.Button(this, "Done", 588, 626, 112, 36, true, delegate { Close(); });
+        Enable(); PawnText();
         System.Windows.Forms.Timer rt = new System.Windows.Forms.Timer(); rt.Interval = 2000; rt.Tick += delegate { PawnText(); }; rt.Start();
         FormClosed += delegate { rt.Dispose(); };
+        Finish();
+    }
+    static string Short(string n) { return n == "Storage utilization" ? "Storage use" : n; }
+    // tray icons only have the first readings; layout / position / screen are for the big labels
+    void Enable()
+    {
+        bool big = s.Mode == 0;
+        for (int i = 0; i < Ts.N; i++) sens[i].Enabled = s.SensorsOn && (big || i < Ts.TRAYN);
+        foreach (Control c in new Control[] { layout, position, showOn, ml, mr, rp }) c.Enabled = s.SensorsOn && big;
     }
     void PawnText()
     {
         pawn.Text = Ts.pioState == 1 ? (Ts.Ok[Ts.CPUT] ? "CPU sensor working: " + ((int)(Ts.Val[Ts.CPUT] + 0.5)) + " \u00b0C" : "CPU sensor ready.") :
-                    Ts.pioState == 2 ? "PawnIO isn't installed - CPU temperature uses Windows' thermal zone (often wrong)." :
+                    Ts.pioState == 2 ? "PawnIO isn't installed \u2013 CPU temperature uses Windows' thermal zone (often wrong)." :
                     Ts.pioState == 6 ? "This CPU isn't supported for the CPU sensor." : "CPU sensor not available (state " + Ts.pioState + ").";
+        pawn.ForeColor = Ts.pioState == 1 ? Theme.Text : Theme.Muted;
         ip.Enabled = Ts.pioState != 1 && Ts.pioState != 6;
+        st.Enabled = !Ts.StRunning;
     }
-    void Chk(string text, bool on, int x, ref int y, Action<bool> set)
+    PSwitch Sw(Control card, string text, bool v, int x, int y, int w, Action<bool> set)
     {
-        CheckBox c = new CheckBox(); c.Text = text; c.Checked = on; c.AutoSize = true; c.Location = new Point(x, y); c.ForeColor = Theme.Text;
-        c.CheckedChanged += delegate { set(c.Checked); TrayHost.Changed(); };
-        Controls.Add(c); y += 26;
+        PSwitch c = new PSwitch(card, text, v, x, y, w);
+        c.Changed += delegate { set(c.Checked); TrayHost.Changed(); };
+        return c;
     }
-    void Combo(string label, string[] items, int sel, ref int y, Action<int> set)
+    PSeg Seg(Control card, string[] items, int sel, int y, Action<int> set)
     {
-        Label l = new Label(); l.Text = label; l.AutoSize = true; l.Location = new Point(16, y + 4); l.ForeColor = Theme.Text; Controls.Add(l);
-        ComboBox c = new ComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.FlatStyle = FlatStyle.Flat; c.BackColor = Theme.Panel; c.ForeColor = Theme.Text;
-        c.Items.AddRange(items); c.SelectedIndex = Math.Max(0, Math.Min(items.Length - 1, sel)); c.Location = new Point(160, y); c.Width = 300;
-        c.SelectedIndexChanged += delegate { set(c.SelectedIndex); TrayHost.Changed(); };
-        Controls.Add(c); y += 32;
-    }
-    void Head(string text, ref int y)
-    {
-        Label l = new Label(); l.Text = text.ToUpperInvariant(); l.Font = new Font("Segoe UI Semibold", 8f); l.AutoSize = true; l.Location = new Point(16, y); l.ForeColor = Theme.Accent2; Controls.Add(l); y += 22;
-    }
-    Button Btn(string text, int x, int y, int w)
-    {
-        Button b = new Button(); b.Text = text; b.Location = new Point(x, y); b.Size = new Size(w, 30); b.FlatStyle = FlatStyle.Flat; b.BackColor = Theme.PanelHi; b.ForeColor = Theme.Text; b.FlatAppearance.BorderColor = Theme.Accent;
-        Controls.Add(b); return b;
+        PSeg c = new PSeg(card, items, sel, 14, y, 306);
+        c.Changed += delegate { set(c.Selected); TrayHost.Changed(); };
+        return c;
     }
 }
 
@@ -4921,8 +5319,7 @@ class TrayApp : ApplicationContext
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
         hud = new Hud(this);
         ContextMenuStrip m = new ContextMenuStrip();
-        m.Renderer = new ToolStripProfessionalRenderer(new DarkColors());
-        m.ForeColor = Theme.Text; m.ShowImageMargin = false;
+        m.ForeColor = Theme.Text; m.ShowImageMargin = false; m.ShowCheckMargin = true;   // the tick shows the current mode
         mStatus = Item(m, "PUPPYTOOL", null); mStatus.Enabled = false;
         m.Items.Add(new ToolStripSeparator());
         mAuto = Item(m, "Auto - Low Latency while a game runs", delegate { SetMode("Auto"); });
@@ -4945,6 +5342,7 @@ class TrayApp : ApplicationContext
         Application.ApplicationExit += delegate { if (Booster.Active) Booster.Stop(); DiscordRpc.Shutdown(); };
         HookForeground();
         if (!hasDesk) { mAuto.Enabled = false; mDesk.Enabled = false; }
+        Ui.StyleMenu(m);
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
         tray.Icon = icoLow; tray.Text = "PUPPYTOOL"; tray.Visible = true;
         SyncCore0();
@@ -5014,6 +5412,7 @@ class TrayApp : ApplicationContext
         return (p ?? "").Replace("-Win64-Shipping", "").Replace("-Win64", "").Replace("_", " ");
     }
     static string versionText = null;
+    public static string VersionText { get { return versionText ?? ""; } }
     void UpdateRpc(string plan, bool inGame)
     {
         if (versionText == null) { try { versionText = File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim(); } catch { versionText = ""; } }
