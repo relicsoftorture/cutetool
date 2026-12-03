@@ -52,8 +52,10 @@ Row 'NUL device present' ((Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\Null' 'S
 $cru = @(Get-PnpDevice -Class Monitor -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'DISPLAY\VSCF638\*' })
 $cruOk = $false; foreach ($m in $cru) { if (Get-ItemProperty -Path ("HKLM:\SYSTEM\CurrentControlSet\Enum\" + $m.InstanceId + '\Device Parameters\EDID_OVERRIDE') -Name '0' -ErrorAction SilentlyContinue) { $cruOk = $true } }
 Row 'CRU fastscan profile (XG270)' $cruOk $(if (-not $cru.Count) { 'XG270 not connected' } elseif ($cruOk) { 'EDID override active' } else { 'not applied - PUPPYTOOL > Tools > CRU' })
-$mb = Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*PUPPYOS-MediaBar.ps1*' }
-Row 'Media bar running' ([bool]$mb) $(if ($mb) { 'shows while something plays' } else { 'not running - see media-bar.log' })
+$pt = Get-Process -Name 'PUPPYTOOL' -ErrorAction SilentlyContinue
+Row 'Taskbar bars (PUPPYTOOL Tray customization)' ([bool]$pt) $(if ($pt) { 'media bar / sensors / batteries run inside PUPPYTOOL' } else { 'PUPPYTOOL is not running' })
+Row 'PawnIO (CPU temperature)' ((Test-Path (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll'))) 'PUPPYTOOL > Tray customization > Sensors > Install PawnIO'
+Row 'Checklist tweaks applied' (Test-Path (Join-Path $PD 'checklist.log')) 'see checklist.log'
 Row 'Memory compression off' (-not (Get-Process -Name 'Memory Compression' -ErrorAction SilentlyContinue)) 'off because Vain disables SysMain'
 Row 'Everything search' (Test-Path (Join-Path $env:ProgramFiles 'Everything\Everything.exe')) ''
 Row 'Raw Accel' (Test-Path (Join-Path $env:ProgramFiles 'RawAccel\writer.exe')) ''

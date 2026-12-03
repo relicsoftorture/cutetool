@@ -390,7 +390,7 @@ class RpcPreview : Control
 class Hud : Form
 {
     readonly TrayApp app;
-    VButton bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq, bRpcHome, bRpcTab;
+    VButton bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq, bRpcHome, bRpcTab, bTray;
     StatusCard card; RpcPreview preview; Label footer, rpcStatus;
     readonly VButton[] tabs = new VButton[4];
     readonly Panel[] pages = new Panel[4];
@@ -440,6 +440,8 @@ class Hud : Form
         Act(h, "Flush DNS", "network", "dns", 194, 354);
         Act(h, "Check PUPPYOS", "what is applied", "check", 16, 406);
         Act(h, "Repair PUPPYOS", "re-apply tweaks", "repair", 194, 406);
+        Sec(h, "TASKBAR", 462);
+        bTray = Btn(h, "Tray customization", "media bar, sensors, batteries", 16, 482, 348, 44, delegate { app.Action("tray"); });
 
         // ---- Config: everything that tunes the PC (display, NVIDIA, BIOS, input, audio)
         Panel c = pages[1];
@@ -468,8 +470,8 @@ class Hud : Form
         Sec(t2, "APPS", 0);
         Tl(t2, "hwinfo", "HWiNFO", "sensors", 16, 20);
         Tl(t2, "trinity", "PUPPYTRINITY", "art finder", 194, 20);
-        Act(t2, "Media bar", "restart", "media", 16, 72);
-        Act(t2, "PUPPYOS Manual", "open folder", "manual", 194, 72);
+        Act(t2, "PUPPYOS Manual", "open folder", "manual", 16, 72);
+        Act(t2, "Logs", "PUPPYOS data folder", "logs", 194, 72);
         Sec(t2, "BACKUP & DATA", 128);
         Act(t2, "Back up", "BIOS, curves, GPU", "backup", 16, 148);
         Act(t2, "Restore", "from last backup", "restore", 194, 148);
@@ -569,6 +571,7 @@ class Hud : Form
         bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "P-cores for the game" : (Booster.Active ? Booster.RestrainedCount + " placed, " + Booster.DemotedCount + " lowered" + (Booster.Spilling ? " (wide)" : "") : (Core0.Set && !Core0Active ? "reboot for core 0" : "core 0 free"));
         bTimer.On = c.TimerOn && c.TimerRes > 0;
         bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "click to test (3 min)" : c.TimerRes == 0 ? "no gain - stays off" : TimerRes.Ms(c.TimerRes) + " ms in games";
+        if (bTray != null) bTray.Sub = "media bar, sensors, batteries  \u2022  " + TrayHost.Summary();
         bEq.On = TrayApp.EqReady && c.FootstepEq; bEq.Sub = !TrayApp.EqReady ? "click to set up" : (TrayApp.EqNeedsAttach ? "re-attach (Config)" : "Moondrop Lan, in games");
         foreach (VButton b in new VButton[] { bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq }) b.Invalidate();
         footer.Text = "\u2022 " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "\u2022 " + Config.LastMatch : "");
@@ -1180,10 +1183,48 @@ static class MediaSession
     static string song = "", artist = ""; static DateTime fresh = DateTime.MinValue;
     static Thread worker; static volatile bool want;
     public static volatile string Status = "";
+    // 3.32.0: the media bar (any app, not only Spotify) - polled every 500 ms while the bar is on
+    public static volatile bool BarWanted;
+    static string bTitle = "", bArtist = ""; static bool bPlaying, bHas; static DateTime bFresh = DateTime.MinValue, rpcAt = DateTime.MinValue;
+    static readonly object initGate = new object();
+    public static bool Bar(out string t, out string a, out bool p)
+    {
+        if (BarWanted && worker == null) Poll(false);
+        lock (gate) { t = bTitle; a = bArtist; p = bPlaying; return bHas && (DateTime.Now - bFresh).TotalSeconds < 5; }
+    }
+    public static void Command(int z)
+    {
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try
+            {
+                if (!Init()) return;
+                object se = M(mgr, "GetCurrentSession"); if (se == null) return;
+                M(se, z == 1 ? "TrySkipPreviousAsync" : z == 2 ? "TryTogglePlayPauseAsync" : "TrySkipNextAsync");
+            }
+            catch (Exception ex) { Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); }
+        });
+    }
+    static void BarPoll()
+    {
+        string t = "", a = ""; bool pl = false, has = false;
+        object se = M(mgr, "GetCurrentSession");
+        if (se != null)
+        {
+            object props = Await(M(se, "TryGetMediaPropertiesAsync"), tProps);
+            if (props != null)
+            {
+                t = Convert.ToString(P(props, "Title")).Trim(); a = Convert.ToString(P(props, "Artist")).Trim();
+                pl = Convert.ToString(P(M(se, "GetPlaybackInfo"), "PlaybackStatus")) == "Playing";
+                has = t.Length > 0;
+            }
+        }
+        lock (gate) { bTitle = t; bArtist = a; bPlaying = pl; bHas = has; bFresh = DateTime.Now; }
+    }
     public static void Poll(bool on)
     {
         want = on;
-        if (on && worker == null) { worker = new Thread(Loop); worker.IsBackground = true; worker.Name = "Media session"; worker.Start(); }
+        if ((on || BarWanted) && worker == null) { worker = new Thread(Loop); worker.IsBackground = true; worker.Name = "Media session"; worker.Start(); }
     }
     // true = Windows answered in the last 15 s (song "" = Spotify isn't playing)
     public static bool Current(out string so, out string ar) { lock (gate) { so = song; ar = artist; return (DateTime.Now - fresh).TotalSeconds < 15; } }
@@ -1195,7 +1236,8 @@ static class MediaSession
         if (!task.Wait(3000) || task.IsFaulted) return null;
         return task.GetType().GetProperty("Result").GetValue(task, null);
     }
-    static bool Init()
+    static bool Init() { lock (initGate) return InitLocked(); }
+    static bool InitLocked()
     {
         if (tried) return mgr != null;
         tried = true;
@@ -1221,9 +1263,13 @@ static class MediaSession
     {
         while (true)
         {
-            Thread.Sleep(3000);
-            if (!want) continue;
+            Thread.Sleep(BarWanted ? 500 : 3000);
+            if (!want && !BarWanted) continue;
             if (!Init()) { Thread.Sleep(60000); tried = false; continue; }   // try again in a minute
+            try { if (BarWanted) BarPoll(); }
+            catch (Exception ex) { Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); Thread.Sleep(5000); }
+            if (!want || (DateTime.Now - rpcAt).TotalMilliseconds < 2900) continue;
+            rpcAt = DateTime.Now;
             try
             {
                 string so = "", ar = "";
@@ -1813,6 +1859,1820 @@ class LatencyForm : Form
     }
 }
 
+// ================================================================ tray customization (3.32.0)
+// The media bar, TraySense and BatteryHub, rebuilt inside PUPPYTOOL. Two small windows docked INTO
+// the taskbar (child windows of Shell_TrayWnd, per-pixel alpha), so Windows shows and hides them
+// with the taskbar - they can never draw over a fullscreen game. Nothing is injected anywhere, and
+// every sensor / battery read pauses while a game runs (anti-cheat, and no extra driver calls or
+// USB traffic in game).
+class TraySettings
+{
+    public static readonly string FilePath = Path.Combine(Config.Root, "tray.json");
+    // media bar
+    public bool MediaOn = true, MediaArtist = true;
+    // sensors (TraySense)
+    public bool SensorsOn = true;
+    public bool SCpu = true, SCpuTemp = true, SCpuPower = false, SGpu = true, SGpuTemp = true, SGpuClock = false, SGpuPower = false, SVram = false, SRam = true, SSsd = false, SNet = false;
+    public int Rows = 2, Interval = 2000;
+    // batteries (BatteryHub)
+    public bool BattOn = true, BattPct = true, BattAlerts = true, BattHistory = true, BattTimeLeft = false, BattAsleep = true;
+    public bool BattBluetooth = true, BattHid = true, BattHeadset = true;
+    public int BattLow = 15, BattCharged = 0, BattEvery = 60;
+    // microphone
+    public bool MicShow = true, MicKey = false;
+    // where: pixels between the widget and the notification area (negative = closer)
+    public int Offset = 0;
+    public bool SensorsFirst = true;
+    public bool Migrated = false;
+
+    public static TraySettings Load()
+    {
+        TraySettings s = new TraySettings();
+        try
+        {
+            if (!File.Exists(FilePath)) return s;
+            Dictionary<string, object> d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(FilePath));
+            foreach (System.Reflection.FieldInfo f in typeof(TraySettings).GetFields())
+            {
+                if (f.IsStatic || !d.ContainsKey(f.Name) || d[f.Name] == null) continue;
+                try
+                {
+                    if (f.FieldType == typeof(bool)) f.SetValue(s, Convert.ToBoolean(d[f.Name]));
+                    else if (f.FieldType == typeof(int)) f.SetValue(s, Convert.ToInt32(d[f.Name]));
+                    else if (f.FieldType == typeof(string)) f.SetValue(s, Convert.ToString(d[f.Name]));
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex) { Log.W("tray settings: " + ex.Message); }
+        if (s.Rows != 1) s.Rows = 2;
+        if (s.Interval < 1000) s.Interval = 1000; if (s.Interval > 5000) s.Interval = 5000;
+        if (s.BattEvery < 30) s.BattEvery = 30;
+        if (s.BattLow < 5 || s.BattLow > 50) s.BattLow = 15;
+        return s;
+    }
+    public void Save()
+    {
+        try
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            foreach (System.Reflection.FieldInfo f in typeof(TraySettings).GetFields()) if (!f.IsStatic) d[f.Name] = f.GetValue(this);
+            Directory.CreateDirectory(Config.Root);
+            File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
+        }
+        catch (Exception ex) { Log.W("tray settings save: " + ex.Message); }
+    }
+}
+
+// A borderless per-pixel-alpha window docked into the taskbar. Subclasses draw a bitmap and say
+// where it goes; this class does the docking, the placement and the push to the screen.
+class TaskbarWidget : Form
+{
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+    [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+    [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr hdc);
+    [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr hObject);
+    [DllImport("user32.dll")] protected static extern IntPtr FindWindow(string cls, string name);
+    [DllImport("user32.dll")] protected static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string name);
+    [DllImport("user32.dll")] protected static extern bool GetWindowRect(IntPtr hWnd, out WRECT r);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] static extern IntPtr SetWindowLongPtr(IntPtr h, int i, IntPtr v);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, IntPtr pptDst, ref WSIZE psize, IntPtr hdcSrc, ref WPOINT pptSrc, int crKey, ref BLEND pblend, int dwFlags);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MONINFO mi);
+    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
+    [StructLayout(LayoutKind.Sequential)] public struct WRECT { public int Left, Top, Right, Bottom; }
+    [StructLayout(LayoutKind.Sequential)] struct WPOINT { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] struct WSIZE { public int CX, CY; }
+    [StructLayout(LayoutKind.Sequential, Pack = 1)] struct BLEND { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+    [StructLayout(LayoutKind.Sequential)] struct MONINFO { public int cbSize; public WRECT rcMonitor; public WRECT rcWork; public uint dwFlags; }
+
+    public bool Docked, Floating; IntPtr dockedTo; bool pushOk = true;
+    protected int BarW = 10, BarH = 10;
+    public TaskbarWidget(string title)
+    {
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+        Text = title; Size = new Size(10, 10);
+    }
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x00080000 | 0x00000080 | 0x08000000; return cp; }   // LAYERED | TOOLWINDOW | NOACTIVATE
+    }
+    protected override bool ShowWithoutActivation { get { return true; } }
+
+    public static IntPtr Taskbar() { return FindWindow("Shell_TrayWnd", null); }
+    public bool DockIn()
+    {
+        IntPtr tb = Taskbar();
+        if (tb == IntPtr.Zero) return false;
+        long style = GetWindowLongPtr(Handle, -16).ToInt64();
+        style = (style & ~0x80000000L) | 0x40000000L;                  // -WS_POPUP +WS_CHILD
+        SetWindowLongPtr(Handle, -16, new IntPtr(style));
+        SetParent(Handle, tb);
+        dockedTo = tb; Docked = GetParent(Handle) == tb;
+        return Docked;
+    }
+    // Explorer restarted: our taskbar parent is gone
+    public bool DockLost() { return Docked && (!IsWindow(dockedTo) || Taskbar() != dockedTo); }
+    public bool TaskbarVisible() { IntPtr tb = Taskbar(); return tb != IntPtr.Zero && IsWindowVisible(tb); }
+
+    // taskbar size; false for a vertical or missing taskbar
+    public static bool TaskbarSize(out int w, out int h)
+    {
+        w = 0; h = 0; WRECT r;
+        IntPtr tb = Taskbar();
+        if (tb == IntPtr.Zero || !GetWindowRect(tb, out r)) return false;
+        w = r.Right - r.Left; h = r.Bottom - r.Top;
+        return w > 0 && h > 0 && h < w;
+    }
+    // left edge of the notification area, in taskbar coordinates (-1 = unknown)
+    public static int NotifyLeft()
+    {
+        IntPtr tb = Taskbar(); WRECT t, n;
+        if (tb == IntPtr.Zero || !GetWindowRect(tb, out t)) return -1;
+        IntPtr nw = FindWindowEx(tb, IntPtr.Zero, "TrayNotifyWnd", null);
+        if (nw == IntPtr.Zero || !GetWindowRect(nw, out n) || n.Right <= n.Left) return -1;
+        int x = n.Left - t.Left;
+        return x > 0 && x < t.Right - t.Left ? x : -1;
+    }
+    protected void MoveTo(int x, int y, int w, int h)
+    {
+        bool resized = w != BarW || h != BarH;
+        BarW = w; BarH = h;
+        if (Floating)
+        {
+            WRECT t; IntPtr tb = Taskbar();
+            if (tb != IntPtr.Zero && GetWindowRect(tb, out t)) { x += t.Left; y += t.Top; }
+            SetWindowPos(Handle, new IntPtr(-1), x, y, w, h, 0x0010);         // TOPMOST, NOACTIVATE
+        }
+        else SetWindowPos(Handle, IntPtr.Zero, x, y, w, h, 0x0010 | 0x0004);   // NOACTIVATE | NOZORDER
+        if (resized) Render();
+    }
+    // Windows refused a layered child window: float above the taskbar instead (hidden for fullscreen apps)
+    void Undock()
+    {
+        SetParent(Handle, IntPtr.Zero);
+        long style = GetWindowLongPtr(Handle, -16).ToInt64();
+        style = (style & ~0x40000000L) | 0x80000000L;
+        SetWindowLongPtr(Handle, -16, new IntPtr(style));
+        long ex = GetWindowLongPtr(Handle, -20).ToInt64() | 0x00000008L;
+        SetWindowLongPtr(Handle, -20, new IntPtr(ex));
+        Docked = false; Floating = true; dockedTo = IntPtr.Zero;
+        Log.W("tray: " + Text + " can't be docked into the taskbar - floating above it instead");
+    }
+    // floating only: hidden while something is fullscreen (docked bars are hidden by Windows itself)
+    public bool BlockedByFullscreen() { return Floating && FullscreenActive(); }
+    public virtual void Render() { }
+    public virtual bool Place() { return false; }
+
+    protected void Push(Bitmap bmp)
+    {
+        IntPtr screen = GetDC(IntPtr.Zero), mem = CreateCompatibleDC(screen), hb = IntPtr.Zero, old = IntPtr.Zero;
+        try
+        {
+            hb = bmp.GetHbitmap(Color.FromArgb(0)); old = SelectObject(mem, hb);
+            WSIZE sz = new WSIZE(); sz.CX = bmp.Width; sz.CY = bmp.Height; WPOINT src = new WPOINT();
+            BLEND bf = new BLEND(); bf.SourceConstantAlpha = 255; bf.AlphaFormat = 1;
+            pushOk = UpdateLayeredWindow(Handle, screen, IntPtr.Zero, ref sz, mem, ref src, 0, ref bf, 2);
+        }
+        finally
+        {
+            if (old != IntPtr.Zero) SelectObject(mem, old);
+            if (hb != IntPtr.Zero) DeleteObject(hb);
+            DeleteDC(mem); ReleaseDC(IntPtr.Zero, screen);
+        }
+        if (!pushOk && Docked) { Undock(); Place(); }
+    }
+    public bool PushOk { get { return pushOk; } }
+
+    // a fullscreen app / game in front (used to pause the sensor and battery reads)
+    public static bool FullscreenActive()
+    {
+        IntPtr fg = GetForegroundWindow();
+        if (fg != IntPtr.Zero)
+        {
+            StringBuilder sb = new StringBuilder(64); GetClassName(fg, sb, 64); string c = sb.ToString();
+            if (c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd")
+            {
+                WRECT r; MONINFO mi = new MONINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONINFO));
+                if (GetWindowRect(fg, out r) && GetMonitorInfo(MonitorFromWindow(fg, 2), ref mi) &&
+                    r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom) return true;
+            }
+        }
+        int s; if (SHQueryUserNotificationState(out s) != 0) return false;
+        return s == 3 || s == 4;
+    }
+
+    // white text / icons with a dark outline: readable on any wallpaper and taskbar colour
+    public static void Outlined(Graphics g, GraphicsPath p, float s, Color fill)
+    {
+        using (Pen outer = new Pen(Color.FromArgb(70, 0, 0, 0), 5f * s))
+        using (Pen inner = new Pen(Color.FromArgb(190, 0, 0, 0), 2.6f * s))
+        using (SolidBrush b = new SolidBrush(fill))
+        {
+            outer.LineJoin = LineJoin.Round; inner.LineJoin = LineJoin.Round;
+            g.DrawPath(outer, p); g.DrawPath(inner, p); g.FillPath(b, p);
+        }
+    }
+    public static string FontName(string want, string fallback)
+    {
+        try { using (FontFamily f = new FontFamily(want)) return f.Name; } catch { return fallback; }
+    }
+}
+
+// ---------------------------------------------------------------- media bar (was PUPPYOS-MediaBar.ps1)
+class MediaWidget : TaskbarWidget
+{
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    public TraySettings S;
+    string title = "", artist = ""; bool playing, has;
+    int hover, zPrevL, zPrevR, zPlayR, zNextR;
+    readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+    public MediaWidget(TraySettings s) : base("PUPPYTOOL Media Bar")
+    {
+        S = s;
+        t.Interval = 500; t.Tick += delegate { Poll(); };
+    }
+    public void Begin() { MediaSession.BarWanted = true; t.Start(); Poll(); }
+    protected override void Dispose(bool disposing) { if (disposing) { t.Stop(); t.Dispose(); MediaSession.BarWanted = false; } base.Dispose(disposing); }
+    void Poll()
+    {
+        string ti, ar; bool pl;
+        bool h = MediaSession.Bar(out ti, out ar, out pl);
+        bool changed = h != has || ti != title || ar != artist || pl != playing;
+        has = h; title = ti; artist = ar; playing = pl;
+        if (has && !BlockedByFullscreen() && Place()) { if (changed) Render(); if (!Visible) Show(); }
+        else if (Visible) Hide();
+    }
+    public override bool Place()
+    {
+        int tw, th; if (!TaskbarSize(out tw, out th)) return false;
+        int h = Math.Max(24, th - 8), w = Math.Max(240, h * 8);
+        MoveTo((tw - w) / 2, (th - h) / 2, w, h);
+        return true;
+    }
+    public override void Render()
+    {
+        int w = BarW, h = BarH; if (w < 20 || h < 10) return;
+        using (Bitmap bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.FromArgb(1, 0, 0, 0));
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float s = h / 40f, cy = h / 2f, gap = 30f * s, r0 = 13f * s, pad = 6f * s;
+                string ar = S.MediaArtist ? artist : "";
+                using (FontFamily famT = new FontFamily(FontName("Segoe UI Semibold", "Segoe UI")))
+                using (FontFamily famA = new FontFamily("Segoe UI"))
+                using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
+                {
+                    sf.Trimming = StringTrimming.EllipsisCharacter; sf.LineAlignment = StringAlignment.Center;
+                    float sizeT = Math.Max(11f, 14.5f * s), sizeA = Math.Max(10f, 12.5f * s);
+                    float ctrlW = gap * 2 + r0 * 2, textMax = w - ctrlW - 14f * s - pad * 2, textW;
+                    using (Font ft = new Font(famT, sizeT, FontStyle.Regular, GraphicsUnit.Pixel))
+                    using (Font fa = new Font(famA, sizeA, FontStyle.Regular, GraphicsUnit.Pixel))
+                    {
+                        textW = g.MeasureString(title, ft).Width;
+                        if (ar.Length > 0) textW = Math.Max(textW, g.MeasureString(ar, fa).Width);
+                    }
+                    textW = Math.Min(textW + 4f, textMax);
+                    float x0 = (w - (ctrlW + 14f * s + textW)) / 2f + r0;
+                    float[] cx = new float[] { x0, x0 + gap, x0 + gap * 2 };
+                    zPrevL = (int)(cx[0] - r0); zPrevR = (int)(cx[0] + gap / 2); zPlayR = (int)(cx[1] + gap / 2); zNextR = (int)(cx[2] + r0);
+                    if (hover > 0) using (SolidBrush hb = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillEllipse(hb, cx[hover - 1] - r0, cy - r0, r0 * 2, r0 * 2);
+                    using (GraphicsPath p = new GraphicsPath())
+                    {
+                        float iw = 7f * s, ih = 11f * s;
+                        p.AddRectangle(new RectangleF(cx[0] - iw / 2 - 2f * s, cy - ih / 2, 2f * s, ih));
+                        p.AddPolygon(new PointF[] { new PointF(cx[0] + iw / 2, cy - ih / 2), new PointF(cx[0] + iw / 2, cy + ih / 2), new PointF(cx[0] - iw / 2, cy) });
+                        if (playing)
+                        {
+                            float bw = 3f * s, bh = 13f * s;
+                            p.AddRectangle(new RectangleF(cx[1] - bw - 1.5f * s, cy - bh / 2, bw, bh));
+                            p.AddRectangle(new RectangleF(cx[1] + 1.5f * s, cy - bh / 2, bw, bh));
+                        }
+                        else
+                        {
+                            float pw = 10f * s, ph = 14f * s;
+                            p.AddPolygon(new PointF[] { new PointF(cx[1] - pw / 2 + 1f * s, cy - ph / 2), new PointF(cx[1] - pw / 2 + 1f * s, cy + ph / 2), new PointF(cx[1] + pw / 2 + 1f * s, cy) });
+                        }
+                        p.AddPolygon(new PointF[] { new PointF(cx[2] - iw / 2, cy - ih / 2), new PointF(cx[2] - iw / 2, cy + ih / 2), new PointF(cx[2] + iw / 2, cy) });
+                        p.AddRectangle(new RectangleF(cx[2] + iw / 2, cy - ih / 2, 2f * s, ih));
+                        float tx = cx[2] + r0 + 14f * s;
+                        if (ar.Length > 0)
+                        {
+                            p.AddString(title, famT, (int)FontStyle.Regular, sizeT, new RectangleF(tx, 0, textW, h * 0.54f), sf);
+                            p.AddString(ar, famA, (int)FontStyle.Regular, sizeA, new RectangleF(tx, h * 0.46f, textW, h * 0.54f), sf);
+                        }
+                        else p.AddString(title, famT, (int)FontStyle.Regular, sizeT, new RectangleF(tx, 0, textW, h), sf);
+                        Outlined(g, p, s, Color.White);
+                    }
+                }
+            }
+            Push(bmp);
+        }
+    }
+    int Zone(int x) { if (x >= zPrevL && x < zPrevR) return 1; if (x >= zPrevR && x < zPlayR) return 2; if (x >= zPlayR && x < zNextR) return 3; return 0; }
+    protected override void OnMouseMove(MouseEventArgs e) { int z = Zone(e.X); if (z != hover) { hover = z; Render(); } Cursor = z > 0 ? Cursors.Hand : Cursors.Default; base.OnMouseMove(e); }
+    protected override void OnMouseLeave(EventArgs e) { if (hover != 0) { hover = 0; Render(); } base.OnMouseLeave(e); }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        int z = Zone(e.X);
+        if (e.Button == MouseButtons.Left && z > 0) { if (z == 2) { playing = !playing; Render(); } MediaSession.Command(z); }
+        base.OnMouseUp(e);
+    }
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        byte vk = (byte)(e.Delta > 0 ? 0xAF : 0xAE);   // volume up / down
+        keybd_event(vk, 0, 0, UIntPtr.Zero); keybd_event(vk, 0, 2, UIntPtr.Zero);
+        base.OnMouseWheel(e);
+    }
+}
+
+// ---------------------------------------------------------------- sensors (was TraySense)
+// CPU load (GetSystemTimes), RAM (GlobalMemoryStatusEx), NVIDIA GPU (NVML, part of the driver),
+// SSD temperature (Windows' own storage query), network speed. CPU temperature and package power
+// need PawnIO - the signed, open-source driver LibreHardwareMonitor uses, already installed by
+// PUPPYOS for TraySense - and its IntelMSR module (official namazso/PawnIO.Modules release from
+// GitHub). Only MSRs are READ (temperature, TjMax, energy counter); nothing is ever written.
+class SensorData
+{
+    public double Cpu = double.NaN, CpuTemp = double.NaN, CpuPower = double.NaN, Gpu = double.NaN, GpuTemp = double.NaN, GpuClock = double.NaN, GpuPower = double.NaN;
+    public double VramUsed = double.NaN, VramTotal = double.NaN, Ram = double.NaN, RamUsed = double.NaN, RamTotal = double.NaN, Ssd = double.NaN, Down = double.NaN, Up = double.NaN;
+    public string CpuTempNote = "";
+}
+
+static class Sensors
+{
+    [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+    [StructLayout(LayoutKind.Sequential)] struct MEMSTAT { public uint Length, Load; public ulong Total, Avail, TotalPage, AvailPage, TotalVirtual, AvailVirtual, AvailExt; }
+    [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref MEMSTAT m);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibrary(string path);
+    [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr mod, string name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle h, uint code, byte[] inb, int inSize, byte[] outb, int outSize, out int ret, IntPtr ov);
+
+    [StructLayout(LayoutKind.Sequential)] struct NvUtil { public uint Gpu, Memory; }
+    [StructLayout(LayoutKind.Sequential)] struct NvMem { public ulong Total, Free, Used; }
+    [DllImport("nvml.dll")] static extern int nvmlInit_v2();
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetHandleByIndex_v2(uint i, out IntPtr dev);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetTemperature(IntPtr dev, int sensor, out uint t);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetUtilizationRates(IntPtr dev, out NvUtil u);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetClockInfo(IntPtr dev, int type, out uint mhz);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetPowerUsage(IntPtr dev, out uint mw);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetMemoryInfo(IntPtr dev, out NvMem m);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate int PioOpen(out IntPtr h);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)] delegate int PioLoad(IntPtr h, byte[] blob, IntPtr size);
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    delegate int PioExec(IntPtr h, [MarshalAs(UnmanagedType.LPStr)] string name, ulong[] inp, IntPtr inSize, [Out] ulong[] outp, IntPtr outSize, out IntPtr ret);
+
+    public static volatile bool Wanted, Paused;
+    public static int IntervalMs = 2000;
+    public static volatile bool WantCpuTemp = true;
+    static SensorData last = new SensorData();
+    static readonly object gate = new object();
+    static Thread worker;
+    public static SensorData Last { get { lock (gate) return last; } }
+
+    public static void Start()
+    {
+        if (worker != null) return;
+        worker = new Thread(Loop); worker.IsBackground = true; worker.Name = "Sensors"; worker.Priority = ThreadPriority.BelowNormal; worker.Start();
+    }
+    static long pIdle, pKern, pUser; static long pDown = -1, pUp = -1; static DateTime pNet;
+    static void Loop()
+    {
+        while (true)
+        {
+            Thread.Sleep(Math.Max(1000, IntervalMs));
+            if (!Wanted || Paused) continue;
+            try
+            {
+                SensorData d = ReadOnce();
+                lock (gate) last = d;
+            }
+            catch (Exception ex) { Log.W("sensors: " + ex.Message); Thread.Sleep(10000); }
+        }
+    }
+    public static SensorData ReadOnce()
+    {
+                SensorData d = new SensorData();
+                long i, k, u;
+                if (GetSystemTimes(out i, out k, out u))
+                {
+                    long di = i - pIdle, dt = (k - pKern) + (u - pUser);
+                    if (pKern != 0 && dt > 0) d.Cpu = Math.Max(0, Math.Min(100, 100.0 * (dt - di) / dt));
+                    pIdle = i; pKern = k; pUser = u;
+                }
+                MEMSTAT m = new MEMSTAT(); m.Length = (uint)Marshal.SizeOf(typeof(MEMSTAT));
+                if (GlobalMemoryStatusEx(ref m)) { d.Ram = m.Load; d.RamTotal = m.Total / 1073741824.0; d.RamUsed = (m.Total - m.Avail) / 1073741824.0; }
+                Gpu(d);
+                if (WantCpuTemp) Cpu(d);
+                d.Ssd = SsdTemp();
+                Net(d);
+                return d;
+    }
+
+    // ---- NVIDIA (NVML ships with the driver; a stripped driver may not have it)
+    static int nvState; static IntPtr nvDev;
+    static void Gpu(SensorData d)
+    {
+        if (nvState == 0)
+        {
+            nvState = -1;
+            try
+            {
+                string path = NvmlPath();
+                if (path.Length == 0) { Log.W("sensors: nvml.dll not found - no GPU values (stripped driver?)"); return; }
+                if (LoadLibrary(path) == IntPtr.Zero) { Log.W("sensors: could not load " + path); return; }
+                int r = nvmlInit_v2(); if (r != 0) { Log.W("sensors: NVML init error " + r); return; }
+                if (nvmlDeviceGetHandleByIndex_v2(0, out nvDev) != 0) return;
+                nvState = 1; Log.W("sensors: NVML ready (" + path + ")");
+            }
+            catch (Exception ex) { Log.W("sensors: NVML: " + ex.Message); }
+        }
+        if (nvState != 1) return;
+        uint v; NvUtil ut; NvMem mm;
+        if (nvmlDeviceGetTemperature(nvDev, 0, out v) == 0) d.GpuTemp = v;
+        if (nvmlDeviceGetUtilizationRates(nvDev, out ut) == 0) d.Gpu = ut.Gpu;
+        if (nvmlDeviceGetClockInfo(nvDev, 0, out v) == 0) d.GpuClock = v;
+        if (nvmlDeviceGetPowerUsage(nvDev, out v) == 0) d.GpuPower = v / 1000.0;
+        if (nvmlDeviceGetMemoryInfo(nvDev, out mm) == 0 && mm.Total > 0) { d.VramUsed = mm.Used / 1073741824.0; d.VramTotal = mm.Total / 1073741824.0; }
+    }
+    static string NvmlPath()
+    {
+        string sys = Path.Combine(Environment.SystemDirectory, "nvml.dll");
+        if (File.Exists(sys)) return sys;
+        try
+        {
+            string repo = Path.Combine(Environment.SystemDirectory, @"DriverStore\FileRepository");
+            string best = ""; DateTime bt = DateTime.MinValue;
+            foreach (string dir in Directory.GetDirectories(repo, "nv*"))
+            {
+                string f = Path.Combine(dir, "nvml.dll");
+                if (File.Exists(f) && File.GetLastWriteTime(f) > bt) { best = f; bt = File.GetLastWriteTime(f); }
+            }
+            if (best.Length > 0) return best;
+        }
+        catch { }
+        string smi = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"NVIDIA Corporation\NVSMI\nvml.dll");
+        return File.Exists(smi) ? smi : "";
+    }
+
+    // ---- CPU temperature + package power through PawnIO (read-only MSR access)
+    static int pioState; static IntPtr pio; static PioExec pioExec;
+    static int tjMax = 100; static double energyUnit; static long pEnergy = -1; static DateTime pEnergyAt;
+    public static string PawnIoDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "PawnIO"); } }
+    public static bool PawnIoInstalled { get { return File.Exists(Path.Combine(PawnIoDir, "PawnIOLib.dll")); } }
+    static string ModulePath { get { return Path.Combine(Config.Root, @"pawnio\IntelMSR.bin"); } }
+    static DateTime pioRetry = DateTime.MinValue;
+    public static string CpuNote = "";
+    static bool Intel()
+    {
+        try
+        {
+            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                return k != null && Convert.ToString(k.GetValue("VendorIdentifier")) == "GenuineIntel";
+        }
+        catch { return false; }
+    }
+    static void Cpu(SensorData d)
+    {
+        if (pioState == 0 || (pioState == -1 && DateTime.Now > pioRetry))
+        {
+            pioState = -1; pioRetry = DateTime.Now.AddMinutes(10);
+            try
+            {
+                if (!Intel()) { CpuNote = "CPU temperature: Intel CPUs only"; pioRetry = DateTime.MaxValue; return; }
+                if (!PawnIoInstalled) { CpuNote = "CPU temperature needs PawnIO (Tray customization > Sensors > Install PawnIO)"; return; }
+                if (!File.Exists(ModulePath) && !FetchModule()) { CpuNote = "CPU temperature: the PawnIO module could not be downloaded (see puppytool.log)"; return; }
+                IntPtr lib = LoadLibrary(Path.Combine(PawnIoDir, "PawnIOLib.dll"));
+                if (lib == IntPtr.Zero) { CpuNote = "CPU temperature: PawnIOLib.dll did not load"; return; }
+                PioOpen open = (PioOpen)Marshal.GetDelegateForFunctionPointer(GetProcAddress(lib, "pawnio_open"), typeof(PioOpen));
+                PioLoad load = (PioLoad)Marshal.GetDelegateForFunctionPointer(GetProcAddress(lib, "pawnio_load"), typeof(PioLoad));
+                pioExec = (PioExec)Marshal.GetDelegateForFunctionPointer(GetProcAddress(lib, "pawnio_execute"), typeof(PioExec));
+                int hr = open(out pio); if (hr < 0) { CpuNote = "CPU temperature: PawnIO did not open (0x" + hr.ToString("X8") + ")"; return; }
+                byte[] blob = File.ReadAllBytes(ModulePath);
+                hr = load(pio, blob, new IntPtr(blob.Length));
+                if (hr < 0) { CpuNote = "CPU temperature: PawnIO refused the module (0x" + hr.ToString("X8") + ")"; File.Delete(ModulePath); return; }
+                ulong v;
+                if (Msr(0x1A2, out v)) { int t = (int)((v >> 16) & 0xFF); if (t >= 70 && t <= 115) tjMax = t; }
+                if (Msr(0x606, out v)) energyUnit = 1.0 / Math.Pow(2, (v >> 8) & 0x1F);
+                pioState = 1; CpuNote = ""; Log.W("sensors: PawnIO ready, TjMax " + tjMax);
+            }
+            catch (Exception ex) { CpuNote = "CPU temperature: " + ex.Message; Log.W("sensors: PawnIO: " + ex.Message); }
+        }
+        if (pioState != 1) { d.CpuTempNote = CpuNote; return; }
+        ulong r;
+        if (Msr(0x1B1, out r)) d.CpuTemp = tjMax - (int)((r >> 16) & 0x7F);       // IA32_PACKAGE_THERM_STATUS: degrees below TjMax
+        if (energyUnit > 0 && Msr(0x611, out r))                                    // MSR_PKG_ENERGY_STATUS (32-bit counter)
+        {
+            long e = (long)(r & 0xFFFFFFFF); DateTime now = DateTime.Now;
+            if (pEnergy >= 0)
+            {
+                long de = e - pEnergy; if (de < 0) de += 0x100000000L;
+                double s = (now - pEnergyAt).TotalSeconds; if (s > 0.2) d.CpuPower = de * energyUnit / s;
+            }
+            pEnergy = e; pEnergyAt = now;
+        }
+    }
+    static bool Msr(uint index, out ulong value)
+    {
+        value = 0;
+        ulong[] inp = new ulong[] { index }, outp = new ulong[1]; IntPtr ret;
+        int hr = pioExec(pio, "ioctl_read_msr", inp, new IntPtr(1), outp, new IntPtr(1), out ret);
+        if (hr < 0) return false;
+        value = outp[0]; return true;
+    }
+    // the official module release (namazso/PawnIO.Modules) - the PawnIO driver checks the module's signature itself
+    static bool FetchModule()
+    {
+        try
+        {
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+            string api;
+            using (WebClient wc = new WebClient()) { wc.Headers["User-Agent"] = "PUPPYTOOL"; api = wc.DownloadString("https://api.github.com/repos/namazso/PawnIO.Modules/releases/latest"); }
+            Dictionary<string, object> rel = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(api);
+            string url = "";
+            foreach (object o in (System.Collections.IEnumerable)rel["assets"])
+            {
+                Dictionary<string, object> a = (Dictionary<string, object>)o;
+                string n = Convert.ToString(a["name"]);
+                if (n.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { url = Convert.ToString(a["browser_download_url"]); break; }
+            }
+            if (!url.StartsWith("https://github.com/namazso/PawnIO.Modules/")) { Log.W("sensors: no module zip in the PawnIO.Modules release"); return false; }
+            string zip = Path.Combine(Path.GetTempPath(), "pawnio-modules.zip");
+            using (WebClient wc = new WebClient()) { wc.Headers["User-Agent"] = "PUPPYTOOL"; wc.DownloadFile(url, zip); }
+            using (System.IO.Compression.ZipArchive za = System.IO.Compression.ZipFile.OpenRead(zip))
+                foreach (System.IO.Compression.ZipArchiveEntry en in za.Entries)
+                    if (en.Name.Equals("IntelMSR.bin", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(ModulePath));
+                        System.IO.Compression.ZipFileExtensions.ExtractToFile(en, ModulePath, true);
+                        string h; using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create()) h = BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(ModulePath))).Replace("-", "").ToLowerInvariant();
+                        Log.W("sensors: PawnIO IntelMSR module from " + url + " (SHA-256 " + h + ")");
+                        break;
+                    }
+            try { File.Delete(zip); } catch { }
+            return File.Exists(ModulePath);
+        }
+        catch (Exception ex) { Log.W("sensors: PawnIO module download: " + ex.Message); return false; }
+    }
+
+    // ---- SSD temperature: Windows' storage temperature query (NVMe / SATA), no driver needed
+    static int ssdState;
+    static double SsdTemp()
+    {
+        if (ssdState < 0) return double.NaN;
+        foreach (string dev in new string[] { @"\\.\" + Environment.GetEnvironmentVariable("SystemDrive"), @"\\.\PhysicalDrive0" })
+        {
+            try
+            {
+                using (Microsoft.Win32.SafeHandles.SafeFileHandle h = CreateFile(dev, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+                {
+                    if (h.IsInvalid) continue;
+                    byte[] q = new byte[12]; BitConverter.GetBytes(10).CopyTo(q, 0);           // StorageDeviceTemperatureProperty, standard query
+                    byte[] o = new byte[256]; int ret;
+                    if (!DeviceIoControl(h, 0x002D1400, q, q.Length, o, o.Length, out ret, IntPtr.Zero) || ret < 32) continue;
+                    if (BitConverter.ToUInt16(o, 12) == 0) continue;                           // InfoCount
+                    short t = BitConverter.ToInt16(o, 26);                                      // InfoDesc[0].Temperature (Celsius)
+                    if (t > -40 && t < 150) { ssdState = 1; return t; }
+                }
+            }
+            catch { }
+        }
+        if (ssdState == 0) { ssdState = -1; Log.W("sensors: the system drive reports no temperature"); }
+        return double.NaN;
+    }
+
+    // ---- network: bytes per second over the connected adapters
+    static void Net(SensorData d)
+    {
+        long down = 0, up = 0;
+        foreach (System.Net.NetworkInformation.NetworkInterface n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (n.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
+            if (n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback || n.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Tunnel) continue;
+            System.Net.NetworkInformation.IPInterfaceStatistics st = n.GetIPStatistics();
+            down += st.BytesReceived; up += st.BytesSent;
+        }
+        DateTime now = DateTime.Now;
+        if (pDown >= 0) { double s = (now - pNet).TotalSeconds; if (s > 0.2) { d.Down = Math.Max(0, (down - pDown) * 8 / s / 1e6); d.Up = Math.Max(0, (up - pUp) * 8 / s / 1e6); } }
+        pDown = down; pUp = up; pNet = now;
+    }
+
+    // ---- PawnIO setup (same official installer + signature check as PUPPYOS' Install-Extras.ps1)
+    public static void InstallPawnIo(Action<string> done)
+    {
+        Thread t = new Thread(delegate()
+        {
+            string res;
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                string exe = Path.Combine(Path.GetTempPath(), "PawnIO_setup.exe");
+                using (WebClient wc = new WebClient()) { wc.Headers["User-Agent"] = "PUPPYTOOL"; wc.DownloadFile("https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe", exe); }
+                // Authenticode must be Valid (WinVerifyTrust via PowerShell); the signer is logged
+                ProcessStartInfo ps = new ProcessStartInfo("powershell.exe", "-NoProfile -Command \"$s = Get-AuthenticodeSignature -LiteralPath '" + exe + "'; [string]$s.Status + '|' + $s.SignerCertificate.Subject\"");
+                ps.UseShellExecute = false; ps.CreateNoWindow = true; ps.RedirectStandardOutput = true;
+                string sig; using (Process p0 = Process.Start(ps)) { sig = p0.StandardOutput.ReadToEnd().Trim(); p0.WaitForExit(30000); }
+                string subj = sig.Contains("|") ? sig.Substring(sig.IndexOf('|') + 1) : "";
+                if (!sig.StartsWith("Valid|")) { try { File.Delete(exe); } catch { } throw new Exception("the installer's signature is not valid (" + sig + ")"); }
+                ProcessStartInfo si = new ProcessStartInfo(exe, "-install -silent"); si.UseShellExecute = false; si.CreateNoWindow = true;
+                using (Process p = Process.Start(si)) p.WaitForExit(120000);
+                res = PawnIoInstalled ? "" : "the installer finished but PawnIO isn't there";
+                if (res.Length == 0) { pioState = 0; pioRetry = DateTime.MinValue; Log.W("sensors: PawnIO installed (" + subj + ")"); }
+            }
+            catch (Exception ex) { res = ex.Message; Log.W("sensors: PawnIO install: " + ex.Message); }
+            if (done != null) done(res);
+        });
+        t.IsBackground = true; t.Start();
+    }
+}
+
+// ---------------------------------------------------------------- batteries (was BatteryHub)
+// Sources: Bluetooth devices (Windows' own battery property), Logitech receivers / devices
+// (HID++ battery features), Razer mice and dongles (Razer's battery query), wireless headsets
+// (HeadsetControl 4.3.0, the official GPL binary, SHA-256 pinned - the same file BatteryHub ships).
+// Everything is a read-only query. Nothing is polled while a game runs - the last reading stays on
+// screen - so a 4 kHz mouse never sees extra USB traffic in game.
+class BatteryDevice
+{
+    public string Key = "", Name = "", Kind = "other", Source = "";
+    public int Level = -1; public bool Charging, Asleep;
+    public DateTime Seen = DateTime.MinValue;
+    public double HoursLeft = double.NaN;
+    public bool AlertedLow, AlertedCharged;
+    public BatteryDevice Copy() { return (BatteryDevice)MemberwiseClone(); }
+}
+
+static class Batteries
+{
+    // ---- SetupAPI / HID
+    [StructLayout(LayoutKind.Sequential)] struct DEVPROPKEY { public Guid fmtid; public uint pid; public DEVPROPKEY(string g, uint p) { fmtid = new Guid(g); pid = p; } }
+    [StructLayout(LayoutKind.Sequential)] struct SP_DEVINFO_DATA { public int cbSize; public Guid ClassGuid; public uint DevInst; public IntPtr Reserved; }
+    [StructLayout(LayoutKind.Sequential)] struct SP_DEVICE_INTERFACE_DATA { public int cbSize; public Guid InterfaceClassGuid; public int Flags; public IntPtr Reserved; }
+    [StructLayout(LayoutKind.Sequential)] struct HIDD_ATTRIBUTES { public int Size; public ushort VendorID, ProductID, VersionNumber; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct HIDP_CAPS
+    {
+        public ushort Usage, UsagePage, InputReportByteLength, OutputReportByteLength, FeatureReportByteLength;
+        [MarshalAs(UnmanagedType.ByValArray, SizeConst = 17)] public ushort[] Reserved;
+        public ushort NLinkCollectionNodes, NInputButtonCaps, NInputValueCaps, NInputDataIndices, NOutputButtonCaps, NOutputValueCaps, NOutputDataIndices, NFeatureButtonCaps, NFeatureValueCaps, NFeatureDataIndices;
+    }
+    [DllImport("setupapi.dll", EntryPoint = "SetupDiGetClassDevsW", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr SetupDiGetClassDevsAll(IntPtr classGuid, string enumerator, IntPtr parent, int flags);
+    [DllImport("setupapi.dll", EntryPoint = "SetupDiGetClassDevsW", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr SetupDiGetClassDevsIf(ref Guid classGuid, string enumerator, IntPtr parent, int flags);
+    [DllImport("setupapi.dll", SetLastError = true)] static extern bool SetupDiEnumDeviceInfo(IntPtr set, int idx, ref SP_DEVINFO_DATA d);
+    [DllImport("setupapi.dll", SetLastError = true)] static extern bool SetupDiGetDevicePropertyW(IntPtr set, ref SP_DEVINFO_DATA d, ref DEVPROPKEY key, out uint type, byte[] buf, int size, out int req, int flags);
+    [DllImport("setupapi.dll", SetLastError = true)] static extern bool SetupDiEnumDeviceInterfaces(IntPtr set, IntPtr devInfo, ref Guid g, int idx, ref SP_DEVICE_INTERFACE_DATA d);
+    [DllImport("setupapi.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool SetupDiGetDeviceInterfaceDetailW(IntPtr set, ref SP_DEVICE_INTERFACE_DATA d, IntPtr detail, int size, out int req, IntPtr devInfo);
+    [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+    [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid g);
+    [DllImport("hid.dll")] static extern bool HidD_GetAttributes(Microsoft.Win32.SafeHandles.SafeFileHandle h, ref HIDD_ATTRIBUTES a);
+    [DllImport("hid.dll")] static extern bool HidD_GetPreparsedData(Microsoft.Win32.SafeHandles.SafeFileHandle h, out IntPtr pd);
+    [DllImport("hid.dll")] static extern bool HidD_FreePreparsedData(IntPtr pd);
+    [DllImport("hid.dll")] static extern int HidP_GetCaps(IntPtr pd, out HIDP_CAPS caps);
+    [DllImport("hid.dll")] static extern bool HidD_SetFeature(Microsoft.Win32.SafeHandles.SafeFileHandle h, byte[] b, int len);
+    [DllImport("hid.dll")] static extern bool HidD_GetFeature(Microsoft.Win32.SafeHandles.SafeFileHandle h, byte[] b, int len);
+    [DllImport("hid.dll", CharSet = CharSet.Unicode)] static extern bool HidD_GetProductString(Microsoft.Win32.SafeHandles.SafeFileHandle h, StringBuilder sb, int bytes);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
+    [DllImport("kernel32.dll")] static extern bool CancelIoEx(Microsoft.Win32.SafeHandles.SafeFileHandle h, IntPtr ov);
+
+    public static volatile bool Wanted, Paused;
+    public static TraySettings S = new TraySettings();
+    public static Action<string> Notify;
+    static readonly object gate = new object();
+    static readonly Dictionary<string, BatteryDevice> devs = new Dictionary<string, BatteryDevice>();
+    static Thread worker; static readonly AutoResetEvent kick = new AutoResetEvent(false);
+    public static volatile string Status = "";
+
+    public static void Start()
+    {
+        if (worker != null) return;
+        LoadHistory();
+        worker = new Thread(Loop); worker.IsBackground = true; worker.Name = "Batteries"; worker.Priority = ThreadPriority.BelowNormal; worker.Start();
+    }
+    public static void RefreshNow() { kick.Set(); }
+    public static List<BatteryDevice> List()
+    {
+        lock (gate)
+        {
+            List<BatteryDevice> l = new List<BatteryDevice>();
+            foreach (BatteryDevice d in devs.Values)
+            {
+                bool fresh = (DateTime.Now - d.Seen).TotalMinutes < Math.Max(5, S.BattEvery * 3 / 60.0);
+                if (!fresh && !(S.BattAsleep && d.Level >= 0)) continue;
+                BatteryDevice c = d.Copy(); c.Asleep = !fresh;
+                l.Add(c);
+            }
+            l.Sort(delegate(BatteryDevice a, BatteryDevice b) { return string.Compare(a.Kind + a.Name, b.Kind + b.Name, StringComparison.OrdinalIgnoreCase); });
+            return l;
+        }
+    }
+    static void Loop()
+    {
+        Thread.Sleep(4000);
+        while (true)
+        {
+            try
+            {
+                if (Wanted && !Paused) Merge(ScanOnce());
+            }
+            catch (Exception ex) { Log.W("batteries: " + ex.Message); }
+            kick.WaitOne(Math.Max(30, S.BattEvery) * 1000);
+        }
+    }
+
+    public static List<BatteryDevice> ScanOnce()
+    {
+        List<BatteryDevice> found = new List<BatteryDevice>();
+        if (S.BattHid) { try { Hid(found); } catch (Exception ex) { Log.W("batteries: HID: " + ex.Message); } }
+        if (S.BattBluetooth) { try { Bluetooth(found); } catch (Exception ex) { Log.W("batteries: Bluetooth: " + ex.Message); } }
+        if (S.BattHeadset) { try { Headsets(found); } catch (Exception ex) { Log.W("batteries: HeadsetControl: " + ex.Message); } }
+        return found;
+    }
+    static void Merge(List<BatteryDevice> found)
+    {
+        List<string> say = new List<string>();
+        lock (gate)
+        {
+            foreach (BatteryDevice f in found)
+            {
+                // the same device reported twice (Bluetooth + HID): keep the HID reading
+                bool dup = false;
+                foreach (BatteryDevice o in found) if (o != f && o.Source != f.Source && f.Source == "Bluetooth" && Similar(o.Name, f.Name)) dup = true;
+                if (dup) continue;
+                BatteryDevice d;
+                if (!devs.TryGetValue(f.Key, out d)) { d = f; devs[f.Key] = d; Log.W("batteries: found " + f.Name + " (" + f.Source + ") " + f.Level + "%"); }
+                else { d.Name = f.Name; d.Kind = f.Kind; d.Level = f.Level; d.Charging = f.Charging; }
+                d.Seen = DateTime.Now; d.Asleep = false;
+                Record(d);
+                d.HoursLeft = S.BattHistory ? Forecast(d.Key, d.Level, d.Charging) : double.NaN;
+                if (S.BattAlerts)
+                {
+                    if (!d.Charging && d.Level >= 0 && d.Level <= S.BattLow) { if (!d.AlertedLow) { d.AlertedLow = true; say.Add(d.Name + " is at " + d.Level + "%"); } }
+                    else if (d.Charging || d.Level > S.BattLow + 5) d.AlertedLow = false;
+                    if (S.BattCharged > 0 && d.Charging && d.Level >= S.BattCharged) { if (!d.AlertedCharged) { d.AlertedCharged = true; say.Add(d.Name + " is charged to " + d.Level + "% - unplug it here to help the battery last longer"); } }
+                    else if (!d.Charging) d.AlertedCharged = false;
+                }
+            }
+        }
+        SaveHistorySometimes();
+        Action<string> n = Notify;
+        if (n != null) foreach (string m in say) n(m);
+    }
+    static bool Similar(string a, string b)
+    {
+        a = a.ToLowerInvariant(); b = b.ToLowerInvariant();
+        return a.Length > 3 && b.Length > 3 && (a.Contains(b) || b.Contains(a));
+    }
+    public static string KindOf(string name)
+    {
+        string n = name.ToLowerInvariant();
+        if (n.Contains("mouse") || n.Contains("viper") || n.Contains("deathadder") || n.Contains("basilisk") || n.Contains("superlight") || n.Contains("g pro") || n.Contains("g502") || n.Contains("g305") || n.Contains("mx master") || n.Contains("pulsar") || n.Contains("lamzu")) return "mouse";
+        if (n.Contains("headset") || n.Contains("headphone") || n.Contains("buds") || n.Contains("airpods") || n.Contains("earbud") || n.Contains("arctis") || n.Contains("cloud") || n.Contains("blackshark") || n.Contains("barracuda") || n.Contains("kraken")) return "headset";
+        if (n.Contains("keyboard") || n.Contains("keychron") || n.Contains("huntsman")) return "keyboard";
+        if (n.Contains("controller") || n.Contains("gamepad") || n.Contains("dualsense") || n.Contains("xbox")) return "gamepad";
+        return "other";
+    }
+
+    // ---- Bluetooth: DEVPKEY_Bluetooth_Battery on the device node
+    static void Bluetooth(List<BatteryDevice> found)
+    {
+        DEVPROPKEY batt = new DEVPROPKEY("104EA319-6EE2-4701-BD47-8DDBF425BBE5", 2);
+        DEVPROPKEY friendly = new DEVPROPKEY("A45C254E-DF1C-4EFD-8020-67D146A850E0", 14);
+        DEVPROPKEY desc = new DEVPROPKEY("A45C254E-DF1C-4EFD-8020-67D146A850E0", 2);
+        DEVPROPKEY container = new DEVPROPKEY("8C7ED206-3F8A-4827-B3AB-AE9E1FAEFC6C", 2);
+        IntPtr set = SetupDiGetClassDevsAll(IntPtr.Zero, null, IntPtr.Zero, 0x2 | 0x4);   // PRESENT | ALLCLASSES
+        if (set == new IntPtr(-1)) return;
+        try
+        {
+            Dictionary<string, BatteryDevice> byContainer = new Dictionary<string, BatteryDevice>();
+            SP_DEVINFO_DATA d = new SP_DEVINFO_DATA(); d.cbSize = Marshal.SizeOf(typeof(SP_DEVINFO_DATA));
+            byte[] buf = new byte[512];
+            for (int i = 0; SetupDiEnumDeviceInfo(set, i, ref d); i++)
+            {
+                uint type; int req;
+                if (!SetupDiGetDevicePropertyW(set, ref d, ref batt, out type, buf, buf.Length, out req, 0) || type != 3 || req < 1) continue;   // DEVPROP_TYPE_BYTE
+                int level = buf[0]; if (level > 100) continue;
+                string name = "";
+                if (SetupDiGetDevicePropertyW(set, ref d, ref friendly, out type, buf, buf.Length, out req, 0) && type == 0x12) name = Encoding.Unicode.GetString(buf, 0, Math.Max(0, req - 2));
+                if (name.Length == 0 && SetupDiGetDevicePropertyW(set, ref d, ref desc, out type, buf, buf.Length, out req, 0) && type == 0x12) name = Encoding.Unicode.GetString(buf, 0, Math.Max(0, req - 2));
+                string key = "bt:" + name;
+                if (SetupDiGetDevicePropertyW(set, ref d, ref container, out type, buf, 16, out req, 0) && type == 0xD) { byte[] gb = new byte[16]; Array.Copy(buf, gb, 16); key = "bt:" + new Guid(gb).ToString(); }
+                name = name.Replace("Hands-Free AG Audio", "").Replace("Hands-Free", "").Replace("Avrcp Transport", "").Trim();
+                if (name.Length == 0) name = "Bluetooth device";
+                BatteryDevice b;
+                if (byContainer.TryGetValue(key, out b)) { if (name.Length < b.Name.Length) b.Name = name; continue; }
+                b = new BatteryDevice(); b.Key = key; b.Name = name; b.Level = level; b.Source = "Bluetooth"; b.Kind = KindOf(name);
+                byContainer[key] = b; found.Add(b);
+            }
+        }
+        finally { SetupDiDestroyDeviceInfoList(set); }
+    }
+
+    // ---- HID devices (Logitech HID++, Razer)
+    class HidIf { public string Path; public ushort Vid, Pid, Page, Usage, InLen, OutLen, FeatLen; public string Product = ""; }
+    static List<HidIf> HidInterfaces(ushort onlyVid1, ushort onlyVid2)
+    {
+        List<HidIf> l = new List<HidIf>();
+        Guid g; HidD_GetHidGuid(out g);
+        IntPtr set = SetupDiGetClassDevsIf(ref g, null, IntPtr.Zero, 0x2 | 0x10);   // PRESENT | DEVICEINTERFACE
+        if (set == new IntPtr(-1)) return l;
+        try
+        {
+            SP_DEVICE_INTERFACE_DATA d = new SP_DEVICE_INTERFACE_DATA(); d.cbSize = Marshal.SizeOf(typeof(SP_DEVICE_INTERFACE_DATA));
+            for (int i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref g, i, ref d); i++)
+            {
+                int req; SetupDiGetDeviceInterfaceDetailW(set, ref d, IntPtr.Zero, 0, out req, IntPtr.Zero);
+                if (req <= 0) continue;
+                IntPtr det = Marshal.AllocHGlobal(req);
+                string path;
+                try
+                {
+                    Marshal.WriteInt32(det, IntPtr.Size == 8 ? 8 : 6);
+                    if (!SetupDiGetDeviceInterfaceDetailW(set, ref d, det, req, out req, IntPtr.Zero)) continue;
+                    path = Marshal.PtrToStringUni(new IntPtr(det.ToInt64() + 4));
+                }
+                finally { Marshal.FreeHGlobal(det); }
+                string pl = path.ToLowerInvariant();
+                if (!pl.Contains("vid_" + onlyVid1.ToString("x4")) && !pl.Contains("vid_" + onlyVid2.ToString("x4")) && !pl.Contains("vid&0002" + onlyVid1.ToString("x4")) && !pl.Contains("vid&0002" + onlyVid2.ToString("x4"))) continue;
+                using (Microsoft.Win32.SafeHandles.SafeFileHandle h = CreateFile(path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))
+                {
+                    if (h.IsInvalid) continue;
+                    HidIf f = new HidIf(); f.Path = path;
+                    HIDD_ATTRIBUTES a = new HIDD_ATTRIBUTES(); a.Size = Marshal.SizeOf(typeof(HIDD_ATTRIBUTES));
+                    if (HidD_GetAttributes(h, ref a)) { f.Vid = a.VendorID; f.Pid = a.ProductID; }
+                    IntPtr pd;
+                    if (HidD_GetPreparsedData(h, out pd))
+                    {
+                        HIDP_CAPS c; HidP_GetCaps(pd, out c); HidD_FreePreparsedData(pd);
+                        f.Page = c.UsagePage; f.Usage = c.Usage; f.InLen = c.InputReportByteLength; f.OutLen = c.OutputReportByteLength; f.FeatLen = c.FeatureReportByteLength;
+                    }
+                    StringBuilder sb = new StringBuilder(128);
+                    if (HidD_GetProductString(h, sb, 256)) f.Product = sb.ToString().Trim();
+                    l.Add(f);
+                }
+            }
+        }
+        finally { SetupDiDestroyDeviceInfoList(set); }
+        return l;
+    }
+    static void Hid(List<BatteryDevice> found)
+    {
+        List<HidIf> ifs = HidInterfaces(0x046D, 0x1532);
+        HashSet<string> razerDone = new HashSet<string>();
+        foreach (HidIf f in ifs)
+        {
+            if (f.Vid == 0x046D && ((f.Page == 0xFF00 && f.Usage == 0x0002) || (f.Page == 0xFF43 && f.Usage == 0x0202)) && f.InLen >= 20 && f.OutLen >= 20) Logitech(f, found);
+            else if (f.Vid == 0x1532 && f.FeatLen == 91)
+            {
+                string id = f.Vid.ToString("X4") + ":" + f.Pid.ToString("X4");
+                if (razerDone.Contains(id)) continue;
+                if (Razer(f, found)) razerDone.Add(id);
+            }
+        }
+    }
+
+    // Logitech HID++ 2.0 over the long-report collection (20 bytes)
+    const byte SW = 0x0B;
+    static byte[] Hpp(FileStream fs, Microsoft.Win32.SafeHandles.SafeFileHandle h, int inLen, int outLen, byte dev, byte feat, byte func, byte[] args, int ms)
+    {
+        byte[] o = new byte[outLen]; o[0] = 0x11; o[1] = dev; o[2] = feat; o[3] = (byte)((func << 4) | SW);
+        if (args != null) Array.Copy(args, 0, o, 4, Math.Min(args.Length, outLen - 4));
+        IAsyncResult w = fs.BeginWrite(o, 0, outLen, null, null);
+        if (!w.AsyncWaitHandle.WaitOne(ms)) { CancelIoEx(h, IntPtr.Zero); try { fs.EndWrite(w); } catch { } return null; }
+        fs.EndWrite(w);
+        DateTime end = DateTime.Now.AddMilliseconds(ms);
+        while (DateTime.Now < end)
+        {
+            byte[] r = new byte[inLen];
+            IAsyncResult ar = fs.BeginRead(r, 0, inLen, null, null);
+            int left = (int)Math.Max(1, (end - DateTime.Now).TotalMilliseconds);
+            if (!ar.AsyncWaitHandle.WaitOne(left)) { CancelIoEx(h, IntPtr.Zero); try { fs.EndRead(ar); } catch { } return null; }
+            int n; try { n = fs.EndRead(ar); } catch { return null; }
+            if (n < 7 || r[1] != dev) continue;
+            if (r[2] == 0xFF && r[3] == feat && r[4] == o[3]) return null;               // HID++ 2.0 error
+            if (r[0] == 0x10 && r[2] == 0x8F) return null;                                // HID++ 1.0 error (no such device)
+            if ((r[0] == 0x11 || r[0] == 0x12) && r[2] == feat && r[3] == o[3]) return r;
+        }
+        return null;
+    }
+    static void Logitech(HidIf f, List<BatteryDevice> found)
+    {
+        using (Microsoft.Win32.SafeHandles.SafeFileHandle h = CreateFile(f.Path, 0xC0000000, 3, IntPtr.Zero, 3, 0x40000000, IntPtr.Zero))   // read/write, overlapped
+        {
+            if (h.IsInvalid) return;
+            using (FileStream fs = new FileStream(h, FileAccess.ReadWrite, 1, true))
+            {
+                bool receiver = f.Product.IndexOf("receiver", StringComparison.OrdinalIgnoreCase) >= 0;
+                byte[] idxs = receiver ? new byte[] { 1, 2, 3, 4, 5, 6 } : new byte[] { 0xFF };
+                foreach (byte dev in idxs)
+                {
+                    Func<ushort, byte> feat = delegate(ushort id)
+                    {
+                        byte[] r = Hpp(fs, h, f.InLen, f.OutLen, dev, 0, 0, new byte[] { (byte)(id >> 8), (byte)id }, 250);
+                        return r == null ? (byte)0 : r[4];
+                    };
+                    int level = -1; bool chg = false;
+                    byte ub = feat(0x1004);
+                    if (ub != 0)
+                    {
+                        byte[] r = Hpp(fs, h, f.InLen, f.OutLen, dev, ub, 1, null, 300);
+                        if (r != null) { level = r[4]; chg = r[6] == 1 || r[6] == 2; if (r[6] == 3) level = Math.Max(level, 100); }
+                    }
+                    else
+                    {
+                        byte b0 = feat(0x1000);
+                        if (b0 != 0)
+                        {
+                            byte[] r = Hpp(fs, h, f.InLen, f.OutLen, dev, b0, 0, null, 300);
+                            if (r != null) { level = r[4]; chg = r[6] == 1 || r[6] == 2 || r[6] == 4; if (r[6] == 3) level = 100; }
+                        }
+                        else
+                        {
+                            byte bv = feat(0x1001);
+                            if (bv != 0)
+                            {
+                                byte[] r = Hpp(fs, h, f.InLen, f.OutLen, dev, bv, 0, null, 300);
+                                if (r != null) { int mv = (r[4] << 8) | r[5]; chg = (r[6] & 0x80) != 0; level = VoltPct(mv); }
+                            }
+                        }
+                    }
+                    if (level < 0 || level > 100) continue;
+                    string name = f.Product; string kind = "other";
+                    byte nf = feat(0x0005);
+                    if (nf != 0)
+                    {
+                        byte[] r = Hpp(fs, h, f.InLen, f.OutLen, dev, nf, 0, null, 250);
+                        int len = r == null ? 0 : r[4];
+                        StringBuilder sb = new StringBuilder();
+                        while (len > 0 && sb.Length < len)
+                        {
+                            byte[] c = Hpp(fs, h, f.InLen, f.OutLen, dev, nf, 1, new byte[] { (byte)sb.Length }, 250);
+                            if (c == null) break;
+                            int take = Math.Min(len - sb.Length, f.InLen - 4); int before = sb.Length;
+                            for (int i = 0; i < take; i++) if (c[4 + i] != 0) sb.Append((char)c[4 + i]);
+                            if (sb.Length == before) break;
+                        }
+                        if (sb.Length > 0) name = "Logitech " + sb.ToString().Trim();
+                        byte[] t = Hpp(fs, h, f.InLen, f.OutLen, dev, nf, 2, null, 250);
+                        if (t != null) { int ty = t[4]; kind = ty == 3 || ty == 4 || ty == 5 ? "mouse" : ty == 0 || ty == 2 ? "keyboard" : ty == 8 ? "headset" : ty == 12 ? "gamepad" : KindOf(name); }
+                    }
+                    if (kind == "other") kind = KindOf(name);
+                    BatteryDevice b = new BatteryDevice(); b.Key = "logi:" + f.Pid.ToString("X4") + ":" + dev; b.Name = name; b.Kind = kind; b.Level = level; b.Charging = chg; b.Source = "Logitech";
+                    found.Add(b);
+                }
+            }
+        }
+    }
+    static int VoltPct(int mv)
+    {
+        int[] v = { 4186, 4067, 3989, 3922, 3859, 3811, 3778, 3751, 3717, 3647, 3500 };   // 100% .. 0% in 10% steps (Li-ion)
+        if (mv >= v[0]) return 100; if (mv <= v[10]) return 0;
+        for (int i = 1; i < v.Length; i++) if (mv >= v[i]) return 100 - i * 10 + (int)(10.0 * (mv - v[i]) / (v[i - 1] - v[i]));
+        return 0;
+    }
+
+    // Razer: 90-byte feature report, command class 0x07 id 0x80 (battery) / 0x84 (charging)
+    static bool Razer(HidIf f, List<BatteryDevice> found)
+    {
+        using (Microsoft.Win32.SafeHandles.SafeFileHandle h = CreateFile(f.Path, 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero))   // feature reports only need no access rights
+        {
+            if (h.IsInvalid) return false;
+            foreach (byte tid in new byte[] { 0x1F, 0x3F, 0xFF, 0x9F })
+            {
+                int lvl = RazerCmd(h, tid, 0x80);
+                if (lvl < 0) continue;
+                int c = RazerCmd(h, tid, 0x84);
+                BatteryDevice b = new BatteryDevice(); b.Key = "razer:" + f.Pid.ToString("X4"); b.Name = f.Product.Length > 0 ? f.Product : "Razer device";
+                b.Kind = KindOf(b.Name) == "other" ? "mouse" : KindOf(b.Name); b.Level = (int)Math.Round(lvl * 100.0 / 255); b.Charging = c == 1; b.Source = "Razer";
+                found.Add(b);
+                return true;
+            }
+        }
+        return false;
+    }
+    static int RazerCmd(Microsoft.Win32.SafeHandles.SafeFileHandle h, byte tid, byte id)
+    {
+        byte[] b = new byte[91];
+        b[2] = tid; b[6] = 0x02; b[7] = 0x07; b[8] = id;
+        byte crc = 0; for (int i = 3; i < 89; i++) crc ^= b[i]; b[89] = crc;
+        if (!HidD_SetFeature(h, b, 91)) return -1;
+        for (int tries = 0; tries < 6; tries++)
+        {
+            Thread.Sleep(40);
+            byte[] r = new byte[91];
+            if (!HidD_GetFeature(h, r, 91)) return -1;
+            if (r[1] == 0x01) continue;                                  // busy: ask again
+            if (r[1] == 0x02 && r[7] == 0x07 && r[8] == id) return r[10];
+            return -1;                                                   // not supported / no answer (asleep)
+        }
+        return -1;
+    }
+
+    // ---- wireless headsets: HeadsetControl (official 4.3.0 binary, hash pinned)
+    const string HcUrl = "https://github.com/Sapd/HeadsetControl/releases/download/4.3.0/headsetcontrol-windows-x86_64.exe";
+    const string HcSha = "e371da043710ddb8fc70af77f2ccad1cd03f8c6f49ba423e08764ad7a94a3c40";
+    static DateTime hcRetry = DateTime.MinValue;
+    public static string HcPath { get { return Path.Combine(Config.Root, @"tools\headsetcontrol.exe"); } }
+    static string Sha(string file) { using (System.Security.Cryptography.SHA256 s = System.Security.Cryptography.SHA256.Create()) return BitConverter.ToString(s.ComputeHash(File.ReadAllBytes(file))).Replace("-", "").ToLowerInvariant(); }
+    static bool EnsureHc()
+    {
+        if (File.Exists(HcPath)) return true;
+        if (DateTime.Now < hcRetry) return false;
+        hcRetry = DateTime.Now.AddHours(6);
+        try
+        {
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+            Directory.CreateDirectory(Path.GetDirectoryName(HcPath));
+            string tmp = HcPath + ".download";
+            using (WebClient wc = new WebClient()) { wc.Headers["User-Agent"] = "PUPPYTOOL"; wc.DownloadFile(HcUrl, tmp); }
+            string h = Sha(tmp);
+            if (h != HcSha) { File.Delete(tmp); Log.W("batteries: HeadsetControl hash mismatch (" + h + ") - not used"); return false; }
+            File.Move(tmp, HcPath);
+            Log.W("batteries: HeadsetControl 4.3.0 downloaded (SHA-256 verified, GPL-3.0, github.com/Sapd/HeadsetControl)");
+            return true;
+        }
+        catch (Exception ex) { Log.W("batteries: HeadsetControl download: " + ex.Message); return false; }
+    }
+    static void Headsets(List<BatteryDevice> found)
+    {
+        if (!EnsureHc()) return;
+        if (Sha(HcPath) != HcSha) { Log.W("batteries: headsetcontrol.exe changed on disk - deleted"); try { File.Delete(HcPath); } catch { } return; }
+        ProcessStartInfo si = new ProcessStartInfo(HcPath, "-b -o json"); si.UseShellExecute = false; si.CreateNoWindow = true; si.RedirectStandardOutput = true; si.RedirectStandardError = true;
+        string json;
+        using (Process p = Process.Start(si))
+        {
+            json = p.StandardOutput.ReadToEnd();
+            if (!p.WaitForExit(8000)) { try { p.Kill(); } catch { } return; }
+        }
+        int at = json.IndexOf('{'); if (at < 0) return;
+        Dictionary<string, object> d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json.Substring(at));
+        if (!d.ContainsKey("devices") || d["devices"] == null) return;
+        foreach (object o in (IEnumerable)d["devices"])
+        {
+            Dictionary<string, object> dev = o as Dictionary<string, object>;
+            if (dev == null || !dev.ContainsKey("battery")) continue;
+            Dictionary<string, object> bat = dev["battery"] as Dictionary<string, object>;
+            if (bat == null) continue;
+            string st = bat.ContainsKey("status") ? Convert.ToString(bat["status"]) : "";
+            int lvl = bat.ContainsKey("level") && bat["level"] != null ? Convert.ToInt32(bat["level"]) : -1;
+            if (st != "BATTERY_AVAILABLE" && st != "BATTERY_CHARGING") continue;
+            string name = dev.ContainsKey("device") ? Convert.ToString(dev["device"]) : "Headset";
+            BatteryDevice b = new BatteryDevice(); b.Key = "hc:" + name; b.Name = name; b.Kind = "headset"; b.Source = "HeadsetControl";
+            b.Charging = st == "BATTERY_CHARGING"; b.Level = lvl < 0 ? -1 : Math.Min(100, lvl);
+            if (b.Level < 0 && !b.Charging) continue;
+            found.Add(b);
+        }
+    }
+
+    // ---- history + forecast (time to empty)
+    static Dictionary<string, List<long[]>> hist = new Dictionary<string, List<long[]>>();   // key -> [unix minute, level, charging]
+    static string HistPath { get { return Path.Combine(Config.Root, "battery-history.json"); } }
+    static DateTime histSaved = DateTime.MinValue; static bool histDirty;
+    static long Now() { return (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMinutes; }
+    static void LoadHistory()
+    {
+        try
+        {
+            if (!File.Exists(HistPath)) return;
+            Dictionary<string, object> d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(HistPath));
+            foreach (KeyValuePair<string, object> kv in d)
+            {
+                List<long[]> l = new List<long[]>();
+                foreach (object o in (IEnumerable)kv.Value)
+                {
+                    List<long> v = new List<long>(); foreach (object x in (IEnumerable)o) v.Add(Convert.ToInt64(x));
+                    if (v.Count == 3) l.Add(v.ToArray());
+                }
+                hist[kv.Key] = l;
+            }
+        }
+        catch (Exception ex) { Log.W("batteries: history: " + ex.Message); }
+    }
+    static void Record(BatteryDevice d)
+    {
+        if (!S.BattHistory || d.Level < 0) return;
+        List<long[]> l; if (!hist.TryGetValue(d.Key, out l)) { l = new List<long[]>(); hist[d.Key] = l; }
+        long now = Now();
+        if (l.Count > 0) { long[] p = l[l.Count - 1]; if (p[1] == d.Level && p[2] == (d.Charging ? 1 : 0) && now - p[0] < 10) return; }
+        l.Add(new long[] { now, d.Level, d.Charging ? 1 : 0 });
+        while (l.Count > 0 && now - l[0][0] > 30 * 24 * 60) l.RemoveAt(0);
+        histDirty = true;
+    }
+    static void SaveHistorySometimes()
+    {
+        if (!histDirty || (DateTime.Now - histSaved).TotalMinutes < 10) return;
+        try { lock (gate) File.WriteAllText(HistPath, new JavaScriptSerializer().Serialize(hist)); histSaved = DateTime.Now; histDirty = false; }
+        catch (Exception ex) { Log.W("batteries: history save: " + ex.Message); }
+    }
+    public static List<long[]> History(string key) { lock (gate) { List<long[]> l; return hist.TryGetValue(key, out l) ? new List<long[]>(l) : new List<long[]>(); } }
+    public static void ClearHistory(string key) { lock (gate) { hist.Remove(key); histDirty = true; histSaved = DateTime.MinValue; } SaveHistorySometimes(); }
+    // least squares over the current discharge: needs 4 readings, 2 hours and 3 points of decline
+    static double Forecast(string key, int level, bool charging)
+    {
+        if (charging || level < 0) return double.NaN;
+        List<long[]> l; if (!hist.TryGetValue(key, out l) || l.Count < 4) return double.NaN;
+        int start = l.Count - 1;
+        while (start > 0 && l[start - 1][2] == 0 && l[start - 1][1] >= l[start][1]) start--;
+        int n = l.Count - start; if (n < 4) return double.NaN;
+        double span = (l[l.Count - 1][0] - l[start][0]) / 60.0; if (span < 2) return double.NaN;
+        if (l[start][1] - l[l.Count - 1][1] < 3) return double.NaN;
+        double sx = 0, sy = 0, sxx = 0, sxy = 0; long x0 = l[start][0];
+        for (int i = start; i < l.Count; i++) { double x = (l[i][0] - x0) / 60.0, y = l[i][1]; sx += x; sy += y; sxx += x * x; sxy += x * y; }
+        double slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);   // % per hour (negative)
+        if (slope >= -0.05) return double.NaN;
+        return level / -slope;
+    }
+}
+
+// ---------------------------------------------------------------- microphone (default capture device, Core Audio)
+static class Mic
+{
+    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCo { }
+    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDeviceEnumerator
+    {
+        [PreserveSig] int EnumAudioEndpoints(int flow, int mask, out IntPtr devices);
+        [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice dev);
+    }
+    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IMMDevice
+    {
+        [PreserveSig] int Activate(ref Guid iid, int ctx, IntPtr prm, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+    }
+    [ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IAudioEndpointVolume
+    {
+        [PreserveSig] int RegisterControlChangeNotify(IntPtr n);
+        [PreserveSig] int UnregisterControlChangeNotify(IntPtr n);
+        [PreserveSig] int GetChannelCount(out uint c);
+        [PreserveSig] int SetMasterVolumeLevel(float l, ref Guid ctx);
+        [PreserveSig] int SetMasterVolumeLevelScalar(float l, ref Guid ctx);
+        [PreserveSig] int GetMasterVolumeLevel(out float l);
+        [PreserveSig] int GetMasterVolumeLevelScalar(out float l);
+        [PreserveSig] int SetChannelVolumeLevel(uint ch, float l, ref Guid ctx);
+        [PreserveSig] int SetChannelVolumeLevelScalar(uint ch, float l, ref Guid ctx);
+        [PreserveSig] int GetChannelVolumeLevel(uint ch, out float l);
+        [PreserveSig] int GetChannelVolumeLevelScalar(uint ch, out float l);
+        [PreserveSig] int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+        [PreserveSig] int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
+    }
+    static IAudioEndpointVolume Endpoint()
+    {
+        try
+        {
+            IMMDeviceEnumerator en = (IMMDeviceEnumerator)new MMDeviceEnumeratorCo();
+            IMMDevice dev;
+            if (en.GetDefaultAudioEndpoint(1, 0, out dev) != 0 || dev == null) return null;   // capture, console role
+            Guid iid = typeof(IAudioEndpointVolume).GUID; object o;
+            if (dev.Activate(ref iid, 0x17, IntPtr.Zero, out o) != 0) return null;          // CLSCTX_ALL
+            return (IAudioEndpointVolume)o;
+        }
+        catch { return null; }
+    }
+    // -1 no microphone, 0 on, 1 muted
+    public static int State()
+    {
+        IAudioEndpointVolume v = Endpoint(); if (v == null) return -1;
+        try { bool m; return v.GetMute(out m) == 0 ? (m ? 1 : 0) : -1; }
+        finally { Marshal.ReleaseComObject(v); }
+    }
+    public static int Toggle()
+    {
+        IAudioEndpointVolume v = Endpoint(); if (v == null) return -1;
+        try { bool m; if (v.GetMute(out m) != 0) return -1; Guid g = Guid.Empty; v.SetMute(!m, ref g); return m ? 0 : 1; }
+        finally { Marshal.ReleaseComObject(v); }
+    }
+}
+
+// global hotkey Ctrl+Alt+M (mute / unmute the default microphone)
+class HotkeyWindow : NativeWindow, IDisposable
+{
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+    public Action Pressed; bool reg;
+    public HotkeyWindow() { CreateHandle(new CreateParams()); }
+    public bool Register() { if (!reg) reg = RegisterHotKey(Handle, 1, 0x0002 | 0x0001 | 0x4000, 0x4D); return reg; }   // CONTROL | ALT | NOREPEAT, M
+    public void Unregister() { if (reg) { UnregisterHotKey(Handle, 1); reg = false; } }
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x0312 && Pressed != null) Pressed();   // WM_HOTKEY
+        base.WndProc(ref m);
+    }
+    public void Dispose() { Unregister(); DestroyHandle(); }
+}
+
+// ---------------------------------------------------------------- sensors + batteries + mic, next to the notification area
+class InfoWidget : TaskbarWidget
+{
+    class Seg { public string Label = "", Value = ""; public Color Col = Color.White; public string Icon = ""; public int Level = -1; public bool Charging, Dim, Mic; public float X, W; }
+    public TraySettings S;
+    public Action OpenSettings;
+    List<Seg> segs = new List<Seg>(); string sig = "";
+    HoverCard card; readonly System.Windows.Forms.Timer hoverT = new System.Windows.Forms.Timer();
+    public int MicState = -1;
+    public InfoWidget(TraySettings s) : base("PUPPYTOOL Taskbar Info")
+    {
+        S = s;
+        hoverT.Interval = 450; hoverT.Tick += delegate { hoverT.Stop(); ShowCard(); };
+    }
+    protected override void Dispose(bool disposing) { if (disposing) { hoverT.Dispose(); if (card != null) card.Dispose(); } base.Dispose(disposing); }
+
+    static string F(double v, string fmt) { return double.IsNaN(v) ? "-" : v.ToString(fmt, System.Globalization.CultureInfo.InvariantCulture); }
+    // rebuild the segments; re-render only when something visible changed
+    public void Refresh(SensorData d, List<BatteryDevice> bats)
+    {
+        List<Seg> sens = new List<Seg>(), bat = new List<Seg>();
+        if (S.SensorsOn && d != null)
+        {
+            List<string> cpu = new List<string>(), gpu = new List<string>();
+            if (S.SCpu) cpu.Add(F(d.Cpu, "0") + "%"); if (S.SCpuTemp) cpu.Add(F(d.CpuTemp, "0") + "\u00b0"); if (S.SCpuPower) cpu.Add(F(d.CpuPower, "0") + "W");
+            if (S.SGpu) gpu.Add(F(d.Gpu, "0") + "%"); if (S.SGpuTemp) gpu.Add(F(d.GpuTemp, "0") + "\u00b0"); if (S.SGpuClock) gpu.Add(F(d.GpuClock, "0")); if (S.SGpuPower) gpu.Add(F(d.GpuPower, "0") + "W");
+            if (cpu.Count > 0) sens.Add(Make("CPU", string.Join(" ", cpu.ToArray()), Color.White));
+            if (gpu.Count > 0) sens.Add(Make("GPU", string.Join(" ", gpu.ToArray()), Color.White));
+            if (S.SVram) sens.Add(Make("VRAM", F(d.VramUsed, "0.0") + "G", Color.White));
+            if (S.SRam) sens.Add(Make("RAM", F(d.Ram, "0") + "%", Color.White));
+            if (S.SSsd) sens.Add(Make("SSD", F(d.Ssd, "0") + "\u00b0", Color.White));
+            if (S.SNet) sens.Add(Make("NET", "\u2193" + F(d.Down, d.Down < 10 ? "0.0" : "0") + " \u2191" + F(d.Up, d.Up < 10 ? "0.0" : "0"), Color.White));
+        }
+        if (S.BattOn && bats != null)
+            foreach (BatteryDevice b in bats)
+            {
+                Seg x = new Seg(); x.Icon = b.Kind; x.Level = b.Level; x.Charging = b.Charging; x.Dim = b.Asleep;
+                string v = b.Level < 0 ? "?" : b.Level + (S.BattPct ? "%" : "");
+                if (S.BattTimeLeft && !double.IsNaN(b.HoursLeft) && !b.Charging) v = b.HoursLeft >= 24 ? Math.Round(b.HoursLeft / 24) + "d" : Math.Max(1, Math.Round(b.HoursLeft)) + "h";
+                x.Value = v;
+                x.Col = b.Charging ? Color.FromArgb(120, 230, 150) : (b.Level >= 0 && b.Level <= S.BattLow ? Theme.Low : Color.White);
+                if (b.Asleep) x.Col = Color.FromArgb(200, 200, 200);
+                bat.Add(x);
+            }
+        List<Seg> all = new List<Seg>();
+        if (S.SensorsFirst) { all.AddRange(sens); all.AddRange(bat); } else { all.AddRange(bat); all.AddRange(sens); }
+        if (S.MicShow && MicState >= 0) { Seg m = new Seg(); m.Mic = true; m.Icon = "mic"; m.Level = MicState; m.Col = MicState == 1 ? Theme.Low : Color.White; m.Value = MicState == 1 ? "off" : ""; all.Add(m); }
+        StringBuilder sb = new StringBuilder();
+        foreach (Seg x in all) sb.Append(x.Label).Append('|').Append(x.Value).Append('|').Append(x.Icon).Append(x.Level).Append(x.Charging).Append(x.Dim).Append(x.Col.ToArgb()).Append(';');
+        string ns = sb.ToString() + S.Rows + S.Offset;
+        segs = all;
+        if (ns != sig) { sig = ns; if (Place()) Render(); }
+        else Place();   // the notification area grows / shrinks with its icons: follow it
+        if (card != null && card.Visible) card.Fill(d, bats, MicState);
+    }
+    static Seg Make(string l, string v, Color c) { Seg s = new Seg(); s.Label = l; s.Value = v; s.Col = c; return s; }
+
+    // layout: columns of 1 or 2 segments; width follows the content
+    float scale = 1; List<float> colW = new List<float>();
+    float Measure(Graphics g, Seg x, float lh)
+    {
+        using (Font fl = new Font(FontName("Segoe UI Semibold", "Segoe UI"), lh * 0.62f, FontStyle.Regular, GraphicsUnit.Pixel))
+        using (Font fv = new Font(FontName("Segoe UI Semibold", "Segoe UI"), lh * 0.78f, FontStyle.Regular, GraphicsUnit.Pixel))
+        {
+            float w = 0;
+            if (x.Icon.Length > 0) w += lh * 1.05f;
+            if (x.Label.Length > 0) w += g.MeasureString(x.Label, fl, 400, StringFormat.GenericTypographic).Width + lh * 0.25f;
+            if (x.Value.Length > 0) w += g.MeasureString(x.Value, fv, 400, StringFormat.GenericTypographic).Width;
+            return w + lh * 0.2f;
+        }
+    }
+    public override bool Place()
+    {
+        int tw, th; if (!TaskbarSize(out tw, out th) || segs.Count == 0 || BlockedByFullscreen()) { if (Visible) Hide(); return false; }
+        scale = th / 48f;
+        int rows = S.Rows == 1 ? 1 : 2; float lh = rows == 1 ? th * 0.42f : th * 0.36f;
+        colW.Clear(); float total = 0, gap = 12f * scale;
+        using (Bitmap b = new Bitmap(4, 4)) using (Graphics g = Graphics.FromImage(b))
+            for (int i = 0; i < segs.Count; i += rows)
+            {
+                float w = Measure(g, segs[i], lh);
+                if (rows == 2 && i + 1 < segs.Count) w = Math.Max(w, Measure(g, segs[i + 1], lh));
+                colW.Add(w); total += w + gap;
+            }
+        int width = (int)Math.Ceiling(total + 6 * scale), height = th;
+        int nl = NotifyLeft(); int right = nl > 0 ? nl - (int)(4 * scale) : tw - (int)(th * 6.5);
+        int x = right - width - S.Offset;
+        if (x < 0) x = 0;
+        MoveTo(x, 0, Math.Max(8, width), height);
+        if (!Visible) Show();
+        return true;
+    }
+    public override void Render()
+    {
+        int w = BarW, h = BarH; if (w < 8 || h < 8 || segs.Count == 0) return;
+        int rows = S.Rows == 1 ? 1 : 2; float lh = rows == 1 ? h * 0.42f : h * 0.36f;
+        using (Bitmap bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        {
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.FromArgb(1, 0, 0, 0));
+                g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                string fn = FontName("Segoe UI Semibold", "Segoe UI");
+                using (FontFamily fam = new FontFamily(fn))
+                {
+                    float x = 3 * scale, gap = 12f * scale; int col = 0;
+                    for (int i = 0; i < segs.Count; i += rows, col++)
+                    {
+                        for (int r = 0; r < rows && i + r < segs.Count; r++)
+                        {
+                            float cy = rows == 1 ? h / 2f : (r == 0 ? h * 0.29f : h * 0.71f);
+                            if (rows == 2 && i + 1 >= segs.Count) cy = h / 2f;
+                            Seg sg = segs[i + r]; sg.X = x; sg.W = colW[col];
+                            DrawSeg(g, fam, sg, x, cy, lh);
+                        }
+                        x += colW[col] + gap;
+                    }
+                }
+            }
+            Push(bmp);
+        }
+    }
+    void DrawSeg(Graphics g, FontFamily fam, Seg sg, float x, float cy, float lh)
+    {
+        float s = lh / 17f;
+        using (GraphicsPath p = new GraphicsPath())
+        using (GraphicsPath lab = new GraphicsPath())
+        using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+        {
+            sf.LineAlignment = StringAlignment.Center; sf.FormatFlags |= StringFormatFlags.NoWrap;
+            float cx = x;
+            if (sg.Icon.Length > 0) { DrawIcon(p, sg, cx, cy, lh); cx += lh * 1.05f; }
+            if (sg.Label.Length > 0)
+            {
+                lab.AddString(sg.Label, fam, (int)FontStyle.Regular, lh * 0.62f, new RectangleF(cx, cy - lh, 400, lh * 2), sf);
+                using (Graphics mg = Graphics.FromImage(new Bitmap(1, 1))) using (Font fl = new Font(fam, lh * 0.62f, FontStyle.Regular, GraphicsUnit.Pixel))
+                    cx += mg.MeasureString(sg.Label, fl, 400, StringFormat.GenericTypographic).Width + lh * 0.25f;
+            }
+            if (sg.Value.Length > 0) p.AddString(sg.Value, fam, (int)FontStyle.Regular, lh * 0.78f, new RectangleF(cx, cy - lh, 400, lh * 2), sf);
+            if (sg.Label.Length > 0) Outlined(g, lab, s * 0.8f, Color.FromArgb(sg.Dim ? 150 : 215, 210, 195, 255));
+            Outlined(g, p, s * 0.8f, sg.Dim ? Color.FromArgb(170, sg.Col) : sg.Col);
+        }
+    }
+    // small vector icons: mouse, headset, keyboard, gamepad, battery, microphone
+    static void DrawIcon(GraphicsPath p, Seg sg, float x, float cy, float lh)
+    {
+        float u = lh * 0.9f, t = Math.Max(1.4f, u * 0.11f);
+        RectangleF b = new RectangleF(x, cy - u / 2, u, u);
+        using (Pen pen = new Pen(Color.Black, t))
+        using (GraphicsPath o = new GraphicsPath())
+        {
+            pen.StartCap = LineCap.Round; pen.EndCap = LineCap.Round; pen.LineJoin = LineJoin.Round;
+            switch (sg.Icon)
+            {
+                case "mouse":
+                    o.AddPath(Theme.Round(new RectangleF(b.X + u * 0.22f, b.Y + u * 0.02f, u * 0.56f, u * 0.96f), u * 0.27f), false);
+                    o.StartFigure(); o.AddLine(b.X + u * 0.5f, b.Y + u * 0.1f, b.X + u * 0.5f, b.Y + u * 0.36f);
+                    break;
+                case "headset":
+                    o.AddArc(b.X + u * 0.1f, b.Y + u * 0.04f, u * 0.8f, u * 0.8f, 180, 180);
+                    p.AddPath(Theme.Round(new RectangleF(b.X + u * 0.04f, b.Y + u * 0.45f, u * 0.24f, u * 0.45f), u * 0.08f), false);
+                    p.AddPath(Theme.Round(new RectangleF(b.X + u * 0.72f, b.Y + u * 0.45f, u * 0.24f, u * 0.45f), u * 0.08f), false);
+                    break;
+                case "keyboard":
+                    o.AddPath(Theme.Round(new RectangleF(b.X, b.Y + u * 0.2f, u, u * 0.6f), u * 0.1f), false);
+                    o.StartFigure(); o.AddLine(b.X + u * 0.25f, b.Y + u * 0.62f, b.X + u * 0.75f, b.Y + u * 0.62f);
+                    break;
+                case "gamepad":
+                    o.AddPath(Theme.Round(new RectangleF(b.X, b.Y + u * 0.22f, u, u * 0.56f), u * 0.26f), false);
+                    o.StartFigure(); o.AddLine(b.X + u * 0.22f, b.Y + u * 0.5f, b.X + u * 0.42f, b.Y + u * 0.5f);
+                    o.StartFigure(); o.AddLine(b.X + u * 0.32f, b.Y + u * 0.4f, b.X + u * 0.32f, b.Y + u * 0.6f);
+                    break;
+                case "mic":
+                    o.AddPath(Theme.Round(new RectangleF(b.X + u * 0.34f, b.Y, u * 0.32f, u * 0.6f), u * 0.16f), false);
+                    o.StartFigure(); o.AddArc(b.X + u * 0.2f, b.Y + u * 0.22f, u * 0.6f, u * 0.5f, 0, 180);
+                    o.StartFigure(); o.AddLine(b.X + u * 0.5f, b.Y + u * 0.72f, b.X + u * 0.5f, b.Y + u * 0.95f);
+                    if (sg.Level == 1) { o.StartFigure(); o.AddLine(b.X + u * 0.12f, b.Y + u * 0.05f, b.X + u * 0.88f, b.Y + u * 0.95f); }
+                    break;
+                default:
+                    o.AddPath(Theme.Round(new RectangleF(b.X, b.Y + u * 0.25f, u * 0.86f, u * 0.5f), u * 0.08f), false);
+                    p.AddRectangle(new RectangleF(b.X + u * 0.88f, b.Y + u * 0.4f, u * 0.1f, u * 0.2f));
+                    if (sg.Level >= 0) p.AddRectangle(new RectangleF(b.X + u * 0.12f, b.Y + u * 0.36f, u * 0.62f * Math.Max(0.08f, sg.Level / 100f), u * 0.28f));
+                    break;
+            }
+            if (sg.Charging) { o.StartFigure(); o.AddLines(new PointF[] { new PointF(b.Right - u * 0.05f, b.Y + u * 0.02f), new PointF(b.Right - u * 0.22f, b.Y + u * 0.2f), new PointF(b.Right - u * 0.08f, b.Y + u * 0.2f), new PointF(b.Right - u * 0.25f, b.Y + u * 0.4f) }); }
+            if (o.PointCount > 0) { o.Widen(pen); p.AddPath(o, false); }
+        }
+    }
+
+    // mouse: click = settings, click on the microphone = mute / unmute, rest = details card
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left)
+        {
+            foreach (Seg sg in segs)
+                if (sg.Mic && e.X >= sg.X && e.X <= sg.X + sg.W) { MicState = Mic.Toggle(); sig = ""; Refresh(Sensors.Last, S.BattOn ? Batteries.List() : null); return; }
+            if (card != null) card.Hide();
+            if (OpenSettings != null) OpenSettings();
+        }
+        base.OnMouseUp(e);
+    }
+    protected override void OnMouseEnter(EventArgs e) { hoverT.Stop(); hoverT.Start(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hoverT.Stop(); if (card != null) card.Hide(); base.OnMouseLeave(e); }
+    void ShowCard()
+    {
+        if (!ClientRectangle.Contains(PointToClient(Cursor.Position))) return;
+        if (card == null || card.IsDisposed) card = new HoverCard();
+        card.Fill(Sensors.Last, S.BattOn ? Batteries.List() : null, MicState);
+        Point p = PointToScreen(Point.Empty);
+        int x = Math.Max(0, Math.Min(p.X + Width - card.Width, Screen.FromPoint(p).WorkingArea.Right - card.Width - 4));
+        card.Location = new Point(x, p.Y - card.Height - 8);
+        if (!card.Visible) card.Show();
+    }
+}
+
+// details on hover: every sensor, every battery with source, age, time left and the last 24 hours
+class HoverCard : Form
+{
+    List<string[]> lines = new List<string[]>(); List<BatteryDevice> bats = new List<BatteryDevice>();
+    public HoverCard()
+    {
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; TopMost = true;
+        BackColor = Theme.Card; DoubleBuffered = true; Width = 320;
+    }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x08000000 | 0x00000080 | 0x00000008; return cp; } }
+    static string F(double v, string fmt, string unit) { return double.IsNaN(v) ? "n/a" : v.ToString(fmt, System.Globalization.CultureInfo.InvariantCulture) + unit; }
+    static string Age(DateTime t) { double m = (DateTime.Now - t).TotalMinutes; return m < 1 ? "now" : m < 60 ? (int)m + " min ago" : (int)(m / 60) + " h ago"; }
+    public void Fill(SensorData d, List<BatteryDevice> b, int mic)
+    {
+        lines.Clear(); bats = b ?? new List<BatteryDevice>();
+        if (d != null)
+        {
+            lines.Add(new string[] { "CPU", F(d.Cpu, "0", " %") + "   " + F(d.CpuTemp, "0", " \u00b0C") + "   " + F(d.CpuPower, "0", " W") });
+            if (d.CpuTempNote.Length > 0) lines.Add(new string[] { "", d.CpuTempNote });
+            lines.Add(new string[] { "GPU", F(d.Gpu, "0", " %") + "   " + F(d.GpuTemp, "0", " \u00b0C") + "   " + F(d.GpuClock, "0", " MHz") + "   " + F(d.GpuPower, "0", " W") });
+            lines.Add(new string[] { "VRAM", F(d.VramUsed, "0.0", "") + " / " + F(d.VramTotal, "0.0", " GB") });
+            lines.Add(new string[] { "RAM", F(d.Ram, "0", " %") + "   " + F(d.RamUsed, "0.0", "") + " / " + F(d.RamTotal, "0.0", " GB") });
+            lines.Add(new string[] { "SSD", F(d.Ssd, "0", " \u00b0C") });
+            lines.Add(new string[] { "Network", "\u2193 " + F(d.Down, "0.0", " Mbps") + "   \u2191 " + F(d.Up, "0.0", " Mbps") });
+        }
+        if (mic >= 0) lines.Add(new string[] { "Microphone", mic == 1 ? "muted (click the mic or Ctrl+Alt+M)" : "on" });
+        Height = 16 + lines.Count * 20 + bats.Count * 62 + (bats.Count > 0 ? 8 : 0);
+        Invalidate();
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        using (Pen bp = new Pen(Theme.Line)) g.DrawRectangle(bp, 0, 0, Width - 1, Height - 1);
+        int y = 8;
+        using (Font fl = new Font("Segoe UI Semibold", 8.5f)) using (Font fv = new Font("Segoe UI", 8.5f))
+        using (SolidBrush mb = new SolidBrush(Theme.Muted)) using (SolidBrush tb = new SolidBrush(Theme.Text))
+        {
+            foreach (string[] l in lines) { g.DrawString(l[0], fl, mb, 10, y); g.DrawString(l[1], fv, tb, 86, y); y += 20; }
+            if (bats.Count > 0) y += 8;
+            foreach (BatteryDevice b in bats)
+            {
+                string st = b.Level < 0 ? "charging" : b.Level + " %" + (b.Charging ? ", charging" : "");
+                if (!double.IsNaN(b.HoursLeft) && !b.Charging) st += ", ~" + (b.HoursLeft >= 24 ? (b.HoursLeft / 24).ToString("0.0") + " days" : b.HoursLeft.ToString("0") + " h") + " left";
+                g.DrawString(b.Name, fl, tb, 10, y);
+                g.DrawString(st + "   (" + b.Source + ", " + (b.Asleep ? "asleep, last " : "") + Age(b.Seen) + ")", fv, mb, 10, y + 16);
+                Spark(g, b, new RectangleF(10, y + 36, Width - 20, 18));
+                y += 62;
+            }
+        }
+    }
+    // last 24 h of readings: violet line, green where it was charging
+    static void Spark(Graphics g, BatteryDevice b, RectangleF r)
+    {
+        List<long[]> h = Batteries.History(b.Key);
+        long now = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMinutes, from = now - 24 * 60;
+        using (SolidBrush bg = new SolidBrush(Theme.Panel)) g.FillRectangle(bg, r);
+        PointF? prev = null;
+        foreach (long[] p in h)
+        {
+            if (p[0] < from) continue;
+            PointF pt = new PointF(r.X + r.Width * (p[0] - from) / (24f * 60), r.Bottom - r.Height * p[1] / 100f);
+            if (prev.HasValue) using (Pen pen = new Pen(p[2] == 1 ? Color.FromArgb(120, 230, 150) : Theme.Accent2, 1.6f)) g.DrawLine(pen, prev.Value, pt);
+            prev = pt;
+        }
+        if (!prev.HasValue) using (Font f = new Font("Segoe UI", 7.5f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString("no readings in the last 24 hours yet", f, mb, r.X + 4, r.Y + 2);
+    }
+}
+
+// ---------------------------------------------------------------- tray host: creates / removes the widgets, pauses reads in game
+static class TrayHost
+{
+    public static TraySettings S;
+    static TrayApp app; static SynchronizationContext ui;
+    static MediaWidget media; static InfoWidget info; static HotkeyWindow hk;
+    static readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+    static bool game; static DateTime lastInfo = DateTime.MinValue, retryAt = DateTime.MinValue;
+    static TrayForm form;
+
+    public static void Start(TrayApp a)
+    {
+        app = a; ui = SynchronizationContext.Current;
+        S = TraySettings.Load();
+        Batteries.Notify = delegate(string m) { ui.Post(delegate { app.Notify(m); }, null); };
+        t.Interval = 1000; t.Tick += delegate { Check(); };
+        Apply(); t.Start();
+    }
+    public static void Game(bool running)
+    {
+        game = running;
+        Sensors.Paused = running; Batteries.Paused = running;
+        if (!running) Batteries.RefreshNow();
+    }
+    public static string Summary()
+    {
+        if (S == null) return "";
+        List<string> on = new List<string>();
+        if (S.MediaOn) on.Add("media"); if (S.SensorsOn) on.Add("sensors"); if (S.BattOn) on.Add("batteries");
+        return on.Count == 0 ? "all off" : string.Join(", ", on.ToArray());
+    }
+    public static void OpenForm()
+    {
+        if (form == null || form.IsDisposed) form = new TrayForm();
+        form.Show(); form.Activate();
+    }
+
+    public static void Apply()
+    {
+        try
+        {
+            Retire();
+            Sensors.IntervalMs = S.Interval; Sensors.WantCpuTemp = S.SCpuTemp || S.SCpuPower; Sensors.Wanted = S.SensorsOn;
+            if (S.SensorsOn) Sensors.Start();
+            Batteries.S = S; Batteries.Wanted = S.BattOn;
+            if (S.BattOn) { Batteries.Start(); Batteries.RefreshNow(); }
+            if (S.MediaOn && media == null && TaskbarWidget.Taskbar() != IntPtr.Zero) { media = new MediaWidget(S); IntPtr h = media.Handle; if (!media.DockIn()) { Log.W("tray: media bar could not dock into the taskbar"); media.Dispose(); media = null; } else media.Begin(); }
+            else if (!S.MediaOn && media != null) { media.Dispose(); media = null; }
+            if (media != null) { media.S = S; media.Render(); }
+            bool wantInfo = S.SensorsOn || S.BattOn || S.MicShow;
+            if (wantInfo && info == null && TaskbarWidget.Taskbar() != IntPtr.Zero) { info = new InfoWidget(S); IntPtr h = info.Handle; if (!info.DockIn()) { Log.W("tray: sensors/batteries could not dock into the taskbar"); info.Dispose(); info = null; } else info.OpenSettings = OpenForm; }
+            else if (!wantInfo && info != null) { info.Dispose(); info = null; }
+            if (info != null) { info.S = S; lastInfo = DateTime.MinValue; }
+            if (S.MicKey)
+            {
+                if (hk == null) { hk = new HotkeyWindow(); hk.Pressed = delegate { int st = Mic.Toggle(); if (st >= 0) app.Notify(st == 1 ? "Microphone muted" : "Microphone on"); lastInfo = DateTime.MinValue; }; }
+                if (!hk.Register()) app.Notify("Ctrl+Alt+M is already used by another app - the mic hotkey is off.");
+            }
+            else if (hk != null) { hk.Dispose(); hk = null; }
+            Check();
+        }
+        catch (Exception ex) { Log.W("tray: apply: " + ex.Message); }
+    }
+    static void Check()
+    {
+        try
+        {
+            bool lost = (media != null && media.DockLost()) || (info != null && info.DockLost());
+            if (lost)
+            {
+                Log.W("tray: the taskbar was recreated (Explorer restart) - docking again");
+                if (media != null) { media.Dispose(); media = null; }
+                if (info != null) { info.Dispose(); info = null; }
+                Apply(); return;
+            }
+            if (((S.MediaOn && media == null) || ((S.SensorsOn || S.BattOn || S.MicShow) && info == null)) && DateTime.Now > retryAt && TaskbarWidget.Taskbar() != IntPtr.Zero)
+            { retryAt = DateTime.Now.AddSeconds(15); Apply(); return; }
+            bool hidden = game || TaskbarWidget.FullscreenActive();
+            Sensors.Paused = hidden;
+            MediaSession.BarWanted = media != null && !hidden;
+            if (info != null && !hidden && (DateTime.Now - lastInfo).TotalMilliseconds >= Math.Min(S.Interval, 2000) - 50)
+            {
+                lastInfo = DateTime.Now;
+                if (S.MicShow) info.MicState = Mic.State(); else info.MicState = -1;
+                info.Refresh(S.SensorsOn ? Sensors.Last : null, S.BattOn ? Batteries.List() : null);
+            }
+        }
+        catch (Exception ex) { Log.W("tray: " + ex.Message); }
+    }
+
+    // the standalone apps this replaces: stop and remove their autostart (their files stay; PawnIO stays installed)
+    static bool rMedia, rSensors, rBatt;
+    static void Retire()
+    {
+        string startup = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), "");
+        try
+        {
+            if (S.MediaOn && !rMedia)
+            {
+                rMedia = true;
+                string lnk = Path.Combine(startup, "PUPPYOS Media Bar.lnk");
+                if (File.Exists(lnk)) { File.Delete(lnk); Log.W("tray: old media bar autostart removed"); }
+                KillByCommandLine("PUPPYOS-MediaBar");
+            }
+            if (S.SensorsOn && !rSensors)
+            {
+                rSensors = true;
+                string lnk = Path.Combine(startup, "TraySense.lnk");
+                if (File.Exists(lnk)) { File.Delete(lnk); Log.W("tray: TraySense autostart removed"); }
+                RemoveRun("TraySense");
+                foreach (Process p in Process.GetProcessesByName("TraySense")) { try { p.Kill(); Log.W("tray: TraySense closed"); } catch { } p.Dispose(); }
+                try { ProcessStartInfo si = new ProcessStartInfo("schtasks.exe", "/Delete /F /TN TraySense"); si.UseShellExecute = false; si.CreateNoWindow = true; si.RedirectStandardOutput = true; si.RedirectStandardError = true; using (Process p = Process.Start(si)) p.WaitForExit(10000); } catch { }
+            }
+            if (S.BattOn && !rBatt)
+            {
+                rBatt = true;
+                RemoveRun("BatteryHub");
+                foreach (Process p in Process.GetProcessesByName("BatteryHub")) { try { p.Kill(); Log.W("tray: BatteryHub closed"); } catch { } p.Dispose(); }
+            }
+        }
+        catch (Exception ex) { Log.W("tray: retire: " + ex.Message); }
+    }
+    static void RemoveRun(string match)
+    {
+        foreach (Microsoft.Win32.RegistryKey root in new Microsoft.Win32.RegistryKey[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
+            try
+            {
+                using (Microsoft.Win32.RegistryKey k = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                {
+                    if (k == null) continue;
+                    foreach (string n in k.GetValueNames())
+                        if (n.IndexOf(match, StringComparison.OrdinalIgnoreCase) >= 0 || Convert.ToString(k.GetValue(n)).IndexOf(match, StringComparison.OrdinalIgnoreCase) >= 0)
+                        { k.DeleteValue(n, false); Log.W("tray: autostart '" + n + "' removed"); }
+                }
+            }
+            catch { }
+    }
+    static void KillByCommandLine(string part)
+    {
+        try
+        {
+            using (ManagementObjectSearcher q = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'powershell.exe' OR Name = 'wscript.exe'"))
+                foreach (ManagementObject o in q.Get())
+                {
+                    string cl = Convert.ToString(o["CommandLine"]);
+                    if (cl.IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    try { using (Process p = Process.GetProcessById(Convert.ToInt32(o["ProcessId"]))) p.Kill(); Log.W("tray: old media bar closed"); } catch { }
+                }
+        }
+        catch { }
+    }
+}
+
+// ---------------------------------------------------------------- Tray customization window
+class TrayForm : Form
+{
+    readonly TraySettings s;
+    readonly Panel[] pages = new Panel[4]; readonly VButton[] tabs = new VButton[4];
+    ListBox devList; Label pawn;
+    public TrayForm()
+    {
+        s = TrayHost.S;
+        Text = "PUPPYTOOL - Tray customization"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen; BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9f);
+        ClientSize = new Size(480, 560);
+        string[] names = { "Media bar", "Sensors", "Batteries", "Taskbar" };
+        for (int i = 0; i < 4; i++)
+        {
+            int idx = i;
+            VButton tb = new VButton(); tb.Tab = true; tb.Text = names[i]; tb.Location = new Point(12 + i * 114, 10); tb.Size = new Size(110, 30); tb.Selected = i == 0;
+            tb.Click += delegate { for (int j = 0; j < 4; j++) { tabs[j].Selected = j == idx; tabs[j].Invalidate(); pages[j].Visible = j == idx; } };
+            Controls.Add(tb); tabs[i] = tb;
+            Panel p = new Panel(); p.Location = new Point(0, 50); p.Size = new Size(480, 510); p.BackColor = Theme.Bg; p.Visible = i == 0; Controls.Add(p); pages[i] = p;
+        }
+        int y;
+        // ---- media bar
+        Panel m = pages[0]; y = 8;
+        Chk(m, "Show the media bar in the middle of the taskbar", s.MediaOn, ref y, delegate(bool v) { s.MediaOn = v; });
+        Chk(m, "Show the artist under the song", s.MediaArtist, ref y, delegate(bool v) { s.MediaArtist = v; });
+        Note(m, "Previous / play-pause / next for whatever Windows' media info shows (Spotify incl. SpotX," + Environment.NewLine +
+                "browsers, ...). Mouse wheel over the bar = volume. Hidden when nothing is playing.", ref y);
+        // ---- sensors
+        Panel se = pages[1]; y = 8;
+        Chk(se, "Show sensors next to the notification area (was TraySense)", s.SensorsOn, ref y, delegate(bool v) { s.SensorsOn = v; });
+        y += 4; Head(se, "Values", ref y);
+        int y0 = y;
+        Chk2(se, "CPU load", s.SCpu, 16, ref y, delegate(bool v) { s.SCpu = v; });
+        Chk2(se, "CPU temperature", s.SCpuTemp, 16, ref y, delegate(bool v) { s.SCpuTemp = v; });
+        Chk2(se, "CPU power", s.SCpuPower, 16, ref y, delegate(bool v) { s.SCpuPower = v; });
+        Chk2(se, "RAM", s.SRam, 16, ref y, delegate(bool v) { s.SRam = v; });
+        Chk2(se, "SSD temperature", s.SSsd, 16, ref y, delegate(bool v) { s.SSsd = v; });
+        Chk2(se, "Network speed", s.SNet, 16, ref y, delegate(bool v) { s.SNet = v; });
+        int y1 = y; y = y0;
+        Chk2(se, "GPU load", s.SGpu, 250, ref y, delegate(bool v) { s.SGpu = v; });
+        Chk2(se, "GPU temperature", s.SGpuTemp, 250, ref y, delegate(bool v) { s.SGpuTemp = v; });
+        Chk2(se, "GPU clock", s.SGpuClock, 250, ref y, delegate(bool v) { s.SGpuClock = v; });
+        Chk2(se, "GPU power", s.SGpuPower, 250, ref y, delegate(bool v) { s.SGpuPower = v; });
+        Chk2(se, "VRAM used", s.SVram, 250, ref y, delegate(bool v) { s.SVram = v; });
+        y = Math.Max(y, y1) + 6;
+        Combo(se, "Layout", new string[] { "One row", "Two rows" }, s.Rows == 1 ? 0 : 1, ref y, delegate(int i) { s.Rows = i == 0 ? 1 : 2; });
+        Combo(se, "Refresh", new string[] { "every second", "every 2 seconds", "every 5 seconds (lowest load)" }, s.Interval <= 1000 ? 0 : s.Interval <= 2000 ? 1 : 2, ref y, delegate(int i) { s.Interval = i == 0 ? 1000 : i == 1 ? 2000 : 5000; });
+        y += 6; Head(se, "CPU temperature / power", ref y);
+        pawn = new Label(); pawn.AutoSize = false; pawn.Size = new Size(440, 36); pawn.Location = new Point(18, y); pawn.ForeColor = Theme.Muted; se.Controls.Add(pawn); y += 38;
+        Button ip = Btn(se, "Install PawnIO", 18, y, 140);
+        ip.Click += delegate
+        {
+            ip.Enabled = false; pawn.Text = "Downloading the official PawnIO installer and checking its signature...";
+            Sensors.InstallPawnIo(delegate(string err) { if (IsHandleCreated && !IsDisposed) BeginInvoke((MethodInvoker)delegate { ip.Enabled = true; pawn.Text = err.Length == 0 ? "PawnIO installed - the temperature shows within a few seconds." : "PawnIO install failed: " + err; }); });
+        };
+        y += 34;
+        Note(se, "Values pause while a game or anything fullscreen runs (no extra driver calls in game)." + Environment.NewLine +
+                 "PawnIO is the signed open-source driver LibreHardwareMonitor uses; MSRs are only read.", ref y);
+        // ---- batteries
+        Panel b = pages[2]; y = 8;
+        Chk(b, "Show device batteries next to the notification area (was BatteryHub)", s.BattOn, ref y, delegate(bool v) { s.BattOn = v; });
+        int yb = y;
+        Chk2(b, "Percent sign", s.BattPct, 16, ref y, delegate(bool v) { s.BattPct = v; });
+        Chk2(b, "Keep last level of sleeping devices", s.BattAsleep, 16, ref y, delegate(bool v) { s.BattAsleep = v; });
+        Chk2(b, "Record battery history", s.BattHistory, 16, ref y, delegate(bool v) { s.BattHistory = v; });
+        Chk2(b, "Show time left instead of %", s.BattTimeLeft, 16, ref y, delegate(bool v) { s.BattTimeLeft = v; });
+        int yb1 = y; y = yb;
+        Chk2(b, "Bluetooth devices", s.BattBluetooth, 250, ref y, delegate(bool v) { s.BattBluetooth = v; });
+        Chk2(b, "Logitech / Razer (USB)", s.BattHid, 250, ref y, delegate(bool v) { s.BattHid = v; });
+        Chk2(b, "Wireless headsets", s.BattHeadset, 250, ref y, delegate(bool v) { s.BattHeadset = v; });
+        Chk2(b, "Battery alerts", s.BattAlerts, 250, ref y, delegate(bool v) { s.BattAlerts = v; });
+        y = Math.Max(y, yb1) + 4;
+        Combo(b, "Low battery at", new string[] { "10 %", "15 %", "20 %", "25 %", "30 %" }, Math.Max(0, Math.Min(4, s.BattLow / 5 - 2)), ref y, delegate(int i) { s.BattLow = (i + 2) * 5; });
+        Combo(b, "Tell me when charged to", new string[] { "off", "80 %", "85 %", "90 %", "95 %", "100 %" }, s.BattCharged == 0 ? 0 : Math.Max(1, Math.Min(5, (s.BattCharged - 75) / 5)), ref y, delegate(int i) { s.BattCharged = i == 0 ? 0 : 75 + i * 5; });
+        Combo(b, "Check every", new string[] { "30 seconds", "minute", "2 minutes", "5 minutes" }, s.BattEvery <= 30 ? 0 : s.BattEvery <= 60 ? 1 : s.BattEvery <= 120 ? 2 : 3, ref y, delegate(int i) { s.BattEvery = i == 0 ? 30 : i == 1 ? 60 : i == 2 ? 120 : 300; });
+        devList = new ListBox(); devList.Location = new Point(18, y + 4); devList.Size = new Size(440, 92); devList.BackColor = Theme.Panel; devList.ForeColor = Theme.Text; devList.BorderStyle = BorderStyle.None; b.Controls.Add(devList);
+        y += 102;
+        Button rf = Btn(b, "Refresh now", 18, y, 110); rf.Click += delegate { Batteries.RefreshNow(); devList.Items.Clear(); devList.Items.Add("Scanning your devices..."); };
+        Button ch = Btn(b, "Clear history", 134, y, 110);
+        ch.Click += delegate
+        {
+            List<BatteryDevice> l = Batteries.List();
+            if (devList.SelectedIndex < 0 || devList.SelectedIndex >= l.Count) { MessageBox.Show(this, "Pick a device in the list first.", "PUPPYTOOL"); return; }
+            Batteries.ClearHistory(l[devList.SelectedIndex].Key); FillDevices();
+        };
+        y += 36;
+        Note(b, "Read-only battery queries, never while a game runs. Headsets use HeadsetControl 4.3.0 (official" + Environment.NewLine +
+                "GPL-3.0 binary from github.com/Sapd/HeadsetControl, downloaded once, SHA-256 checked).", ref y);
+        // ---- taskbar
+        Panel tk = pages[3]; y = 8;
+        Combo(tk, "Distance from the clock", new string[] { "-40 px (closer)", "-20 px", "0 px", "20 px", "40 px", "80 px", "120 px", "200 px" }, Array.IndexOf(new int[] { -40, -20, 0, 20, 40, 80, 120, 200 }, s.Offset) < 0 ? 2 : Array.IndexOf(new int[] { -40, -20, 0, 20, 40, 80, 120, 200 }, s.Offset), ref y,
+              delegate(int i) { s.Offset = new int[] { -40, -20, 0, 20, 40, 80, 120, 200 }[i]; });
+        Chk(tk, "Sensors before the batteries", s.SensorsFirst, ref y, delegate(bool v) { s.SensorsFirst = v; });
+        Chk(tk, "Show the microphone (click it to mute / unmute)", s.MicShow, ref y, delegate(bool v) { s.MicShow = v; });
+        Chk(tk, "Ctrl+Alt+M mutes / unmutes the microphone everywhere", s.MicKey, ref y, delegate(bool v) { s.MicKey = v; });
+        Note(tk, "Both bars are docked into the taskbar itself, so Windows hides them with the taskbar - they" + Environment.NewLine +
+                 "never draw over a fullscreen game. Hover the sensors / batteries for details, click for this window.", ref y);
+        FillDevices(); PawnText();
+        System.Windows.Forms.Timer rt = new System.Windows.Forms.Timer(); rt.Interval = 2000; rt.Tick += delegate { FillDevices(); PawnText(); }; rt.Start();
+        FormClosed += delegate { rt.Dispose(); };
+    }
+    void PawnText()
+    {
+        if (pawn == null || !ip0()) return;
+        SensorData d = Sensors.Last;
+        pawn.Text = !Sensors.PawnIoInstalled ? "PawnIO isn't installed - CPU temperature and power need it." :
+                    !double.IsNaN(d.CpuTemp) ? "Working: CPU " + d.CpuTemp.ToString("0") + " \u00b0C" + (double.IsNaN(d.CpuPower) ? "" : ", " + d.CpuPower.ToString("0") + " W") + "." :
+                    Sensors.CpuNote.Length > 0 ? Sensors.CpuNote : "PawnIO is installed - waiting for the first reading.";
+    }
+    bool ip0() { return IsHandleCreated && !IsDisposed; }
+    void FillDevices()
+    {
+        if (devList == null || !ip0()) return;
+        List<BatteryDevice> l = Batteries.List();
+        int sel = devList.SelectedIndex;
+        devList.BeginUpdate(); devList.Items.Clear();
+        foreach (BatteryDevice d in l) devList.Items.Add(d.Name + "  -  " + (d.Level < 0 ? "?" : d.Level + " %") + (d.Charging ? ", charging" : "") + (d.Asleep ? ", asleep" : "") + "  (" + d.Source + ")");
+        if (l.Count == 0) devList.Items.Add(s.BattOn ? "No devices with battery info found yet." : "Batteries are off.");
+        if (sel >= 0 && sel < devList.Items.Count) devList.SelectedIndex = sel;
+        devList.EndUpdate();
+    }
+    void Changed() { s.Save(); TrayHost.Apply(); }
+    void Chk(Panel p, string text, bool on, ref int y, Action<bool> set)
+    {
+        CheckBox c = new CheckBox(); c.Text = text; c.Checked = on; c.AutoSize = true; c.Location = new Point(16, y); c.ForeColor = Theme.Text;
+        c.CheckedChanged += delegate { set(c.Checked); Changed(); };
+        p.Controls.Add(c); y += 28;
+    }
+    void Chk2(Panel p, string text, bool on, int x, ref int y, Action<bool> set)
+    {
+        CheckBox c = new CheckBox(); c.Text = text; c.Checked = on; c.AutoSize = true; c.Location = new Point(x, y); c.ForeColor = Theme.Text;
+        c.CheckedChanged += delegate { set(c.Checked); Changed(); };
+        p.Controls.Add(c); y += 26;
+    }
+    void Combo(Panel p, string label, string[] items, int sel, ref int y, Action<int> set)
+    {
+        Label l = new Label(); l.Text = label; l.AutoSize = true; l.Location = new Point(16, y + 4); l.ForeColor = Theme.Text; p.Controls.Add(l);
+        ComboBox c = new ComboBox(); c.DropDownStyle = ComboBoxStyle.DropDownList; c.FlatStyle = FlatStyle.Flat; c.BackColor = Theme.Panel; c.ForeColor = Theme.Text;
+        c.Items.AddRange(items); c.SelectedIndex = Math.Max(0, Math.Min(items.Length - 1, sel)); c.Location = new Point(200, y); c.Width = 250;
+        c.SelectedIndexChanged += delegate { set(c.SelectedIndex); Changed(); };
+        p.Controls.Add(c); y += 32;
+    }
+    void Head(Panel p, string text, ref int y)
+    {
+        Label l = new Label(); l.Text = text.ToUpperInvariant(); l.Font = new Font("Segoe UI Semibold", 8f); l.AutoSize = true; l.Location = new Point(16, y); l.ForeColor = Theme.Accent2; p.Controls.Add(l); y += 22;
+    }
+    void Note(Panel p, string text, ref int y)
+    {
+        Label l = new Label(); l.Text = text; l.AutoSize = true; l.Location = new Point(16, y + 6); l.ForeColor = Theme.Muted; p.Controls.Add(l); y += 48;
+    }
+    static Button Btn(Panel p, string text, int x, int y, int w)
+    {
+        Button b = new Button(); b.Text = text; b.Location = new Point(x, y); b.Size = new Size(w, 28); b.FlatStyle = FlatStyle.Flat; b.BackColor = Theme.PanelHi; b.ForeColor = Theme.Text; b.FlatAppearance.BorderColor = Theme.Accent;
+        p.Controls.Add(b); return b;
+    }
+}
+
 // ---------------------------------------------------------------- tray app
 // ---------------------------------------------------------------- thread optimizer
 // While a game runs: the game gets High priority (through Windows' own IFEO PerfOptions, applied by
@@ -1824,6 +3684,9 @@ class LatencyForm : Form
 // If the E-cores stay saturated, the set is widened to every core but core 0 (starvation guard).
 // The moment you alt-tab to one of them it gets its normal settings back (focus hook, no delay);
 // when it loses focus again it goes back to the E-cores. Everything is restored when the game closes.
+// v3 (3.32.0): smart CPU reserving (a spill only lends idle P-cores - never core 0 or the game's two
+// busiest), Windows' batch workers on the E-cores (E-core optimizer), DWM kept on the P-cores, and
+// leftover Windows diagnostic ETW sessions stopped for the game.
 // Never touched: Windows/system processes, audio, the shell, anti-cheat, overlays, recorders.
 // Timer resolution, game time only. Same method as valleyofdoom's micro-adjust-benchmark
 // (github.com/valleyofdoom/TimerResolution), written natively: request each resolution from
@@ -2356,12 +4219,16 @@ static class Booster
     //  Demoted - priority / I/O / EcoQoS only while the app really wants CPU. A waiting thread does not
     //            compete with the game, and lowering an idle app only risks priority inversion (the game
     //            or the audio engine waiting on a lock that app holds) for no gain.
-    class Saved { public string Name; public uint Prio; public int Io; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public bool Wide; }
+    class Saved { public string Name; public uint Prio; public int Io; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public bool Wide; public int Ver; public bool Sys; }
     static readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
     static readonly Dictionary<int, TimeSpan> lastCpu = new Dictionary<int, TimeSpan>();
     static readonly object gate = new object();
     static uint[] eCores = null, wideCores = null; static int[] eLps = null; static bool topoDone = false;
     static PerformanceCounter[] eLoad; static int hotTicks, coolTicks; static bool spill;
+    // 3.32.0: P-cores (without core 0) for the smart spill and the DWM rule
+    static uint[] pIds = null; static int[] pLps = null; static PerformanceCounter[] pLoad;
+    static uint[] spillSet = null; static int setVer = 0, spillCount = 0, sysCount = 0; static List<string> etwStopped = new List<string>();
+    static readonly List<int> dwmPids = new List<int>();
     static int gamePid = 0; static string gameName = "", gameKey = ""; static DateTime lastTick = DateTime.MinValue;
     static int mySession = -1;
     public static bool Active { get { return gameName.Length > 0; } }
@@ -2378,6 +4245,12 @@ static class Booster
         "vgc", "vgtray", "vgk", "easyanticheat", "easyanticheat_eos", "beservice", "faceit", "faceitclient", "puppytool", "powershell", "pwsh", "rawaccel", "writer",
         "msiafterburner", "rtss", "rtsshooksloader64", "encoderserver", "nvcontainer", "nvdisplay.container", "nvidia overlay", "nvidia share", "obs64", "obs32",
         "taskmgr", "lockapp", "logonui", "userinit", "presentmon", "nvidia-smi", "wscript", "cmd" };
+    // E-core optimizer: Windows' own batch workers (session 0). They never serve the game, so while it
+    // runs they get the E-cores, EcoQoS and low I/O, whether busy or not - Windows Update, indexing,
+    // compatibility scans, defrag. Protected processes (Defender) refuse it and are skipped.
+    static readonly string[] SysWorkers = new string[] { "searchindexer", "searchprotocolhost", "searchfilterhost", "tiworker", "trustedinstaller", "mousocoreworker",
+        "usocoreworker", "wuauclt", "compattelrunner", "sihclient", "waasmedicagent", "musnotification", "musnotificationux", "mobsync", "defrag", "dfrgui", "cleanmgr",
+        "dismhost", "devicecensus", "aggregatorhost", "sppsvc", "wsqmcons", "spoolsv", "msiexec", "tracerpt", "provtool", "omadmclient" };
     static readonly string[] Known = new string[] { "discord", "spotify", "steam", "steamwebhelper", "epicgameslauncher", "epicwebhelper", "chrome", "msedge", "firefox",
         "brave", "opera", "vivaldi", "onedrive", "msedgewebview2", "everything", "riotclientservices", "riotclientux", "riotclientuxrender", "eadesktop", "battle.net",
         "upc", "galaxyclient", "flow.launcher", "sharex", "widgets", "phoneexperiencehost", "crossdeviceservice", "teams", "ms-teams", "slack", "telegram", "whatsapp" };
@@ -2405,6 +4278,8 @@ static class Booster
             if (ids.Count == 0 || min == max) { Log.W("thread boost: CPU is not hybrid - background apps keep all cores (priority/efficiency mode only)"); return; }
             List<uint> e = new List<uint>(); List<int> el = new List<int>(); for (int i = 0; i < ids.Count; i++) if (cls[i] == min) { e.Add(ids[i]); el.Add(lps[i]); }
             eCores = e.ToArray(); eLps = el.ToArray();
+            List<uint> pi = new List<uint>(); List<int> pl = new List<int>(); for (int i = 0; i < ids.Count; i++) if (cls[i] != min && lps[i] != 0) { pi.Add(ids[i]); pl.Add(lps[i]); }
+            pIds = pi.ToArray(); pLps = pl.ToArray();
             Log.W("thread boost: " + eCores.Length + " E-cores used for background apps, " + (ids.Count - eCores.Length) + " P-cores kept for the game");
         }
         finally { Marshal.FreeHGlobal(buf); }
@@ -2444,6 +4319,10 @@ static class Booster
             string g = game.ToLowerInvariant(); int cut = g.IndexOfAny(new char[] { '-', '_', ' ', '.' }); gameKey = cut >= 4 ? g.Substring(0, cut) : g;
         }
         Topology();
+        if (mySession < 0) using (Process me = Process.GetCurrentProcess()) mySession = me.SessionId;
+        spillCount = 0; sysCount = 0; spillSet = null; setVer++;
+        DwmRule(true);
+        ThreadPool.QueueUserWorkItem(delegate { TrimEtw(); });
         Log.W("thread boost ON for " + game);
     }
     public static void Stop()
@@ -2455,8 +4334,9 @@ static class Booster
             foreach (KeyValuePair<int, Saved> kv in saved) if (kv.Value.Restrained) { Restore(kv.Key, kv.Value); n++; }
             saved.Clear(); lastCpu.Clear(); gameName = ""; gamePid = 0;
         }
-        Log.W("thread boost OFF - " + n + " background apps restored" + (spill ? " (E-cores were saturated at the end)" : ""));
-        spill = false;
+        DwmRule(false);
+        Log.W("thread boost OFF - " + n + " processes restored (" + sysCount + " Windows workers on the E-cores), P-cores lent out " + spillCount + "x" + (etwStopped.Count > 0 ? ", " + etwStopped.Count + " ETW sessions were stopped" : ""));
+        spill = false; spillSet = null; eLoad = null; pLoad = null;
         string c0 = Core0.LoadText(); if (c0.Length > 0) Log.W("thread boost: " + c0);
     }
 
@@ -2467,9 +4347,9 @@ static class Booster
         if (h == IntPtr.Zero) return false;
         try
         {
-            uint[] set = spill ? wideCores : eCores;
+            uint[] set = spill && spillSet != null ? spillSet : eCores;
             if (set != null) SetProcessDefaultCpuSets(h, set, (uint)set.Length);
-            sv.Wide = spill; sv.Restrained = true; return true;
+            sv.Wide = spill; sv.Ver = setVer; sv.Restrained = true; return true;
         }
         finally { CloseHandle(h); }
     }
@@ -2526,31 +4406,126 @@ static class Booster
     // Starvation guard: background apps must still get CPU. If the E-cores stay saturated, the soft
     // set is widened to every core but core 0 - the apps keep their lower priority, so the game still
     // wins any contended P-core - and narrowed again once the E-cores have room.
+    // Starvation guard + smart CPU reserving (3.32.0). Background apps must still get CPU: if the
+    // E-cores stay saturated, the soft set is widened - but only to the P-cores the game isn't using.
+    // Core 0 (GPU interrupts) and the two busiest P-cores (the game's main / render threads) stay
+    // reserved, and so does any P-core above 60 %. The set only changes when it has to (every
+    // change migrates threads, which costs cache), and goes back to the E-cores once they have room.
+    static PerformanceCounter[] Counters(int[] lps)
+    {
+        PerformanceCounter[] c = new PerformanceCounter[lps.Length];
+        for (int i = 0; i < lps.Length; i++) { c[i] = new PerformanceCounter("Processor Information", "% Processor Time", (lps[i] / 64) + "," + (lps[i] % 64), true); c[i].NextValue(); }
+        return c;
+    }
+    static uint[] CoolSet(double[] pl)
+    {
+        List<uint> set = new List<uint>(eCores);
+        if (pIds == null || pl == null) return set.ToArray();
+        int[] order = new int[pl.Length]; for (int i = 0; i < order.Length; i++) order[i] = i;
+        Array.Sort(order, delegate(int x, int y) { return pl[y].CompareTo(pl[x]); });
+        for (int k = 2; k < order.Length; k++) if (pl[order[k]] < 60) set.Add(pIds[order[k]]);
+        return set.ToArray();
+    }
+    static int hotPTicks;
     static void CheckSpill()
     {
         if (eLps == null || wideCores == null) return;
         try
         {
-            if (eLoad == null)
-            {
-                eLoad = new PerformanceCounter[eLps.Length];
-                for (int i = 0; i < eLps.Length; i++) { eLoad[i] = new PerformanceCounter("Processor Information", "% Processor Time", (eLps[i] / 64) + "," + (eLps[i] % 64), true); eLoad[i].NextValue(); }
-                return;
-            }
+            if (eLoad == null) { eLoad = Counters(eLps); if (pLps != null) pLoad = Counters(pLps); return; }
             double sum = 0; foreach (PerformanceCounter c in eLoad) sum += c.NextValue();
             double avg = sum / eLoad.Length;
+            double[] pl = null;
+            if (pLoad != null) { pl = new double[pLoad.Length]; for (int i = 0; i < pl.Length; i++) pl[i] = pLoad[i].NextValue(); }
             if (avg > 90) { hotTicks++; coolTicks = 0; } else if (avg < 65) { coolTicks++; hotTicks = 0; } else { hotTicks = 0; coolTicks = 0; }
             bool want = spill ? coolTicks < 3 : hotTicks >= 2;
-            if (want == spill) return;
-            spill = want;
+            uint[] next = null;
+            if (want && !spill) next = CoolSet(pl);
+            else if (want && spill && pl != null && spillSet != null)
+            {
+                // a P-core we lent out got busy (the game moved there): take it back
+                bool hot = false;
+                foreach (uint id in spillSet) { int k = Array.IndexOf(pIds, id); if (k >= 0 && pl[k] > 85) hot = true; }
+                hotPTicks = hot ? hotPTicks + 1 : 0;
+                if (hotPTicks >= 2) { next = CoolSet(pl); hotPTicks = 0; }
+            }
+            if (want == spill && next == null) return;
+            if (next != null && spillSet != null && next.Length == spillSet.Length && new HashSet<uint>(next).SetEquals(spillSet)) return;
+            if (want && next != null && next.Length == eCores.Length) { if (!spill) return; }   // no cool P-core: stay on the E-cores
+            spill = want; spillSet = want ? next ?? spillSet : null; setVer++;
+            if (want) spillCount++;
             int n = 0;
             lock (gate)
                 foreach (KeyValuePair<int, Saved> kv in saved)
-                    if (kv.Value.Restrained && kv.Value.Wide != spill) { Place(kv.Key, kv.Value); n++; }
-            Log.W(spill ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "thread boost: E-cores saturated ({0:0}%) - {1} background apps may use the P-cores too, still at lower priority", avg, n)
+                    if (kv.Value.Restrained && !kv.Value.Sys && kv.Value.Ver != setVer) { Place(kv.Key, kv.Value); n++; }
+            Log.W(spill ? string.Format(System.Globalization.CultureInfo.InvariantCulture, "thread boost: E-cores saturated ({0:0}%) - {1} background apps may also use {2} idle P-core(s), still at lower priority; core 0 and the game's busiest P-cores stay reserved", avg, n, spillSet.Length - eCores.Length)
                         : "thread boost: E-cores have room again - background back on the E-cores");
         }
-        catch (Exception ex) { Log.W("thread boost: E-core load: " + ex.Message); eLps = null; }
+        catch (Exception ex) { Log.W("thread boost: core load: " + ex.Message); eLps = null; }
+    }
+
+    // Fewer ETW sessions in game: Windows diagnostic trace sessions that are still running get stopped
+    // (each one costs CPU cycles on every event it records). Only this list - never Event Log,
+    // Defender, security, anti-cheat or anything unknown. They come back on the next boot if Windows
+    // starts them; PUPPYOS already turns most of them off at boot (WMI Autologger).
+    static readonly string[] EtwTrim = new string[] { "Circular Kernel Context Logger", "DiagLog", "Diagtrack-Listener", "WdiContextLog", "LwtNetLog", "WiFiSession",
+        "NetCore", "RadioMgr", "SQMLogger", "ScreenOnPowerStudyTraceSession", "SleepStudyTraceSession", "UserNotPresentTraceSession", "Cellcore", "CloudExperienceHostOobe",
+        "SpoolerLogger", "MSDTC_TRACE_SESSION", "Microsoft-Windows-Rdp-Graphics-RdpIdd-Trace", "WindowsUpdate_trace_log", "PerfDiag Logger", "TileStore", "ReadyBoot" };
+    static void TrimEtw()
+    {
+        try
+        {
+            ProcessStartInfo si = new ProcessStartInfo("logman.exe", "query -ets"); si.UseShellExecute = false; si.CreateNoWindow = true; si.RedirectStandardOutput = true;
+            string outp; using (Process p = Process.Start(si)) { outp = p.StandardOutput.ReadToEnd(); p.WaitForExit(15000); }
+            List<string> running = new List<string>(), stopped = new List<string>();
+            foreach (string line in outp.Split('\n'))
+            {
+                string l = line.TrimEnd('\r');
+                int cut = l.IndexOf("   "); string name = (cut > 0 ? l.Substring(0, cut) : l).Trim();
+                if (name.Length == 0 || name.StartsWith("---") || name.StartsWith("Data Collector") || name.StartsWith("The command")) continue;
+                running.Add(name);
+                foreach (string t in EtwTrim)
+                    if (string.Equals(t, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ProcessStartInfo st = new ProcessStartInfo("logman.exe", "stop \"" + name + "\" -ets"); st.UseShellExecute = false; st.CreateNoWindow = true; st.RedirectStandardOutput = true;
+                        using (Process p = Process.Start(st)) { p.StandardOutput.ReadToEnd(); p.WaitForExit(10000); if (p.ExitCode == 0) stopped.Add(name); }
+                    }
+            }
+            lock (gate) etwStopped = stopped;
+            Log.W("thread boost: " + running.Count + " ETW sessions running" + (stopped.Count > 0 ? ", stopped for this game: " + string.Join(", ", stopped.ToArray()) : " - none on the stop list"));
+        }
+        catch (Exception ex) { Log.W("thread boost: ETW: " + ex.Message); }
+    }
+
+    // DWM rule: the compositor keeps all P-cores except core 0 as its soft CPU set while a game runs -
+    // never an E-core under load, never next to the GPU's interrupts. Priority untouched (DWM sets its own).
+    static void DwmRule(bool on)
+    {
+        if (pIds == null || pIds.Length == 0) return;
+        try
+        {
+            if (on)
+            {
+                foreach (Process p in Process.GetProcessesByName("dwm"))
+                {
+                    try
+                    {
+                        if (p.SessionId != mySession && mySession >= 0) continue;
+                        IntPtr h = OpenProcess(0x2000, false, p.Id);
+                        if (h == IntPtr.Zero) { Log.W("thread boost: DWM rule: access denied"); continue; }
+                        try { if (SetProcessDefaultCpuSets(h, pIds, (uint)pIds.Length)) { dwmPids.Add(p.Id); Log.W("thread boost: DWM kept on " + pIds.Length + " P-cores (not core 0, not the E-cores)"); } }
+                        finally { CloseHandle(h); }
+                    }
+                    finally { p.Dispose(); }
+                }
+            }
+            else
+            {
+                foreach (int pid in dwmPids) { IntPtr h = OpenProcess(0x2000, false, pid); if (h != IntPtr.Zero) { SetProcessDefaultCpuSets(h, null, 0); CloseHandle(h); } }
+                dwmPids.Clear();
+            }
+        }
+        catch (Exception ex) { Log.W("thread boost: DWM rule: " + ex.Message); }
     }
 
     // focus hook: the program you alt-tab to gets its normal settings back immediately
@@ -2588,8 +4563,24 @@ static class Booster
             try
             {
                 int pid = p.Id; alive.Add(pid);
-                if (pid == gamePid || p.SessionId != mySession) continue;
+                if (pid == gamePid) continue;
                 string n = p.ProcessName.ToLowerInvariant();
+                if (Array.IndexOf(SysWorkers, n) >= 0)
+                {
+                    if (pid == Fg()) continue;   // an installer / cleanup window you're using right now
+                    lock (gate)
+                    {
+                        Saved w;
+                        if (!saved.TryGetValue(pid, out w)) { w = new Saved(); w.Name = p.ProcessName; w.Sys = true; saved[pid] = w; }
+                        if (!w.Denied && !w.Restrained)
+                        {
+                            if (Place(pid, w)) { Demote(pid, w, true); sysCount++; moved.Add(p.ProcessName); }
+                            else w.Denied = true;
+                        }
+                    }
+                    continue;
+                }
+                if (p.SessionId != mySession) continue;
                 if (n == gameName.ToLowerInvariant() || (gameKey.Length >= 4 && n.StartsWith(gameKey)) || Array.IndexOf(Never, n) >= 0 || n.StartsWith("easyanticheat") || n.Contains("crashreport") || n.StartsWith("unrealcef") || n.StartsWith("vgc")) continue;
                 if (Family(pid, gamePid, "", snap)) continue;   // the game's own child processes
                 TimeSpan cpu = p.TotalProcessorTime, prev;
@@ -2691,6 +4682,7 @@ class TrayApp : ApplicationContext
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
         timer.Interval = 2000; timer.Tick += delegate { Tick(); }; timer.Start();
+        try { TrayHost.Start(this); } catch (Exception ex) { Log.W("tray: start: " + ex.Message); }
         Log.W("PUPPYTOOL (native) started, mode " + cfg.Mode + ", desktop plan " + hasDesk);
         Tick();
     }
@@ -3080,6 +5072,7 @@ class TrayApp : ApplicationContext
     {
         if (pid == 0) { Process[] gp = Process.GetProcessesByName(g); if (gp.Length > 0) pid = gp[0].Id; foreach (Process x in gp) x.Dispose(); }   // 3.30.0: Thread boost needs it to spare the game's helpers
         activeGame = g; activePid = pid; activeAuto = auto; gameStart = DateTime.Now;
+        TrayHost.Game(true);   // sensor / battery reads pause for the whole game
         if (auto) LastAutoGame = g;
         Log.W("game started: " + g + (auto ? " (auto-detected, pid " + pid + ")" : ""));
         if (string.Equals(g, "PUPPYOS-AimTuner", StringComparison.OrdinalIgnoreCase))
@@ -3104,6 +5097,7 @@ class TrayApp : ApplicationContext
     void GameEnded()
     {
         string g = activeGame; activeGame = ""; activePid = 0; activeAuto = false;
+        TrayHost.Game(false);
         if (Booster.Active) Booster.Stop();
         TimerRes.Release();
         FootstepEq(false);
@@ -3286,8 +5280,25 @@ class TrayApp : ApplicationContext
         return r.ToString();
     }
 
+    // 3.32.0: the OS side of this release (your ticked checklist items, ThreadDpcEnable / PowerThrottlingOff
+    // back to default) on an already-installed PUPPYOS - once, 2 minutes after start, never during a game
+    int osUpd = 0; DateTime started = DateTime.Now;
+    void OsUpdate()
+    {
+        string marker = Path.Combine(Config.Root, "os-update-3.32.done"), script = Path.Combine(Dir, "PUPPYOS-Update-3.32.ps1");
+        if (osUpd == 0)
+        {
+            if (File.Exists(marker) || !File.Exists(script)) { osUpd = 2; return; }
+            if (activeGame.Length > 0 || (DateTime.Now - started).TotalSeconds < 120) return;
+            osUpd = 1; Log.W("PUPPYOS 3.32.0 OS update started (os-update.log)");
+            Balloon("Applying the PUPPYOS 3.32.0 changes (your checklist picks) in the background...");
+            Ps(script, "", false);
+        }
+        else if (osUpd == 1 && File.Exists(marker)) { osUpd = 2; Balloon("PUPPYOS 3.32.0 changes applied - reboot once to finish (services, boot, VBS, HDCP)."); }
+    }
     void Tick()
     {
+        try { OsUpdate(); } catch (Exception ex) { Log.W("os update: " + ex.Message); osUpd = 2; }
         try
         {
             if (File.Exists(Config.FilePath) && File.GetLastWriteTimeUtc(Config.FilePath) != cfg.Stamp) cfg = Config.Load();
@@ -3403,22 +5414,8 @@ class TrayApp : ApplicationContext
             case "dns":
                 try { ProcessStartInfo si = new ProcessStartInfo("ipconfig.exe", "/flushdns"); si.CreateNoWindow = true; si.UseShellExecute = false; Process.Start(si).WaitForExit(5000); Balloon("DNS cache flushed."); } catch { }
                 break;
-            case "media":
-                try
-                {
-                    using (ManagementObjectSearcher q = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='powershell.exe'"))
-                        foreach (ManagementObject o in q.Get())
-                        {
-                            object cl = o["CommandLine"];
-                            if (cl != null && cl.ToString().IndexOf("PUPPYOS-MediaBar.ps1", StringComparison.OrdinalIgnoreCase) >= 0)
-                                try { Process.GetProcessById(Convert.ToInt32(o["ProcessId"])).Kill(); } catch { }
-                        }
-                    Thread.Sleep(400);
-                    Process.Start("wscript.exe", "\"" + Path.Combine(Config.Root, "PUPPYOS-MediaBar.vbs") + "\"");
-                    Balloon("Media bar restarted.");
-                }
-                catch (Exception ex) { Log.W("media: " + ex.Message); }
-                break;
+            case "tray": hud.Hide(); TrayHost.OpenForm(); break;
+            case "logs": hud.Hide(); try { Process.Start("explorer.exe", "\"" + Config.Root + "\""); } catch { } break;
             case "manual": hud.Hide(); try { Process.Start("explorer.exe", "\"" + manual + "\""); } catch { } break;
             case "github": hud.Hide(); new GitHubForm(this).Show(); break;
             case "more": ShowMenu(); break;

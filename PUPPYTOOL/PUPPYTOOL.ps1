@@ -101,11 +101,6 @@ Add-Sub $tl 'Clean temp files' {
     }
     $tray.ShowBalloonTip(2500, 'PUPPYTOOL', ("Removed {0} temp items (files in use were skipped)." -f $n), 'Info')
 } | Out-Null
-Add-Sub $tl 'Restart media bar' {
-    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like '*PUPPYOS-MediaBar.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-    Start-Sleep -Milliseconds 500
-    Start-Process wscript.exe ('"' + (Join-Path $PT.Root 'PUPPYOS-MediaBar.vbs') + '"')
-} | Out-Null
 Add-Sub $tl 'Open PUPPYOS Manual' { Start-Process explorer.exe ('"' + (Join-Path $env:PUBLIC 'Desktop\PUPPYOS Manual') + '"') } | Out-Null
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 Add-Item $menu 'Exit PUPPYTOOL' { $script:quit = $true; $tray.Visible = $false; [System.Windows.Forms.Application]::Exit() } | Out-Null

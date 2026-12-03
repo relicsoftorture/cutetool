@@ -13,7 +13,7 @@ jobs:
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           & $csc /nologo /target:winexe /optimize+ /platform:x64 /out:PUPPYTOOL.exe `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /win32manifest:PUPPYTOOL\PUPPYTOOL.manifest PUPPYTOOL\PUPPYTOOL.cs
           $a = $LASTEXITCODE
           & $csc /nologo /target:winexe /optimize+ /platform:x64 /out:PUPPYOS-AimTuner.exe `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll PUPPYTOOL\AimTuner.cs
@@ -28,6 +28,16 @@ jobs:
             /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs ci\LatencyTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\LatencyTest.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Tray parts run (sensors, batteries, HeadsetControl pin, card)
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /main:TrayTest /out:TrayTest.exe `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs ci\TrayTest.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\TrayTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Parse every PowerShell script
         shell: pwsh
