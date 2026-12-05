@@ -196,9 +196,9 @@ switch ($Tool) {
         $e = Update-GitHubTool 'nvpi' 'Orbmu2k/nvidiaProfileInspector' '\.zip$' 'nvidiaProfileInspector.exe'
         Copy-Item $e.FullName (Join-Path $Root 'nvidiaProfileInspector.exe') -Force   # used by Import-NVIDIA-Profile.bat
         if ($Tool -eq 'nvprofile') {
-            $nip = Join-Path $PSScriptRoot 'PUPPYOS-Base.nip'
-            if (-not (Test-Path $nip)) { $nip = Join-Path $Root 'PUPPYOS-Base.nip' }
-            if (-not (Test-Path $nip)) { Fail 'PUPPYOS-Base.nip not found in the PUPPYTOOL install or PUPPYOS root' }
+            # One canonical copy is shared with PUPPYOS setup and its manual importer.
+            $nip = Join-Path $Root 'PUPPYOS-Base.nip'
+            if (-not (Test-Path $nip)) { Fail 'PUPPYOS-Base.nip not found in %ProgramData%\PUPPYOS - run the PUPPYTOOL installer to stage the shared profile' }
             L ('Importing NVIDIA profile: ' + $nip)
             & $e.FullName -silentImport $nip
             if ($LASTEXITCODE -ne 0) { Fail ('NVIDIA Profile Inspector import failed with exit code ' + $LASTEXITCODE) }
