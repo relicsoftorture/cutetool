@@ -41,10 +41,16 @@ foreach ($c in (Join-Path $PSScriptRoot '..\Extras\Check-PUPPYOS.ps1'), (Join-Pa
 # PawnIO modules (CPU temperature, LGPL-2.1, SHA-256 checked by PUPPYTOOL before use)
 $pio = Join-Path $PSScriptRoot 'pawnio'
 if ((Test-Path $pio) -and ((Resolve-Path $pio).Path -ne (Join-Path $PT.Dir 'pawnio'))) { New-Item -ItemType Directory (Join-Path $PT.Dir 'pawnio') -Force | Out-Null; Copy-Item (Join-Path $pio '*') (Join-Path $PT.Dir 'pawnio') -Force }
-# OS update files: the checklist script + NVIDIA profile, from the release zip (..\Extras) or the playbook (..\)
+# OS update files: the checklist script + the canonical NVIDIA profile.
+# PUPPYOS and PUPPYTOOL share %ProgramData%\PUPPYOS\PUPPYOS-Base.nip so every import
+# (setup, the manual BAT, and Tools > Re-import NVIDIA Profile) uses the exact same file.
 foreach ($f in 'Apply-Checklist.ps1', 'PUPPYOS-Base.nip') {
     foreach ($c in (Join-Path $PSScriptRoot ('..\Extras\' + $f)), (Join-Path $PSScriptRoot ('..\' + $f))) {
-        if (Test-Path $c) { Copy-Item -LiteralPath $c -Destination (Join-Path $PT.Dir $f) -Force; break }
+        if (Test-Path $c) {
+            $dest = if ($f -eq 'PUPPYOS-Base.nip') { $PT.Root } else { $PT.Dir }
+            Copy-Item -LiteralPath $c -Destination (Join-Path $dest $f) -Force
+            break
+        }
     }
 }
 
