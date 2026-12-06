@@ -463,16 +463,24 @@ static class SystemTools
         {
             devices.Clear();grid.Rows.Clear();
             Dictionary<string,HardwareInfo> hardware=ReadNetworkHardwareMaximums();
+            string scanError=null;
             try {
                 List<Tuple<string,string,string>> pnpRows=new List<Tuple<string,string,string>>();
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID, LocationInformation FROM Win32_PnPEntity WHERE PNPDeviceID LIKE 'PCI%'")) {
+                // Enumerate first and filter locally. WQL LIKE on PNPDeviceID is not
+                // consistently supported by every Windows WMI provider/build.
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID, LocationInformation FROM Win32_PnPEntity")) {
                     using(ManagementObjectCollection results=q.Get()) {
                         foreach(ManagementObject m in results) {
-                            pnpRows.Add(Tuple.Create(Convert.ToString(m["Name"]),Convert.ToString(m["PNPDeviceID"]),Convert.ToString(m["LocationInformation"])));
-                            m.Dispose();
+                            try {
+                                string id=Convert.ToString(m["PNPDeviceID"]);
+                                if(!String.IsNullOrEmpty(id) && id.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase))
+                                    pnpRows.Add(Tuple.Create(Convert.ToString(m["Name"]),id,Convert.ToString(m["LocationInformation"])));
+                            } finally { m.Dispose(); }
                         }
                     }
                 }
+                if(pnpRows.Count==0)
+                    scanError="Windows WMI returned no PCI PnP devices. Check that the Windows Management Instrumentation service is running and that PCI devices are present in Device Manager.";
                 Dictionary<string,int> locationCounts=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
                 foreach(Tuple<string,string,string> row in pnpRows) {
                     string location=PciLocationKey(row.Item3);if(location==null)continue;
@@ -498,7 +506,7 @@ static class SystemTools
                     } else d.HardwareStatus="No unique network-adapter hardware match";
                     devices.Add(d);
                 }
-            }catch(Exception ex){info.Text="Device scan failed: "+ex.Message;}
+            }catch(Exception ex){scanError="Device scan failed ("+ex.GetType().Name+"): "+ex.Message;}
             int verified=0,eligible=0;
             foreach(DeviceRow d in devices){
                 if(d.HardwareMaxKnown)verified++;
@@ -507,7 +515,12 @@ static class SystemTools
                 int n=grid.Rows.Add(d.Name,d.Id,d.Msi?"Enabled":"Disabled",d.Limit,maxText,d.Policy,d.HardwareStatus);
                 grid.Rows[n].Tag=d;
             }
-            info.Text=devices.Count+" PCI devices found; "+verified+" verified hardware maxima; "+eligible+" currently eligible. Select a row to see its skip reason.";
+            if(!String.IsNullOrEmpty(scanError))
+                info.Text=scanError+" "+devices.Count+" PCI devices loaded.";
+            else if(devices.Count==0)
+                info.Text="WMI scan completed but found no PCI devices. Check Device Manager and WMI availability.";
+            else
+                info.Text=devices.Count+" PCI devices found; "+verified+" verified hardware maxima; "+eligible+" currently eligible. Select a row to see its skip reason.";
             if(grid.Rows.Count>0)grid.Rows[0].Selected=true;
         }
         void SetVerifiedMaximums()
