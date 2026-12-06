@@ -5471,13 +5471,13 @@ static class Booster
         if (!Active) return;
         lock (gate)
         {
-            bool any = false; foreach (Saved v in saved.Values) if (v.Restrained) { any = true; break; }
+            bool any = false; foreach (Saved v in saved.Values) if (v.Restrained || v.Demoted) { any = true; break; }
             if (!any) return;
             Dictionary<int, PInfo> snap = Snapshot();
             PInfo fi; string fn = snap.TryGetValue(pid, out fi) ? fi.Name : "";
             int n = 0;
             foreach (KeyValuePair<int, Saved> kv in saved)
-                if (kv.Value.Restrained && Family(kv.Key, pid, fn, snap)) { Restore(kv.Key, kv.Value); n++; }
+                if ((kv.Value.Restrained || kv.Value.Demoted) && Family(kv.Key, pid, fn, snap) && Restore(kv.Key, kv.Value)) n++;
             if (n > 0) Log.W("thread boost: " + fn + " in focus - " + n + " process(es) back to normal");
         }
     }
@@ -5525,7 +5525,7 @@ static class Booster
                 // A background app must be using >5% of one core for two consecutive samples before demotion.
                 lock (gate) { if (lastCpu.TryGetValue(pid, out prev) && dt > 0) busy = (cpu - prev).TotalMilliseconds / dt > 0.05; lastCpu[pid] = cpu; }
                 bool known = Array.IndexOf(Known, n) >= 0;
-                if (!known && !busy) { lock (gate) { Saved q; if (saved.TryGetValue(pid, out q) && q.Demoted && ++q.IdleTicks >= 8) { Promote(pid, q); raised.Add(p.ProcessName); } } continue; }
+                if (!known && !busy) { lock (gate) { Saved q; if (saved.TryGetValue(pid, out q) && q.Demoted && ++q.IdleTicks >= 8 && Promote(pid, q)) raised.Add(p.ProcessName); } continue; }
                 lock (gate)
                 {
                     // the app you're using right now (and its helper processes) is never slowed down -
@@ -5549,7 +5549,7 @@ static class Booster
                             if (sv.Demoted) lowered.Add(p.ProcessName + (eco ? " (eco)" : ""));
                         }
                     }
-                    else if (sv.Demoted && ++sv.IdleTicks >= 8) { Promote(pid, sv); raised.Add(p.ProcessName); }   // quiet for ~16 s: full priority back, still on the E-cores
+                    else if (sv.Demoted && ++sv.IdleTicks >= 8 && Promote(pid, sv)) { raised.Add(p.ProcessName); }   // quiet for ~16 s: full priority back, still on the E-cores
                 }
             }
             catch { }
