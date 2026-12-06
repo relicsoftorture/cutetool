@@ -4820,7 +4820,7 @@ static class Trinity
         {
             ProcessStartInfo shell = new ProcessStartInfo();
             shell.FileName = "explorer.exe";
-            shell.Arguments = "\\\"" + exe + "\\\"";
+            shell.Arguments = "\"" + exe + "\"";
             shell.UseShellExecute = true;
             Process.Start(shell);
         }
