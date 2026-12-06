@@ -7,6 +7,7 @@ using System.IO;
 using System.Management;
 using System.Linq;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -69,21 +70,24 @@ static class SystemTools
 
     sealed class AutorunItem
     {
-        public string Category, Name, Command, Location, Kind, KeyPath, FilePath; public bool Disabled;
+        public string Category, Name, Command, Location, Kind, KeyPath, FilePath, ValueName, TaskName, OriginalState;
+        public bool Disabled, CanDisable;
         public RegistryHive Hive; public RegistryView View;
         public override string ToString(){return Name;}
     }
     sealed class AutorunsForm : PWindow
     {
         DataGridView grid; List<AutorunItem> items=new List<AutorunItem>(); ComboBox category; Label status;
-        public AutorunsForm():base("Autoruns","Inspect and manage common Windows auto-start locations. Changes can be restored.",1040,700,true)
+        static readonly string[] Categories=new string[]{"Everything","Logon","Explorer","Internet Explorer","Scheduled Tasks","Services","Drivers","Codecs","Boot Execute","Image Hijacks","AppInit","KnownDLLs","Winlogon","Winsock Providers","Print Monitors","LSA Providers","Network Providers","WMI","Office","Startup folders","Other registry"};
+        const string DisabledSuffix=" [PUPPYTOOL disabled]";
+        public AutorunsForm():base("Autoruns","Broad Windows auto-start inventory inspired by Sysinternals Autoruns. Some advanced locations are read-only.",1040,700,true)
         {
             Label(this,"CATEGORY",20,78,100,20,Theme.Muted);
             category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,100); category.Size=new Size(230,30);
-            category.Items.AddRange(new object[]{"All","Registry Run","RunOnce","Startup folders"}); category.SelectedIndex=0;
-            category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; Controls.Add(category); category.SelectedIndexChanged+=delegate{LoadRows();};
-            grid=Grid(this,20,140,1000,430); AddCol(grid,"category","Location",110); AddCol(grid,"name","Entry",100); AddCol(grid,"command","Image path / command",260); AddCol(grid,"source","Registry / folder",190); AddCol(grid,"state","State",65);
-            status=Label(this,"Only common logon auto-start entries are listed in this first view. System services and boot drivers are not changed here.",20,580,1000,34,Theme.Muted);
+            category.Items.AddRange(Categories); category.SelectedIndex=0;
+            category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; Controls.Add(category); category.SelectedIndexChanged+=delegate{RenderRows();};
+            grid=Grid(this,20,140,1000,430); AddCol(grid,"category","Category",105); AddCol(grid,"name","Entry",115); AddCol(grid,"command","Image path / command",250); AddCol(grid,"source","Location",190); AddCol(grid,"state","State",65); AddCol(grid,"action","Action",65);
+            status=Label(this,"Scanning common and advanced Windows auto-start locations...",20,580,1000,34,Theme.Muted);
             Ui.Button(this,"Refresh",20,630,110,36,false,delegate{LoadRows();});
             Ui.Button(this,"Disable selected",140,630,150,36,true,delegate{Toggle(false);});
             Ui.Button(this,"Restore selected",300,630,150,36,false,delegate{Toggle(true);});
@@ -91,67 +95,238 @@ static class SystemTools
             Ui.Button(this,"Done",916,630,104,36,true,delegate{Close();});
             LoadRows(); Finish();
         }
-        void AddReg(RegistryHive hive,RegistryView view,string path,string cat)
+        static string HiveName(RegistryHive h){return h==RegistryHive.CurrentUser?"HKCU":h==RegistryHive.LocalMachine?"HKLM":h==RegistryHive.Users?"HKU":h.ToString();}
+        void AddReg(RegistryHive hive,RegistryView view,string path,string cat,bool canDisable)
         {
             try { using(RegistryKey b=RegistryKey.OpenBaseKey(hive,view)) using(RegistryKey k=b.OpenSubKey(path,false)) {
                 if(k==null)return;
                 foreach(string n in k.GetValueNames()) {
                     object v=k.GetValue(n,null,RegistryValueOptions.DoNotExpandEnvironmentNames); if(v==null)continue;
-                    string cmd=Convert.ToString(v); bool disabled=n.EndsWith(" [PUPPYTOOL disabled]",StringComparison.OrdinalIgnoreCase);
-                    AutorunItem it=new AutorunItem(); it.Category=cat; it.Name=disabled?n.Substring(0,n.Length-" [PUPPYTOOL disabled]".Length):n; it.Disabled=disabled; it.Command=cmd; it.Location=hive.ToString()+"\\"+path; it.Kind="reg"; it.KeyPath=path; it.Hive=hive; it.View=view; items.Add(it);
+                    string valueName=n; bool disabled=n.EndsWith(DisabledSuffix,StringComparison.OrdinalIgnoreCase);
+                    if(disabled)valueName=n.Substring(0,n.Length-DisabledSuffix.Length);
+                    AutorunItem it=new AutorunItem(); it.Category=cat; it.Name=String.IsNullOrEmpty(valueName)?"(Default)":valueName; it.ValueName=n; it.Disabled=disabled;
+                    it.Command=FormatRegistryValue(v); it.Location=HiveName(hive)+"\\"+path; it.Kind="reg"; it.KeyPath=path; it.Hive=hive; it.View=view; it.CanDisable=canDisable;
+                    items.Add(it);
                 }
             }} catch{}
+        }
+        static string FormatRegistryValue(object v)
+        {
+            if(v is string[])return String.Join("; ",(string[])v);
+            if(v is byte[])return "Binary data ("+((byte[])v).Length+" bytes)";
+            return Convert.ToString(v);
+        }
+        void AddRegTree(RegistryHive hive,RegistryView view,string path,string cat,int depth,bool canDisable)
+        {
+            AddReg(hive,view,path,cat,canDisable);
+            if(depth<=0)return;
+            try { using(RegistryKey b=RegistryKey.OpenBaseKey(hive,view)) using(RegistryKey k=b.OpenSubKey(path,false)) {
+                if(k==null)return;
+                foreach(string sub in k.GetSubKeyNames()) AddRegTree(hive,view,path+"\\"+sub,cat,depth-1,canDisable);
+            }}catch{}
+        }
+        void AddUserHives(RegistryView view,string path,string cat,bool canDisable)
+        {
+            try { using(RegistryKey b=RegistryKey.OpenBaseKey(RegistryHive.Users,view)) {
+                foreach(string sid in b.GetSubKeyNames()) {
+                    if(!sid.StartsWith("S-1-5-21-",StringComparison.OrdinalIgnoreCase)||sid.EndsWith("_Classes",StringComparison.OrdinalIgnoreCase))continue;
+                    AddReg(RegistryHive.Users,view,sid+"\\"+path,cat,canDisable);
+                }
+            }}catch{}
         }
         void AddFolder(string path)
         {
             try { if(!Directory.Exists(path))return; foreach(string f in Directory.GetFiles(path)) {
                 bool disabled=f.EndsWith(".puppy-disabled",StringComparison.OrdinalIgnoreCase);
                 string original=disabled?f.Substring(0,f.Length-".puppy-disabled".Length):f;
-                string ext=Path.GetExtension(original).ToLowerInvariant(); if(ext!=".lnk"&&ext!=".url"&&ext!=".bat"&&ext!=".cmd"&&ext!=".exe")continue;
-                AutorunItem it=new AutorunItem(); it.Category="Startup folders"; it.Name=Path.GetFileName(original); it.Disabled=disabled; it.Command=original; it.Location=path; it.Kind="file"; it.FilePath=original; items.Add(it);
+                string ext=Path.GetExtension(original).ToLowerInvariant(); if(ext!=".lnk"&&ext!=".url"&&ext!=".bat"&&ext!=".cmd"&&ext!=".exe"&&ext!=".ps1"&&ext!=".vbs"&&ext!=".js")continue;
+                AutorunItem it=new AutorunItem(); it.Category="Startup folders"; it.Name=Path.GetFileName(original); it.Disabled=disabled; it.Command=original; it.Location=path; it.Kind="file"; it.FilePath=original; it.CanDisable=true; items.Add(it);
             }}catch{}
         }
-        void LoadRows()
+        void AddServices(bool drivers)
+        {
+            try {
+                string query=drivers?"SELECT Name,DisplayName,PathName,StartMode,State FROM Win32_SystemDriver":"SELECT Name,DisplayName,PathName,StartMode,State FROM Win32_Service";
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher(query)) using(ManagementObjectCollection rows=q.Get()) {
+                    foreach(ManagementObject m in rows) {
+                        string mode=Convert.ToString(m["StartMode"]);
+                        if(!drivers&&!String.Equals(mode,"Auto",StringComparison.OrdinalIgnoreCase))continue;
+                        if(drivers&&!(String.Equals(mode,"Boot",StringComparison.OrdinalIgnoreCase)||String.Equals(mode,"System",StringComparison.OrdinalIgnoreCase)||String.Equals(mode,"Auto",StringComparison.OrdinalIgnoreCase)))continue;
+                        AutorunItem it=new AutorunItem(); it.Category=drivers?"Drivers":"Services"; it.Name=Convert.ToString(m["DisplayName"]); if(String.IsNullOrEmpty(it.Name))it.Name=Convert.ToString(m["Name"]);
+                        it.Command=Convert.ToString(m["PathName"]); it.Location=(drivers?"Driver service: ":"Service: ")+Convert.ToString(m["Name"]);
+                        it.Kind="readonly"; it.OriginalState=mode+" / "+Convert.ToString(m["State"]); it.CanDisable=false; items.Add(it);
+                    }
+                }
+            }catch{}
+        }
+        static string XmlText(System.Xml.XmlNode node,string xpath)
+        {
+            try { System.Xml.XmlNode n=node.SelectSingleNode(xpath); return n==null?"":n.InnerText; }catch{return "";}
+        }
+        void AddScheduledTasks()
+        {
+            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),@"System32\Tasks");
+            if(!Directory.Exists(root))return;
+            try {
+                foreach(string file in Directory.GetFiles(root,"*",SearchOption.AllDirectories)) {
+                    try {
+                        System.Xml.XmlDocument doc=new System.Xml.XmlDocument(); doc.Load(file);
+                        System.Xml.XmlNode boot=doc.SelectSingleNode("//*[local-name()='BootTrigger']");
+                        System.Xml.XmlNode logon=doc.SelectSingleNode("//*[local-name()='LogonTrigger']");
+                        if(boot==null&&logon==null)continue;
+                        string taskName="\\"+file.Substring(root.Length).TrimStart('\\').Replace('/','\\');
+                        string command=XmlText(doc,"//*[local-name()='Actions']/*[local-name()='Exec']/*[local-name()='Command']");
+                        string args=XmlText(doc,"//*[local-name()='Actions']/*[local-name()='Exec']/*[local-name()='Arguments']");
+                        if(!String.IsNullOrEmpty(args))command+=" "+args;
+                        if(String.IsNullOrEmpty(command))command="Task action (COM handler or non-Exec action)";
+                        string enabled=XmlText(doc,"//*[local-name()='Settings']/*[local-name()='Enabled']");
+                        AutorunItem it=new AutorunItem(); it.Category="Scheduled Tasks"; it.Name=taskName; it.Command=command; it.Location=file; it.Kind="task"; it.TaskName=taskName;
+                        it.Disabled=String.Equals(enabled,"false",StringComparison.OrdinalIgnoreCase); it.CanDisable=true; items.Add(it);
+                    }catch{}
+                }
+            }catch{}
+        }
+        void AddWmiSubscriptions()
+        {
+            try {
+                string[] classes=new string[]{"CommandLineEventConsumer","ActiveScriptEventConsumer"};
+                foreach(string cls in classes) using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\subscription","SELECT * FROM "+cls)) using(ManagementObjectCollection rows=q.Get()) {
+                    foreach(ManagementObject m in rows) {
+                        string name=Convert.ToString(m["Name"]); string cmd=Convert.ToString(m["CommandLineTemplate"]);
+                        if(String.IsNullOrEmpty(cmd))cmd=Convert.ToString(m["ScriptText"]);
+                        AutorunItem it=new AutorunItem(); it.Category="WMI"; it.Name=name; it.Command=String.IsNullOrEmpty(cmd)?"WMI event consumer":cmd; it.Location=@"root\subscription\"+cls; it.Kind="readonly"; it.CanDisable=false; items.Add(it);
+                    }
+                }
+            }catch{}
+        }
+        void ScanAll()
         {
             items.Clear();
-            AddReg(RegistryHive.CurrentUser,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\Run","Registry Run");
-            AddReg(RegistryHive.LocalMachine,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\Run","Registry Run");
-            AddReg(RegistryHive.CurrentUser,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","RunOnce");
-            AddReg(RegistryHive.LocalMachine,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","RunOnce");
+            RegistryView[] views=new RegistryView[]{RegistryView.Registry64,RegistryView.Registry32};
+            foreach(RegistryView view in views) {
+                bool is64=view==RegistryView.Registry64;
+                // Standard logon and policy launch points, for current and loaded user profiles.
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\Run","Logon",true);
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Run","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunServices","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunServicesOnce","Logon",true);
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\RunServices","Logon",true);
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\RunServicesOnce","Logon",true);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnceEx","Logon",2,true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Terminal Server\Wds\rdpwd\StartupPrograms","Logon",false);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run","Logon",true);
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnceEx","Logon",true);
+                AddUserHives(view,@"Software\Microsoft\Windows\CurrentVersion\Run","Logon",true);
+                AddUserHives(view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
+                // Winlogon values are shown but intentionally read-only: disabling them can prevent sign-in.
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon","Winlogon",false);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Policies\System","Winlogon",false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Group Policy\Scripts","Logon",3,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Policies\Microsoft\Windows\System\Scripts","Logon",3,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Notify","Winlogon",1,false);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Windows","AppInit",false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\Session Manager","Boot Execute",false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs","KnownDLLs",false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Image File Execution Options","Image Hijacks",1,true);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers","Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved","Explorer",0,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Classes\*\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Classes\Directory\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Classes\Directory\Background\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Classes\AllFileSystemObjects\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects","Internet Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\SharedTaskScheduler","Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\ShellExecuteHooks","Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjectDelayLoad","Explorer",1,false);
+                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Extensions\Approved","Explorer",0,false);
+                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Classes\*\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Classes\Directory\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects","Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Internet Explorer\Extensions","Internet Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Internet Explorer\Toolbar","Internet Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\CodePages","Codecs",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Drivers32","Codecs",0,false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\Print\Monitors","Print Monitors",false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\Lsa","LSA Providers",false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\NetworkProvider\Order","Network Providers",false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Office","Office",3,false);
+                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Microsoft\Office","Office",3,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Services\WinSock2\Parameters\Protocol_Catalog9","Winsock Providers",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Services\WinSock2\Parameters\NameSpace_Catalog5","Winsock Providers",2,false);
+                if(is64) { /* avoid duplicate enumeration of shared system locations in the 32-bit view */ }
+            }
             AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup));
             AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup));
+            try {
+                string usersRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"..\..\Users");
+                if(Directory.Exists(usersRoot))foreach(string profile in Directory.GetDirectories(usersRoot)) {
+                    string startup=Path.Combine(profile,@"AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup");
+                    AddFolder(startup);
+                }
+            }catch{} 
+            AddScheduledTasks();
+            AddServices(false);
+            AddServices(true);
+            AddWmiSubscriptions();
+        }
+        void LoadRows(){ScanAll();RenderRows();}
+        void RenderRows()
+        {
             grid.Rows.Clear();
+            string selected=category.SelectedItem==null?"Everything":category.SelectedItem.ToString();
             foreach(AutorunItem it in items) {
-                if(category.SelectedItem!=null && category.SelectedItem.ToString()!="All" && category.SelectedItem.ToString()!=it.Category)continue;
-                int n=grid.Rows.Add(it.Category,it.Name,it.Command,it.Location,it.Disabled?"Disabled":"Enabled");
+                if(selected!="Everything"&&selected!=it.Category)continue;
+                string state=it.Disabled?"Disabled":(it.Kind=="readonly"?"Read-only":(it.Kind=="task"?"Enabled":"Enabled"));
+                if(it.Kind=="readonly"&&!String.IsNullOrEmpty(it.OriginalState))state=it.OriginalState;
+                int n=grid.Rows.Add(it.Category,it.Name,it.Command,it.Location,state,it.CanDisable?"Manage":"View");
                 grid.Rows[n].Tag=it;
             }
-            status.Text=items.Count+" standard Run/RunOnce and Startup-folder entries found. Winlogon core values and AppInit settings are intentionally excluded.";
+            status.Text=items.Count+" entries scanned across registry views, loaded user hives, Startup folders, scheduled tasks, services, drivers and advanced persistence locations. Advanced system-critical entries are read-only.";
         }
         AutorunItem Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as AutorunItem:null;}
         void Toggle(bool restore)
         {
             AutorunItem it=Selected(); if(it==null)return;
+            if(!it.CanDisable){MessageBox.Show(this,"This entry is displayed for inspection but is read-only in PuppyTool because changing it can break Windows sign-in, networking, printing, security, or boot.","Read-only entry",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
+            if(restore&&!it.Disabled){status.Text="The selected entry is already enabled.";return;}
+            if(!restore&&it.Disabled){status.Text="The selected entry is already disabled.";return;}
             if(it.Kind=="reg") {
                 try { using(RegistryKey b=RegistryKey.OpenBaseKey(it.Hive,it.View)) using(RegistryKey k=b.OpenSubKey(it.KeyPath,true)) {
                     if(k==null)return;
-                    string target=it.Name;
+                    string target=it.ValueName;
                     if(restore) {
-                        string disabled=target+" [PUPPYTOOL disabled]";
-                        if(k.GetValue(disabled)!=null){object v=k.GetValue(disabled,null,RegistryValueOptions.DoNotExpandEnvironmentNames);RegistryValueKind kind=k.GetValueKind(disabled);k.SetValue(target,v,kind);k.DeleteValue(disabled,false);}
+                        string disabled=target;
+                        if(!disabled.EndsWith(DisabledSuffix,StringComparison.OrdinalIgnoreCase))disabled=disabled+DisabledSuffix;
+                        if(k.GetValue(disabled)!=null){object v=k.GetValue(disabled,null,RegistryValueOptions.DoNotExpandEnvironmentNames);RegistryValueKind kind=k.GetValueKind(disabled);k.SetValue(it.Name=="(Default)"?"":it.Name,v,kind);k.DeleteValue(disabled,false);}
                     } else if(k.GetValue(target)!=null) {
                         object v=k.GetValue(target,null,RegistryValueOptions.DoNotExpandEnvironmentNames); RegistryValueKind kind=k.GetValueKind(target);
-                        k.SetValue(target+" [PUPPYTOOL disabled]",v,kind); k.DeleteValue(target,false);
+                        k.SetValue(target+DisabledSuffix,v,kind); k.DeleteValue(target,false);
                     }
                 }}
                 catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
             } else if(it.Kind=="file") {
                 try { string dest=it.FilePath+".puppy-disabled"; if(restore){if(File.Exists(dest))File.Move(dest,it.FilePath);} else if(File.Exists(it.FilePath))File.Move(it.FilePath,dest); }
                 catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            } else if(it.Kind=="task") {
+                try { string action=restore?"/Enable":"/Disable"; ProcessStartInfo psi=new ProcessStartInfo("schtasks.exe","/Change /TN \""+it.TaskName+"\" "+action); psi.UseShellExecute=false;psi.CreateNoWindow=true;Process p=Process.Start(psi);p.WaitForExit();if(p.ExitCode!=0)throw new InvalidOperationException("Task Scheduler rejected the change. Run PuppyTool as administrator."); }
+                catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
             }
             LoadRows();
         }
-        void OpenLocation(){AutorunItem it=Selected();if(it==null)return;try{if(it.Kind=="file")Process.Start("explorer.exe","/select,\""+it.FilePath+"\"");else Process.Start("regedit.exe");}catch{}}
+        void OpenLocation()
+        {
+            AutorunItem it=Selected();if(it==null)return;
+            try{
+                if(it.Kind=="file")Process.Start("explorer.exe","/select,\""+it.FilePath+"\"");
+                else if(it.Kind=="task")Process.Start("taskschd.msc");
+                else if(it.Kind=="reg")Process.Start("regedit.exe");
+                else if(!String.IsNullOrEmpty(it.Location)&&File.Exists(it.Location))Process.Start("explorer.exe","/select,\""+it.Location+"\"");
+                else if(!String.IsNullOrEmpty(it.Location)&&Directory.Exists(it.Location))Process.Start("explorer.exe","\""+it.Location+"\"");
+            }catch{}
+        }
     }
 
     sealed class SchedulerForm : PWindow
@@ -205,18 +380,18 @@ static class SystemTools
 
     sealed class DeviceRow
     {
-        public string Name,Id,Path; public bool Msi; public int Limit,Policy;
+        public string Name,Id,Path,HardwareStatus; public bool Msi; public int Limit,Policy,HardwareMax; public bool HardwareMaxKnown,HardwareMsix,HardwareMsiActive,HardwareEligible;
     }
     sealed class InterruptForm : PWindow
     {
         DataGridView grid; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CheckedListBox cpus; Label info;
         public InterruptForm():base("Interrupts & device affinity","MSI mode, interrupt processor policy and affinity. Device restart or reboot may be required.",1120,760,true)
         {
-            grid=Grid(this,20,82,1080,300); AddCol(grid,"device","Device",180); AddCol(grid,"id","PnP ID",280); AddCol(grid,"msi","MSI",45); AddCol(grid,"limit","Message limit",65); AddCol(grid,"policy","Interrupt policy",120);
+            grid=Grid(this,20,82,1080,300); AddCol(grid,"device","Device",170); AddCol(grid,"id","PnP ID",260); AddCol(grid,"msi","MSI",45); AddCol(grid,"limit","Message limit",65); AddCol(grid,"hwmax","Hardware max",70); AddCol(grid,"policy","Interrupt policy",90); AddCol(grid,"hwstatus","Hardware status",150);
             grid.SelectionChanged+=delegate{LoadSelected();};
             msi=new CheckBox();msi.Text="MSI enabled";msi.Location=new Point(22,400);msi.ForeColor=Theme.Text;msi.BackColor=Color.Transparent;Controls.Add(msi);
             Label(this,"MSI message limit",170,398,140,24,Theme.Muted);
-            limit=new NumericUpDown();limit.Location=new Point(310,396);limit.Width=90;limit.Minimum=1;limit.Maximum=16;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;Controls.Add(limit);
+            limit=new NumericUpDown();limit.Location=new Point(310,396);limit.Width=90;limit.Minimum=1;limit.Maximum=2048;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;Controls.Add(limit);
             Label(this,"Interrupt policy",430,398,120,24,Theme.Muted);
             policy=new ComboBox();policy.DropDownStyle=ComboBoxStyle.DropDownList;policy.Location=new Point(550,396);policy.Width=250;policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;Controls.Add(policy);
             Label(this,"CPU affinity (used only with Specified processors)",22,438,500,22,Theme.Muted);
@@ -224,35 +399,144 @@ static class SystemTools
             for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add("CPU "+i);Controls.Add(cpus);
             info=Label(this,"MSI and affinity values are read from the device's PnP registry key. Do not force MSI on for devices whose driver does not support it.",20,630,1080,32,Theme.Muted);
             Ui.Button(this,"Rescan",20,682,110,36,false,delegate{Scan();});
-            Ui.Button(this,"Apply selected",140,682,150,36,true,delegate{Apply();});
-            Ui.Button(this,"Restore previous",300,682,150,36,false,delegate{Restore();});
+            Ui.Button(this,"Max Limit",140,682,130,36,true,delegate{SetVerifiedMaximums();});
+            Ui.Button(this,"Apply selected",280,682,150,36,false,delegate{Apply();});
+            Ui.Button(this,"Restore previous",440,682,150,36,false,delegate{Restore();});
             Ui.Button(this,"Done",996,682,104,36,true,delegate{Close();});
             Scan();Finish();
+        }
+        static string PciLocationKey(string location)
+        {
+            if(String.IsNullOrEmpty(location))return null;
+            Match m=Regex.Match(location,@"PCI bus\s*(\d+)\s*,\s*device\s*(\d+)\s*,\s*function\s*(\d+)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+            if(!m.Success)return null;
+            return "0:"+m.Groups[1].Value+":"+m.Groups[2].Value+":"+m.Groups[3].Value;
+        }
+        static bool ValidHardwareMaximum(int value,bool msix)
+        {
+            if(msix)return value>=1&&value<=2048;
+            return value==1||value==2||value==4||value==8||value==16;
+        }
+        sealed class HardwareInfo
+        {
+            public int ReportedMax; public bool Verified,Msix,Active,NoInterrupt; public string Status;
+        }
+        Dictionary<string,HardwareInfo> ReadNetworkHardwareMaximums()
+        {
+            Dictionary<string,HardwareInfo> found=new Dictionary<string,HardwareInfo>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> ambiguous=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try {
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\StandardCimv2","SELECT SegmentNumber, BusNumber, DeviceNumber, FunctionNumber, MaxInterruptMessages, MsiSupported, MsiInterruptSupported, MsiXSupported, MsiXInterruptSupported, MsiEnabled, MsiXEnabled, NoInterrupt FROM MSFT_NetAdapterHardwareInfoSettingData")) {
+                    foreach(ManagementObject m in q.Get()) {
+                        int segment=Convert.ToInt32(m["SegmentNumber"]);if(segment!=0)continue;
+                        bool msiSupported=Convert.ToBoolean(m["MsiSupported"]);
+                        bool msiInterrupt=Convert.ToBoolean(m["MsiInterruptSupported"]);
+                        bool msixSupported=Convert.ToBoolean(m["MsiXSupported"]);
+                        bool msixInterrupt=Convert.ToBoolean(m["MsiXInterruptSupported"]);
+                        bool msi=msiSupported&&msiInterrupt;
+                        bool msix=msixSupported&&msixInterrupt;
+                        int max=Convert.ToInt32(m["MaxInterruptMessages"]);
+                        bool noInterrupt=Convert.ToBoolean(m["NoInterrupt"]);
+                        string key="0:"+Convert.ToInt32(m["BusNumber"])+":"+Convert.ToInt32(m["DeviceNumber"])+":"+Convert.ToInt32(m["FunctionNumber"]);
+                        if(ambiguous.Contains(key))continue;
+                        if(found.ContainsKey(key)){found.Remove(key);ambiguous.Add(key);continue;}
+                        HardwareInfo info=new HardwareInfo();
+                        info.ReportedMax=max; info.Msix=msix; info.NoInterrupt=noInterrupt;
+                        info.Active=(msi&&Convert.ToBoolean(m["MsiEnabled"]))||(msix&&Convert.ToBoolean(m["MsiXEnabled"]));
+                        if((msiInterrupt&&!msiSupported)||(msixInterrupt&&!msixSupported))
+                            info.Status="Conflicting Windows capability flags";
+                        else if(!msi&&!msix)
+                            info.Status="Windows reports no verified MSI/MSI-X support";
+                        else if(!ValidHardwareMaximum(max,msix))
+                            info.Status="Reported maximum is invalid for supported mode";
+                        else {
+                            info.Verified=true;
+                            info.Status="Hardware maximum verified";
+                        }
+                        found.Add(key,info);
+                    }
+                }
+            } catch { /* Unsupported Windows build/provider: leave every device unverified. */ }
+            return found;
         }
         void Scan()
         {
             devices.Clear();grid.Rows.Clear();
+            Dictionary<string,HardwareInfo> hardware=ReadNetworkHardwareMaximums();
             try {
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE PNPDeviceID LIKE 'PCI%'")) {
-                    foreach(ManagementObject m in q.Get()) {
-                        string id=Convert.ToString(m["PNPDeviceID"]);if(String.IsNullOrEmpty(id))continue;
-                        string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
-                        bool on=false;int lim=0,pol=0;
-                        try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
-                        try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
-                        DeviceRow d=new DeviceRow();d.Name=Convert.ToString(m["Name"]);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;devices.Add(d);
+                List<Tuple<string,string,string>> pnpRows=new List<Tuple<string,string,string>>();
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID, LocationInformation FROM Win32_PnPEntity WHERE PNPDeviceID LIKE 'PCI%'")) {
+                    using(ManagementObjectCollection results=q.Get()) {
+                        foreach(ManagementObject m in results) {
+                            pnpRows.Add(Tuple.Create(Convert.ToString(m["Name"]),Convert.ToString(m["PNPDeviceID"]),Convert.ToString(m["LocationInformation"])));
+                            m.Dispose();
+                        }
                     }
                 }
+                Dictionary<string,int> locationCounts=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+                foreach(Tuple<string,string,string> row in pnpRows) {
+                    string location=PciLocationKey(row.Item3);if(location==null)continue;
+                    int count;if(!locationCounts.TryGetValue(location,out count))count=0;
+                    locationCounts[location]=count+1;
+                }
+                foreach(Tuple<string,string,string> row in pnpRows) {
+                    string id=row.Item2;if(String.IsNullOrEmpty(id))continue;
+                    string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
+                    bool on=false;int lim=0,pol=0;
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
+                    DeviceRow d=new DeviceRow();d.Name=row.Item1;d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;
+                    string location=PciLocationKey(row.Item3);
+                    HardwareInfo hw;int locationCount=0;
+                    if(location!=null&&locationCounts.TryGetValue(location,out locationCount)&&locationCount==1&&hardware.TryGetValue(location,out hw)){
+                        d.HardwareMax=hw.ReportedMax;d.HardwareMsix=hw.Msix;d.HardwareMsiActive=hw.Active;d.HardwareMaxKnown=hw.Verified;
+                        d.HardwareStatus=hw.Status;
+                        if(hw.Verified&&hw.NoInterrupt) d.HardwareStatus="NoInterrupt reported by Windows";
+                        else if(hw.Verified&&!d.Msi) d.HardwareStatus="PnP MSI setting is disabled";
+                        else if(hw.Verified&&!hw.Active) d.HardwareStatus="MSI/MSI-X is not currently active";
+                        else if(hw.Verified) { d.HardwareEligible=true;d.HardwareStatus="Eligible"; }
+                    } else d.HardwareStatus="No unique network-adapter hardware match";
+                    devices.Add(d);
+                }
             }catch(Exception ex){info.Text="Device scan failed: "+ex.Message;}
-            foreach(DeviceRow d in devices){int n=grid.Rows.Add(d.Name,d.Id,d.Msi?"Enabled":"Disabled",d.Limit,d.Policy);grid.Rows[n].Tag=d;}
-            info.Text=devices.Count+" PCI devices found. Settings are driver-specific; changes usually need a device restart or reboot.";
+            int verified=0,eligible=0;
+            foreach(DeviceRow d in devices){
+                if(d.HardwareMaxKnown)verified++;
+                if(d.HardwareEligible)eligible++;
+                string maxText=d.HardwareMax>0?(d.HardwareMaxKnown?d.HardwareMax.ToString():d.HardwareMax+" (unverified)"):"—";
+                int n=grid.Rows.Add(d.Name,d.Id,d.Msi?"Enabled":"Disabled",d.Limit,maxText,d.Policy,d.HardwareStatus);
+                grid.Rows[n].Tag=d;
+            }
+            info.Text=devices.Count+" PCI devices found; "+verified+" verified hardware maxima; "+eligible+" currently eligible. Select a row to see its skip reason.";
             if(grid.Rows.Count>0)grid.Rows[0].Selected=true;
+        }
+        void SetVerifiedMaximums()
+        {
+            if(!Admin()){RequireAdmin(this);return;}
+            List<DeviceRow> targets=devices.Where(d=>d.HardwareEligible).ToList();
+            int skipped=devices.Count-targets.Count;
+            if(targets.Count==0){info.Text="No eligible devices. Review the Hardware status column for each device's exact skip reason. No changes made.";return;}
+            if(MessageBox.Show(this,"Set MessageNumberLimit to the verified hardware maximum for "+targets.Count+" network adapter(s)?\n\nOnly devices with consistent Windows capability flags, a valid maximum, MSI enabled in the PnP registry, and MSI/MSI-X currently active are included. Unknown, ambiguous, inactive, or unsupported devices are skipped. MSI will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            int changed=0,unchanged=0,failed=0;
+            foreach(DeviceRow d in targets){
+                if(d.HardwareMax==d.Limit){unchanged++;continue;}
+                try{
+                    using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\MessageSignaledInterruptProperties",true)){
+                        if(k==null||Convert.ToInt32(k.GetValue("MSISupported",0))!=1){skipped++;continue;}
+                        BackupValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");
+                        k.SetValue("MessageNumberLimit",d.HardwareMax,RegistryValueKind.DWord);
+                    }
+                    changed++;
+                }catch{failed++;}
+            }
+            Scan();
+            info.Text="Max Limit finished: "+changed+" updated, "+unchanged+" already at maximum, "+skipped+" skipped, "+failed+" failed. See Hardware status for device-level eligibility. MSI enablement and CPU affinity were not changed. Reboot may be required.";
         }
         DeviceRow Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as DeviceRow:null;}
         void LoadSelected()
         {
             DeviceRow d=Selected();if(d==null)return;
-            msi.Checked=d.Msi;limit.Value=Math.Max(1,Math.Min(16,d.Limit>0?d.Limit:1));policy.SelectedIndex=Math.Max(0,Math.Min(5,d.Policy));
+            msi.Checked=d.Msi;limit.Value=Math.Max(1,Math.Min(2048,d.Limit>0?d.Limit:1));policy.SelectedIndex=Math.Max(0,Math.Min(5,d.Policy));
             for(int i=0;i<cpus.Items.Count;i++)cpus.SetItemChecked(i,false);
             try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",false)){byte[] b=k==null?null:k.GetValue("AssignmentSetOverride") as byte[];if(b!=null)for(int i=0;i<cpus.Items.Count&&i<b.Length*8;i++)cpus.SetItemChecked(i,((b[i/8]>>(i%8))&1)!=0);}}catch{}
         }
@@ -265,7 +549,7 @@ static class SystemTools
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){
                     BackupValue("MSI-"+Safe(d.Id),k,"MSISupported");BackupValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");
                     k.SetValue("MSISupported",msi.Checked?1:0,RegistryValueKind.DWord);
-                    int n=(int)limit.Value;if(n!=1&&n!=2&&n!=4&&n!=8&&n!=16)n=1;k.SetValue("MessageNumberLimit",n,RegistryValueKind.DWord);
+                    int n=(int)limit.Value;if(d.HardwareMaxKnown){if(n>d.HardwareMax)throw new InvalidOperationException("The selected limit exceeds the verified hardware maximum for this device.");if(!d.HardwareMsix&&n!=1&&n!=2&&n!=4&&n!=8&&n!=16)throw new InvalidOperationException("MSI-only devices require a power-of-two limit (1, 2, 4, 8, or 16).");}else if(n>16||(n!=1&&n!=2&&n!=4&&n!=8&&n!=16))throw new InvalidOperationException("Without a verified hardware maximum, manual MSI limits are restricted to 1, 2, 4, 8, or 16.");k.SetValue("MessageNumberLimit",n,RegistryValueKind.DWord);
                 }
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){
                     BackupValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");BackupValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");
