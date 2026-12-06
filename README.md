@@ -1,8 +1,8 @@
 # PUPPYTOOL
 
-The PUPPYOS tray app / HUD (power plans, Thread boost + core 0 isolation, timer resolution, match
-reports with input latency and the settings diary, Aim Tuner, monitor profile, footstep EQ, driver
-modder, tools updater, GitHub self-update).
+The PUPPYOS tray app / HUD (power plans, Thread boost + core 0 isolation, adaptive Thread Director,
+PUPPYTOOL Intelligence read-only diagnostics, timer resolution, match reports with input latency and
+the settings diary, Aim Tuner, monitor profile, footstep EQ, driver modder, tools updater, GitHub self-update).
 
 - `PUPPYTOOL/` - the app. `PUPPYTOOL.cs` and `AimTuner.cs` are compiled on the PC by Windows' own
   .NET Framework compiler (`Install-PUPPYTOOL.ps1`), so the repo holds source only.
