@@ -15,6 +15,30 @@ $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'PUPPYTOOL-Common.ps1')
 New-Item -ItemType Directory -Path $PT.Dir -Force | Out-Null
 function L($m) { PT-Log 'puppytool.log' $m }
+
+# Keep the user's existing 7-Zip Explorer commands and add the missing "Add to archive..." item.
+# 7-Zip stores this command mask per-user; bit 0x100 is "Add to archive...".
+# Only OR the bit into an existing custom mask so all other choices remain unchanged.
+try {
+    $sevenZipOptions = 'HKCU:\Software\7-Zip\Options'
+    if (Test-Path $sevenZipOptions) {
+        $sevenZipSettings = Get-ItemProperty -Path $sevenZipOptions -ErrorAction Stop
+        if ($null -ne $sevenZipSettings.ContextMenu) {
+            $oldMask = [int]$sevenZipSettings.ContextMenu
+            $newMask = $oldMask -bor 0x100
+            if ($newMask -ne $oldMask) {
+                Set-ItemProperty -Path $sevenZipOptions -Name ContextMenu -Value $newMask -ErrorAction Stop
+                L ('7-Zip context menu: enabled Add to archive (0x{0:X} -> 0x{1:X}); existing items preserved' -f $oldMask, $newMask)
+            } else {
+                L ('7-Zip context menu: Add to archive already enabled (mask 0x{0:X})' -f $oldMask)
+            }
+        } else {
+            L '7-Zip context menu: no custom command mask; left default 7-Zip menu unchanged'
+        }
+    } else {
+        L '7-Zip context menu: options key not present; skipped'
+    }
+} catch { L ('7-Zip context menu configuration failed: ' + $_.Exception.Message) }
 L ('===== Install-PUPPYTOOL {0}{1}{2} =====' -f $(try { (Get-Content (Join-Path $PSScriptRoot 'version.txt') -ErrorAction Stop).Trim() } catch { '?' }), $(if ($FromUpdate) { ' (GitHub update)' }), $(if ($Rollback) { ' (rollback)' }))
 # stop a running PUPPYTOOL (native or script) so the new version starts. 3.24.2: matches only
 # ...\PUPPYTOOL.ps1 and never this script - "Install-PUPPYTOOL.ps1" used to match and kill itself
