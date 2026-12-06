@@ -6574,7 +6574,7 @@ class SendForm : PWindow
     }
 }
 
-// Native, on-demand screenshot capture and sketch editor. No resident worker or external runtime.
+// Native, on-demand screenshot capture with direct clipboard output. No resident worker or external runtime.
 static class PuppyScreenshot
 {
     const int WM_HOTKEY = 0x0312, WM_CAPTURE = 0x8001, HOTKEY_ID = 0x5050;
@@ -6738,7 +6738,17 @@ static class PuppyScreenshot
                 if (r.Width < 4 || r.Height < 4) { Invalidate(); return; }
                 Bitmap crop = shot.Clone(r, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
                 Hide(); Close();
-                new SketchForm(crop).Show();
+                try
+                {
+                    Clipboard.SetImage(crop);
+                    Log.W("screenshot: selected capture copied directly to clipboard (" + crop.Width + "x" + crop.Height + ")");
+                }
+                catch (Exception ex)
+                {
+                    Log.W("screenshot clipboard: " + ex.Message);
+                    MessageBox.Show("PUPPYTOOL could not copy the screenshot to the clipboard:\r\n" + ex.Message, "PUPPYTOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+                finally { crop.Dispose(); }
             };
             FormClosed += delegate { if (shot != null) shot.Dispose(); };
         }
@@ -6771,196 +6781,7 @@ static class PuppyScreenshot
         }
     }
 
-    sealed class SketchForm : Form
-    {
-        sealed class Canvas : Panel
-        {
-            public Canvas() { DoubleBuffered = true; }
-        }
-        readonly Bitmap image;
-        readonly Canvas canvas = new Canvas();
-        sealed class UndoFrame
-        {
-            public readonly Bitmap Image;
-            public readonly Rectangle Bounds;
-            public readonly long Bytes;
-            public UndoFrame(Bitmap image, Rectangle bounds, long bytes) { Image = image; Bounds = bounds; Bytes = bytes; }
-        }
-        readonly List<UndoFrame> undo = new List<UndoFrame>();
-        long undoBytes;
-        const long MaxUndoBytes = 64L * 1024L * 1024L;
-        readonly List<Point> points = new List<Point>();
-        string tool = "Pen";
-        Color ink = Color.Red;
-        float width = 4f, scale = 1f;
-        Point from, to;
-        bool drawing;
 
-        public SketchForm(Bitmap bitmap)
-        {
-            image = bitmap;
-            Text = "PUPPYTOOL Screenshot & Sketch";
-            StartPosition = FormStartPosition.CenterScreen;
-            FormBorderStyle = FormBorderStyle.Sizable;
-            MinimumSize = new Size(420, 300);
-            Size = new Size(Math.Min(1200, Math.Max(520, image.Width + 24)), Math.Min(850, Math.Max(360, image.Height + 78)));
-            TopMost = true; ShowInTaskbar = true; KeyPreview = true;
-            ToolStrip bar = new ToolStrip(); bar.GripStyle = ToolStripGripStyle.Hidden; bar.BackColor = Theme.Panel; bar.ForeColor = Theme.Text;
-            AddTool(bar, "Pen", "Pen"); AddTool(bar, "Highlighter", "Highlight"); AddTool(bar, "Arrow", "Arrow");
-            AddTool(bar, "Rectangle", "Rectangle"); AddTool(bar, "Ellipse", "Ellipse");
-            bar.Items.Add(new ToolStripSeparator());
-            ToolStripButton color = new ToolStripButton("Color: Red"); color.Click += delegate
-            {
-                if (ink == Color.Red) ink = Color.Lime; else if (ink == Color.Lime) ink = Color.Cyan;
-                else if (ink == Color.Cyan) ink = Color.Yellow; else if (ink == Color.Yellow) ink = Color.White; else ink = Color.Red;
-                color.Text = "Color: " + ink.Name;
-            }; bar.Items.Add(color);
-            ToolStripButton thinner = new ToolStripButton("−"); thinner.ToolTipText = "Smaller stroke"; thinner.Click += delegate { width = Math.Max(1f, width - 1f); }; bar.Items.Add(thinner);
-            ToolStripButton thicker = new ToolStripButton("+"); thicker.ToolTipText = "Larger stroke"; thicker.Click += delegate { width = Math.Min(24f, width + 1f); }; bar.Items.Add(thicker);
-            ToolStripButton undoButton = new ToolStripButton("Undo"); undoButton.Click += delegate { Undo(); }; bar.Items.Add(undoButton);
-            bar.Items.Add(new ToolStripSeparator());
-            ToolStripButton copy = new ToolStripButton("Copy"); copy.Click += delegate { try { Clipboard.SetImage((Bitmap)image.Clone()); Close(); } catch (Exception ex) { MessageBox.Show(ex.Message, "Clipboard"); } }; bar.Items.Add(copy);
-            ToolStripButton save = new ToolStripButton("Save"); save.Click += delegate { SaveImage(); }; bar.Items.Add(save);
-            ToolStripButton cancel = new ToolStripButton("Cancel"); cancel.Alignment = ToolStripItemAlignment.Right; cancel.Click += delegate { Close(); }; bar.Items.Add(cancel);
-            bar.Dock = DockStyle.Top;
-            canvas.Dock = DockStyle.Fill; canvas.BackColor = Color.FromArgb(28, 28, 30);
-            canvas.Paint += PaintCanvas;
-            canvas.MouseDown += CanvasDown; canvas.MouseMove += CanvasMove; canvas.MouseUp += CanvasUp;
-            Controls.Add(canvas); Controls.Add(bar);
-            KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); if (e.Control && e.KeyCode == Keys.Z) Undo(); };
-            FormClosed += delegate { image.Dispose(); foreach (UndoFrame b in undo) b.Image.Dispose(); undo.Clear(); undoBytes = 0; };
-        }
-        void AddTool(ToolStrip bar, string label, string value)
-        {
-            ToolStripButton b = new ToolStripButton(label); b.CheckOnClick = true;
-            b.Click += delegate
-            {
-                tool = value;
-                foreach (ToolStripItem it in bar.Items) { ToolStripButton tb = it as ToolStripButton; if (tb != null && (tb.Text == "Pen" || tb.Text == "Highlighter" || tb.Text == "Arrow" || tb.Text == "Rectangle" || tb.Text == "Ellipse")) tb.Checked = tb == b; }
-                canvas.Focus();
-            };
-            if (value == "Pen") b.Checked = true;
-            bar.Items.Add(b);
-        }
-        Point ImagePoint(Point p)
-        {
-            if (scale <= 0) return Point.Empty;
-            return new Point(Math.Max(0, Math.Min(image.Width - 1, (int)(p.X / scale))), Math.Max(0, Math.Min(image.Height - 1, (int)(p.Y / scale))));
-        }
-        void PaintCanvas(object sender, PaintEventArgs e)
-        {
-            if (image == null) return;
-            scale = Math.Min((float)canvas.ClientSize.Width / image.Width, (float)canvas.ClientSize.Height / image.Height);
-            if (scale <= 0) return;
-            int w = Math.Max(1, (int)(image.Width * scale)), h = Math.Max(1, (int)(image.Height * scale));
-            e.Graphics.Clear(canvas.BackColor); e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
-            e.Graphics.DrawImage(image, new Rectangle(0, 0, w, h));
-            if (drawing) DrawPreview(e.Graphics);
-        }
-        void DrawPreview(Graphics g)
-        {
-            using (Pen p = MakePen(scale))
-            {
-                Point a = new Point((int)(from.X * scale), (int)(from.Y * scale));
-                Point b = new Point((int)(to.X * scale), (int)(to.Y * scale));
-                if (tool == "Pen" || tool == "Highlight")
-                {
-                    if (points.Count > 1) g.DrawLines(p, ScaledPoints());
-                    else g.DrawLine(p, a, b);
-                }
-                else if (tool == "Rectangle") g.DrawRectangle(p, Math.Min(a.X,b.X), Math.Min(a.Y,b.Y), Math.Abs(a.X-b.X), Math.Abs(a.Y-b.Y));
-                else if (tool == "Ellipse") g.DrawEllipse(p, Math.Min(a.X,b.X), Math.Min(a.Y,b.Y), Math.Abs(a.X-b.X), Math.Abs(a.Y-b.Y));
-                else if (tool == "Arrow") DrawArrow(g, p, a, b);
-            }
-        }
-        Point[] ScaledPoints()
-        {
-            Point[] a = new Point[points.Count];
-            for (int i=0;i<points.Count;i++) a[i] = new Point((int)(points[i].X*scale),(int)(points[i].Y*scale));
-            return a;
-        }
-        Pen MakePen(float factor)
-        {
-            Color c = tool == "Highlight" ? Color.FromArgb(95, 255, 230, 0) : ink;
-            return new Pen(c, (tool == "Highlight" ? Math.Max(10f,width*4f) : width) * factor) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
-        }
-        static void DrawArrow(Graphics g, Pen p, Point a, Point b)
-        {
-            using (AdjustableArrowCap cap = new AdjustableArrowCap(5, 6, true)) { p.CustomEndCap = cap; g.DrawLine(p, a, b); p.CustomEndCap = null; }
-        }
-        void CanvasDown(object sender, MouseEventArgs e)
-        {
-            if (e.Button != MouseButtons.Left) return;
-            from = ImagePoint(e.Location); to = from; points.Clear(); points.Add(from); drawing = true; canvas.Invalidate();
-        }
-        void CanvasMove(object sender, MouseEventArgs e)
-        {
-            if (!drawing) return;
-            to = ImagePoint(e.Location);
-            if (tool == "Pen" || tool == "Highlight") points.Add(to);
-            canvas.Invalidate();
-        }
-        void CanvasUp(object sender, MouseEventArgs e)
-        {
-            if (!drawing) return;
-            to = ImagePoint(e.Location); drawing = false;
-            Rectangle undoBounds = StrokeBounds();
-            long undoSize = ((long)((undoBounds.Width * 3 + 3) & ~3)) * undoBounds.Height;
-            Bitmap undoImage = image.Clone(undoBounds, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
-            undo.Add(new UndoFrame(undoImage, undoBounds, undoSize)); undoBytes += undoSize;
-            while (undo.Count > 12 || undoBytes > MaxUndoBytes)
-            {
-                undoBytes -= undo[0].Bytes; undo[0].Image.Dispose(); undo.RemoveAt(0);
-            }
-            using (Graphics g = Graphics.FromImage(image))
-            using (Pen p = MakePen(1f))
-            {
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                if (tool == "Pen" || tool == "Highlight")
-                {
-                    if (points.Count > 1) g.DrawLines(p, points.ToArray()); else g.DrawLine(p, from, to);
-                }
-                else if (tool == "Rectangle") g.DrawRectangle(p, Math.Min(from.X,to.X), Math.Min(from.Y,to.Y), Math.Abs(from.X-to.X), Math.Abs(from.Y-to.Y));
-                else if (tool == "Ellipse") g.DrawEllipse(p, Math.Min(from.X,to.X), Math.Min(from.Y,to.Y), Math.Abs(from.X-to.X), Math.Abs(from.Y-to.Y));
-                else if (tool == "Arrow") DrawArrow(g, p, from, to);
-            }
-            points.Clear(); canvas.Invalidate();
-        }
-        Rectangle StrokeBounds()
-        {
-            int minX = Math.Min(from.X, to.X), minY = Math.Min(from.Y, to.Y);
-            int maxX = Math.Max(from.X, to.X), maxY = Math.Max(from.Y, to.Y);
-            if ((tool == "Pen" || tool == "Highlight") && points.Count > 0)
-            {
-                for (int i = 0; i < points.Count; i++)
-                {
-                    minX = Math.Min(minX, points[i].X); minY = Math.Min(minY, points[i].Y);
-                    maxX = Math.Max(maxX, points[i].X); maxY = Math.Max(maxY, points[i].Y);
-                }
-            }
-            float stroke = tool == "Highlight" ? Math.Max(10f, width * 4f) : width;
-            int pad = Math.Max(16, (int)Math.Ceiling(stroke * 2f) + 12);
-            return Rectangle.FromLTRB(Math.Max(0, minX - pad), Math.Max(0, minY - pad),
-                Math.Min(image.Width, maxX + pad + 1), Math.Min(image.Height, maxY + pad + 1));
-        }
-        void Undo()
-        {
-            if (undo.Count == 0) return;
-            int i = undo.Count - 1; UndoFrame frame = undo[i];
-            using (Graphics g = Graphics.FromImage(image)) g.DrawImageUnscaled(frame.Image, frame.Bounds.Location);
-            undoBytes -= frame.Bytes; frame.Image.Dispose(); undo.RemoveAt(i); canvas.Invalidate();
-        }
-        void SaveImage()
-        {
-            using (SaveFileDialog d = new SaveFileDialog())
-            {
-                d.Title = "Save screenshot"; d.Filter = "PNG image|*.png|JPEG image|*.jpg"; d.DefaultExt = "png"; d.FileName = "PUPPYTOOL-screenshot.png";
-                if (d.ShowDialog(this) != DialogResult.OK) return;
-                try { image.Save(d.FileName, d.FilterIndex == 2 ? System.Drawing.Imaging.ImageFormat.Jpeg : System.Drawing.Imaging.ImageFormat.Png); Close(); }
-                catch (Exception ex) { MessageBox.Show("Could not save screenshot:\r\n" + ex.Message, "PUPPYTOOL"); }
-            }
-        }
-    }
 }
 
 class TrayApp : ApplicationContext
@@ -7002,7 +6823,7 @@ class TrayApp : ApplicationContext
         Item(m, "Power plans...", delegate { new PowerForm().Show(); });
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Open PUPPYTOOL", delegate { ShowHud(); });
-        Item(m, "Screenshot & sketch  (Win + Shift + S)", delegate { PuppyScreenshot.Capture(); });
+        Item(m, "Screenshot  (Win + Shift + S)", delegate { PuppyScreenshot.Capture(); });
         Item(m, "Repair PUPPYOS", delegate { Action("repair"); });
         Item(m, "Re-test timer resolution", delegate { RunTimerTest(); });
         Item(m, "GitHub updates...", delegate { new GitHubForm(this).Show(); });
