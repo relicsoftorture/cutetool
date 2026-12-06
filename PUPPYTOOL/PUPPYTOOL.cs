@@ -5164,6 +5164,7 @@ static class Booster
         {
             Thread.Sleep(2000);
             if (Active) return; // a new game owns the current scheduler state now
+            RestoreGameThreadDirector();
             lock (gate)
             {
                 List<int> restored = new List<int>();
@@ -5642,17 +5643,19 @@ static class Booster
         catch { }
         return false;
     }
-    static void RestoreGameThreadRule(GameThreadRule rule)
+    static bool RestoreGameThreadRule(GameThreadRule rule)
     {
-        if (rule == null || !SameGameThread(rule)) return;
+        if (rule == null || !SameGameThread(rule)) return true;
         IntPtr h = OpenThread(0x0400 | 0x0800, false, (uint)rule.Tid);
-        if (h == IntPtr.Zero) return;
+        if (h == IntPtr.Zero) return false;
         try
         {
             ThreadProcessorNumber current;
-            if (!GetThreadIdealProcessorEx(h, out current) || !SameProcessor(current, rule.Applied)) return;
+            if (!GetThreadIdealProcessorEx(h, out current)) return false;
+            if (!SameProcessor(current, rule.Applied)) return true; // another tool changed it; preserve that choice
             ThreadProcessorNumber previous;
-            if (SetThreadIdealProcessorEx(h, ref rule.Original, out previous)) Log.W("thread director: restored TID " + rule.Tid + " original ideal processor");
+            if (SetThreadIdealProcessorEx(h, ref rule.Original, out previous)) { Log.W("thread director: restored TID " + rule.Tid + " original ideal processor"); return true; }
+            return false;
         }
         finally { CloseHandle(h); }
     }
@@ -5660,8 +5663,10 @@ static class Booster
     {
         lock (threadDirectorGate)
         {
-            foreach (GameThreadRule rule in gameThreadRules.Values) RestoreGameThreadRule(rule);
-            gameThreadRules.Clear(); directorReservedCoreKeys.Clear();
+            List<int> restored = new List<int>();
+            foreach (KeyValuePair<int, GameThreadRule> kv in gameThreadRules) if (RestoreGameThreadRule(kv.Value)) restored.Add(kv.Key);
+            foreach (int tid in restored) gameThreadRules.Remove(tid);
+            directorReservedCoreKeys.Clear();
         }
     }
     static bool DirectorCoreSafe(string key)
@@ -5704,7 +5709,8 @@ static class Booster
                 GameThreadRule rule;
                 if (!gameThreadRules.TryGetValue(sample.Id, out rule) || rule.ThreadStartUtc.Ticks != sample.StartUtc.Ticks || rule.ProcessStartUtc.Ticks != processStartUtc.Ticks) continue;
                 IntPtr h = OpenThread(0x0400 | 0x0800, false, (uint)sample.Id);
-                if (h == IntPtr.Zero) continue;
+                if (h == IntPtr.Zero) { string held = DirectorCoreKey(rule.Applied); if (held.Length > 0) reserved.Add(held); externallyChanged.Add(sample.Id); continue; }
+                bool keepRule = false;
                 try
                 {
                     ThreadProcessorNumber current;
@@ -5712,12 +5718,12 @@ static class Booster
                     {
                         string key = DirectorCoreKey(rule.Applied);
                         if (key.Length > 0 && DirectorCoreSafe(key)) { reserved.Add(key); continue; }
-                        RestoreGameThreadRule(rule); // release a core that has become interrupt/load busy
+                        if (!RestoreGameThreadRule(rule)) { if (key.Length > 0) reserved.Add(key); keepRule = true; }
                     }
                     else externallyChanged.Add(sample.Id);
                 }
                 finally { CloseHandle(h); }
-                gameThreadRules.Remove(sample.Id); // an external ideal-processor change wins
+                if (!keepRule) gameThreadRules.Remove(sample.Id); // an external ideal-processor change wins
             }
             // Build one candidate per physical P-core, preferring low load and low DPC/ISR activity.
             List<int> candidates = new List<int>(); HashSet<string> seen = new HashSet<string>();
@@ -5750,7 +5756,12 @@ static class Booster
                 finally { CloseHandle(h); }
             }
             List<int> stale = new List<int>(); foreach (KeyValuePair<int, GameThreadRule> kv in gameThreadRules) if (!wanted.Contains(kv.Key)) stale.Add(kv.Key);
-            foreach (int tid in stale) { RestoreGameThreadRule(gameThreadRules[tid]); gameThreadRules.Remove(tid); }
+            foreach (int tid in stale)
+            {
+                GameThreadRule rule = gameThreadRules[tid];
+                if (RestoreGameThreadRule(rule)) gameThreadRules.Remove(tid);
+                else { string held = DirectorCoreKey(rule.Applied); if (held.Length > 0) reserved.Add(held); }
+            }
             directorReservedCoreKeys.Clear(); foreach (string key in reserved) directorReservedCoreKeys.Add(key);
         }
     }
