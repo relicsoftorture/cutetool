@@ -532,7 +532,7 @@ static class SystemTools
             Dictionary<string,string> pnpNames=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
                         Dictionary<string,string> videoNames=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             string scanError=null;
-            // Resolve friendly names and bus locations from PnP, not raw registry resource tokens.
+            // Resolve concise friendly names from PnP instead of raw registry resource tokens.
             try {
                 using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity")) {
                     using(ManagementObjectCollection rows=q.Get()) {
@@ -547,7 +547,7 @@ static class SystemTools
                     }
                 }
             } catch(Exception ex) {
-                scanError="PnP name/location lookup unavailable ("+ex.GetType().Name+"). ";
+                scanError="PnP friendly-name lookup unavailable ("+ex.GetType().Name+"). ";
             }
             // VideoController gives the cleanest source name for GPUs.
             try {
@@ -590,10 +590,10 @@ static class SystemTools
                 }
                 foreach(Tuple<string,string,string> row in pnpRows) {
                     string id=row.Item2;if(String.IsNullOrEmpty(id))continue;
-                    string p=@"SYSTEM\\CurrentControlSet\\Enum\\"+id+@"\\Device Parameters\\Interrupt Management";
+                    string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
                     bool on=false;int lim=0,pol=0;
-                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
-                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
                     string rawName=videoNames.ContainsKey(id)?videoNames[id]:(pnpNames.ContainsKey(id)?pnpNames[id]:row.Item1);
                     DeviceRow d=new DeviceRow();d.Name=SimplifyDeviceName(rawName);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;
                     HardwareInfo hw;
@@ -603,7 +603,6 @@ static class SystemTools
                         if(hw.Verified)d.HardwareEligible=true;
                     } else d.HardwareStatus="No verified Windows PCI interrupt maximum";
                     devices.Add(d);
-                }
                 }
             } catch(Exception ex) {
                 scanError+="Device scan failed ("+ex.GetType().Name+"): "+ex.Message;
