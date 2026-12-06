@@ -4814,42 +4814,42 @@ static class Trinity
     }
 }
 
-class GitHubForm : Form
+class GitHubForm : PWindow
 {
-    TextBox tok; Label st; readonly TrayApp app;
-    public GitHubForm(TrayApp a)
+    PInput tok; Label st; readonly TrayApp app;
+    public GitHubForm(TrayApp a) : base("GitHub updates", "Secure update access for PuppyTool, PuppyOS and PuppyTrinity.", 560, 390, false)
     {
-        app = a; Text = "PUPPYTOOL - GitHub updates"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; TopMost = true;
-        StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(500, 270); BackColor = Theme.Bg; ForeColor = Theme.Text; Font = new Font("Segoe UI", 9.5f);
-        Label l = new Label(); l.Location = new Point(14, 12); l.Size = new Size(472, 96);
-        l.Text = "PUPPYTOOL and PUPPYTRINITY install and update themselves from your private GitHub repos (relicsoftorture). Paste a read-only token:\r\n" +
-                 "github.com > Settings > Developer settings > Fine-grained tokens > Generate.\r\n" +
-                 "Repository access: only puppytool, trinity, puppyos.  Permissions > Contents: Read-only.\r\n" +
-                 "It's stored encrypted for your Windows account - never in plain text.";
-        Controls.Add(l);
-        tok = new TextBox(); tok.Location = new Point(14, 114); tok.Width = 472; tok.UseSystemPasswordChar = true; Controls.Add(tok);
-        st = new Label(); st.Location = new Point(14, 146); st.Size = new Size(472, 60); st.ForeColor = Theme.Muted;
-        st.Text = (GitHub.HasToken ? "A token is saved. " : "No token saved yet. ") + GitHub.Status; Controls.Add(st);
-        VButton save = new VButton(); save.Text = "Save token"; save.Location = new Point(14, 214); save.Size = new Size(150, 42); Controls.Add(save);
-        VButton chk = new VButton(); chk.Text = "Check for updates"; chk.Location = new Point(172, 214); chk.Size = new Size(170, 42); Controls.Add(chk);
-        VButton cls = new VButton(); cls.Text = "Close"; cls.Location = new Point(350, 214); cls.Size = new Size(136, 42); cls.Click += delegate { Close(); }; Controls.Add(cls);
-        save.Click += delegate
+        app = a; TopMost = true;
+        PCard access = new PCard(this, "UPDATE ACCESS", 20, 88, 520, 214);
+        Ui.Wrap(access, "PUPPYTOOL and PUPPYTRINITY update from your private GitHub repositories. Use a fine-grained token with read-only Contents access for the required repositories. The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
+        Ui.Text(access, "GitHub fine-grained token", 16, 118, Theme.Text, 8.5f, true);
+        tok = new PInput(access, "", 16, 142, 486, 38, false); tok.Box.UseSystemPasswordChar = true;
+        st = Ui.Wrap(access, (GitHub.HasToken ? "A token is saved. " : "No token saved yet. ") + GitHub.Status, 16, 184, 486, 24, Theme.Muted, 8f);
+
+        Ui.Button(this, "Token settings", 20, 320, 150, 40, false, delegate { app.OpenUrl("https://github.com/settings/personal-access-tokens"); });
+        Ui.Button(this, "Save token", 182, 320, 112, 40, true, delegate
         {
             if (tok.Text.Trim().Length < 20) { st.Text = "That doesn't look like a GitHub token."; return; }
             GitHub.SaveToken(tok.Text); tok.Text = "";
             string err = GitHub.Test();
-            st.Text = err.Length == 0 ? "Token saved and working - getting the newest versions now (then at start and every 6 hours)." : "Saved, but: " + err;
+            st.Text = err.Length == 0 ? "Token saved and working — checking for updates." : "Saved, but: " + err;
             if (err.Length == 0) app.CheckUpdates(true);
-        };
-        chk.Click += delegate { if (!GitHub.HasToken) { st.Text = "No GitHub token saved yet. Save a token first."; return; } GitHub.Status = ""; st.Text = "Checking..."; app.CheckUpdates(true); };
+        });
+        Ui.Button(this, "Check updates", 306, 320, 126, 40, false, delegate
+        {
+            if (!GitHub.HasToken) { st.Text = "No token saved yet. Save a token first."; return; }
+            GitHub.Status = ""; st.Text = "Checking for updates…"; app.CheckUpdates(true);
+        });
+        Ui.Button(this, "Close", 444, 320, 96, 40, false, delegate { Close(); });
+
         System.Windows.Forms.Timer statusTimer = new System.Windows.Forms.Timer();
         statusTimer.Interval = 400;
         statusTimer.Tick += delegate { if (GitHub.Status.Length > 0) st.Text = GitHub.Status; };
         statusTimer.Start();
         FormClosed += delegate { statusTimer.Stop(); statusTimer.Dispose(); };
+        Finish();
     }
 }
-
 static class Core0
 {
     const string Key = @"SYSTEM\CurrentControlSet\Control\Session Manager\kernel";
