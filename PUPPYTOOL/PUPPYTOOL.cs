@@ -5980,9 +5980,285 @@ class SendForm : PWindow
     }
 }
 
+// Native, on-demand screenshot capture and sketch editor. No resident worker or external runtime.
+static class PuppyScreenshot
+{
+    const int WM_HOTKEY = 0x0312, HOTKEY_ID = 0x5050;
+    const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_WIN = 0x0008, MOD_NOREPEAT = 0x4000;
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+    public sealed class Hotkey : NativeWindow, IDisposable
+    {
+        readonly Action callback;
+        public bool Registered { get; private set; }
+        public Hotkey(Action action)
+        {
+            callback = action;
+            CreateHandle(new CreateParams());
+            Registered = RegisterHotKey(Handle, HOTKEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, (uint)Keys.S);
+        }
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
+            {
+                if (callback != null) callback();
+                return;
+            }
+            base.WndProc(ref m);
+        }
+        public void Dispose()
+        {
+            if (Handle != IntPtr.Zero)
+            {
+                if (Registered) UnregisterHotKey(Handle, HOTKEY_ID);
+                Registered = false;
+                DestroyHandle();
+            }
+        }
+    }
+
+    public static void Capture()
+    {
+        try
+        {
+            Rectangle bounds = SystemInformation.VirtualScreen;
+            if (bounds.Width < 2 || bounds.Height < 2) return;
+            Bitmap shot = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(shot))
+                g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
+            new SelectForm(shot).Show();
+        }
+        catch (Exception ex) { MessageBox.Show("PUPPYTOOL could not capture the screen:\r\n" + ex.Message, "PUPPYTOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+    }
+
+    sealed class SelectForm : Form
+    {
+        readonly Bitmap shot;
+        Point start, current;
+        bool dragging, selected;
+        public SelectForm(Bitmap image)
+        {
+            shot = image;
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.Manual;
+            Bounds = SystemInformation.VirtualScreen;
+            ShowInTaskbar = false; TopMost = true; Cursor = Cursors.Cross; KeyPreview = true;
+            DoubleBuffered = true;
+            KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); };
+            MouseDown += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                start = e.Location; current = e.Location; dragging = true; selected = false; Invalidate();
+            };
+            MouseMove += delegate(object sender, MouseEventArgs e)
+            {
+                if (!dragging) return; current = e.Location; Invalidate();
+            };
+            MouseUp += delegate(object sender, MouseEventArgs e)
+            {
+                if (!dragging || e.Button != MouseButtons.Left) return;
+                dragging = false; current = e.Location;
+                Rectangle r = Rect(start, current);
+                if (r.Width < 4 || r.Height < 4) { Invalidate(); return; }
+                Bitmap crop = shot.Clone(r, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                selected = true; Hide(); Close(); shot.Dispose();
+                new SketchForm(crop).Show();
+            };
+            FormClosed += delegate { if (shot != null) shot.Dispose(); };
+        }
+        static Rectangle Rect(Point a, Point b)
+        {
+            return Rectangle.FromLTRB(Math.Min(a.X,b.X), Math.Min(a.Y,b.Y), Math.Max(a.X,b.X), Math.Max(a.Y,b.Y));
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.DrawImageUnscaled(shot, 0, 0);
+            using (SolidBrush shade = new SolidBrush(Color.FromArgb(105, 0, 0, 0))) e.Graphics.FillRectangle(shade, ClientRectangle);
+            if (dragging)
+            {
+                Rectangle r = Rect(start, current);
+                if (r.Width > 0 && r.Height > 0)
+                {
+                    e.Graphics.DrawImage(shot, r, r, GraphicsUnit.Pixel);
+                    using (Pen p = new Pen(Color.FromArgb(190, 110, 75, 255), 2)) e.Graphics.DrawRectangle(p, r);
+                    using (SolidBrush b = new SolidBrush(Color.White))
+                        e.Graphics.DrawString(r.Width + " × " + r.Height, Font, b, r.Left, Math.Max(0, r.Top - 22));
+                }
+            }
+            else
+            {
+                using (SolidBrush b = new SolidBrush(Color.White))
+                    e.Graphics.DrawString("Drag to capture  •  Esc to cancel", new Font("Segoe UI", 13, FontStyle.Regular), b, 24, 24);
+            }
+            base.OnPaint(e);
+        }
+    }
+
+    sealed class SketchForm : Form
+    {
+        sealed class Canvas : Panel
+        {
+            public Canvas() { DoubleBuffered = true; }
+        }
+        readonly Bitmap image;
+        readonly Canvas canvas = new Canvas();
+        readonly List<Bitmap> undo = new List<Bitmap>();
+        readonly List<Point> points = new List<Point>();
+        string tool = "Pen";
+        Color ink = Color.Red;
+        float width = 4f, scale = 1f;
+        Point from, to;
+        bool drawing;
+
+        public SketchForm(Bitmap bitmap)
+        {
+            image = bitmap;
+            Text = "PUPPYTOOL Screenshot & Sketch";
+            StartPosition = FormStartPosition.CenterScreen;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MinimumSize = new Size(420, 300);
+            Size = new Size(Math.Min(1200, Math.Max(520, image.Width + 24)), Math.Min(850, Math.Max(360, image.Height + 78)));
+            TopMost = true; ShowInTaskbar = true; KeyPreview = true;
+            ToolStrip bar = new ToolStrip(); bar.GripStyle = ToolStripGripStyle.Hidden; bar.BackColor = Theme.Panel; bar.ForeColor = Theme.Text;
+            AddTool(bar, "Pen", "Pen"); AddTool(bar, "Highlighter", "Highlight"); AddTool(bar, "Arrow", "Arrow");
+            AddTool(bar, "Rectangle", "Rectangle"); AddTool(bar, "Ellipse", "Ellipse");
+            bar.Items.Add(new ToolStripSeparator());
+            ToolStripButton color = new ToolStripButton("Color: Red"); color.Click += delegate
+            {
+                if (ink == Color.Red) ink = Color.Lime; else if (ink == Color.Lime) ink = Color.Cyan;
+                else if (ink == Color.Cyan) ink = Color.Yellow; else if (ink == Color.Yellow) ink = Color.White; else ink = Color.Red;
+                color.Text = "Color: " + ink.Name;
+            }; bar.Items.Add(color);
+            ToolStripButton thinner = new ToolStripButton("−"); thinner.ToolTipText = "Smaller stroke"; thinner.Click += delegate { width = Math.Max(1f, width - 1f); }; bar.Items.Add(thinner);
+            ToolStripButton thicker = new ToolStripButton("+"); thicker.ToolTipText = "Larger stroke"; thicker.Click += delegate { width = Math.Min(24f, width + 1f); }; bar.Items.Add(thicker);
+            ToolStripButton undoButton = new ToolStripButton("Undo"); undoButton.Click += delegate { Undo(); }; bar.Items.Add(undoButton);
+            bar.Items.Add(new ToolStripSeparator());
+            ToolStripButton copy = new ToolStripButton("Copy"); copy.Click += delegate { try { Clipboard.SetImage((Bitmap)image.Clone()); Close(); } catch (Exception ex) { MessageBox.Show(ex.Message, "Clipboard"); } }; bar.Items.Add(copy);
+            ToolStripButton save = new ToolStripButton("Save"); save.Click += delegate { SaveImage(); }; bar.Items.Add(save);
+            ToolStripButton cancel = new ToolStripButton("Cancel"); cancel.Alignment = ToolStripItemAlignment.Right; cancel.Click += delegate { Close(); }; bar.Items.Add(cancel);
+            bar.Dock = DockStyle.Top;
+            canvas.Dock = DockStyle.Fill; canvas.BackColor = Color.FromArgb(28, 28, 30);
+            canvas.Paint += PaintCanvas;
+            canvas.MouseDown += CanvasDown; canvas.MouseMove += CanvasMove; canvas.MouseUp += CanvasUp;
+            Controls.Add(canvas); Controls.Add(bar);
+            KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); if (e.Control && e.KeyCode == Keys.Z) Undo(); };
+            FormClosed += delegate { image.Dispose(); foreach (Bitmap b in undo) b.Dispose(); };
+        }
+        void AddTool(ToolStrip bar, string label, string value)
+        {
+            ToolStripButton b = new ToolStripButton(label); b.CheckOnClick = true;
+            b.Click += delegate
+            {
+                tool = value;
+                foreach (ToolStripItem it in bar.Items) { ToolStripButton tb = it as ToolStripButton; if (tb != null && (tb.Text == "Pen" || tb.Text == "Highlighter" || tb.Text == "Arrow" || tb.Text == "Rectangle" || tb.Text == "Ellipse")) tb.Checked = tb == b; }
+                canvas.Focus();
+            };
+            if (value == "Pen") b.Checked = true;
+            bar.Items.Add(b);
+        }
+        Point ImagePoint(Point p)
+        {
+            if (scale <= 0) return Point.Empty;
+            return new Point(Math.Max(0, Math.Min(image.Width - 1, (int)(p.X / scale))), Math.Max(0, Math.Min(image.Height - 1, (int)(p.Y / scale))));
+        }
+        void PaintCanvas(object sender, PaintEventArgs e)
+        {
+            if (image == null) return;
+            scale = Math.Min((float)canvas.ClientSize.Width / image.Width, (float)canvas.ClientSize.Height / image.Height);
+            if (scale <= 0) return;
+            int w = Math.Max(1, (int)(image.Width * scale)), h = Math.Max(1, (int)(image.Height * scale));
+            e.Graphics.Clear(canvas.BackColor); e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            e.Graphics.DrawImage(image, new Rectangle(0, 0, w, h));
+            if (drawing) DrawPreview(e.Graphics);
+        }
+        void DrawPreview(Graphics g)
+        {
+            using (Pen p = MakePen())
+            {
+                Point a = new Point((int)(from.X * scale), (int)(from.Y * scale));
+                Point b = new Point((int)(to.X * scale), (int)(to.Y * scale));
+                if (tool == "Pen" || tool == "Highlight")
+                {
+                    if (points.Count > 1) g.DrawLines(p, ScaledPoints());
+                    else g.DrawLine(p, a, b);
+                }
+                else if (tool == "Rectangle") g.DrawRectangle(p, Math.Min(a.X,b.X), Math.Min(a.Y,b.Y), Math.Abs(a.X-b.X), Math.Abs(a.Y-b.Y));
+                else if (tool == "Ellipse") g.DrawEllipse(p, Math.Min(a.X,b.X), Math.Min(a.Y,b.Y), Math.Abs(a.X-b.X), Math.Abs(a.Y-b.Y));
+                else if (tool == "Arrow") DrawArrow(g, p, a, b);
+            }
+        }
+        Point[] ScaledPoints()
+        {
+            Point[] a = new Point[points.Count];
+            for (int i=0;i<points.Count;i++) a[i] = new Point((int)(points[i].X*scale),(int)(points[i].Y*scale));
+            return a;
+        }
+        Pen MakePen()
+        {
+            Color c = tool == "Highlight" ? Color.FromArgb(95, 255, 230, 0) : ink;
+            return new Pen(c, (tool == "Highlight" ? Math.Max(10f,width*4f) : width) * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        }
+        static void DrawArrow(Graphics g, Pen p, Point a, Point b)
+        {
+            using (AdjustableArrowCap cap = new AdjustableArrowCap(5, 6, true)) { p.CustomEndCap = cap; g.DrawLine(p, a, b); p.CustomEndCap = null; }
+        }
+        void CanvasDown(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            from = ImagePoint(e.Location); to = from; points.Clear(); points.Add(from); drawing = true; canvas.Invalidate();
+        }
+        void CanvasMove(object sender, MouseEventArgs e)
+        {
+            if (!drawing) return;
+            to = ImagePoint(e.Location);
+            if (tool == "Pen" || tool == "Highlight") points.Add(to);
+            canvas.Invalidate();
+        }
+        void CanvasUp(object sender, MouseEventArgs e)
+        {
+            if (!drawing) return;
+            to = ImagePoint(e.Location); drawing = false;
+            undo.Add((Bitmap)image.Clone()); if (undo.Count > 12) { undo[0].Dispose(); undo.RemoveAt(0); }
+            using (Graphics g = Graphics.FromImage(image))
+            using (Pen p = MakePen())
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                if (tool == "Pen" || tool == "Highlight")
+                {
+                    if (points.Count > 1) g.DrawLines(p, points.ToArray()); else g.DrawLine(p, from, to);
+                }
+                else if (tool == "Rectangle") g.DrawRectangle(p, Math.Min(from.X,to.X), Math.Min(from.Y,to.Y), Math.Abs(from.X-to.X), Math.Abs(from.Y-to.Y));
+                else if (tool == "Ellipse") g.DrawEllipse(p, Math.Min(from.X,to.X), Math.Min(from.Y,to.Y), Math.Abs(from.X-to.X), Math.Abs(from.Y-to.Y));
+                else if (tool == "Arrow") DrawArrow(g, p, from, to);
+            }
+            points.Clear(); canvas.Invalidate();
+        }
+        void Undo()
+        {
+            if (undo.Count == 0) return;
+            using (Graphics g = Graphics.FromImage(image)) g.DrawImageUnscaled(undo[undo.Count-1], 0, 0);
+            undo[undo.Count-1].Dispose(); undo.RemoveAt(undo.Count-1); canvas.Invalidate();
+        }
+        void SaveImage()
+        {
+            using (SaveFileDialog d = new SaveFileDialog())
+            {
+                d.Title = "Save screenshot"; d.Filter = "PNG image|*.png|JPEG image|*.jpg"; d.DefaultExt = "png"; d.FileName = "PUPPYTOOL-screenshot.png";
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                try { image.Save(d.FileName, d.FilterIndex == 2 ? System.Drawing.Imaging.ImageFormat.Jpeg : System.Drawing.Imaging.ImageFormat.Png); Close(); }
+                catch (Exception ex) { MessageBox.Show("Could not save screenshot:\r\n" + ex.Message, "PUPPYTOOL"); }
+            }
+        }
+    }
+}
+
 class TrayApp : ApplicationContext
 {
     readonly NotifyIcon tray = new NotifyIcon();
+    PuppyScreenshot.Hotkey screenshotHotkey;
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     Config cfg = Config.Load();
     RpcSettings rpc = RpcSettings.Load();
@@ -6018,6 +6294,7 @@ class TrayApp : ApplicationContext
         Item(m, "Power plans...", delegate { new PowerForm().Show(); });
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Open PUPPYTOOL", delegate { ShowHud(); });
+        Item(m, "Screenshot & sketch  (Win + Shift + S)", delegate { PuppyScreenshot.Capture(); });
         Item(m, "Repair PUPPYOS", delegate { Action("repair"); });
         Item(m, "Re-test timer resolution", delegate { RunTimerTest(); });
         Item(m, "GitHub updates...", delegate { new GitHubForm(this).Show(); });
@@ -6030,7 +6307,7 @@ class TrayApp : ApplicationContext
         Item(m, "Clean now", delegate { Action("clean"); });
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Exit PUPPYTOOL", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
-        Application.ApplicationExit += delegate { if (Booster.Active) Booster.Stop(); DiscordRpc.Shutdown(); };
+        Application.ApplicationExit += delegate { if (screenshotHotkey != null) screenshotHotkey.Dispose(); if (Booster.Active) Booster.Stop(); DiscordRpc.Shutdown(); };
         HookForeground();
         if (!hasDesk) { mAuto.Enabled = false; mDesk.Enabled = false; }
         Ui.StyleMenu(m);
@@ -6042,6 +6319,7 @@ class TrayApp : ApplicationContext
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
         timer.Interval = 2000; timer.Tick += delegate { Tick(); }; timer.Start();
+        try { screenshotHotkey = new PuppyScreenshot.Hotkey(delegate { PuppyScreenshot.Capture(); }); if (!screenshotHotkey.Registered) Log.W("screenshot: Win+Shift+S hotkey is already registered by another application"); } catch (Exception ex) { Log.W("screenshot hotkey: " + ex.Message); }
         try { TrayHost.Start(this); } catch (Exception ex) { Log.W("tray: start: " + ex.Message); }
         Log.W("PUPPYTOOL (native) started, mode " + cfg.Mode + ", desktop plan " + hasDesk);
         Tick();
@@ -6756,6 +7034,7 @@ class TrayApp : ApplicationContext
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;
             case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
+            case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
             case "scheduler": hud.Hide(); SystemTools.OpenScheduler(); break;
             case "interrupts": hud.Hide(); SystemTools.OpenInterrupts(); break;
             case "boostlog": hud.Hide(); OpenBoostLog(); break;
