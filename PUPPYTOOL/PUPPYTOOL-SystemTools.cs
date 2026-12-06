@@ -426,7 +426,7 @@ static class SystemTools
             Dictionary<string,HardwareInfo> found=new Dictionary<string,HardwareInfo>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> ambiguous=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try {
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\\StandardCimv2",
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\StandardCimv2",
                     "SELECT SegmentNumber, BusNumber, DeviceNumber, FunctionNumber, LocationInformationString, MaxInterruptMessages, NumMsixTableEntries, MsiSupported, MsiInterruptSupported, MsiXSupported, MsiXInterruptSupported, MsiEnabled, MsiXEnabled, NoInterrupt FROM MSFT_NetAdapterHardwareInfoSettingData")) {
                     using(ManagementObjectCollection rows=q.Get()) {
                         foreach(ManagementObject m in rows) {
@@ -470,16 +470,16 @@ static class SystemTools
             if(String.IsNullOrWhiteSpace(name))return "Unknown PCI device";
             string value=name.Trim();
             if(value.IndexOf("NVIDIA",StringComparison.OrdinalIgnoreCase)>=0) {
-                Match m=Regex.Match(value,@"(?i)\\b(?:RTX|GTX)\\s*(\\d{3,4})\\s*(Ti|SUPER)?");
+                Match m=Regex.Match(value,@"(?i)\b(?:RTX|GTX)\s*(\d{3,4})\s*(Ti|SUPER)?");
                 if(m.Success)return "NVIDIA "+m.Groups[1].Value+(String.IsNullOrEmpty(m.Groups[2].Value)?"":" "+m.Groups[2].Value.ToUpperInvariant());
                 return "NVIDIA";
             }
             if(value.IndexOf("AMD",StringComparison.OrdinalIgnoreCase)>=0||value.IndexOf("Radeon",StringComparison.OrdinalIgnoreCase)>=0) {
-                Match m=Regex.Match(value,@"(?i)\\b(RX\\s*\\d{3,4}\\s*(?:XT|XTX)?)");
-                return m.Success?"AMD "+Regex.Replace(m.Groups[1].Value,@"\\s+"," ").ToUpperInvariant():"AMD";
+                Match m=Regex.Match(value,@"(?i)\b(RX\s*\d{3,4}\s*(?:XT|XTX)?)");
+                return m.Success?"AMD "+Regex.Replace(m.Groups[1].Value,@"\s+"," ").ToUpperInvariant():"AMD";
             }
             if(value.IndexOf("Intel",StringComparison.OrdinalIgnoreCase)>=0) {
-                Match m=Regex.Match(value,@"(?i)\\b(Arc\\s+[A-Z]?\\d{3,4})");
+                Match m=Regex.Match(value,@"(?i)\b(Arc\s+[A-Z]?\d{3,4})");
                 return m.Success?"Intel "+m.Groups[1].Value:"Intel";
             }
             // DeviceDesc can be an indirect resource token rather than a display name.
@@ -501,7 +501,7 @@ static class SystemTools
                         foreach(ManagementObject m in rows) {
                             try {
                                 string id=Convert.ToString(m["PNPDeviceID"]);
-                                if(String.IsNullOrEmpty(id)||!id.StartsWith("PCI\\\\",StringComparison.OrdinalIgnoreCase))continue;
+                                if(String.IsNullOrEmpty(id)||!id.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase))continue;
                                 string name=Convert.ToString(m["Name"]);
                                 string location=Convert.ToString(m["LocationInformation"]);
                                 if(!String.IsNullOrWhiteSpace(name))pnpNames[id]=name;
@@ -529,7 +529,7 @@ static class SystemTools
             } catch { }
             try {
                 List<Tuple<string,string,string>> pnpRows=new List<Tuple<string,string,string>>();
-                using(RegistryKey pciRoot=Registry.LocalMachine.OpenSubKey(@"SYSTEM\\CurrentControlSet\\Enum\\PCI",false)) {
+                using(RegistryKey pciRoot=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI",false)) {
                     if(pciRoot!=null) {
                         foreach(string hardwareId in pciRoot.GetSubKeyNames()) {
                             using(RegistryKey hardwareKey=pciRoot.OpenSubKey(hardwareId,false)) {
@@ -537,7 +537,7 @@ static class SystemTools
                                 foreach(string instanceName in hardwareKey.GetSubKeyNames()) {
                                     using(RegistryKey instance=hardwareKey.OpenSubKey(instanceName,false)) {
                                         if(instance==null)continue;
-                                        string id=@"PCI\\"+hardwareId+@"\\"+instanceName;
+                                        string id=@"PCI\"+hardwareId+@"\"+instanceName;
                                         string name=Convert.ToString(instance.GetValue("FriendlyName",instance.GetValue("DeviceDesc",hardwareId)));
                                         string location=Convert.ToString(instance.GetValue("LocationInformation",""));
                                         if(!String.IsNullOrEmpty(id))pnpRows.Add(Tuple.Create(name,id,location));
@@ -561,10 +561,10 @@ static class SystemTools
                 }
                 foreach(Tuple<string,string,string> row in pnpRows) {
                     string id=row.Item2;if(String.IsNullOrEmpty(id))continue;
-                    string p=@"SYSTEM\\CurrentControlSet\\Enum\\"+id+@"\\Device Parameters\\Interrupt Management";
+                    string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
                     bool on=false;int lim=0,pol=0;
-                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
-                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
                     string rawName=videoNames.ContainsKey(id)?videoNames[id]:(pnpNames.ContainsKey(id)?pnpNames[id]:row.Item1);
                     DeviceRow d=new DeviceRow();d.Name=SimplifyDeviceName(rawName);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;
                     string location=pnpLocations.ContainsKey(id)?pnpLocations[id]:row.Item3;
@@ -601,14 +601,14 @@ static class SystemTools
             if(!Admin()){RequireAdmin(this);return;}
             List<DeviceRow> targets=devices.Where(d=>d.HardwareEligible).ToList();
             int skipped=devices.Count-targets.Count;
-            if(targets.Count==0){info.Text="No eligible devices. Review the Hardware status column for each device's exact skip reason. No changes made.";return;}
-            if(MessageBox.Show(this,"Set MessageNumberLimit to the verified hardware maximum for "+targets.Count+" network adapter(s)?\n\nOnly devices with consistent Windows capability flags, a valid maximum, MSI enabled in the PnP registry, and MSI/MSI-X currently active are included. Unknown, ambiguous, inactive, or unsupported devices are skipped. MSI will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            if(targets.Count==0){info.Text="No verified hardware maxima are available. Review Hardware status: only devices with an unambiguous Windows-reported maximum can be changed. No changes made.";return;}
+            if(MessageBox.Show(this,"Set MessageNumberLimit to the verified hardware maximum for "+targets.Count+" device(s)?\n\nOnly devices with an unambiguous hardware-reported maximum are included. Windows currently exposes this maximum through its network-adapter hardware provider; other device types without authoritative maximum data are skipped. MSI/MSI-X will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             int changed=0,unchanged=0,failed=0;
             foreach(DeviceRow d in targets){
                 if(d.HardwareMax==d.Limit){unchanged++;continue;}
                 try{
-                    using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\MessageSignaledInterruptProperties",true)){
-                        if(k==null||Convert.ToInt32(k.GetValue("MSISupported",0))!=1){skipped++;continue;}
+                    using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){
+                        if(k==null){skipped++;continue;}
                         BackupValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");
                         k.SetValue("MessageNumberLimit",d.HardwareMax,RegistryValueKind.DWord);
                     }
