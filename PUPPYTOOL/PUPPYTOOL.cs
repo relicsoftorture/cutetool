@@ -6026,7 +6026,7 @@ static class PuppyScreenshot
         {
             Rectangle bounds = SystemInformation.VirtualScreen;
             if (bounds.Width < 2 || bounds.Height < 2) return;
-            Bitmap shot = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+            Bitmap shot = new Bitmap(bounds.Width, bounds.Height, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
             using (Graphics g = Graphics.FromImage(shot))
                 g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
             new SelectForm(shot).Show();
@@ -6038,7 +6038,7 @@ static class PuppyScreenshot
     {
         readonly Bitmap shot;
         Point start, current;
-        bool dragging, selected;
+        bool dragging;
         public SelectForm(Bitmap image)
         {
             shot = image;
@@ -6051,7 +6051,7 @@ static class PuppyScreenshot
             MouseDown += delegate(object sender, MouseEventArgs e)
             {
                 if (e.Button != MouseButtons.Left) return;
-                start = e.Location; current = e.Location; dragging = true; selected = false; Invalidate();
+                start = e.Location; current = e.Location; dragging = true; Invalidate();
             };
             MouseMove += delegate(object sender, MouseEventArgs e)
             {
@@ -6063,8 +6063,8 @@ static class PuppyScreenshot
                 dragging = false; current = e.Location;
                 Rectangle r = Rect(start, current);
                 if (r.Width < 4 || r.Height < 4) { Invalidate(); return; }
-                Bitmap crop = shot.Clone(r, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-                selected = true; Hide(); Close(); shot.Dispose();
+                Bitmap crop = shot.Clone(r, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+                Hide(); Close();
                 new SketchForm(crop).Show();
             };
             FormClosed += delegate { if (shot != null) shot.Dispose(); };
@@ -6106,7 +6106,16 @@ static class PuppyScreenshot
         }
         readonly Bitmap image;
         readonly Canvas canvas = new Canvas();
-        readonly List<Bitmap> undo = new List<Bitmap>();
+        sealed class UndoFrame
+        {
+            public readonly Bitmap Image;
+            public readonly Rectangle Bounds;
+            public readonly long Bytes;
+            public UndoFrame(Bitmap image, Rectangle bounds, long bytes) { Image = image; Bounds = bounds; Bytes = bytes; }
+        }
+        readonly List<UndoFrame> undo = new List<UndoFrame>();
+        long undoBytes;
+        const long MaxUndoBytes = 64L * 1024L * 1024L;
         readonly List<Point> points = new List<Point>();
         string tool = "Pen";
         Color ink = Color.Red;
@@ -6146,7 +6155,7 @@ static class PuppyScreenshot
             canvas.MouseDown += CanvasDown; canvas.MouseMove += CanvasMove; canvas.MouseUp += CanvasUp;
             Controls.Add(canvas); Controls.Add(bar);
             KeyDown += delegate(object sender, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); if (e.Control && e.KeyCode == Keys.Z) Undo(); };
-            FormClosed += delegate { image.Dispose(); foreach (Bitmap b in undo) b.Dispose(); };
+            FormClosed += delegate { image.Dispose(); foreach (UndoFrame b in undo) b.Image.Dispose(); undo.Clear(); undoBytes = 0; };
         }
         void AddTool(ToolStrip bar, string label, string value)
         {
@@ -6171,7 +6180,7 @@ static class PuppyScreenshot
             scale = Math.Min((float)canvas.ClientSize.Width / image.Width, (float)canvas.ClientSize.Height / image.Height);
             if (scale <= 0) return;
             int w = Math.Max(1, (int)(image.Width * scale)), h = Math.Max(1, (int)(image.Height * scale));
-            e.Graphics.Clear(canvas.BackColor); e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            e.Graphics.Clear(canvas.BackColor); e.Graphics.InterpolationMode = InterpolationMode.Bilinear;
             e.Graphics.DrawImage(image, new Rectangle(0, 0, w, h));
             if (drawing) DrawPreview(e.Graphics);
         }
@@ -6222,7 +6231,14 @@ static class PuppyScreenshot
         {
             if (!drawing) return;
             to = ImagePoint(e.Location); drawing = false;
-            undo.Add((Bitmap)image.Clone()); if (undo.Count > 12) { undo[0].Dispose(); undo.RemoveAt(0); }
+            Rectangle undoBounds = StrokeBounds();
+            long undoSize = ((long)((undoBounds.Width * 3 + 3) & ~3)) * undoBounds.Height;
+            Bitmap undoImage = image.Clone(undoBounds, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            undo.Add(new UndoFrame(undoImage, undoBounds, undoSize)); undoBytes += undoSize;
+            while (undo.Count > 12 || undoBytes > MaxUndoBytes)
+            {
+                undoBytes -= undo[0].Bytes; undo[0].Image.Dispose(); undo.RemoveAt(0);
+            }
             using (Graphics g = Graphics.FromImage(image))
             using (Pen p = MakePen(1f))
             {
@@ -6237,11 +6253,29 @@ static class PuppyScreenshot
             }
             points.Clear(); canvas.Invalidate();
         }
+        Rectangle StrokeBounds()
+        {
+            int minX = Math.Min(from.X, to.X), minY = Math.Min(from.Y, to.Y);
+            int maxX = Math.Max(from.X, to.X), maxY = Math.Max(from.Y, to.Y);
+            if ((tool == "Pen" || tool == "Highlight") && points.Count > 0)
+            {
+                for (int i = 0; i < points.Count; i++)
+                {
+                    minX = Math.Min(minX, points[i].X); minY = Math.Min(minY, points[i].Y);
+                    maxX = Math.Max(maxX, points[i].X); maxY = Math.Max(maxY, points[i].Y);
+                }
+            }
+            float stroke = tool == "Highlight" ? Math.Max(10f, width * 4f) : width;
+            int pad = Math.Max(16, (int)Math.Ceiling(stroke * 2f) + 12);
+            return Rectangle.FromLTRB(Math.Max(0, minX - pad), Math.Max(0, minY - pad),
+                Math.Min(image.Width, maxX + pad + 1), Math.Min(image.Height, maxY + pad + 1));
+        }
         void Undo()
         {
             if (undo.Count == 0) return;
-            using (Graphics g = Graphics.FromImage(image)) g.DrawImageUnscaled(undo[undo.Count-1], 0, 0);
-            undo[undo.Count-1].Dispose(); undo.RemoveAt(undo.Count-1); canvas.Invalidate();
+            int i = undo.Count - 1; UndoFrame frame = undo[i];
+            using (Graphics g = Graphics.FromImage(image)) g.DrawImageUnscaled(frame.Image, frame.Bounds.Location);
+            undoBytes -= frame.Bytes; frame.Image.Dispose(); undo.RemoveAt(i); canvas.Invalidate();
         }
         void SaveImage()
         {
