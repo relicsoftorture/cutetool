@@ -134,15 +134,18 @@ $go.Add_Click({
         L ('signature: {0} | {1}' -f $sig.Status, $(if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '-' }))
         if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'NVIDIA Corporation') { Remove-Item $exe -Force; throw 'the download is not a valid NVIDIA-signed package - stopped and deleted' }
 
-        # 2. unpack only what's needed
+        # 2. Extract the COMPLETE signed NVIDIA package.
+        # NVI2/setup.cfg may reference NvApp and other sibling payload directories even
+        # when only Display.Driver is selected. Pruning those directories before setup
+        # causes ERROR_PATH_NOT_FOUND (0x80070003). Keep the installer tree intact.
         $z = Get-7z
         $dir = Join-Path $env:TEMP ('PUPPYOS-NV-' + $x.Version); Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-        $keep = @('Display.Driver', 'NVI2', 'MSVCRT', 'EULA.txt', 'ListDevices.txt', 'setup.cfg', 'setup.exe')
-        if ($kCpl.Checked) { $keep += 'NvApp' } else { $keep += 'NvApp\*.txt' }
-        if ($kAud.Checked) { $keep += 'HDAudio' }; if ($kPhx.Checked) { $keep += 'PhysX' }
-        L ('unpacking: ' + ($keep -join ', ')); $bar.Value = 0
-        $rc = Extract $z $exe $dir $keep
-        if ($rc -gt 1 -or -not (Test-Path (Join-Path $dir 'Display.Driver'))) { throw "7-Zip couldn't unpack the driver (exit code $rc)" }
+        L 'extracting the complete NVIDIA package; component selection is passed to NVIDIA Setup'
+        $bar.Value = 0
+        $rc = Extract $z $exe $dir @()
+        if ($rc -gt 1 -or -not (Test-Path (Join-Path $dir 'Display.Driver')) -or -not (Test-Path (Join-Path $dir 'setup.exe')) -or -not (Test-Path (Join-Path $dir 'NVI2'))) {
+            throw "7-Zip couldn't extract a complete NVIDIA package (exit code $rc)"
+        }
         # 3. the driver must support this GPU
         if ($devId) {
             $inf = Get-ChildItem (Join-Path $dir 'Display.Driver') -Filter '*.inf' | Where-Object { (Get-Content $_.FullName -Raw) -match ('DEV_' + $devId) } | Select-Object -First 1
@@ -156,41 +159,24 @@ $go.Add_Click({
             if ($csig.Status -ne 'Valid' -or -not $csig.SignerCertificate) { throw ('driver catalog signature invalid: ' + $cat.Name + ' (' + $csig.Status + ')') }
         }
         L ('verified {0} signed driver catalog(s); original INF/CAT/SYS files will not be modified' -f $catalogs.Count)
-        # 4. Keep NVIDIA's signed installer manifest intact. The supported -noeula switch
-        # handles unattended setup; editing setup.cfg can invalidate package assumptions.
-        L 'installer manifest left intact; optional NVIDIA software was excluded at extraction'
+        L 'complete installer manifest and all referenced payload directories retained'
 
-        # 5. install (clean)
+        # 4. Ask NVIDIA Setup to install only the selected package(s). This uses
+        # NVIDIA's package selector instead of deleting files referenced by its manifest.
+        $packages = @('Display.Driver')
+        if ($kAud.Checked) { $packages += 'HDAudio.Driver' }
+        if ($kPhx.Checked) { $packages += 'Display.PhysX' }
+        if ($kCpl.Checked) { $packages += 'Display.ControlPanel' }
+        $setupArgs = @('-s', '-clean', '-n') + $packages
         foreach ($n in 'MSIAfterburner', 'RTSS') { Get-Process $n -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
-        L 'installing (clean) - the screen will flicker...'; $bar.Style = 'Marquee'
+        L ('installing selected NVIDIA package(s): ' + ($packages -join ', ') + ' - the screen will flicker...')
+        $bar.Style = 'Marquee'
         $before = Installed-Version
-        $p = Start-Process (Join-Path $dir 'setup.exe') -ArgumentList '-s -clean -noreboot -noeula -nofinish' -PassThru
-        if (-not (WaitProc $p 1500)) { try { $p.Kill() } catch { }; throw 'NVIDIA setup timed out after 25 minutes; no second installer was started' }
+        $p = Start-Process (Join-Path $dir 'setup.exe') -ArgumentList $setupArgs -PassThru -WorkingDirectory $dir
+        if (-not (WaitProc $p 1500)) { try { $p.Kill() } catch { }; throw 'NVIDIA setup timed out after 25 minutes' }
         $bar.Style = 'Blocks'; $bar.Value = 100
         L ('setup exit code {0}' -f $p.ExitCode)
-        if ((Installed-Version) -ne $x.Version) {
-            # Some releases require installer metadata not present in the minimal extraction.
-            # Retry from the signed full package, but retain only the display driver, installer core,
-            # and optional components explicitly selected above.
-            L 'setup refused the minimal package - retrying with the full package stripped instead'
-            Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-            $fullRc = Extract $z $exe $dir @()
-            if ($fullRc -gt 1 -or -not (Test-Path (Join-Path $dir 'setup.exe'))) { throw ('full package extraction failed (exit code ' + $fullRc + ')') }
-            $keepDirs = @('Display.Driver', 'NVI2', 'MSVCRT') + $(if ($kAud.Checked) { 'HDAudio' }) + $(if ($kPhx.Checked) { 'PhysX' })
-            Get-ChildItem $dir -Directory | Where-Object { $keepDirs -notcontains $_.Name } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-            # NvApp is not part of a bare display-driver install. Preserve it only when the
-            # user explicitly chose the Control Panel, since some DCH packages stage it there.
-            if ($kCpl.Checked) {
-                $na = Join-Path $dir 'NvApp'
-                if (Test-Path $na) { L 'retaining NvApp payload because Control Panel was selected' }
-            } else { Remove-Item (Join-Path $dir 'NvApp') -Recurse -Force -ErrorAction SilentlyContinue }
-            Get-ChildItem $dir -Directory -Recurse | Where-Object { $_.Name -match 'Telemetry|FrameView|ShadowPlay|NvVAD|Shield|USB-C|Updater' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-            $bar.Style = 'Marquee'
-            $p = Start-Process (Join-Path $dir 'setup.exe') -ArgumentList '-s -clean -noreboot -noeula -nofinish' -PassThru
-            if (-not (WaitProc $p 1500)) { try { $p.Kill() } catch { }; throw 'NVIDIA fallback setup timed out after 25 minutes' }
-            $bar.Style = 'Blocks'
-            L ('setup exit code {0}' -f $p.ExitCode)
-        }
+        if ($p.ExitCode -notin @(0, 1)) { throw ('NVIDIA Setup failed with exit code ' + $p.ExitCode + '; full package and logs retained for diagnosis') }
         $now = Installed-Version
         L ('driver now: {0} (before: {1})' -f $(if ($now) { $now } else { 'unknown' }), $before)
         if ($now -ne $x.Version) { throw ('driver installation did not verify: expected {0}, detected {1}; original package retained for rollback' -f $x.Version, $(if ($now) { $now } else { 'unknown' })) }
