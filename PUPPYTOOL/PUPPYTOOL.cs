@@ -4996,7 +4996,7 @@ static class Booster
     static uint[] eCores = null, wideCores = null, gameSets = null; static int[] eLps = null; static bool topoDone = false;
     static PerformanceCounter[] eLoad; static int hotTicks, coolTicks; static bool spill;
     // P-core candidates exclude every logical processor belonging to physical core 0.
-    static uint[] pIds = null; static int[] pLps = null; static PerformanceCounter[] pLoad, pDpcLoad, pInterruptLoad;
+    static uint[] pIds = null; static int[] pLps = null; static string[] pCoreKeys = null; static PerformanceCounter[] pLoad, pDpcLoad, pInterruptLoad;
     static uint[] spillSet = null; static int setVer = 0, spillCount = 0, sysCount = 0; static List<string> etwStopped = new List<string>();
     static readonly Dictionary<int, uint[]> dwmOriginalCpuSets = new Dictionary<int, uint[]>();
     static uint[] gameOriginalCpuSets = null; static bool gameCpuSetsCaptured = false; static int gameCpuPid = 0;
@@ -5036,7 +5036,7 @@ static class Booster
         {
             if (!GetSystemCpuSetInformation(buf, len, out len, IntPtr.Zero, 0)) return;
             List<uint> ids = new List<uint>(); List<byte> cls = new List<byte>(); List<int> lps = new List<int>();
-            List<bool> coreZero = new List<bool>();
+            List<string> coreKeys = new List<string>(); List<bool> coreZero = new List<bool>();
             int off = 0;
             while (off < len)
             {
@@ -5047,6 +5047,7 @@ static class Booster
                     ushort group = unchecked((ushort)Marshal.ReadInt16(buf, off + 12));
                     byte lp = Marshal.ReadByte(buf, off + 14), core = Marshal.ReadByte(buf, off + 15);
                     ids.Add(id); lps.Add(lp + 64 * group); cls.Add(Marshal.ReadByte(buf, off + 18));
+                    coreKeys.Add(group + ":" + core);
                     // CoreIndex is shared by SMT siblings: exclude the whole physical core 0, not just LP 0.
                     coreZero.Add(group == 0 && core == 0);
                 }
@@ -5061,9 +5062,12 @@ static class Booster
             List<uint> e = new List<uint>(); List<int> el = new List<int>();
             for (int i = 0; i < ids.Count; i++) if (cls[i] == min && !coreZero[i]) { e.Add(ids[i]); el.Add(lps[i]); }
             eCores = e.ToArray(); eLps = el.ToArray();
-            List<uint> pi = new List<uint>(); List<int> pl = new List<int>();
-            for (int i = 0; i < ids.Count; i++) if (cls[i] != min && !coreZero[i]) { pi.Add(ids[i]); pl.Add(lps[i]); }
-            pIds = pi.ToArray(); pLps = pl.ToArray();
+            List<uint> pi = new List<uint>(); List<int> pl = new List<int>(); List<string> pk = new List<string>();
+            for (int i = 0; i < ids.Count; i++) if (cls[i] != min && !coreZero[i])
+            {
+                pi.Add(ids[i]); pl.Add(lps[i]); pk.Add(coreKeys[i]);
+            }
+            pIds = pi.ToArray(); pLps = pl.ToArray(); pCoreKeys = pk.ToArray();
             Log.W("thread boost: " + eCores.Length + " E-core CPU Sets; " + pIds.Length + " P-core CPU Sets available for smart spill/DWM; physical core 0 excluded from game and spill sets");
         }
         finally { Marshal.FreeHGlobal(buf); }
@@ -5116,8 +5120,11 @@ static class Booster
         lock (gate)
         {
             n = 0;
-            foreach (KeyValuePair<int, Saved> kv in saved) if (kv.Value.Restrained) { Restore(kv.Key, kv.Value); n++; }
-            saved.Clear(); lastCpu.Clear(); gameName = ""; gamePid = 0;
+            List<int> restored = new List<int>();
+            foreach (KeyValuePair<int, Saved> kv in saved)
+                if (kv.Value.Restrained || kv.Value.Demoted) { if (Restore(kv.Key, kv.Value)) { n++; restored.Add(kv.Key); } }
+            foreach (int pid in restored) saved.Remove(pid);
+            lastCpu.Clear(); gameName = ""; gamePid = 0;
         }
         DwmRule(false);
         GameCpuRule(false);
@@ -5178,17 +5185,27 @@ static class Booster
         finally { CloseHandle(h); }
     }
     // undo tier 2 (the app went quiet, or it is restored completely)
-    static void Promote(int pid, Saved sv)
+    static bool Promote(int pid, Saved sv)
     {
-        if (!sv.Demoted) return;
+        if (!sv.Demoted) return true;
         IntPtr h = OpenProcess(0x0200 | 0x1000, false, pid);
-        if (h == IntPtr.Zero) return;
+        if (h == IntPtr.Zero) return false;
         try
         {
-            if (sv.EcoCaptured) SetProcessInformation(h, 4, ref sv.OriginalEco, 12);
-            if (sv.IoCaptured) { int io = sv.Io; NtSetInformationProcess(h, 33, ref io, 4); }
-            if (sv.Prio != 0 && GetPriorityClass(h) == BELOW_NORMAL) SetPriorityClass(h, sv.Prio);
-            sv.Demoted = false; sv.Eco = false; sv.EcoCaptured = false; sv.IoCaptured = false;
+            bool ecoOk = !sv.EcoCaptured;
+            if (sv.EcoCaptured && SetProcessInformation(h, 4, ref sv.OriginalEco, 12)) { sv.EcoCaptured = false; ecoOk = true; }
+            bool ioOk = !sv.IoCaptured;
+            if (sv.IoCaptured) { int io = sv.Io; if (NtSetInformationProcess(h, 33, ref io, 4) == 0) { sv.IoCaptured = false; ioOk = true; } }
+            bool prioOk = sv.Prio == 0;
+            if (sv.Prio != 0)
+            {
+                uint current = GetPriorityClass(h);
+                if (current != BELOW_NORMAL) prioOk = true;
+                else if (SetPriorityClass(h, sv.Prio)) prioOk = true;
+            }
+            sv.Demoted = !(ecoOk && ioOk && prioOk);
+            if (!sv.Demoted) { sv.Eco = false; sv.Prio = 0; }
+            return !sv.Demoted;
         }
         finally { CloseHandle(h); }
     }
@@ -5202,16 +5219,23 @@ static class Booster
         try { uint pc = GetPriorityClass(h); if (Lowerable(pc)) { sv.Prio = pc; SetPriorityClass(h, BELOW_NORMAL); } }
         finally { CloseHandle(h); }
     }
-    static void Restore(int pid, Saved sv)
+    static bool Restore(int pid, Saved sv)
     {
-        Promote(pid, sv);
+        bool promoted = Promote(pid, sv);
+        if (!sv.Restrained) return promoted;
         IntPtr h = OpenProcess(0x2000, false, pid);
-        if (h == IntPtr.Zero) { sv.Restrained = false; return; }
+        if (h == IntPtr.Zero) return false;
         try
         {
-            if (sv.CpuSetsCaptured) SetProcessDefaultCpuSets(h, sv.OriginalCpuSets, (uint)(sv.OriginalCpuSets == null ? 0 : sv.OriginalCpuSets.Length));
+            if (sv.CpuSetsCaptured)
+            {
+                if (!ApplyCpuSets(h, sv.OriginalCpuSets)) return false;
+                sv.CpuSetsCaptured = false; sv.OriginalCpuSets = null;
+            }
+            sv.Restrained = false;
+            return promoted;
         }
-        finally { CloseHandle(h); sv.Restrained = false; sv.CpuSetsCaptured = false; sv.OriginalCpuSets = null; }
+        finally { CloseHandle(h); }
     }
     // Starvation guard: background apps must still get CPU. If the E-cores stay saturated, the soft
     // set is widened to every core but core 0 - the apps keep their lower priority, so the game still
@@ -5245,14 +5269,27 @@ static class Booster
     static uint[] CoolSet(double[] pl, double[] dpc, double[] irq)
     {
         List<uint> set = new List<uint>(eCores);
-        if (pIds == null || pl == null) return set.ToArray();
-        int[] order = new int[pl.Length]; for (int i = 0; i < order.Length; i++) order[i] = i;
-        Array.Sort(order, delegate(int x, int y) { return pl[y].CompareTo(pl[x]); });
-        for (int k = 2; k < order.Length; k++)
+        if (pIds == null || pl == null || pCoreKeys == null) return set.ToArray();
+        Dictionary<string, double> coreLoad = new Dictionary<string, double>();
+        Dictionary<string, double> coreDpc = new Dictionary<string, double>();
+        Dictionary<string, double> coreIrq = new Dictionary<string, double>();
+        for (int i = 0; i < pCoreKeys.Length; i++)
         {
-            int i = order[k];
-            // Avoid adding background work to P-cores already handling significant DPC/ISR activity.
-            if (pl[i] < 60 && (dpc == null || dpc[i] < 5.0) && (irq == null || irq[i] < 2.0)) set.Add(pIds[i]);
+            string key = pCoreKeys[i]; double v;
+            if (!coreLoad.TryGetValue(key, out v) || pl[i] > v) coreLoad[key] = pl[i];
+            if (dpc != null && (!coreDpc.TryGetValue(key, out v) || dpc[i] > v)) coreDpc[key] = dpc[i];
+            if (irq != null && (!coreIrq.TryGetValue(key, out v) || irq[i] > v)) coreIrq[key] = irq[i];
+        }
+        List<string> cores = new List<string>(coreLoad.Keys);
+        cores.Sort(delegate(string a, string b) { return coreLoad[b].CompareTo(coreLoad[a]); });
+        // Reserve the two busiest physical P-cores, including both SMT siblings.
+        for (int k = 2; k < cores.Count; k++)
+        {
+            string key = cores[k]; double dv, iv;
+            bool dpcHot = coreDpc.TryGetValue(key, out dv) && dv >= 5.0;
+            bool irqHot = coreIrq.TryGetValue(key, out iv) && iv >= 2.0;
+            if (coreLoad[key] >= 60 || dpcHot || irqHot) continue;
+            for (int i = 0; i < pCoreKeys.Length; i++) if (pCoreKeys[i] == key) set.Add(pIds[i]);
         }
         return set.ToArray();
     }
