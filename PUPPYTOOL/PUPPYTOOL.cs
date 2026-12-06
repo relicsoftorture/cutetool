@@ -153,7 +153,7 @@ static class GameDetect
 
     static readonly string[] Libraries = new string[] { @"\steamapps\common\", @"\epic games\", @"\riot games\", @"\xboxgames\", @"\gog galaxy\games\", @"\gog games\", @"\ea games\", @"\electronic arts\", @"\ubisoft game launcher\games\", @"\battle.net\", @"\games\" };
     static readonly string[] NotGames = new string[] { "steam", "steamwebhelper", "epicgameslauncher", "epicwebhelper", "epiconlineservicesuserhelper", "riotclientservices", "riotclientux", "riotclientuxrender", "riot client", "unrealcefsubprocess", "crashreportclient", "easyanticheat", "easyanticheat_eos", "beservice", "vgtray", "battle.net", "agent", "eadesktop", "upc", "galaxyclient",
-        "explorer", "chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "vlc", "mpc-hc64", "mpc-be64", "potplayermini64", "mpv", "spotify", "discord", "obs64", "applicationframehost", "textinputhost", "searchhost", "startmenuexperiencehost", "shellexperiencehost", "lockapp", "powershell", "cmd", "windowsterminal", "code", "devenv", "notepad", "puppytool", "msiafterburner", "rawaccel", "taskmgr", "systemsettings" };
+        "explorer", "chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "vlc", "mpc-hc64", "mpc-be64", "potplayermini64", "mpv", "spotify", "discord", "obs64", "applicationframehost", "textinputhost", "searchhost", "startmenuexperiencehost", "shellexperiencehost", "lockapp", "powershell", "cmd", "windowsterminal", "code", "devenv", "notepad", "puppytool", "msiafterburner", "taskmgr", "systemsettings" };
 
     // never games: anything from Vain (Vain Tools / Toolbox / Governor - their window can cover the
     // whole screen and looked "fullscreen"), plus the user's "Never a game" list from settings
@@ -857,11 +857,11 @@ class Hud : Form
         Tl(c, "biosedit", "BiosEditor", "BIOS settings (lxeoz)", 16, 276);
         Tl(c, "scewin", "SCEWIN export", "hidden BIOS dump", 194, 276);
         Sec(c, "INPUT & AUDIO", 332);
-        Tl(c, "rawaccel", "Raw Accel", "mouse curve", 16, 352);
-        Act(c, "Mouse tuner", "finds your best curve", "curves", 194, 352);
         Act(c, "Footstep EQ setup", "install / re-attach", "eqsetup", 16, 404);
         Act(c, "Timer test", "find the best resolution", "timertest", 194, 404);
-        Note(c, "Tools check their official page for a newer version first, then open." + Environment.NewLine + "New lxeoz versions open their VirusTotal report first.", 462);
+        Sec(c, "CPU & INTERRUPT SCHEDULING", 462);
+        Btn(c, "CPU scheduler", "reserved sets / small mask", 16, 482, 170, 44, delegate { app.Action("scheduler"); });
+        Btn(c, "Interrupt affinity", "MSI / device / CPU policy", 194, 482, 170, 44, delegate { app.Action("interrupts"); });
 
         // ---- Tools: apps, backups, PUPPYTOOL itself
         Panel t2 = pages[2];
@@ -883,6 +883,8 @@ class Hud : Form
         Act(t2, "Thread boost log", "what it moved, why", "boostlog", 194, 352);
         Sec(t2, "POWER PLANS", 404);
         Btn(t2, "Power plan editor", "every setting, plain words - create / edit", 16, 424, 348, 44, delegate { app.Action("powerplans"); });
+        Sec(t2, "SYSTEM TOOLS", 476);
+        Btn(t2, "Autoruns", "startup entries", 16, 496, 348, 46, delegate { app.Action("autoruns"); });
 
         // ---- RPC: Discord Rich Presence
         Panel rp = pages[3];
@@ -5007,7 +5009,7 @@ static class Booster
     static readonly string[] Never = new string[] { "system", "idle", "registry", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsaiso", "svchost", "dwm",
         "fontdrvhost", "audiodg", "explorer", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp", "textinputhost", "ctfmon", "sihost", "taskhostw",
         "runtimebroker", "applicationframehost", "conhost", "dllhost", "wudfhost", "memory compression", "msmpeng", "nissrv", "securityhealthservice", "securityhealthsystray",
-        "vgc", "vgtray", "vgk", "easyanticheat", "easyanticheat_eos", "beservice", "faceit", "faceitclient", "puppytool", "powershell", "pwsh", "rawaccel", "writer",
+        "vgc", "vgtray", "vgk", "easyanticheat", "easyanticheat_eos", "beservice", "faceit", "faceitclient", "puppytool", "powershell", "pwsh",
         "msiafterburner", "rtss", "rtsshooksloader64", "encoderserver", "nvcontainer", "nvdisplay.container", "nvidia overlay", "nvidia share", "obs64", "obs32",
         "taskmgr", "lockapp", "logonui", "userinit", "presentmon", "nvidia-smi", "wscript", "cmd" };
     // E-core optimizer: Windows' own batch workers (session 0). They never serve the game, so while it
@@ -6097,7 +6099,6 @@ class TrayApp : ApplicationContext
         if (l.StartsWith("fortnite")) return "Fortnite";
         if (l.StartsWith("valorant")) return "VALORANT";
         if (l == "javaw" || l == "java" || l.Contains("minecraft")) return "Minecraft";
-        if (l == "puppyos-aimtuner") return "Aim Tuner";
         return (p ?? "").Replace("-Win64-Shipping", "").Replace("-Win64", "").Replace("_", " ");
     }
     static string versionText = null;
@@ -6352,28 +6353,10 @@ class TrayApp : ApplicationContext
         catch { return false; }
     }
     // ---- settings stamp for the match diary
-    static string CurveKey()
-    {
-        try
-        {
-            string t = File.ReadAllText(Path.Combine(Config.Root, "rawaccel-settings.json"));
-            Func<string, string> num = delegate(string k)
-            {
-                System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(t, "\"" + k + "\"\\s*:\\s*([-0-9.]+)");
-                return m.Success ? m.Groups[1].Value : "?";
-            };
-            System.Text.RegularExpressions.Match md = System.Text.RegularExpressions.Regex.Match(t, "\"mode\"\\s*:\\s*\"(\\w+)\"");
-            string mode = md.Success ? md.Groups[1].Value : "?";
-            if (mode == "noaccel") return "off";
-            return "sync " + num("syncSpeed") + "/mot " + num("motivity") + "/gam " + num("gamma") + "/smo " + num("smooth");
-        }
-        catch { return "?"; }
-    }
     string SettingsStamp()
     {
         return "boost " + (cfg.ThreadBoost ? "on" + (Core0Active() ? "+core0" : "") : "off") +
                " | timer " + (cfg.TimerOn && cfg.TimerRes > 0 ? TimerRes.Ms(cfg.TimerRes) : "off") +
-               " | curve " + CurveKey() +
                " | eq " + (EqInstalled && cfg.FootstepEq ? "on" : "off");
     }
     static bool c0Checked = false, c0Active = false;
@@ -6435,13 +6418,6 @@ class TrayApp : ApplicationContext
         TrayHost.Game(true);   // sensor reads pause for the whole game
         if (auto) LastAutoGame = g;
         Log.W("game started: " + g + (auto ? " (auto-detected, pid " + pid + ")" : ""));
-        if (string.Equals(g, "PUPPYOS-AimTuner", StringComparison.OrdinalIgnoreCase))
-        {
-            // Aim Tuner: game conditions (PUPPYOS plan, background apps moved, timer, monitor) - nothing closed or recorded
-            if (cfg.ThreadBoost) Booster.Start(g, pid);
-            if (cfg.TimerOn && cfg.TimerRes > 0) TimerRes.Apply(cfg.TimerRes);
-            return;
-        }
         if (cfg.CloseApps)
         {
             List<string> list = new List<string>(cfg.CloseList); string game = g;
@@ -6763,14 +6739,6 @@ class TrayApp : ApplicationContext
             case "backup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup", true); break;
             case "restore": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore", true); break;
             case "check": hud.Hide(); Ps(Path.Combine(Config.Root, "Check-PUPPYOS.ps1"), "", false); break;
-            case "curves":
-                hud.Hide();
-                {
-                    string tuner = Path.Combine(Dir, "PUPPYOS-AimTuner.exe");
-                    if (File.Exists(tuner)) { try { Process.Start(tuner); } catch (Exception ex) { Balloon("Aim Tuner could not start: " + ex.Message); } }
-                    else Ps(Path.Combine(manual, @"RawAccel\Alternatives\Use-Curve.ps1"), "", true);
-                }
-                break;
             case "dns":
                 try { ProcessStartInfo si = new ProcessStartInfo("ipconfig.exe", "/flushdns"); si.CreateNoWindow = true; si.UseShellExecute = false; Process.Start(si).WaitForExit(5000); Balloon("DNS cache flushed."); } catch { }
                 break;
@@ -6787,6 +6755,9 @@ class TrayApp : ApplicationContext
             case "timertest": hud.Hide(); RunTimerTest(); break;
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;
+            case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
+            case "scheduler": hud.Hide(); SystemTools.OpenScheduler(); break;
+            case "interrupts": hud.Hide(); SystemTools.OpenInterrupts(); break;
             case "boostlog": hud.Hide(); OpenBoostLog(); break;
             case "driver": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-DriverModder.ps1"), "", false); break;
             case "diary":
