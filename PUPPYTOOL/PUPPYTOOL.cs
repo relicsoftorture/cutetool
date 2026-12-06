@@ -1,7 +1,7 @@
 // PUPPYTOOL.cs - PUPPYOS tray tool + HUD (C# 5, built on your PC by Windows' own .NET compiler)
 // Left- or right-click the tray icon: HUD (tabs Home / Config / Tools / RPC). HUD > Tools > More...: quick menu.
-// Power plan: Auto (PUPPYOS Low Latency while a game runs, PUPPYOS Desktop otherwise), always
-// Low Latency, always Desktop. Games / mode: C:\ProgramData\PUPPYOS\puppytool.json
+// Power plan: PUPPYOS 14700KF profile (P-core min 100%, E-core min 5%); Auto switches on game state.
+// Games / mode: C:\ProgramData\PUPPYOS\puppytool.json
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -83,9 +83,11 @@ static class Power
     [DllImport("powrprof.dll")] static extern uint PowerReadFriendlyName(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
     [DllImport("powrprof.dll")] static extern uint PowerWriteFriendlyName(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, uint size);
     [DllImport("powrprof.dll")] static extern uint PowerWriteDescription(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, uint size);
+    [DllImport("powrprof.dll")] static extern uint PowerReadDescription(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
     // the name you chose for the low-latency plan (3.25.0). The .pow carries an older name, and on some
     // installs the playbook's rename step didn't stick - PUPPYTOOL puts it back at start.
-    public const string LowName = "PUPPYOS", LowDesc = "For all the good boys.";
+    public const string LowName = "PUPPYOS", LowDesc = "14700KF Low Latency v2";
+    const string LegacyLowDesc = "For all the good boys.";
     public static string Name(string s)
     {
         try
@@ -98,19 +100,60 @@ static class Power
         }
         catch { return ""; }
     }
+    static string Description(string s)
+    {
+        try
+        {
+            Guid g = new Guid(s); uint n = 0;
+            if (PowerReadDescription(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, null, ref n) != 0 || n == 0) return "";
+            byte[] b = new byte[n];
+            if (PowerReadDescription(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, b, ref n) != 0) return "";
+            return Encoding.Unicode.GetString(b, 0, (int)n).TrimEnd('\0');
+        }
+        catch { return ""; }
+    }
     public static void EnsureLowName()
     {
         try
         {
             if (!Exists(LowGuid)) return;
-            string cur = Name(LowGuid); if (cur == LowName) return;
             Guid g = new Guid(LowGuid);
-            byte[] n = Encoding.Unicode.GetBytes(LowName + "\0"), d = Encoding.Unicode.GetBytes(LowDesc + "\0");
-            uint r1 = PowerWriteFriendlyName(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, n, (uint)n.Length);
-            uint r2 = PowerWriteDescription(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, d, (uint)d.Length);
-            Log.W("power plan renamed: '" + cur + "' -> '" + LowName + "'" + (r1 != 0 || r2 != 0 ? " (failed: " + r1 + "/" + r2 + ")" : ""));
+            string cur = Name(LowGuid), desc = Description(LowGuid);
+            // One-time migration of the previous PUPPYOS plan. The description is a version marker;
+            // after this succeeds, later launches preserve edits made in the power-plan editor.
+            if (desc == LegacyLowDesc)
+            {
+                bool eMinOk = false, pMinOk = false;
+                Guid cpu = new Guid("54533251-82be-4824-96c1-47b60b740d00");
+                Guid eMin = new Guid("893dee8e-2bef-41e0-89c6-b55d0929964c");
+                Guid pMin = new Guid("893dee8e-2bef-41e0-89c6-b55d0929964d");
+                foreach (PowerCfg.PSub sub in PowerCfg.Read(g))
+                {
+                    if (sub.Id != cpu) continue;
+                    foreach (PowerCfg.PSetting setting in sub.Settings)
+                    {
+                        if (setting.Id == eMin)
+                            eMinOk = PowerCfg.Write(g, setting, true, 5) && PowerCfg.Write(g, setting, false, 5);
+                        else if (setting.Id == pMin)
+                            pMinOk = PowerCfg.Write(g, setting, true, 100) && PowerCfg.Write(g, setting, false, 100);
+                    }
+                }
+                if (eMinOk && pMinOk)
+                {
+                    byte[] d = Encoding.Unicode.GetBytes(LowDesc + "\0");
+                    uint r = PowerWriteDescription(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, d, (uint)d.Length);
+                    Log.W("power plan migrated to 14700KF profile (E-core min 5%, P-core min 100%): " + r);
+                }
+                else Log.W("power plan migration incomplete; will retry next launch");
+            }
+            if (cur != LowName)
+            {
+                byte[] n = Encoding.Unicode.GetBytes(LowName + "\0");
+                uint r = PowerWriteFriendlyName(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, n, (uint)n.Length);
+                Log.W("power plan renamed: '" + cur + "' -> '" + LowName + "'" + (r != 0 ? " (failed: " + r + ")" : ""));
+            }
         }
-        catch (Exception e) { Log.W("power plan rename: " + e.Message); }
+        catch (Exception e) { Log.W("power plan profile update: " + e.Message); }
     }
     public static void Rename(Guid g, string name, string desc)
     {
