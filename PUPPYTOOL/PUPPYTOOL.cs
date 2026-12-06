@@ -4997,7 +4997,8 @@ static class Booster
     // P-core candidates exclude every logical processor belonging to physical core 0.
     static uint[] pIds = null; static int[] pLps = null; static string[] pCoreKeys = null; static PerformanceCounter[] pLoad, pDpcLoad, pInterruptLoad, allDpcLoad, allInterruptLoad;
     static uint[] spillSet = null; static int setVer = 0, spillCount = 0, sysCount = 0; static List<string> etwStopped = new List<string>();
-    static readonly Dictionary<int, uint[]> dwmOriginalCpuSets = new Dictionary<int, uint[]>();
+    static readonly Dictionary<int, uint[]> dwmOriginalCpuSets = new Dictionary<int, uint[]>(), dwmAppliedCpuSets = new Dictionary<int, uint[]>();
+    static readonly Dictionary<int, DateTime> dwmStartTimes = new Dictionary<int, DateTime>();
     static uint[] gameOriginalCpuSets = null; static bool gameCpuSetsCaptured = false; static int gameCpuPid = 0; static DateTime gameCpuStartUtc = DateTime.MinValue;
     static int gamePid = 0; static string gameName = "", gameKey = ""; static DateTime lastTick = DateTime.MinValue;
     static int mySession = -1; static readonly Dictionary<int, TimeSpan> gameThreadCpu = new Dictionary<int, TimeSpan>(); static DateTime gameThreadSampleUtc = DateTime.MinValue, lastThreadDiagUtc = DateTime.MinValue, lastDpcDiagUtc = DateTime.MinValue;
@@ -5129,12 +5130,36 @@ static class Booster
         }
         DwmRule(false);
         GameCpuRule(false);
+        ThreadPool.QueueUserWorkItem(delegate { RetryRestoreAfterStop(); });
         Log.W("thread boost OFF - " + n + " processes restored; P-cores lent out " + spillCount + "x" + (etwStopped.Count > 0 ? ", " + etwStopped.Count + " ETW sessions were stopped" : ""));
         spill = false; spillSet = null;
         DisposeCounters(eLoad); DisposeCounters(pLoad); DisposeCounters(pDpcLoad); DisposeCounters(pInterruptLoad); DisposeCounters(allDpcLoad); DisposeCounters(allInterruptLoad);
         eLoad = null; pLoad = null; pDpcLoad = null; pInterruptLoad = null; allDpcLoad = null; allInterruptLoad = null;
         lock (gate) gameThreadCpu.Clear();
         string c0 = Core0.LoadText(); if (c0.Length > 0) Log.W("thread boost: " + c0);
+    }
+
+    static void RetryRestoreAfterStop()
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            Thread.Sleep(2000);
+            if (Active) return; // a new game owns the current scheduler state now
+            lock (gate)
+            {
+                List<int> restored = new List<int>();
+                foreach (KeyValuePair<int, Saved> kv in saved)
+                    if (!kv.Value.Restrained && !kv.Value.Demoted) restored.Add(kv.Key);
+                    else if (Restore(kv.Key, kv.Value)) restored.Add(kv.Key);
+                foreach (int pid in restored) saved.Remove(pid);
+            }
+            DwmRule(false); GameCpuRule(false);
+            bool pending = false;
+            lock (gate) foreach (Saved sv in saved.Values) if (sv.Restrained || sv.Demoted) { pending = true; break; }
+            if (!pending && dwmOriginalCpuSets.Count == 0 && !gameCpuSetsCaptured) return;
+            Log.W("thread boost: restoration retry " + (attempt + 1) + "/5; pending background/DWM/game state remains");
+        }
+        Log.W("thread boost: some original scheduler state could not be restored after five retries; see previous errors");
     }
 
     // tier 1: the soft CPU set only
@@ -5528,7 +5553,8 @@ static class Booster
                             if (!CaptureDefaultCpuSets(h, out original)) { Log.W("thread boost: DWM rule: original CPU Sets unavailable; skipped"); continue; }
                             if (SetProcessDefaultCpuSets(h, pIds, (uint)pIds.Length))
                             {
-                                dwmOriginalCpuSets[p.Id] = original;
+                                dwmOriginalCpuSets[p.Id] = original; dwmAppliedCpuSets[p.Id] = (uint[])pIds.Clone();
+                                try { dwmStartTimes[p.Id] = p.StartTime.ToUniversalTime(); } catch { dwmStartTimes[p.Id] = DateTime.MinValue; }
                                 Log.W("thread boost: DWM softly placed on " + pIds.Length + " P-core CPU Sets (physical core 0 and E-cores excluded)");
                             }
                         }
@@ -5542,12 +5568,22 @@ static class Booster
                 List<int> restored = new List<int>();
                 foreach (KeyValuePair<int, uint[]> kv in dwmOriginalCpuSets)
                 {
-                    IntPtr h = OpenProcess(0x2000, false, kv.Key);
-                    if (h == IntPtr.Zero) { restored.Add(kv.Key); continue; } // DWM process exited/restarted.
-                    try { if (ApplyCpuSets(h, kv.Value)) restored.Add(kv.Key); else Log.W("thread boost: DWM CPU-set restore failed for PID " + kv.Key); }
+                    bool same = false;
+                    try { using (Process dp = Process.GetProcessById(kv.Key)) { DateTime stamp; same = dwmStartTimes.TryGetValue(kv.Key, out stamp) && stamp != DateTime.MinValue && dp.StartTime.ToUniversalTime().Ticks == stamp.Ticks; } } catch { }
+                    if (!same) { restored.Add(kv.Key); continue; }
+                    IntPtr h = OpenProcess(0x2000 | 0x1000, false, kv.Key);
+                    if (h == IntPtr.Zero) { Log.W("thread boost: DWM CPU-set restore deferred for PID " + kv.Key); continue; }
+                    try
+                    {
+                        uint[] current;
+                        if (!CaptureDefaultCpuSets(h, out current)) continue;
+                        uint[] applied; if (!dwmAppliedCpuSets.TryGetValue(kv.Key, out applied) || !SameSet(current, applied))
+                        { Log.W("thread boost: DWM CPU Sets changed externally for PID " + kv.Key + "; preserving external settings"); restored.Add(kv.Key); continue; }
+                        if (ApplyCpuSets(h, kv.Value)) restored.Add(kv.Key); else Log.W("thread boost: DWM CPU-set restore failed for PID " + kv.Key);
+                    }
                     finally { CloseHandle(h); }
                 }
-                foreach (int pid in restored) dwmOriginalCpuSets.Remove(pid);
+                foreach (int pid in restored) { dwmOriginalCpuSets.Remove(pid); dwmAppliedCpuSets.Remove(pid); dwmStartTimes.Remove(pid); }
             }
         }
         catch (Exception ex) { Log.W("thread boost: DWM rule: " + ex.Message); }
