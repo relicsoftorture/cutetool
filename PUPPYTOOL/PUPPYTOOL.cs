@@ -5110,7 +5110,7 @@ static class Booster
     // tier 1: the soft CPU set only
     static bool Place(int pid, Saved sv)
     {
-        IntPtr h = OpenProcess(0x2000 | 0x0400, false, pid);   // set-limited, query
+        IntPtr h = OpenProcess(0x2000 | 0x1000, false, pid);   // set-limited + query-limited (required by GetProcessDefaultCpuSets)
         if (h == IntPtr.Zero) return false;
         try
         {
