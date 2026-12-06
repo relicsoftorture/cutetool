@@ -4812,30 +4812,43 @@ static class Trinity
         string exe = Exe(c);
         if (!File.Exists(exe)) throw new FileNotFoundException("PUPPYTRINITY.exe was not found", exe);
         string dir = Path.GetDirectoryName(exe);
-        Log.W("PUPPYTRINITY launch requested: " + exe);
 
+        // A running Trinity server survives closing its browser tab. Reopen its
+        // actual local URL instead of treating the background process as visible.
+        if (Running())
+        {
+            string marker = Path.Combine(dir, "PUPPYTRINITY", "active_url.txt");
+            string url = "";
+            try { if (File.Exists(marker)) url = File.ReadAllText(marker).Trim(); }
+            catch (Exception ex) { Log.W("PUPPYTRINITY active URL read: " + ex.Message); }
+            if (!url.StartsWith("http://127.0.0.1:", StringComparison.OrdinalIgnoreCase))
+                url = "http://127.0.0.1:7870";
+            Log.W("PUPPYTRINITY already running; reopening " + url);
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            return;
+        }
+
+        Log.W("PUPPYTRINITY launch requested: " + exe);
         // PuppyTool normally runs elevated. Ask desktop Explorer to launch Trinity
         // with the user's normal desktop token.
         try
         {
             ProcessStartInfo shell = new ProcessStartInfo();
             shell.FileName = "explorer.exe";
-            shell.Arguments = "\"" + exe + "\"";
+            shell.Arguments = "\\\"" + exe + "\\\"";
             shell.UseShellExecute = true;
             Process.Start(shell);
         }
         catch (Exception ex)
         {
             Log.W("PUPPYTRINITY Explorer launch failed: " + ex.Message);
-            // Last-resort fallback. This may inherit PuppyTool's elevation,
-            // but avoids silently doing nothing when Explorer is unavailable.
+            // Last-resort fallback. This may inherit PuppyTool's elevation.
             ProcessStartInfo direct = new ProcessStartInfo(exe);
             direct.WorkingDirectory = dir;
             direct.UseShellExecute = true;
             Process.Start(direct);
         }
 
-        // Explorer can accept the request without actually creating the process.
         DateTime until = DateTime.UtcNow.AddSeconds(6);
         while (DateTime.UtcNow < until)
         {
@@ -7573,7 +7586,6 @@ class TrayApp : ApplicationContext
             SendOrPostCallback go = delegate(object o)
             {
                 if (msg.Length > 0) Balloon(msg);
-                if (Trinity.Running()) return;   // already open (its window is in the taskbar)
                 if (!File.Exists(Trinity.Exe(cfg))) return;
                 try { Trinity.Launch(cfg); } catch (Exception ex) { Balloon("PUPPYTRINITY could not start: " + ex.Message); }
             };
