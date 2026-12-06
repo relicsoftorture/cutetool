@@ -76,3 +76,12 @@ jobs:
             if ($e) { $bad++; $e | ForEach-Object { Write-Host ('{0}:{1} {2}' -f $_.Extent.File, $_.Extent.StartLineNumber, $_.Message) } }
           }
           if ($bad) { exit 1 }
+      - name: Validate NVIDIA barebone installer package handling
+        shell: pwsh
+        run: |
+          $p = Get-Content 'PUPPYTOOL/PUPPYTOOL-DriverModder.ps1' -Raw
+          if ($p -notmatch "Extract \$z \$exe \$dir @\(\)") { throw 'NVIDIA installer must extract the complete package tree' }
+          if ($p -notmatch "\$packages = @\('Display.Driver'\)") { throw 'NVIDIA installer must select Display.Driver through NVIDIA Setup' }
+          if ($p -match "Remove-Item \(Join-Path \$dir 'NvApp'\)") { throw 'NVIDIA installer must not delete NvApp referenced by the installer manifest' }
+          if ($p -match "Get-ChildItem \$dir -Directory \| Where-Object") { throw 'NVIDIA installer must not prune sibling package directories' }
+          Write-Host 'NVIDIA package integrity checks passed.'
