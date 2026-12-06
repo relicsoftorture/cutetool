@@ -473,7 +473,7 @@ static class SystemTools
                         foreach(ManagementObject m in results) {
                             try {
                                 string id=Convert.ToString(m["PNPDeviceID"]);
-                                if(!String.IsNullOrEmpty(id) && id.StartsWith("PCI\\\\",StringComparison.OrdinalIgnoreCase))
+                                if(!String.IsNullOrEmpty(id) && id.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase))
                                     pnpRows.Add(Tuple.Create(Convert.ToString(m["Name"]),id,Convert.ToString(m["LocationInformation"])));
                             } finally { m.Dispose(); }
                         }
