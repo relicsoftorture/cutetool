@@ -6091,7 +6091,8 @@ static class PuppyScreenshot
             else
             {
                 using (SolidBrush b = new SolidBrush(Color.White))
-                    e.Graphics.DrawString("Drag to capture  •  Esc to cancel", new Font("Segoe UI", 13, FontStyle.Regular), b, 24, 24);
+                using (Font f = new Font("Segoe UI", 13, FontStyle.Regular))
+                    e.Graphics.DrawString("Drag to capture  •  Esc to cancel", f, b, 24, 24);
             }
             base.OnPaint(e);
         }
@@ -6176,7 +6177,7 @@ static class PuppyScreenshot
         }
         void DrawPreview(Graphics g)
         {
-            using (Pen p = MakePen())
+            using (Pen p = MakePen(scale))
             {
                 Point a = new Point((int)(from.X * scale), (int)(from.Y * scale));
                 Point b = new Point((int)(to.X * scale), (int)(to.Y * scale));
@@ -6196,10 +6197,10 @@ static class PuppyScreenshot
             for (int i=0;i<points.Count;i++) a[i] = new Point((int)(points[i].X*scale),(int)(points[i].Y*scale));
             return a;
         }
-        Pen MakePen()
+        Pen MakePen(float factor)
         {
             Color c = tool == "Highlight" ? Color.FromArgb(95, 255, 230, 0) : ink;
-            return new Pen(c, (tool == "Highlight" ? Math.Max(10f,width*4f) : width) * scale) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            return new Pen(c, (tool == "Highlight" ? Math.Max(10f,width*4f) : width) * factor) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
         }
         static void DrawArrow(Graphics g, Pen p, Point a, Point b)
         {
@@ -6223,7 +6224,7 @@ static class PuppyScreenshot
             to = ImagePoint(e.Location); drawing = false;
             undo.Add((Bitmap)image.Clone()); if (undo.Count > 12) { undo[0].Dispose(); undo.RemoveAt(0); }
             using (Graphics g = Graphics.FromImage(image))
-            using (Pen p = MakePen())
+            using (Pen p = MakePen(1f))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 if (tool == "Pen" || tool == "Highlight")
