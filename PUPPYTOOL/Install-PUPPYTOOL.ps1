@@ -20,7 +20,7 @@ function L($m) { PT-Log 'puppytool.log' $m }
 # 7-Zip stores this command mask per-user; bit 0x100 is "Add to archive...".
 # Only OR the bit into an existing custom mask so all other choices remain unchanged.
 try {
-    $sevenZipOptions = 'HKCU:\\Software\\7-Zip\\Options'
+    $sevenZipOptions = 'HKCU:\Software\7-Zip\Options'
     if (Test-Path $sevenZipOptions) {
         $sevenZipSettings = Get-ItemProperty -Path $sevenZipOptions -ErrorAction Stop
         if ($null -ne $sevenZipSettings.ContextMenu) {
