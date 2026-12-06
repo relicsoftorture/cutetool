@@ -5001,7 +5001,7 @@ static class Booster
     static readonly Dictionary<int, DateTime> dwmStartTimes = new Dictionary<int, DateTime>();
     static uint[] gameOriginalCpuSets = null; static bool gameCpuSetsCaptured = false; static int gameCpuPid = 0; static DateTime gameCpuStartUtc = DateTime.MinValue;
     static int gamePid = 0; static string gameName = "", gameKey = ""; static DateTime lastTick = DateTime.MinValue;
-    static int mySession = -1; static readonly Dictionary<int, TimeSpan> gameThreadCpu = new Dictionary<int, TimeSpan>(); static DateTime gameThreadSampleUtc = DateTime.MinValue, lastThreadDiagUtc = DateTime.MinValue, lastDpcDiagUtc = DateTime.MinValue;
+    static int mySession = -1; static readonly Dictionary<int, TimeSpan> gameThreadCpu = new Dictionary<int, TimeSpan>(); static DateTime gameThreadSampleUtc = DateTime.MinValue, lastThreadDiagUtc = DateTime.MinValue, lastDpcDiagUtc = DateTime.MinValue, lastDpcSampleUtc = DateTime.MinValue;
     public static bool Active { get { return gameName.Length > 0; } }
     public static int RestrainedCount { get { lock (gate) { int n = 0; foreach (Saved v in saved.Values) if (v.Restrained) n++; return n; } } }
     public static int DemotedCount { get { lock (gate) { int n = 0; foreach (Saved v in saved.Values) if (v.Restrained && v.Demoted) n++; return n; } } }
@@ -5104,7 +5104,7 @@ static class Booster
     {
         lock (gate)
         {
-            gameName = game; gamePid = pid; lastCpu.Clear(); gameThreadCpu.Clear(); gameThreadSampleUtc = DateTime.MinValue; lastThreadDiagUtc = DateTime.MinValue; lastDpcDiagUtc = DateTime.MinValue; lastTick = DateTime.MinValue; Core0.ResetLoad(); spill = false; hotTicks = 0; coolTicks = 0;
+            gameName = game; gamePid = pid; lastCpu.Clear(); gameThreadCpu.Clear(); gameThreadSampleUtc = DateTime.MinValue; lastThreadDiagUtc = DateTime.MinValue; lastDpcDiagUtc = DateTime.MinValue; lastDpcSampleUtc = DateTime.MinValue; lastTick = DateTime.MinValue; Core0.ResetLoad(); spill = false; hotTicks = 0; coolTicks = 0;
             // "FortniteClient-Win64-Shipping" -> "fortniteclient": the game's helper processes are left alone too
             string g = game.ToLowerInvariant(); int cut = g.IndexOfAny(new char[] { '-', '_', ' ', '.' }); gameKey = cut >= 4 ? g.Substring(0, cut) : g;
         }
@@ -5347,6 +5347,8 @@ static class Booster
     }
     static void SampleDpcDiagnostics()
     {
+        if ((DateTime.UtcNow - lastDpcSampleUtc).TotalSeconds < 10) return;
+        lastDpcSampleUtc = DateTime.UtcNow;
         if (allLoad == null && allDpcLoad == null && allInterruptLoad == null) return;
         double[] load = null, d = null, irq = null;
         try
@@ -5384,7 +5386,7 @@ static class Booster
             {
                 eLoad = Counters(eLps);
                 if (pLps != null) { pLoad = Counters(pLps); pDpcLoad = OptionalCounters(pLps, "% DPC Time"); pInterruptLoad = OptionalCounters(pLps, "% Interrupt Time"); }
-                if (allLps != null) { allLoad = Counters(allLps); allDpcLoad = OptionalCounters(allLps, "% DPC Time"); allInterruptLoad = OptionalCounters(allLps, "% Interrupt Time"); }
+                if (allLps != null) { allLoad = OptionalCounters(allLps, "% Processor Time"); allDpcLoad = OptionalCounters(allLps, "% DPC Time"); allInterruptLoad = OptionalCounters(allLps, "% Interrupt Time"); }
                 return;
             }
             double sum = 0; foreach (PerformanceCounter c in eLoad) sum += c.NextValue();
