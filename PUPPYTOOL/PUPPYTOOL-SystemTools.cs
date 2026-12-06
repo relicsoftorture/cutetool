@@ -245,7 +245,7 @@ static class SystemTools
         }
         Dictionary<string,Tuple<int,bool,bool>> ReadNetworkHardwareMaximums()
         {
-            Dictionary<string,Tuple<int,bool>> found=new Dictionary<string,Tuple<int,bool>>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string,Tuple<int,bool,bool>> found=new Dictionary<string,Tuple<int,bool,bool>>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> ambiguous=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try {
                 using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\StandardCimv2","SELECT SegmentNumber, BusNumber, DeviceNumber, FunctionNumber, MaxInterruptMessages, MsiInterruptSupported, MsiXInterruptSupported, MsiEnabled, MsiXEnabled FROM MSFT_NetAdapterHardwareInfoSettingData")) {
