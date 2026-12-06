@@ -466,21 +466,53 @@ static class SystemTools
             string scanError=null;
             try {
                 List<Tuple<string,string,string>> pnpRows=new List<Tuple<string,string,string>>();
-                // Enumerate first and filter locally. WQL LIKE on PNPDeviceID is not
-                // consistently supported by every Windows WMI provider/build.
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID, LocationInformation FROM Win32_PnPEntity")) {
-                    using(ManagementObjectCollection results=q.Get()) {
-                        foreach(ManagementObject m in results) {
-                            try {
-                                string id=Convert.ToString(m["PNPDeviceID"]);
-                                if(!String.IsNullOrEmpty(id) && id.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase))
-                                    pnpRows.Add(Tuple.Create(Convert.ToString(m["Name"]),id,Convert.ToString(m["LocationInformation"])));
-                            } finally { m.Dispose(); }
+                // Enumerate PCI devices from the authoritative Enum\\PCI registry tree first.
+                // This avoids relying on Win32_PnPEntity, which can return an empty collection
+                // on some Windows/provider configurations even while Device Manager is populated.
+                try {
+                    using(RegistryKey pciRoot=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI",false)) {
+                        if(pciRoot!=null) {
+                            foreach(string hardwareId in pciRoot.GetSubKeyNames()) {
+                                using(RegistryKey hardwareKey=pciRoot.OpenSubKey(hardwareId,false)) {
+                                    if(hardwareKey==null)continue;
+                                    foreach(string instanceName in hardwareKey.GetSubKeyNames()) {
+                                        using(RegistryKey instance=hardwareKey.OpenSubKey(instanceName,false)) {
+                                            if(instance==null)continue;
+                                            string id=@"PCI\"+hardwareId+@"\"+instanceName;
+                                            string name=Convert.ToString(instance.GetValue("FriendlyName",instance.GetValue("DeviceDesc",hardwareId)));
+                                            string location=Convert.ToString(instance.GetValue("LocationInformation",""));
+                                            if(!String.IsNullOrEmpty(id))
+                                                pnpRows.Add(Tuple.Create(name,id,location));
+                                        }
+                                    }
+                                }
+                            }
                         }
+                    }
+                } catch(Exception ex) {
+                    scanError="PCI registry enumeration failed ("+ex.GetType().Name+"): "+ex.Message;
+                }
+                // WMI is a fallback for systems where the Enum\\PCI registry tree cannot be read.
+                if(pnpRows.Count==0) {
+                    try {
+                        using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID, LocationInformation FROM Win32_PnPEntity")) {
+                            using(ManagementObjectCollection results=q.Get()) {
+                                foreach(ManagementObject m in results) {
+                                    try {
+                                        string id=Convert.ToString(m["PNPDeviceID"]);
+                                        if(!String.IsNullOrEmpty(id) && id.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase))
+                                            pnpRows.Add(Tuple.Create(Convert.ToString(m["Name"]),id,Convert.ToString(m["LocationInformation"])));
+                                    } finally { m.Dispose(); }
+                                }
+                            }
+                        }
+                    } catch(Exception ex) {
+                        string detail="WMI fallback failed ("+ex.GetType().Name+"): "+ex.Message;
+                        scanError=String.IsNullOrEmpty(scanError)?detail:scanError+" "+detail;
                     }
                 }
                 if(pnpRows.Count==0)
-                    scanError="Windows WMI returned no PCI PnP devices. Check that the Windows Management Instrumentation service is running and that PCI devices are present in Device Manager.";
+                    scanError=(String.IsNullOrEmpty(scanError)?"":scanError+" ")+"No PCI devices were found in the Windows PCI registry or WMI. Check Device Manager and Windows device-enumeration permissions.";
                 Dictionary<string,int> locationCounts=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
                 foreach(Tuple<string,string,string> row in pnpRows) {
                     string location=PciLocationKey(row.Item3);if(location==null)continue;
