@@ -210,6 +210,12 @@ static class SystemTools
                 AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
                 AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Run","Logon",true);
                 AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunServices","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunServicesOnce","Logon",true);
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\RunServices","Logon",true);
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\RunServicesOnce","Logon",true);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnceEx","Logon",2,true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Terminal Server\Wds\rdpwd\StartupPrograms","Logon",false);
                 AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run","Logon",true);
                 AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run","Logon",true);
                 AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnceEx","Logon",true);
@@ -217,6 +223,10 @@ static class SystemTools
                 AddUserHives(view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
                 // Winlogon values are shown but intentionally read-only: disabling them can prevent sign-in.
                 AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon","Winlogon",false);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Windows","Winlogon",false);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Policies\System","Winlogon",false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Group Policy\Scripts","Logon",3,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Policies\Microsoft\Windows\System\Scripts","Logon",3,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Notify","Winlogon",1,false);
                 AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Windows","AppInit",false);
                 AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\Session Manager","Boot Execute",false);
@@ -231,6 +241,10 @@ static class SystemTools
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects","Internet Explorer",1,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\SharedTaskScheduler","Explorer",1,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\ShellExecuteHooks","Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjectDelayLoad","Explorer",1,false);
+                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Extensions\Approved","Explorer",0,false);
+                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Classes\\*\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Classes\Directory\shellex","Explorer",2,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects","Explorer",1,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Internet Explorer\Extensions","Internet Explorer",1,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Internet Explorer\Toolbar","Internet Explorer",1,false);
@@ -247,8 +261,13 @@ static class SystemTools
             }
             AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup));
             AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup));
-            string profiles=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),@"Microsoft\Windows\Start Menu\Programs\Startup");
-            if(!String.IsNullOrEmpty(profiles))AddFolder(profiles);
+            try {
+                string usersRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),@"..\..\Users");
+                if(Directory.Exists(usersRoot))foreach(string profile in Directory.GetDirectories(usersRoot)) {
+                    string startup=Path.Combine(profile,@"AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup");
+                    AddFolder(startup);
+                }
+            }catch{} 
             AddScheduledTasks();
             AddServices(false);
             AddServices(true);
@@ -271,6 +290,8 @@ static class SystemTools
         {
             AutorunItem it=Selected(); if(it==null)return;
             if(!it.CanDisable){MessageBox.Show(this,"This entry is displayed for inspection but is read-only in PuppyTool because changing it can break Windows sign-in, networking, printing, security, or boot.","Read-only entry",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
+            if(restore&&!it.Disabled){status.Text="The selected entry is already enabled.";return;}
+            if(!restore&&it.Disabled){status.Text="The selected entry is already disabled.";return;}
             if(it.Kind=="reg") {
                 try { using(RegistryKey b=RegistryKey.OpenBaseKey(it.Hive,it.View)) using(RegistryKey k=b.OpenSubKey(it.KeyPath,true)) {
                     if(k==null)return;
