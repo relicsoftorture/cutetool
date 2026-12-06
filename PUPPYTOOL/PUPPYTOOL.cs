@@ -5122,7 +5122,9 @@ static class Booster
         DwmRule(false);
         GameCpuRule(false);
         Log.W("thread boost OFF - " + n + " processes restored; P-cores lent out " + spillCount + "x" + (etwStopped.Count > 0 ? ", " + etwStopped.Count + " ETW sessions were stopped" : ""));
-        spill = false; spillSet = null; eLoad = null; pLoad = null; pDpcLoad = null; pInterruptLoad = null;
+        spill = false; spillSet = null;
+        DisposeCounters(eLoad); DisposeCounters(pLoad); DisposeCounters(pDpcLoad); DisposeCounters(pInterruptLoad);
+        eLoad = null; pLoad = null; pDpcLoad = null; pInterruptLoad = null;
         string c0 = Core0.LoadText(); if (c0.Length > 0) Log.W("thread boost: " + c0);
     }
 
@@ -5225,13 +5227,33 @@ static class Booster
         for (int i = 0; i < lps.Length; i++) { c[i] = new PerformanceCounter("Processor Information", "% Processor Time", (lps[i] / 64) + "," + (lps[i] % 64), true); c[i].NextValue(); }
         return c;
     }
-    static uint[] CoolSet(double[] pl)
+    static PerformanceCounter[] OptionalCounters(int[] lps, string counter)
+    {
+        try
+        {
+            PerformanceCounter[] c = new PerformanceCounter[lps.Length];
+            for (int i = 0; i < lps.Length; i++) { c[i] = new PerformanceCounter("Processor Information", counter, (lps[i] / 64) + "," + (lps[i] % 64), true); c[i].NextValue(); }
+            return c;
+        }
+        catch (Exception ex) { Log.W("thread boost: " + counter + " counters unavailable: " + ex.Message); return null; }
+    }
+    static void DisposeCounters(PerformanceCounter[] counters)
+    {
+        if (counters == null) return;
+        foreach (PerformanceCounter c in counters) try { c.Dispose(); } catch { }
+    }
+    static uint[] CoolSet(double[] pl, double[] dpc, double[] irq)
     {
         List<uint> set = new List<uint>(eCores);
         if (pIds == null || pl == null) return set.ToArray();
         int[] order = new int[pl.Length]; for (int i = 0; i < order.Length; i++) order[i] = i;
         Array.Sort(order, delegate(int x, int y) { return pl[y].CompareTo(pl[x]); });
-        for (int k = 2; k < order.Length; k++) if (pl[order[k]] < 60) set.Add(pIds[order[k]]);
+        for (int k = 2; k < order.Length; k++)
+        {
+            int i = order[k];
+            // Avoid adding background work to P-cores already handling significant DPC/ISR activity.
+            if (pl[i] < 60 && (dpc == null || dpc[i] < 5.0) && (irq == null || irq[i] < 2.0)) set.Add(pIds[i]);
+        }
         return set.ToArray();
     }
     static int hotPTicks;
@@ -5240,22 +5262,29 @@ static class Booster
         if (eLps == null || wideCores == null) return;
         try
         {
-            if (eLoad == null) { eLoad = Counters(eLps); if (pLps != null) pLoad = Counters(pLps); return; }
+            if (eLoad == null)
+            {
+                eLoad = Counters(eLps);
+                if (pLps != null) { pLoad = Counters(pLps); pDpcLoad = OptionalCounters(pLps, "% DPC Time"); pInterruptLoad = OptionalCounters(pLps, "% Interrupt Time"); }
+                return;
+            }
             double sum = 0; foreach (PerformanceCounter c in eLoad) sum += c.NextValue();
             double avg = sum / eLoad.Length;
-            double[] pl = null;
+            double[] pl = null, dpc = null, irq = null;
             if (pLoad != null) { pl = new double[pLoad.Length]; for (int i = 0; i < pl.Length; i++) pl[i] = pLoad[i].NextValue(); }
+            if (pDpcLoad != null) { dpc = new double[pDpcLoad.Length]; for (int i = 0; i < dpc.Length; i++) dpc[i] = pDpcLoad[i].NextValue(); }
+            if (pInterruptLoad != null) { irq = new double[pInterruptLoad.Length]; for (int i = 0; i < irq.Length; i++) irq[i] = pInterruptLoad[i].NextValue(); }
             if (avg > 90) { hotTicks++; coolTicks = 0; } else if (avg < 65) { coolTicks++; hotTicks = 0; } else { hotTicks = 0; coolTicks = 0; }
             bool want = spill ? coolTicks < 3 : hotTicks >= 2;
             uint[] next = null;
-            if (want && !spill) next = CoolSet(pl);
+            if (want && !spill) next = CoolSet(pl, dpc, irq);
             else if (want && spill && pl != null && spillSet != null)
             {
                 // a P-core we lent out got busy (the game moved there): take it back
                 bool hot = false;
-                foreach (uint id in spillSet) { int k = Array.IndexOf(pIds, id); if (k >= 0 && pl[k] > 85) hot = true; }
+                foreach (uint id in spillSet) { int k = Array.IndexOf(pIds, id); if (k >= 0 && (pl[k] > 85 || (dpc != null && dpc[k] >= 5.0) || (irq != null && irq[k] >= 2.0))) hot = true; }
                 hotPTicks = hot ? hotPTicks + 1 : 0;
-                if (hotPTicks >= 2) { next = CoolSet(pl); hotPTicks = 0; }
+                if (hotPTicks >= 2) { next = CoolSet(pl, dpc, irq); hotPTicks = 0; }
             }
             if (want == spill && next == null) return;
             if (next != null && spillSet != null && next.Length == spillSet.Length && new HashSet<uint>(next).SetEquals(spillSet)) return;
@@ -5457,8 +5486,8 @@ static class Booster
                 if (Family(pid, gamePid, "", snap)) continue;   // the game's own child processes
                 TimeSpan cpu = p.TotalProcessorTime, prev;
                 bool busy = false;
-                // busy = more than 2 % of one core since the last pass: it is really competing for a CPU
-                lock (gate) { if (lastCpu.TryGetValue(pid, out prev) && dt > 0) busy = (cpu - prev).TotalMilliseconds / dt > 0.02; lastCpu[pid] = cpu; }
+                // A background app must be using >5% of one core for two consecutive samples before demotion.
+                lock (gate) { if (lastCpu.TryGetValue(pid, out prev) && dt > 0) busy = (cpu - prev).TotalMilliseconds / dt > 0.05; lastCpu[pid] = cpu; }
                 bool known = Array.IndexOf(Known, n) >= 0;
                 if (!known && !busy) { lock (gate) { Saved q; if (saved.TryGetValue(pid, out q) && q.Demoted && ++q.IdleTicks >= 8) { Promote(pid, q); raised.Add(p.ProcessName); } } continue; }
                 lock (gate)
@@ -5473,10 +5502,16 @@ static class Booster
                     if (sv.Denied) continue;
                     if (!sv.Restrained) { if (Place(pid, sv)) moved.Add(p.ProcessName); else { sv.Denied = true; continue; } }
                     bool placeOnly = Array.IndexOf(PlaceOnly, n) >= 0;
-                    if (busy && !placeOnly)
+                    sv.BusyTicks = busy ? Math.Min(3, sv.BusyTicks + 1) : 0;
+                    if (busy)
                     {
-                        if (sv.Demoted) { Enforce(pid, sv); sv.IdleTicks = 0; }
-                        else { bool eco = !visible.Contains(pid); Demote(pid, sv, eco); if (sv.Demoted) lowered.Add(p.ProcessName + (eco ? " (eco)" : "")); }
+                        sv.IdleTicks = 0;
+                        if (sv.Demoted) Enforce(pid, sv);
+                        else if (!placeOnly && sv.BusyTicks >= 2)
+                        {
+                            bool eco = !visible.Contains(pid); Demote(pid, sv, eco);
+                            if (sv.Demoted) lowered.Add(p.ProcessName + (eco ? " (eco)" : ""));
+                        }
                     }
                     else if (sv.Demoted && ++sv.IdleTicks >= 8) { Promote(pid, sv); raised.Add(p.ProcessName); }   // quiet for ~16 s: full priority back, still on the E-cores
                 }
@@ -6626,8 +6661,9 @@ class TrayApp : ApplicationContext
         cfg.ThreadBoost = !cfg.ThreadBoost;
         if (cfg.ThreadBoost)
         {
+            SyncCore0();
             if (activeGame.Length > 0) BoostGame(activeGame, activePid);
-            Balloon("Thread boost ON: background workloads are managed while Windows keeps control of game scheduling.");
+            Balloon("Thread boost ON: game avoids physical core 0, core-0 reservation is applied for the next boot, and E-core spill protects DPC/ISR-heavy P-cores.");
         }
         else
         {
