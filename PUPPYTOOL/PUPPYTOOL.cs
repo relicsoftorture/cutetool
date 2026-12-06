@@ -5664,6 +5664,28 @@ static class Booster
             gameThreadRules.Clear(); directorReservedCoreKeys.Clear();
         }
     }
+    static bool DirectorCoreSafe(string key)
+    {
+        double load = 0, dpc = 0, irq = 0;
+        for (int j = 0; j < pCoreKeys.Length; j++) if (pCoreKeys[j] == key)
+        {
+            if (lastPLoad != null && j < lastPLoad.Length) load = Math.Max(load, lastPLoad[j]);
+            if (lastPDpcLoad != null && j < lastPDpcLoad.Length) dpc = Math.Max(dpc, lastPDpcLoad[j]);
+            if (lastPInterruptLoad != null && j < lastPInterruptLoad.Length) irq = Math.Max(irq, lastPInterruptLoad[j]);
+        }
+        return load < 80 && dpc < 5.0 && irq < 2.0;
+    }
+    static double DirectorCoreScore(int index)
+    {
+        string key = pCoreKeys[index]; double load = 0, dpc = 0, irq = 0;
+        for (int j = 0; j < pCoreKeys.Length; j++) if (pCoreKeys[j] == key)
+        {
+            if (lastPLoad != null && j < lastPLoad.Length) load = Math.Max(load, lastPLoad[j]);
+            if (lastPDpcLoad != null && j < lastPDpcLoad.Length) dpc = Math.Max(dpc, lastPDpcLoad[j]);
+            if (lastPInterruptLoad != null && j < lastPInterruptLoad.Length) irq = Math.Max(irq, lastPInterruptLoad[j]);
+        }
+        return load + dpc * 8 + irq * 12;
+    }
     static void ApplyGameThreadDirector(List<GameThreadSample> samples, DateTime processStartUtc)
     {
         if (pLps == null || pCoreKeys == null || pLps.Length == 0) { RestoreGameThreadDirector(); return; }
@@ -5673,6 +5695,7 @@ static class Booster
         lock (threadDirectorGate)
         {
             HashSet<int> wanted = new HashSet<int>(); foreach (GameThreadSample sample in chosen) wanted.Add(sample.Id);
+            HashSet<int> externallyChanged = new HashSet<int>();
             HashSet<string> reserved = new HashSet<string>();
             // Keep stable assignments for still-busy threads. The preference is soft: Windows may
             // move a thread when required, and Intel Thread Director remains in charge of feedback.
@@ -5688,8 +5711,10 @@ static class Booster
                     if (GetThreadIdealProcessorEx(h, out current) && SameProcessor(current, rule.Applied))
                     {
                         string key = DirectorCoreKey(rule.Applied);
-                        if (key.Length > 0) { reserved.Add(key); continue; }
+                        if (key.Length > 0 && DirectorCoreSafe(key)) { reserved.Add(key); continue; }
+                        RestoreGameThreadRule(rule); // release a core that has become interrupt/load busy
                     }
+                    else externallyChanged.Add(sample.Id);
                 }
                 finally { CloseHandle(h); }
                 gameThreadRules.Remove(sample.Id); // an external ideal-processor change wins
@@ -5699,37 +5724,17 @@ static class Booster
             for (int i = 0; i < pLps.Length; i++)
             {
                 string key = pCoreKeys[i]; if (!seen.Add(key) || reserved.Contains(key)) continue;
-                double load = 0, dpc = 0, irq = 0;
-                for (int j = 0; j < pCoreKeys.Length; j++) if (pCoreKeys[j] == key)
-                {
-                    if (lastPLoad != null && j < lastPLoad.Length) load = Math.Max(load, lastPLoad[j]);
-                    if (lastPDpcLoad != null && j < lastPDpcLoad.Length) dpc = Math.Max(dpc, lastPDpcLoad[j]);
-                    if (lastPInterruptLoad != null && j < lastPInterruptLoad.Length) irq = Math.Max(irq, lastPInterruptLoad[j]);
-                }
-                if (load < 80 && dpc < 5.0 && irq < 2.0) candidates.Add(i);
+                if (DirectorCoreSafe(key)) candidates.Add(i);
             }
-            candidates.Sort(delegate(int a, int b)
-            {
-                double Score(int i)
-                {
-                    string key = pCoreKeys[i]; double load = 0, dpc = 0, irq = 0;
-                    for (int j = 0; j < pCoreKeys.Length; j++) if (pCoreKeys[j] == key)
-                    {
-                        if (lastPLoad != null && j < lastPLoad.Length) load = Math.Max(load, lastPLoad[j]);
-                        if (lastPDpcLoad != null && j < lastPDpcLoad.Length) dpc = Math.Max(dpc, lastPDpcLoad[j]);
-                        if (lastPInterruptLoad != null && j < lastPInterruptLoad.Length) irq = Math.Max(irq, lastPInterruptLoad[j]);
-                    }
-                    return load + dpc * 8 + irq * 12;
-                }
-                return Score(a).CompareTo(Score(b));
-            });
+            candidates.Sort(delegate(int a, int b) { return DirectorCoreScore(a).CompareTo(DirectorCoreScore(b)); });
             int assigned = 0;
             foreach (GameThreadSample sample in chosen)
             {
+                if (externallyChanged.Contains(sample.Id)) continue;
                 GameThreadRule existing;
-                if (gameThreadRules.TryGetValue(sample.Id, out existing) && existing.ThreadStartUtc.Ticks == sample.StartUtc.Ticks && existing.ProcessStartUtc.Ticks == processStartUtc.Ticks) { assigned++; continue; }
+                if (gameThreadRules.TryGetValue(sample.Id, out existing) && existing.ThreadStartUtc.Ticks == sample.StartUtc.Ticks && existing.ProcessStartUtc.Ticks == processStartUtc.Ticks) continue;
                 if (assigned >= candidates.Count) break;
-                int index = candidates[assigned++];
+                int index = candidates[assigned];
                 ThreadProcessorNumber target = new ThreadProcessorNumber(); target.Group = (byte)(pLps[index] / 64); target.Number = (byte)(pLps[index] % 64);
                 IntPtr h = OpenThread(0x0400 | 0x0800, false, (uint)sample.Id);
                 if (h == IntPtr.Zero) continue;
@@ -5739,7 +5744,7 @@ static class Booster
                     if (!GetThreadIdealProcessorEx(h, out original)) continue;
                     if (!SetThreadIdealProcessorEx(h, ref target, out previous)) continue;
                     GameThreadRule rule = new GameThreadRule(); rule.Pid = gamePid; rule.Tid = sample.Id; rule.ProcessStartUtc = processStartUtc; rule.ThreadStartUtc = sample.StartUtc; rule.Original = original; rule.Applied = target;
-                    gameThreadRules[sample.Id] = rule; reserved.Add(pCoreKeys[index]);
+                    gameThreadRules[sample.Id] = rule; reserved.Add(pCoreKeys[index]); assigned++;
                     Log.W("thread director: TID " + sample.Id + " (" + sample.Cpu.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% of one LP) prefers P-core LP" + pLps[index] + "; soft ideal-processor hint, not affinity");
                 }
                 finally { CloseHandle(h); }
