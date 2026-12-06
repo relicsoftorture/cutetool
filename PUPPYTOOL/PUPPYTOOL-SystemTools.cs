@@ -70,21 +70,24 @@ static class SystemTools
 
     sealed class AutorunItem
     {
-        public string Category, Name, Command, Location, Kind, KeyPath, FilePath; public bool Disabled;
+        public string Category, Name, Command, Location, Kind, KeyPath, FilePath, ValueName, TaskName, OriginalState;
+        public bool Disabled, CanDisable;
         public RegistryHive Hive; public RegistryView View;
         public override string ToString(){return Name;}
     }
     sealed class AutorunsForm : PWindow
     {
         DataGridView grid; List<AutorunItem> items=new List<AutorunItem>(); ComboBox category; Label status;
-        public AutorunsForm():base("Autoruns","Inspect and manage common Windows auto-start locations. Changes can be restored.",1040,700,true)
+        static readonly string[] Categories=new string[]{"Everything","Logon","Explorer","Internet Explorer","Scheduled Tasks","Services","Drivers","Codecs","Boot Execute","Image Hijacks","AppInit","KnownDLLs","Winlogon","Winsock Providers","Print Monitors","LSA Providers","Network Providers","WMI","Office","Startup folders","Other registry"};
+        const string DisabledSuffix=" [PUPPYTOOL disabled]";
+        public AutorunsForm():base("Autoruns","Broad Windows auto-start inventory inspired by Sysinternals Autoruns. Some advanced locations are read-only.",1040,700,true)
         {
             Label(this,"CATEGORY",20,78,100,20,Theme.Muted);
             category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,100); category.Size=new Size(230,30);
-            category.Items.AddRange(new object[]{"All","Registry Run","RunOnce","Startup folders"}); category.SelectedIndex=0;
+            category.Items.AddRange(Categories); category.SelectedIndex=0;
             category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; Controls.Add(category); category.SelectedIndexChanged+=delegate{LoadRows();};
-            grid=Grid(this,20,140,1000,430); AddCol(grid,"category","Location",110); AddCol(grid,"name","Entry",100); AddCol(grid,"command","Image path / command",260); AddCol(grid,"source","Registry / folder",190); AddCol(grid,"state","State",65);
-            status=Label(this,"Only common logon auto-start entries are listed in this first view. System services and boot drivers are not changed here.",20,580,1000,34,Theme.Muted);
+            grid=Grid(this,20,140,1000,430); AddCol(grid,"category","Category",105); AddCol(grid,"name","Entry",115); AddCol(grid,"command","Image path / command",250); AddCol(grid,"source","Location",190); AddCol(grid,"state","State",65); AddCol(grid,"action","Action",65);
+            status=Label(this,"Scanning common and advanced Windows auto-start locations...",20,580,1000,34,Theme.Muted);
             Ui.Button(this,"Refresh",20,630,110,36,false,delegate{LoadRows();});
             Ui.Button(this,"Disable selected",140,630,150,36,true,delegate{Toggle(false);});
             Ui.Button(this,"Restore selected",300,630,150,36,false,delegate{Toggle(true);});
@@ -92,67 +95,216 @@ static class SystemTools
             Ui.Button(this,"Done",916,630,104,36,true,delegate{Close();});
             LoadRows(); Finish();
         }
-        void AddReg(RegistryHive hive,RegistryView view,string path,string cat)
+        static string HiveName(RegistryHive h){return h==RegistryHive.CurrentUser?"HKCU":h==RegistryHive.LocalMachine?"HKLM":h==RegistryHive.Users?"HKU":h.ToString();}
+        void AddReg(RegistryHive hive,RegistryView view,string path,string cat,bool canDisable)
         {
             try { using(RegistryKey b=RegistryKey.OpenBaseKey(hive,view)) using(RegistryKey k=b.OpenSubKey(path,false)) {
                 if(k==null)return;
                 foreach(string n in k.GetValueNames()) {
                     object v=k.GetValue(n,null,RegistryValueOptions.DoNotExpandEnvironmentNames); if(v==null)continue;
-                    string cmd=Convert.ToString(v); bool disabled=n.EndsWith(" [PUPPYTOOL disabled]",StringComparison.OrdinalIgnoreCase);
-                    AutorunItem it=new AutorunItem(); it.Category=cat; it.Name=disabled?n.Substring(0,n.Length-" [PUPPYTOOL disabled]".Length):n; it.Disabled=disabled; it.Command=cmd; it.Location=hive.ToString()+"\\"+path; it.Kind="reg"; it.KeyPath=path; it.Hive=hive; it.View=view; items.Add(it);
+                    string valueName=n; bool disabled=n.EndsWith(DisabledSuffix,StringComparison.OrdinalIgnoreCase);
+                    if(disabled)valueName=n.Substring(0,n.Length-DisabledSuffix.Length);
+                    AutorunItem it=new AutorunItem(); it.Category=cat; it.Name=String.IsNullOrEmpty(valueName)?"(Default)":valueName; it.ValueName=n; it.Disabled=disabled;
+                    it.Command=FormatRegistryValue(v); it.Location=HiveName(hive)+"\\"+path; it.Kind="reg"; it.KeyPath=path; it.Hive=hive; it.View=view; it.CanDisable=canDisable;
+                    items.Add(it);
                 }
             }} catch{}
+        }
+        static string FormatRegistryValue(object v)
+        {
+            if(v is string[])return String.Join("; ",(string[])v);
+            if(v is byte[])return "Binary data ("+((byte[])v).Length+" bytes)";
+            return Convert.ToString(v);
+        }
+        void AddRegTree(RegistryHive hive,RegistryView view,string path,string cat,int depth,bool canDisable)
+        {
+            AddReg(hive,view,path,cat,canDisable);
+            if(depth<=0)return;
+            try { using(RegistryKey b=RegistryKey.OpenBaseKey(hive,view)) using(RegistryKey k=b.OpenSubKey(path,false)) {
+                if(k==null)return;
+                foreach(string sub in k.GetSubKeyNames()) AddRegTree(hive,view,path+"\\"+sub,cat,depth-1,canDisable);
+            }}catch{}
+        }
+        void AddUserHives(RegistryView view,string path,string cat,bool canDisable)
+        {
+            try { using(RegistryKey b=RegistryKey.OpenBaseKey(RegistryHive.Users,view)) {
+                foreach(string sid in b.GetSubKeyNames()) {
+                    if(!sid.StartsWith("S-1-5-21-",StringComparison.OrdinalIgnoreCase)||sid.EndsWith("_Classes",StringComparison.OrdinalIgnoreCase))continue;
+                    AddReg(RegistryHive.Users,view,sid+"\\"+path,cat,canDisable);
+                }
+            }}catch{}
         }
         void AddFolder(string path)
         {
             try { if(!Directory.Exists(path))return; foreach(string f in Directory.GetFiles(path)) {
                 bool disabled=f.EndsWith(".puppy-disabled",StringComparison.OrdinalIgnoreCase);
                 string original=disabled?f.Substring(0,f.Length-".puppy-disabled".Length):f;
-                string ext=Path.GetExtension(original).ToLowerInvariant(); if(ext!=".lnk"&&ext!=".url"&&ext!=".bat"&&ext!=".cmd"&&ext!=".exe")continue;
-                AutorunItem it=new AutorunItem(); it.Category="Startup folders"; it.Name=Path.GetFileName(original); it.Disabled=disabled; it.Command=original; it.Location=path; it.Kind="file"; it.FilePath=original; items.Add(it);
+                string ext=Path.GetExtension(original).ToLowerInvariant(); if(ext!=".lnk"&&ext!=".url"&&ext!=".bat"&&ext!=".cmd"&&ext!=".exe"&&ext!=".ps1"&&ext!=".vbs"&&ext!=".js")continue;
+                AutorunItem it=new AutorunItem(); it.Category="Startup folders"; it.Name=Path.GetFileName(original); it.Disabled=disabled; it.Command=original; it.Location=path; it.Kind="file"; it.FilePath=original; it.CanDisable=true; items.Add(it);
             }}catch{}
+        }
+        void AddServices(bool drivers)
+        {
+            try {
+                string query=drivers?"SELECT Name,DisplayName,PathName,StartMode,State FROM Win32_SystemDriver":"SELECT Name,DisplayName,PathName,StartMode,State FROM Win32_Service";
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher(query)) using(ManagementObjectCollection rows=q.Get()) {
+                    foreach(ManagementObject m in rows) {
+                        string mode=Convert.ToString(m["StartMode"]);
+                        if(!drivers&&!String.Equals(mode,"Auto",StringComparison.OrdinalIgnoreCase))continue;
+                        if(drivers&&!(String.Equals(mode,"Boot",StringComparison.OrdinalIgnoreCase)||String.Equals(mode,"System",StringComparison.OrdinalIgnoreCase)||String.Equals(mode,"Auto",StringComparison.OrdinalIgnoreCase)))continue;
+                        AutorunItem it=new AutorunItem(); it.Category=drivers?"Drivers":"Services"; it.Name=Convert.ToString(m["DisplayName"]); if(String.IsNullOrEmpty(it.Name))it.Name=Convert.ToString(m["Name"]);
+                        it.Command=Convert.ToString(m["PathName"]); it.Location=(drivers?"Driver service: ":"Service: ")+Convert.ToString(m["Name"]);
+                        it.Kind="readonly"; it.OriginalState=mode+" / "+Convert.ToString(m["State"]); it.CanDisable=false; items.Add(it);
+                    }
+                }
+            }catch{}
+        }
+        static string XmlText(System.Xml.XmlNode node,string xpath)
+        {
+            try { System.Xml.XmlNode n=node.SelectSingleNode(xpath); return n==null?"":n.InnerText; }catch{return "";}
+        }
+        void AddScheduledTasks()
+        {
+            string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),@"System32\Tasks");
+            if(!Directory.Exists(root))return;
+            try {
+                foreach(string file in Directory.GetFiles(root,"*",SearchOption.AllDirectories)) {
+                    try {
+                        System.Xml.XmlDocument doc=new System.Xml.XmlDocument(); doc.Load(file);
+                        System.Xml.XmlNode boot=doc.SelectSingleNode("//*[local-name()='BootTrigger']");
+                        System.Xml.XmlNode logon=doc.SelectSingleNode("//*[local-name()='LogonTrigger']");
+                        if(boot==null&&logon==null)continue;
+                        string taskName="\\"+file.Substring(root.Length).TrimStart('\\').Replace('/','\\');
+                        string command=XmlText(doc,"//*[local-name()='Actions']/*[local-name()='Exec']/*[local-name()='Command']");
+                        string args=XmlText(doc,"//*[local-name()='Actions']/*[local-name()='Exec']/*[local-name()='Arguments']");
+                        if(!String.IsNullOrEmpty(args))command+=" "+args;
+                        if(String.IsNullOrEmpty(command))command="Task action (COM handler or non-Exec action)";
+                        string enabled=XmlText(doc,"//*[local-name()='Settings']/*[local-name()='Enabled']");
+                        AutorunItem it=new AutorunItem(); it.Category="Scheduled Tasks"; it.Name=taskName; it.Command=command; it.Location=file; it.Kind="task"; it.TaskName=taskName;
+                        it.Disabled=String.Equals(enabled,"false",StringComparison.OrdinalIgnoreCase); it.CanDisable=true; items.Add(it);
+                    }catch{}
+                }
+            }catch{}
+        }
+        void AddWmiSubscriptions()
+        {
+            try {
+                string[] classes=new string[]{"CommandLineEventConsumer","ActiveScriptEventConsumer"};
+                foreach(string cls in classes) using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\subscription","SELECT * FROM "+cls)) using(ManagementObjectCollection rows=q.Get()) {
+                    foreach(ManagementObject m in rows) {
+                        string name=Convert.ToString(m["Name"]); string cmd=Convert.ToString(m["CommandLineTemplate"]);
+                        if(String.IsNullOrEmpty(cmd))cmd=Convert.ToString(m["ScriptText"]);
+                        AutorunItem it=new AutorunItem(); it.Category="WMI"; it.Name=name; it.Command=String.IsNullOrEmpty(cmd)?"WMI event consumer":cmd; it.Location=@"root\subscription\"+cls; it.Kind="readonly"; it.CanDisable=false; items.Add(it);
+                    }
+                }
+            }catch{}
+        }
+        void ScanAll()
+        {
+            items.Clear();
+            RegistryView[] views=new RegistryView[]{RegistryView.Registry64,RegistryView.Registry32};
+            foreach(RegistryView view in views) {
+                bool is64=view==RegistryView.Registry64;
+                // Standard logon and policy launch points, for current and loaded user profiles.
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\Run","Logon",true);
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Run","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run","Logon",true);
+                AddReg(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer\Run","Logon",true);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\RunOnceEx","Logon",true);
+                AddUserHives(view,@"Software\Microsoft\Windows\CurrentVersion\Run","Logon",true);
+                AddUserHives(view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
+                // Winlogon values are shown but intentionally read-only: disabling them can prevent sign-in.
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon","Winlogon",false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon\Notify","Winlogon",1,false);
+                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Windows","AppInit",false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\Session Manager","Boot Execute",false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\Session Manager\KnownDLLs","KnownDLLs",false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Image File Execution Options","Image Hijacks",1,true);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers","Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Shell Extensions\Approved","Explorer",0,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Classes\*\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Classes\Directory\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Classes\Directory\Background\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Classes\AllFileSystemObjects\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects","Internet Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\SharedTaskScheduler","Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\ShellExecuteHooks","Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects","Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Internet Explorer\Extensions","Internet Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Internet Explorer\Toolbar","Internet Explorer",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\CodePages","Codecs",1,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Drivers32","Codecs",0,false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\Print\Monitors","Print Monitors",false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\Lsa","LSA Providers",false);
+                AddReg(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Control\NetworkProvider\Order","Network Providers",false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Office","Office",3,false);
+                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Microsoft\Office","Office",3,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Services\WinSock2\Parameters\Protocol_Catalog9","Winsock Providers",2,false);
+                AddRegTree(RegistryHive.LocalMachine,view,@"SYSTEM\CurrentControlSet\Services\WinSock2\Parameters\NameSpace_Catalog5","Winsock Providers",2,false);
+                if(is64) { /* avoid duplicate enumeration of shared system locations in the 32-bit view */ }
+            }
+            AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup));
+            AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup));
+            string profiles=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),@"Microsoft\Windows\Start Menu\Programs\Startup");
+            if(!String.IsNullOrEmpty(profiles))AddFolder(profiles);
+            AddScheduledTasks();
+            AddServices(false);
+            AddServices(true);
+            AddWmiSubscriptions();
         }
         void LoadRows()
         {
-            items.Clear();
-            AddReg(RegistryHive.CurrentUser,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\Run","Registry Run");
-            AddReg(RegistryHive.LocalMachine,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\Run","Registry Run");
-            AddReg(RegistryHive.CurrentUser,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","RunOnce");
-            AddReg(RegistryHive.LocalMachine,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","RunOnce");
-            AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup));
-            AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup));
-            grid.Rows.Clear();
+            ScanAll(); grid.Rows.Clear();
+            string selected=category.SelectedItem==null?"Everything":category.SelectedItem.ToString();
             foreach(AutorunItem it in items) {
-                if(category.SelectedItem!=null && category.SelectedItem.ToString()!="All" && category.SelectedItem.ToString()!=it.Category)continue;
-                int n=grid.Rows.Add(it.Category,it.Name,it.Command,it.Location,it.Disabled?"Disabled":"Enabled");
+                if(selected!="Everything"&&selected!=it.Category)continue;
+                string state=it.Disabled?"Disabled":(it.Kind=="readonly"?"Read-only":(it.Kind=="task"?"Enabled":"Enabled"));
+                int n=grid.Rows.Add(it.Category,it.Name,it.Command,it.Location,state,it.CanDisable?"Manage":"View");
                 grid.Rows[n].Tag=it;
             }
-            status.Text=items.Count+" standard Run/RunOnce and Startup-folder entries found. Winlogon core values and AppInit settings are intentionally excluded.";
+            status.Text=items.Count+" entries scanned across registry views, loaded user hives, Startup folders, scheduled tasks, services, drivers and advanced persistence locations. Advanced system-critical entries are read-only.";
         }
         AutorunItem Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as AutorunItem:null;}
         void Toggle(bool restore)
         {
             AutorunItem it=Selected(); if(it==null)return;
+            if(!it.CanDisable){MessageBox.Show(this,"This entry is displayed for inspection but is read-only in PuppyTool because changing it can break Windows sign-in, networking, printing, security, or boot.","Read-only entry",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
             if(it.Kind=="reg") {
                 try { using(RegistryKey b=RegistryKey.OpenBaseKey(it.Hive,it.View)) using(RegistryKey k=b.OpenSubKey(it.KeyPath,true)) {
                     if(k==null)return;
-                    string target=it.Name;
+                    string target=it.ValueName;
                     if(restore) {
-                        string disabled=target+" [PUPPYTOOL disabled]";
-                        if(k.GetValue(disabled)!=null){object v=k.GetValue(disabled,null,RegistryValueOptions.DoNotExpandEnvironmentNames);RegistryValueKind kind=k.GetValueKind(disabled);k.SetValue(target,v,kind);k.DeleteValue(disabled,false);}
+                        string disabled=target;
+                        if(!disabled.EndsWith(DisabledSuffix,StringComparison.OrdinalIgnoreCase))disabled=disabled+DisabledSuffix;
+                        if(k.GetValue(disabled)!=null){object v=k.GetValue(disabled,null,RegistryValueOptions.DoNotExpandEnvironmentNames);RegistryValueKind kind=k.GetValueKind(disabled);k.SetValue(it.Name=="(Default)"?"":it.Name,v,kind);k.DeleteValue(disabled,false);}
                     } else if(k.GetValue(target)!=null) {
                         object v=k.GetValue(target,null,RegistryValueOptions.DoNotExpandEnvironmentNames); RegistryValueKind kind=k.GetValueKind(target);
-                        k.SetValue(target+" [PUPPYTOOL disabled]",v,kind); k.DeleteValue(target,false);
+                        k.SetValue(target+DisabledSuffix,v,kind); k.DeleteValue(target,false);
                     }
                 }}
                 catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
             } else if(it.Kind=="file") {
                 try { string dest=it.FilePath+".puppy-disabled"; if(restore){if(File.Exists(dest))File.Move(dest,it.FilePath);} else if(File.Exists(it.FilePath))File.Move(it.FilePath,dest); }
                 catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            } else if(it.Kind=="task") {
+                try { string action=restore?"/Enable":"/Disable"; ProcessStartInfo psi=new ProcessStartInfo("schtasks.exe","/Change /TN \""+it.TaskName+"\" "+action); psi.UseShellExecute=false;psi.CreateNoWindow=true;Process p=Process.Start(psi);p.WaitForExit();if(p.ExitCode!=0)throw new InvalidOperationException("Task Scheduler rejected the change. Run PuppyTool as administrator."); }
+                catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
             }
             LoadRows();
         }
-        void OpenLocation(){AutorunItem it=Selected();if(it==null)return;try{if(it.Kind=="file")Process.Start("explorer.exe","/select,\""+it.FilePath+"\"");else Process.Start("regedit.exe");}catch{}}
+        void OpenLocation()
+        {
+            AutorunItem it=Selected();if(it==null)return;
+            try{
+                if(it.Kind=="file")Process.Start("explorer.exe","/select,\""+it.FilePath+"\"");
+                else if(it.Kind=="task")Process.Start("taskschd.msc");
+                else if(it.Kind=="reg")Process.Start("regedit.exe");
+                else if(!String.IsNullOrEmpty(it.Location)&&File.Exists(it.Location))Process.Start("explorer.exe","/select,\""+it.Location+"\"");
+                else if(!String.IsNullOrEmpty(it.Location)&&Directory.Exists(it.Location))Process.Start("explorer.exe","\""+it.Location+"\"");
+            }catch{}
+        }
     }
 
     sealed class SchedulerForm : PWindow
