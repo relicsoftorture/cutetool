@@ -5252,13 +5252,13 @@ static class Booster
     }
     static PerformanceCounter[] OptionalCounters(int[] lps, string counter)
     {
+        PerformanceCounter[] c = new PerformanceCounter[lps.Length];
         try
         {
-            PerformanceCounter[] c = new PerformanceCounter[lps.Length];
             for (int i = 0; i < lps.Length; i++) { c[i] = new PerformanceCounter("Processor Information", counter, (lps[i] / 64) + "," + (lps[i] % 64), true); c[i].NextValue(); }
             return c;
         }
-        catch (Exception ex) { Log.W("thread boost: " + counter + " counters unavailable: " + ex.Message); return null; }
+        catch (Exception ex) { DisposeCounters(c); Log.W("thread boost: " + counter + " counters unavailable: " + ex.Message); return null; }
     }
     static void DisposeCounters(PerformanceCounter[] counters)
     {
@@ -5308,8 +5308,16 @@ static class Booster
             double avg = sum / eLoad.Length;
             double[] pl = null, dpc = null, irq = null;
             if (pLoad != null) { pl = new double[pLoad.Length]; for (int i = 0; i < pl.Length; i++) pl[i] = pLoad[i].NextValue(); }
-            if (pDpcLoad != null) { dpc = new double[pDpcLoad.Length]; for (int i = 0; i < dpc.Length; i++) dpc[i] = pDpcLoad[i].NextValue(); }
-            if (pInterruptLoad != null) { irq = new double[pInterruptLoad.Length]; for (int i = 0; i < irq.Length; i++) irq[i] = pInterruptLoad[i].NextValue(); }
+            if (pDpcLoad != null)
+            {
+                try { dpc = new double[pDpcLoad.Length]; for (int i = 0; i < dpc.Length; i++) dpc[i] = pDpcLoad[i].NextValue(); }
+                catch (Exception ex) { DisposeCounters(pDpcLoad); pDpcLoad = null; dpc = null; Log.W("thread boost: DPC counters stopped: " + ex.Message); }
+            }
+            if (pInterruptLoad != null)
+            {
+                try { irq = new double[pInterruptLoad.Length]; for (int i = 0; i < irq.Length; i++) irq[i] = pInterruptLoad[i].NextValue(); }
+                catch (Exception ex) { DisposeCounters(pInterruptLoad); pInterruptLoad = null; irq = null; Log.W("thread boost: interrupt counters stopped: " + ex.Message); }
+            }
             if (avg > 90) { hotTicks++; coolTicks = 0; } else if (avg < 65) { coolTicks++; hotTicks = 0; } else { hotTicks = 0; coolTicks = 0; }
             bool want = spill ? coolTicks < 3 : hotTicks >= 2;
             uint[] next = null;
