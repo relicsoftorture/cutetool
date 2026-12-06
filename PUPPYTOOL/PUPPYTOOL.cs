@@ -20,17 +20,17 @@ using System.Windows.Forms;
 
 static class Theme
 {
-    public static readonly Color Bg = Color.FromArgb(18, 10, 31);
-    public static readonly Color Panel = Color.FromArgb(30, 17, 50);
-    public static readonly Color PanelHi = Color.FromArgb(46, 26, 76);
-    public static readonly Color Accent = Color.FromArgb(155, 92, 255);
-    public static readonly Color Accent2 = Color.FromArgb(214, 120, 255);
-    public static readonly Color Text = Color.FromArgb(237, 231, 255);
-    public static readonly Color Muted = Color.FromArgb(156, 143, 184);
-    public static readonly Color Low = Color.FromArgb(255, 90, 160);
-    public static readonly Color Desk = Color.FromArgb(110, 150, 255);
-    public static readonly Color Card = Color.FromArgb(24, 13, 41);
-    public static readonly Color Line = Color.FromArgb(52, 32, 84);
+    public static readonly Color Bg = Color.FromArgb(13, 17, 27);
+    public static readonly Color Panel = Color.FromArgb(22, 29, 43);
+    public static readonly Color PanelHi = Color.FromArgb(32, 42, 60);
+    public static readonly Color Accent = Color.FromArgb(139, 117, 255);
+    public static readonly Color Accent2 = Color.FromArgb(183, 169, 255);
+    public static readonly Color Text = Color.FromArgb(239, 243, 250);
+    public static readonly Color Muted = Color.FromArgb(151, 163, 183);
+    public static readonly Color Low = Color.FromArgb(255, 111, 157);
+    public static readonly Color Desk = Color.FromArgb(100, 168, 255);
+    public static readonly Color Card = Color.FromArgb(17, 24, 39);
+    public static readonly Color Line = Color.FromArgb(43, 55, 75);
     // the PUPPYTOOL paw (tray icon, HUD, Discord picture) - vectors, so it's sharp at any size
     public static void Paw(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
     {
@@ -795,170 +795,186 @@ class Hud : Form
     readonly Dictionary<string, VButton> toolBtns = new Dictionary<string, VButton>();
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
+    const int ContentX = 190, ContentW = 540;
+
     public Hud(TrayApp a)
     {
         app = a;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(380, 706); KeyPreview = true;
-        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(760, 800); KeyPreview = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
 
-        Label title = new Label(); title.Text = "PUPPYTOOL"; title.Font = new Font("Segoe UI Semibold", 16f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(58, 12);
-        Label sub = new Label(); sub.Text = (version.Length > 0 ? "v" + version + "  \u2022  " : "") + "who's a good boy?"; sub.Font = new Font("Segoe UI", 8.5f); sub.ForeColor = Theme.Muted; sub.BackColor = Color.Transparent; sub.AutoSize = true; sub.Location = new Point(61, 42);
+        Label title = new Label(); title.Text = "PUPPYTOOL"; title.Font = Ui.Semi(17f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(72, 18);
+        Label sub = new Label(); sub.Text = (version.Length > 0 ? "v" + version + "  ·  " : "") + "Performance control center"; sub.Font = Ui.Reg(9f); sub.ForeColor = Theme.Muted; sub.BackColor = Color.Transparent; sub.AutoSize = true; sub.Location = new Point(74, 49);
         Controls.Add(title); Controls.Add(sub);
 
-        string[] names = { "Home", "Config", "Tools", "RPC" };
+        string[] names = { "Home", "Configuration", "Tools & logs", "Discord RPC" };
+        string[] hints = { "Live system status", "Tune your setup", "Utilities & diagnostics", "Rich presence" };
         for (int i = 0; i < 4; i++)
         {
             int idx = i;
-            VButton t = new VButton(); t.Tab = true; t.Text = names[i]; t.Location = new Point(20 + i * 86, 73); t.Size = new Size(82, 28);
+            VButton t = new VButton(); t.Text = names[i]; t.Sub = hints[i]; t.Location = new Point(20, 112 + i * 62); t.Size = new Size(152, 54);
             t.Click += delegate { ShowTab(idx); };
             Controls.Add(t); tabs[i] = t;
-            Panel p = new Panel(); p.Location = new Point(0, 116); p.Size = new Size(380, 530); p.BackColor = Theme.Bg; p.Visible = i == 0;
+            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 626); p.BackColor = Theme.Bg;
+            p.AutoScroll = true; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
             Controls.Add(p); pages[i] = p;
         }
 
-        // ---- Home: status, power plan, game mode, quick actions
+        // HOME — current state first, then the controls people use most often.
         Panel h = pages[0];
-        card = new StatusCard(); card.Location = new Point(16, 0); card.Size = new Size(348, 62); h.Controls.Add(card);
-        Sec(h, "POWER PLAN", 74);
-        bAuto = Btn(h, "Auto", "game mode", 16, 94, 110, 46, delegate { app.SetMode("Auto"); });
-        bLow = Btn(h, "Low Latency", "always", 135, 94, 110, 46, delegate { app.SetMode("LowLatency"); });
-        bDesk = Btn(h, "Quiet", "desktop plan", 254, 94, 110, 46, delegate { app.SetMode("Desktop"); });
+        card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 70); h.Controls.Add(card);
+        PCard power = new PCard(h, "POWER MODE", 0, 84, ContentW, 124);
+        bAuto = Btn(power, "Automatic", "game-aware switching", 14, 44, 160, 58, delegate { app.SetMode("Auto"); });
+        bLow = Btn(power, "Low latency", "gaming plan", 188, 44, 160, 58, delegate { app.SetMode("LowLatency"); });
+        bDesk = Btn(power, "Desktop", "quiet everyday plan", 362, 44, 160, 58, delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
-        Sec(h, "GAME MODE", 152);
-        bBoost = Sw(h, "Thread boost", 16, 172, delegate { app.ToggleBoost(); });
-        bClose = Sw(h, "Close apps", 194, 172, delegate { app.ToggleClose(); });
-        bReport = Sw(h, "Match report", 16, 224, delegate { app.ToggleReport(); });
-        bTimer = Sw(h, "Timer res", 194, 224, delegate { app.ToggleTimer(); });
-        bEq = Sw(h, "Footstep EQ", 16, 276, delegate { app.Action("eq"); });
-        bRpcHome = Sw(h, "Discord RPC", 194, 276, delegate { app.ToggleRpc(); });
-        Sec(h, "QUICK", 334);
-        Act(h, "Clean now", "temp + caches", "clean", 16, 354);
-        Act(h, "Flush DNS", "network", "dns", 194, 354);
-        Act(h, "Check PUPPYOS", "what is applied", "check", 16, 406);
-        Act(h, "Repair PUPPYOS", "re-apply tweaks", "repair", 194, 406);
-        Sec(h, "TASKBAR", 462);
-        bTray = Btn(h, "Tray customization", "media bar, sensors", 16, 482, 348, 44, delegate { app.Action("tray"); });
 
-        // ---- Config: everything that tunes the PC (display, NVIDIA, BIOS, input, audio)
+        PCard game = new PCard(h, "GAMING AUTOMATION", 0, 222, ContentW, 220);
+        bBoost = Sw(game, "Thread boost", "game-thread scheduling", 14, 48, 246, delegate { app.ToggleBoost(); });
+        bClose = Sw(game, "Background apps", "close or lower selected apps", 276, 48, 246, delegate { app.ToggleClose(); });
+        bReport = Sw(game, "Match report", "capture match performance", 14, 112, 246, delegate { app.ToggleReport(); });
+        bTimer = Sw(game, "Timer resolution", "test and apply in games", 276, 112, 246, delegate { app.ToggleTimer(); });
+        bEq = Sw(game, "Footstep EQ", "game audio profile", 14, 176, 246, delegate { app.Action("eq"); });
+        bRpcHome = Sw(game, "Discord presence", "show PUPPYOS on Discord", 276, 176, 246, delegate { app.ToggleRpc(); });
+
+        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 456, ContentW, 160);
+        Act(quick, "Clean temporary files", "temporary files and caches", "clean", 14, 46, 246);
+        Act(quick, "Flush DNS cache", "network name cache", "dns", 276, 46, 246);
+        Act(quick, "Check PUPPYOS", "verify applied configuration", "check", 14, 102, 246);
+        Act(quick, "Repair PUPPYOS", "re-apply supported settings", "repair", 276, 102, 246);
+        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 630, ContentW, 88);
+        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 14, 40, 508, 40, delegate { app.Action("tray"); });
+
+        // CONFIGURATION — separate device areas into readable cards.
         Panel c = pages[1];
-        Sec(c, "DISPLAY", 0);
-        Tl(c, "cru", "CRU", "fastscan profile", 16, 20);
-        Tl(c, "restart64", "Restart64", "apply CRU, no reboot", 194, 20);
-        Sec(c, "NVIDIA", 76);
-        Tl(c, "nvprofile", "NVIDIA profile", "re-import PUPPYOS", 16, 96);
-        Tl(c, "nvpi", "Profile Inspector", "NVIDIA profiles", 194, 96);
-        Tl(c, "nvtoolkit", "NvToolKit", "NVIDIA driver (lxeoz)", 16, 148);
-        Tl(c, "nvclean", "NVCleanstall", "driver installer", 194, 148);
-        Act(c, "Driver modder", "barebone NVIDIA driver", "driver", 16, 200);
-        Tl(c, "afterburner", "Afterburner", "GPU tune + fans", 194, 200);
-        Sec(c, "BIOS", 256);
-        Tl(c, "biosedit", "BiosEditor", "BIOS settings (lxeoz)", 16, 276);
-        Tl(c, "scewin", "SCEWIN export", "hidden BIOS dump", 194, 276);
-        Sec(c, "INPUT & AUDIO", 332);
-        Act(c, "Footstep EQ setup", "install / re-attach", "eqsetup", 16, 404);
-        Act(c, "Timer test", "find the best resolution", "timertest", 194, 404);
-        Sec(c, "CPU & INTERRUPT SCHEDULING", 462);
-        Btn(c, "CPU scheduler", "reserved sets / small mask", 16, 482, 170, 44, delegate { app.Action("scheduler"); });
-        Btn(c, "Interrupt affinity", "MSI / device / CPU policy", 194, 482, 170, 44, delegate { app.Action("interrupts"); });
+        PCard display = new PCard(c, "DISPLAY", 0, 0, ContentW, 120);
+        Tl(display, "cru", "CRU", "fast-scan profile", 14, 44, 246);
+        Tl(display, "restart64", "Restart64", "apply display changes", 276, 44, 246);
 
-        // ---- Tools: apps, backups, PUPPYTOOL itself
+        PCard nvidia = new PCard(c, "NVIDIA & GPU", 0, 134, ContentW, 226);
+        Tl(nvidia, "nvprofile", "NVIDIA profile", "re-import PUPPYOS profile", 14, 44, 246);
+        Tl(nvidia, "nvpi", "Profile Inspector", "advanced driver profiles", 276, 44, 246);
+        Tl(nvidia, "nvtoolkit", "NvToolKit", "driver utilities", 14, 100, 246);
+        Tl(nvidia, "nvclean", "NVCleanstall", "custom driver installer", 276, 100, 246);
+        Act(nvidia, "Bare driver installer", "lean NVIDIA display driver", "driver", 14, 156, 246);
+        Tl(nvidia, "afterburner", "Afterburner", "GPU tuning and fan curves", 276, 156, 246);
+
+        PCard bios = new PCard(c, "BIOS & FIRMWARE", 0, 374, ContentW, 120);
+        Tl(bios, "biosedit", "BIOS Editor", "firmware settings utility", 14, 44, 246);
+        Tl(bios, "scewin", "SCEWIN export", "export hidden BIOS settings", 276, 44, 246);
+
+        PCard input = new PCard(c, "INPUT & AUDIO", 0, 508, ContentW, 120);
+        Act(input, "Footstep EQ setup", "install or re-attach audio profile", "eqsetup", 14, 44, 246);
+        Act(input, "Timer test", "measure timer behaviour", "timertest", 276, 44, 246);
+
+        PCard sched = new PCard(c, "CPU & INTERRUPT SCHEDULING", 0, 642, ContentW, 120);
+        Act(sched, "CPU scheduler", "processor sets and masks", "scheduler", 14, 44, 246);
+        Act(sched, "Interrupt affinity", "MSI and device CPU policy", "interrupts", 276, 44, 246);
+
+        // TOOLS — backup, maintenance and the latency/Thread Director workbench.
         Panel t2 = pages[2];
-        Sec(t2, "APPS", 0);
-        Tl(t2, "hwinfo", "HWiNFO", "sensors", 16, 20);
-        Tl(t2, "trinity", "PUPPYTRINITY", "art finder", 194, 20);
-        Act(t2, "PUPPYOS Manual", "open folder", "manual", 16, 72);
-        Act(t2, "Logs", "PUPPYOS data folder", "logs", 194, 72);
-        Sec(t2, "BACKUP & DATA", 128);
-        Act(t2, "Back up", "BIOS, curves, GPU", "backup", 16, 148);
-        Act(t2, "Restore", "from last backup", "restore", 194, 148);
-        Act(t2, "Match diary", "best settings so far", "diary", 16, 200);
-        Act(t2, "Settings", "games, apps to close", "games", 194, 200);
-        Sec(t2, "PUPPYTOOL", 256);
-        Act(t2, "GitHub updates", "token, check now", "github", 16, 276);
-        Act(t2, "More...", "rollback, exit", "more", 194, 276);
-        Sec(t2, "DIAGNOSTICS", 332);
-        Act(t2, "Latency check", "per-driver DPC/ISR + CPU map", "latency", 16, 352);
-        Act(t2, "Thread boost log", "Director assignments + history", "boostlog", 194, 352);
-        Sec(t2, "POWER PLANS", 404);
-        Btn(t2, "Power plan editor", "every setting, plain words - create / edit", 16, 424, 348, 44, delegate { app.Action("powerplans"); });
-        Sec(t2, "SYSTEM TOOLS", 476);
-        Btn(t2, "Autoruns", "startup entries", 16, 496, 348, 46, delegate { app.Action("autoruns"); });
+        PCard apps = new PCard(t2, "APPLICATIONS", 0, 0, ContentW, 120);
+        Tl(apps, "hwinfo", "HWiNFO", "hardware sensors", 14, 44, 246);
+        Tl(apps, "trinity", "PUPPYTRINITY", "art finder and updater", 276, 44, 246);
 
-        // ---- RPC: Discord Rich Presence
+        PCard data = new PCard(t2, "BACKUP & CONFIGURATION", 0, 134, ContentW, 174);
+        Act(data, "PUPPYOS Manual", "open documentation folder", "manual", 14, 44, 246);
+        Act(data, "Logs & data", "open PUPPYOS data folder", "logs", 276, 44, 246);
+        Act(data, "Create backup", "BIOS, curves and GPU settings", "backup", 14, 100, 246);
+        Act(data, "Restore backup", "restore from last backup", "restore", 276, 100, 246);
+
+        PCard records = new PCard(t2, "GAMES & MATCH HISTORY", 0, 322, ContentW, 120);
+        Act(records, "Match diary", "compare saved match results", "diary", 14, 44, 246);
+        Act(records, "Game settings", "games and background app rules", "games", 276, 44, 246);
+
+        PCard diag = new PCard(t2, "LATENCY & SCHEDULING DIAGNOSTICS", 0, 456, ContentW, 120);
+        Act(diag, "DPC / ISR latency", "per-driver execution and CPU map", "latency", 14, 44, 246);
+        Act(diag, "Thread Director log", "thread placement and history", "boostlog", 276, 44, 246);
+
+        PCard tool = new PCard(t2, "PUPPYTOOL & SYSTEM", 0, 590, ContentW, 174);
+        Act(tool, "GitHub updates", "version, token and update check", "github", 14, 44, 246);
+        Act(tool, "More options", "rollback, exit and utilities", "more", 276, 44, 246);
+        Act(tool, "Power plan editor", "inspect and edit Windows settings", "powerplans", 14, 100, 246);
+        Act(tool, "Autoruns", "review startup entries", "autoruns", 276, 100, 246);
+
+        // DISCORD RPC — enable, preview and setup in one place.
         Panel rp = pages[3];
-        Sec(rp, "DISCORD RICH PRESENCE", 0);
-        bRpcTab = new VButton(); bRpcTab.Toggle = true; bRpcTab.Text = "Discord RPC"; bRpcTab.Location = new Point(16, 20); bRpcTab.Size = new Size(228, 50);
-        bRpcTab.Click += delegate { app.ToggleRpc(); }; rp.Controls.Add(bRpcTab);
-        VButton cust = new VButton(); cust.Text = "Customize"; cust.Sub = "what it says"; cust.Location = new Point(252, 20); cust.Size = new Size(112, 50);
-        cust.Click += delegate { app.OpenRpcForm(); }; rp.Controls.Add(cust);
-        rpcStatus = new Label(); rpcStatus.Font = new Font("Segoe UI", 8.5f); rpcStatus.ForeColor = Theme.Muted; rpcStatus.BackColor = Color.Transparent; rpcStatus.AutoSize = false; rpcStatus.Size = new Size(348, 34); rpcStatus.Location = new Point(18, 78);
-        rp.Controls.Add(rpcStatus);
-        Sec(rp, "PREVIEW", 118);
-        preview = new RpcPreview(); preview.Location = new Point(16, 138); preview.Size = new Size(348, 132); rp.Controls.Add(preview);
-        Sec(rp, "SETUP", 284);
-        VButton exp = Btn(rp, "Save paw image", "1024 px, for Discord", 16, 304, 170, 46, delegate { app.ExportPaw(); });
-        VButton dev = Btn(rp, "Discord apps", "developer portal", 194, 304, 170, 46, delegate { app.OpenUrl("https://discord.com/developers/applications"); });
-        Note(rp, "One time: Discord Developer Portal > New Application (name it PUPPYOS - that name is" + Environment.NewLine +
-                 "the title). Copy its Application ID into Customize. Rich Presence > Art Assets:" + Environment.NewLine +
-                 "upload the paw image named  paw . Discord > Settings > Activity Privacy: share" + Environment.NewLine +
-                 "your activity. Buttons show for others, never on your own profile.", 360);
+        PCard presence = new PCard(rp, "DISCORD RICH PRESENCE", 0, 0, ContentW, 146);
+        bRpcTab = Sw(presence, "Discord RPC", "toggle your PUPPYOS presence", 14, 48, 246, delegate { app.ToggleRpc(); });
+        VButton cust = Btn(presence, "Customize", "edit title, details and buttons", 276, 48, 246, 58, delegate { app.OpenRpcForm(); });
+        rpcStatus = Ui.Wrap(presence, "Not connected.", 14, 112, 508, 26, Theme.Muted, 8.5f);
+        PCard prev = new PCard(rp, "LIVE PREVIEW", 0, 160, ContentW, 204);
+        preview = new RpcPreview(); preview.Location = new Point(14, 44); preview.Size = new Size(508, 132); prev.Controls.Add(preview);
+        PCard setup = new PCard(rp, "ONE-TIME SETUP", 0, 378, ContentW, 170);
+        Btn(setup, "Save paw image", "1024 px image for Discord", 14, 44, 246, 54, delegate { app.ExportPaw(); });
+        Btn(setup, "Discord developer portal", "create or manage your application", 276, 44, 246, 54, delegate { app.OpenUrl("https://discord.com/developers/applications"); });
+        Note(setup, "Create a Discord application named PUPPYOS, copy its Application ID into Customize,\n" +
+                    "upload the paw art asset as 'paw', and enable activity sharing in Discord privacy settings.", 112);
 
-        footer = new Label(); footer.Font = new Font("Segoe UI", 8f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(344, 36); footer.Location = new Point(18, 662); footer.BackColor = Color.Transparent;
+        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(710, 38); footer.Location = new Point(22, 750); footer.BackColor = Color.Transparent;
         Controls.Add(footer);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
         ShowTab(0);
-
-        // DPI: the layout is in 96-dpi pixels; fonts (points) already scale, so scale positions/sizes
-        float k = 1f;
-        using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
+        float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
         if (k > 1.01f) Scale(new SizeF(k, k));
-        Region = new Region(Theme.Round(new RectangleF(0, 0, Width, Height), 16 * k));
+        Region = new Region(Theme.Round(new RectangleF(0, 0, Width, Height), 18 * k));
     }
-    void Sec(Panel p, string text, int y) { p.Controls.Add(new SectionTitle(text, 18, y, 346)); }
-    VButton Btn(Panel p, string text, string sub, int x, int y, int w, int h, EventHandler click)
+
+    void Sec(Panel p, string text, int y) { p.Controls.Add(new SectionTitle(text, 14, y, ContentW - 28)); }
+    VButton Btn(Control p, string text, string sub, int x, int y, int w, int h, EventHandler click)
     {
-        VButton b = new VButton(); b.Text = text; b.Sub = sub; b.Location = new Point(x, y); b.Size = new Size(w, h); b.Click += click;
-        p.Controls.Add(b); return b;
+        VButton b = new VButton(); b.Text = text; b.Sub = sub ?? ""; b.Location = new Point(x, y); b.Size = new Size(w, h);
+        if (click != null) b.Click += click; p.Controls.Add(b); return b;
     }
-    VButton Sw(Panel p, string text, int x, int y, EventHandler click) { VButton b = Btn(p, text, "", x, y, 170, 46, click); b.Toggle = true; return b; }
-    void Act(Panel p, string text, string sub, string id, int x, int y) { Btn(p, text, sub, x, y, 170, 46, delegate { app.Action(id); }); }
-    void Tl(Panel p, string id, string text, string sub, int x, int y) { VButton b = Btn(p, text, sub, x, y, 170, 46, delegate { app.Tool(id); }); b.Tag = sub; toolBtns[id] = b; }
-    void Note(Panel p, string text, int y)
+    VButton Sw(Control p, string text, string sub, int x, int y, int w, EventHandler click)
     {
-        Label l = new Label(); l.Text = text; l.Font = new Font("Segoe UI", 8f); l.ForeColor = Theme.Muted; l.BackColor = Color.Transparent; l.AutoSize = true; l.Location = new Point(18, y);
-        p.Controls.Add(l);
+        VButton b = Btn(p, text, sub, x, y, w, 52, click); b.Toggle = true; return b;
+    }
+    void Act(Control p, string text, string sub, string id, int x, int y, int w)
+    {
+        Btn(p, text, sub, x, y, w, 50, delegate { app.Action(id); });
+    }
+    void Tl(Control p, string id, string text, string sub, int x, int y, int w)
+    {
+        VButton b = Btn(p, text, sub, x, y, w, 50, delegate { app.Tool(id); }); b.Tag = sub; toolBtns[id] = b;
+    }
+    void Note(Control p, string text, int y)
+    {
+        Label l = new Label(); l.Text = text; l.Font = Ui.Reg(8.5f); l.ForeColor = Theme.Muted; l.BackColor = Color.Transparent;
+        l.AutoSize = false; l.Size = new Size(ContentW - 28, 44); l.Location = new Point(14, y); p.Controls.Add(l);
     }
     static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "cru", "hwinfo" };
     void ShowTab(int i)
     {
-        for (int j = 0; j < 4; j++) { tabs[j].Selected = j == i; tabs[j].Invalidate(); pages[j].Visible = j == i; }
+        for (int j = 0; j < 4; j++)
+        {
+            tabs[j].Selected = j == i; tabs[j].Invalidate(); pages[j].Visible = j == i;
+        }
         if (i == 1 || i == 2)
         {
             string tr = Path.Combine(Config.Root, "Tools");
             foreach (KeyValuePair<string, VButton> kv in toolBtns)
             {
                 string id = kv.Key, v = "";
-                if (id == "trinity") { kv.Value.Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder  \u2022  auto-update" : "downloads on first click"; kv.Value.Invalidate(); continue; }
+                if (id == "trinity") { kv.Value.Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder · auto-update" : "downloads on first click"; kv.Value.Invalidate(); continue; }
                 if (Array.IndexOf(Updatable, id) < 0) continue;
                 try { string f = Path.Combine(Path.Combine(tr, id), "version.txt"); if (File.Exists(f)) v = File.ReadAllText(f).Trim(); } catch { }
-                kv.Value.Sub = v.Length > 0 ? (v.StartsWith("v") ? v : "v" + v) + "  \u2022  auto-update" : "downloads on first click";
+                kv.Value.Sub = v.Length > 0 ? (v.StartsWith("v") ? v : "v" + v) + " · auto-update" : "downloads on first click";
                 kv.Value.Invalidate();
             }
         }
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-        float k = DeviceDpiScale();
+        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; float k = DeviceDpiScale();
         using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, 0, Width, 4), Theme.Low, Theme.Accent, 0f)) g.FillRectangle(lb, 0, 0, Width, (int)(4 * k));
-        Theme.Paw(g, new RectangleF(16 * k, 14 * k, 36 * k, 36 * k), Theme.Low, Theme.Accent, true);
-        // tab bar
-        using (GraphicsPath tp = Theme.Round(new RectangleF(16 * k, 69 * k, 348 * k, 36 * k), 18 * k)) using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillPath(b, tp);
-        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 652 * k, Width - 18 * k, 652 * k);
-        using (Pen p = new Pen(Color.FromArgb(80, Theme.Accent), 1.5f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 16 * k)) g.DrawPath(p, gp);
+        Theme.Paw(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
+        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 98 * k, Width - 18 * k, 98 * k);
+        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 736 * k, Width - 18 * k, 736 * k);
+        using (Pen p = new Pen(Color.FromArgb(95, Theme.Accent), 1.2f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 18 * k)) g.DrawPath(p, gp);
     }
     float DeviceDpiScale() { using (Graphics g = CreateGraphics()) return g.DpiX / 96f; }
     static bool core0Checked = false, core0Active = false;
@@ -968,22 +984,22 @@ class Hud : Form
         string mode = c.Mode;
         card.Title = plan; card.Detail = why; card.DotColor = low ? Theme.Low : Theme.Desk; card.Invalidate();
         bAuto.Selected = mode == "Auto"; bLow.Selected = mode == "LowLatency"; bDesk.Selected = mode == "Desktop";
-        bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps closed in games";
-        bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording games" : "frame times + latency";
-        bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "P-cores for the game" : (Booster.Active ? Booster.RestrainedCount + " placed, " + Booster.DemotedCount + " lowered" + (Booster.Spilling ? " (wide)" : "") : (Core0.Set && !Core0Active ? "reboot for core 0" : "core 0 free"));
+        bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps in close list";
+        bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording match data" : "match capture disabled";
+        bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "game thread scheduling off" : (Booster.Active ? Booster.RestrainedCount + " placed · " + Booster.DemotedCount + " lowered" + (Booster.Spilling ? " · wide spill" : "") : (Core0.Set && !Core0Active ? "reboot needed for core 0" : "ready for a game"));
         bTimer.On = c.TimerOn && c.TimerRes > 0;
-        bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "click to test (3 min)" : c.TimerRes == 0 ? "no gain - stays off" : TimerRes.Ms(c.TimerRes) + " ms in games";
-        if (bTray != null) bTray.Sub = "media bar, sensors  \u2022  " + TrayHost.Summary();
-        bEq.On = TrayApp.EqReady && c.FootstepEq; bEq.Sub = !TrayApp.EqReady ? "click to set up" : (TrayApp.EqNeedsAttach ? "re-attach (Config)" : "Moondrop Lan, in games");
+        bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "run the timer test first" : c.TimerRes == 0 ? "no measurable gain" : TimerRes.Ms(c.TimerRes) + " ms while gaming";
+        if (bTray != null) bTray.Sub = "media bar, sensors · " + TrayHost.Summary();
+        bEq.On = TrayApp.EqReady && c.FootstepEq; bEq.Sub = !TrayApp.EqReady ? "setup required" : (TrayApp.EqNeedsAttach ? "re-attach from Configuration" : "active for games");
         foreach (VButton b in new VButton[] { bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq }) b.Invalidate();
-        footer.Text = "\u2022 " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "\u2022 " + Config.LastMatch : "");
+        footer.Text = "• " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "• " + Config.LastMatch : "");
     }
     public void RefreshRpc(bool on, string status, bool shown, string details, string state, DateTime start, int type)
     {
         bRpcHome.On = on; bRpcTab.On = on;
         bRpcHome.Sub = on ? (status.StartsWith("Connected") ? "showing on Discord" : "waiting for Discord") : "show PUPPYOS on Discord";
         bRpcTab.Sub = on ? status.Split('\n')[0].Trim() : "off";
-        rpcStatus.Text = on ? status : "Off - your Discord profile shows nothing from PUPPYTOOL.";
+        rpcStatus.Text = on ? status : "Off — your Discord profile shows nothing from PUPPYTOOL.";
         preview.Shown = on && shown; preview.Status = on ? "Hidden while a game runs (your setting)." : "Turn it on to show this on your profile.";
         if (on && !shown) preview.Shown = false;
         preview.Details = details; preview.State = state; preview.Start = start; preview.Type = type;
@@ -995,9 +1011,8 @@ class Hud : Form
         Location = new Point(wa.Right - Width - 12, wa.Bottom - Height - 12);
         Show(); Activate();
     }
-    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; } } // TOOLWINDOW
+    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; } }
 }
-
 class SettingsForm : PWindow
 {
     PInput games, apps, notGames; PSwitch reopen;
