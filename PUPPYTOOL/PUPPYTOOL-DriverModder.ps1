@@ -6,7 +6,7 @@
       kept     Display.Driver (the driver), NVI2 + MSVCRT (NVIDIA's installer core), setup files
                (+ HD Audio / Control Panel / PhysX only if you tick them)
       removed  NVIDIA App / GeForce Experience, telemetry, FrameView SDK, ShadowPlay/NvVAD, USB-C
-               driver, Shield controller, updater, EULA/consent prompts (setup.cfg)
+               driver, Shield controller, updater; EULA prompts are suppressed with NVIDIA's supported -noeula switch
       after    NVIDIA Control Panel removed when not selected, telemetry opt-out, then PUPPYOS re-applies its
                NVIDIA profile (PUPPYOS-Base.nip) and dynamic P-states off, restarts Afterburner
 
@@ -165,7 +165,8 @@ $go.Add_Click({
         L 'installing (clean) - the screen will flicker...'; $bar.Style = 'Marquee'
         $before = Installed-Version
         $p = Start-Process (Join-Path $dir 'setup.exe') -ArgumentList '-s -clean -noreboot -noeula -nofinish' -PassThru
-        [void](WaitProc $p 1500); $bar.Style = 'Blocks'; $bar.Value = 100
+        if (-not (WaitProc $p 1500)) { try { $p.Kill() } catch { }; throw 'NVIDIA setup timed out after 25 minutes; no second installer was started' }
+        $bar.Style = 'Blocks'; $bar.Value = 100
         L ('setup exit code {0}' -f $p.ExitCode)
         if ((Installed-Version) -ne $x.Version) {
             # Some releases require installer metadata not present in the minimal extraction.
@@ -173,7 +174,8 @@ $go.Add_Click({
             # and optional components explicitly selected above.
             L 'setup refused the minimal package - retrying with the full package stripped instead'
             Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-            [void](Extract $z $exe $dir @())
+            $fullRc = Extract $z $exe $dir @()
+            if ($fullRc -gt 1 -or -not (Test-Path (Join-Path $dir 'setup.exe'))) { throw ('full package extraction failed (exit code ' + $fullRc + ')') }
             $keepDirs = @('Display.Driver', 'NVI2', 'MSVCRT') + $(if ($kAud.Checked) { 'HDAudio' }) + $(if ($kPhx.Checked) { 'PhysX' })
             Get-ChildItem $dir -Directory | Where-Object { $keepDirs -notcontains $_.Name } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
             # NvApp is not part of a bare display-driver install. Preserve it only when the
@@ -185,7 +187,8 @@ $go.Add_Click({
             Get-ChildItem $dir -Directory -Recurse | Where-Object { $_.Name -match 'Telemetry|FrameView|ShadowPlay|NvVAD|Shield|USB-C|Updater' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
             $bar.Style = 'Marquee'
             $p = Start-Process (Join-Path $dir 'setup.exe') -ArgumentList '-s -clean -noreboot -noeula -nofinish' -PassThru
-            [void](WaitProc $p 1500); $bar.Style = 'Blocks'
+            if (-not (WaitProc $p 1500)) { try { $p.Kill() } catch { }; throw 'NVIDIA fallback setup timed out after 25 minutes' }
+            $bar.Style = 'Blocks'
             L ('setup exit code {0}' -f $p.ExitCode)
         }
         $now = Installed-Version
@@ -211,6 +214,10 @@ $go.Add_Click({
             New-ItemProperty -Path $k[0] -Name $k[1] -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
         }
         L 'NVIDIA telemetry opt-out set'
+        $nvServices = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^NV' } | ForEach-Object { $_.Name + '=' + $_.Status + '/' + $_.StartType })
+        L ('remaining NVIDIA services: ' + $(if ($nvServices.Count) { $nvServices -join '; ' } else { 'none detected' }))
+        $nvApps = @(Get-AppxPackage -AllUsers -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'NVIDIA|GeForce|FrameView' } | ForEach-Object { $_.Name })
+        L ('remaining NVIDIA AppX packages: ' + $(if ($nvApps.Count) { $nvApps -join '; ' } else { 'none detected' }))
         $gpuPs = Join-Path $Root 'PUPPYOS-GPU.ps1'
         if (Test-Path $gpuPs) { & $gpuPs; L 'dynamic P-states off re-applied (active after the reboot)' }
         $nvpi = Join-Path $Root 'nvidiaProfileInspector.exe'; $nip = Join-Path $Root 'PUPPYOS-Base.nip'
