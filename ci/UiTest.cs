@@ -80,6 +80,8 @@ static class UiTest
             using (TrayForm f = new TrayForm()) Snap(f, "tray.png", null);
 
             using (LatencyForm f = new LatencyForm(null)) Snap(f, "latency.png", null);
+            using (Hud f = new Hud(null)) Snap(f, "hud.png", null);
+            using (IntelligenceForm f = new IntelligenceForm(null)) Snap(f, "intelligence.png", null);
 
             Console.WriteLine("power form...");
             using (PowerForm f = new PowerForm()) Snap(f, "power.png", null);
