@@ -5002,6 +5002,7 @@ static class Booster
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out int val, int size);
+    [DllImport("dwmapi.dll", PreserveSig = true)] static extern int DwmEnableMMCSS(bool enable);
 
     class PInfo { public int Parent; public string Name; }
     // pid -> parent pid + exe name (lowercase, no .exe), one cheap kernel snapshot
@@ -5087,6 +5088,7 @@ static class Booster
     static uint[] spillSet = null; static int setVer = 0, spillCount = 0, sysCount = 0; static List<string> etwStopped = new List<string>();
     static readonly Dictionary<int, uint[]> dwmOriginalCpuSets = new Dictionary<int, uint[]>(), dwmAppliedCpuSets = new Dictionary<int, uint[]>();
     static readonly Dictionary<int, DateTime> dwmStartTimes = new Dictionary<int, DateTime>();
+    static bool dwmMmcssEnabled = false;
     static uint[] gameOriginalCpuSets = null; static bool gameCpuSetsCaptured = false; static int gameCpuPid = 0; static DateTime gameCpuStartUtc = DateTime.MinValue;
     static int gamePid = 0; static string gameName = "", gameKey = ""; static DateTime lastTick = DateTime.MinValue;
     static int mySession = -1; static readonly Dictionary<int, TimeSpan> gameThreadCpu = new Dictionary<int, TimeSpan>(); static DateTime gameThreadSampleUtc = DateTime.MinValue, lastThreadDiagUtc = DateTime.MinValue, lastDpcDiagUtc = DateTime.MinValue, lastDpcSampleUtc = DateTime.MinValue;
@@ -5208,6 +5210,7 @@ static class Booster
         if (mySession < 0) using (Process me = Process.GetCurrentProcess()) mySession = me.SessionId;
         spillCount = 0; sysCount = 0; spillSet = null; setVer++;
         GameCpuRule(true);
+        DwmMmcssRule(true);
         DwmRule(true);
         ThreadPool.QueueUserWorkItem(delegate { TrimEtw(); });
         Log.W("thread boost ON for " + game);
@@ -5226,6 +5229,7 @@ static class Booster
             lastCpu.Clear(); gameName = ""; gamePid = 0;
         }
         DwmRule(false);
+        DwmMmcssRule(false);
         GameCpuRule(false);
         ThreadPool.QueueUserWorkItem(delegate { RetryRestoreAfterStop(); });
         Log.W("thread boost OFF - " + n + " processes restored; P-cores lent out " + spillCount + "x" + (etwStopped.Count > 0 ? ", " + etwStopped.Count + " ETW sessions were stopped" : ""));
@@ -5638,6 +5642,25 @@ static class Booster
             finally { CloseHandle(h); }
         }
     }
+    // Ask Windows compositor to use MMCSS while Thread boost is active. This is the
+    // documented DWM-specific scheduling path; do not force dwm.exe to High/Realtime.
+    // Windows automatically drops this opt-in if PuppyTool exits unexpectedly.
+    static void DwmMmcssRule(bool on)
+    {
+        try
+        {
+            if (on == dwmMmcssEnabled) return;
+            int hr = DwmEnableMMCSS(on);
+            if (hr >= 0)
+            {
+                dwmMmcssEnabled = on;
+                Log.W("thread boost: DWM MMCSS scheduling " + (on ? "enabled" : "disabled"));
+            }
+            else Log.W("thread boost: DwmEnableMMCSS(" + on + ") failed: HRESULT 0x" + hr.ToString("X8"));
+        }
+        catch (Exception ex) { Log.W("thread boost: DWM MMCSS: " + ex.Message); }
+    }
+
     // DWM is softly placed on P-cores except core 0; its original CPU-set state is restored afterwards.
     static void DwmRule(bool on)
     {
