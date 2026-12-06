@@ -4810,7 +4810,48 @@ static class Trinity
     public static void Launch(Config c)
     {
         string exe = Exe(c);
-        Process.Start("explorer.exe", "\"" + exe + "\"");
+        if (!File.Exists(exe)) throw new FileNotFoundException("PUPPYTRINITY.exe was not found", exe);
+        string dir = Path.GetDirectoryName(exe);
+        Log.W("PUPPYTRINITY launch requested: " + exe);
+
+        // PuppyTool normally runs elevated. Ask desktop Explorer to launch Trinity
+        // with the user's normal desktop token.
+        try
+        {
+            ProcessStartInfo shell = new ProcessStartInfo();
+            shell.FileName = "explorer.exe";
+            shell.Arguments = "\\\"" + exe + "\\\"";
+            shell.UseShellExecute = true;
+            Process.Start(shell);
+        }
+        catch (Exception ex)
+        {
+            Log.W("PUPPYTRINITY Explorer launch failed: " + ex.Message);
+            // Last-resort fallback. This may inherit PuppyTool's elevation,
+            // but avoids silently doing nothing when Explorer is unavailable.
+            ProcessStartInfo direct = new ProcessStartInfo(exe);
+            direct.WorkingDirectory = dir;
+            direct.UseShellExecute = true;
+            Process.Start(direct);
+        }
+
+        // Explorer can accept the request without actually creating the process.
+        DateTime until = DateTime.UtcNow.AddSeconds(6);
+        while (DateTime.UtcNow < until)
+        {
+            if (Running())
+            {
+                Log.W("PUPPYTRINITY process detected after launch.");
+                return;
+            }
+            System.Threading.Thread.Sleep(150);
+        }
+
+        Log.W("PUPPYTRINITY did not appear after Explorer launch; retrying directly.");
+        ProcessStartInfo retry = new ProcessStartInfo(exe);
+        retry.WorkingDirectory = dir;
+        retry.UseShellExecute = true;
+        Process.Start(retry);
     }
 }
 
@@ -7513,6 +7554,7 @@ class TrayApp : ApplicationContext
     void OpenTrinity()
     {
         Trinity.Adopt(cfg);
+        Balloon("Starting PUPPYTRINITY... first launch may take a little longer while it prepares its runtime.");
         bool have = File.Exists(Trinity.Exe(cfg));
         if (!GitHub.HasToken)
         {
