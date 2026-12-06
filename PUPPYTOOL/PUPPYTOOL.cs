@@ -5248,6 +5248,7 @@ static class Booster
     static readonly Dictionary<string, int> directorRiskTicks = new Dictionary<string, int>();
     static readonly Dictionary<int, int> directorQuietTicks = new Dictionary<int, int>();
     static readonly Dictionary<int, string> directorLastCore = new Dictionary<int, string>();
+    static readonly Dictionary<int, DateTime> directorExternalOverrides = new Dictionary<int, DateTime>();
     static long directorMigrations;
     static readonly object threadDirectorGate = new object();
     static readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
@@ -5922,6 +5923,7 @@ static class Booster
             directorRiskTicks.Clear();
             directorQuietTicks.Clear();
             directorLastCore.Clear();
+            directorExternalOverrides.Clear();
             directorMigrations = 0;
         }
     }
@@ -5970,6 +5972,15 @@ static class Booster
             HashSet<int> externallyChanged = new HashSet<int>();
             HashSet<string> reserved = new HashSet<string>();
             HashSet<string> riskUpdatedThisPass = new HashSet<string>();
+            foreach (GameThreadSample sample in chosen)
+            {
+                DateTime externalStart;
+                if (directorExternalOverrides.TryGetValue(sample.Id, out externalStart))
+                {
+                    if (externalStart.Ticks == sample.StartUtc.Ticks) externallyChanged.Add(sample.Id);
+                    else directorExternalOverrides.Remove(sample.Id); // TID was reused by a different thread
+                }
+            }
             // Keep stable assignments for still-busy threads. The preference is soft: Windows may
             // move a thread when required, and Intel Thread Director remains in charge of feedback.
             foreach (GameThreadSample sample in chosen)
@@ -6004,9 +6015,9 @@ static class Booster
                         // two-sample guard; otherwise require two consecutive unhealthy 5 s samples.
                         if (safe || (key.Length > 0 && risk < 2 && !DirectorCoreCritical(key))) { reserved.Add(key); continue; }
                         if (!RestoreGameThreadRule(rule)) { if (key.Length > 0) reserved.Add(key); keepRule = true; }
-                        else if (key.Length > 0) { directorLastCore[sample.Id] = key; Log.W("thread director: TID " + sample.Id + " leaving busy P-core " + key + " after " + risk + " unhealthy sample(s); previous hint rolled back"); }
+                        else if (key.Length > 0) { directorLastCore[sample.Id] = key; Log.W("thread director: TID " + sample.Id + " leaving busy P-core " + key + " after " + risk + " unhealthy sample(s); previous hint released where still owned (external changes preserved)"); }
                     }
-                    else externallyChanged.Add(sample.Id);
+                    else { externallyChanged.Add(sample.Id); directorExternalOverrides[sample.Id] = rule.ThreadStartUtc; }
                 }
                 finally { CloseHandle(h); }
                 if (!keepRule) gameThreadRules.Remove(sample.Id); // an external ideal-processor change wins
@@ -6070,8 +6081,9 @@ static class Booster
         sb.AppendLine("Game: " + (Active ? gameName + " (PID " + gamePid + ")" : "not active"));
         lock (threadDirectorGate)
         {
-            sb.AppendLine("Per-game profile: " + (gameKey.Length > 0 ? gameKey : "inactive") + " · adaptive soft-hint policy");
-            sb.AppendLine("Thread migrations this session: " + directorMigrations + " · quiet-thread grace: 2 samples");
+            sb.AppendLine("Game context: " + (gameKey.Length > 0 ? gameKey : "inactive") + " · thread history is scoped to this game session");
+            sb.AppendLine("Thread migrations this session: " + directorMigrations + " · external overrides preserved: " + directorExternalOverrides.Count + " · quiet-thread grace: 2 samples");
+            sb.AppendLine("Confidence is a scheduling heuristic from sustained thread demand and core health, not a frame-rate guarantee.");
             if (gameThreadRules.Count == 0) sb.AppendLine("Managed game threads: none currently assigned.");
             else
             {
