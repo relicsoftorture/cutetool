@@ -4898,6 +4898,7 @@ static class Booster
 {
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetSystemCpuSetInformation(IntPtr info, uint len, out uint ret, IntPtr proc, uint flags);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetProcessDefaultCpuSets(IntPtr h, uint[] ids, uint count);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessDefaultCpuSets(IntPtr h, uint[] ids, uint count, out uint required);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll")] static extern uint GetPriorityClass(IntPtr h);
@@ -4905,6 +4906,7 @@ static class Booster
     [DllImport("ntdll.dll")] static extern int NtSetInformationProcess(IntPtr h, int cls, ref int info, int len);
     [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int cls, out int info, int len, out int ret);
     [DllImport("kernel32.dll")] static extern bool SetProcessInformation(IntPtr h, int cls, ref PPTS info, int size);
+    [DllImport("kernel32.dll")] static extern bool GetProcessInformation(IntPtr h, int cls, ref PPTS info, int size);
     [StructLayout(LayoutKind.Sequential)] struct PPTS { public uint Version, ControlMask, StateMask; }
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct PE32
     {
@@ -4986,7 +4988,7 @@ static class Booster
     //  Demoted - priority / I/O / EcoQoS only while the app really wants CPU. A waiting thread does not
     //            compete with the game, and lowering an idle app only risks priority inversion (the game
     //            or the audio engine waiting on a lock that app holds) for no gain.
-    class Saved { public string Name; public uint Prio; public int Io; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public bool Wide; public int Ver; public bool Sys; }
+    class Saved { public string Name; public uint Prio; public int Io; public bool IoCaptured; public PPTS OriginalEco; public bool EcoCaptured; public uint[] OriginalCpuSets; public bool CpuSetsCaptured; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public bool Wide; public int Ver; public bool Sys; }
     static readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
     static readonly Dictionary<int, TimeSpan> lastCpu = new Dictionary<int, TimeSpan>();
     static readonly object gate = new object();
@@ -5088,8 +5090,7 @@ static class Booster
         Topology();
         if (mySession < 0) using (Process me = Process.GetCurrentProcess()) mySession = me.SessionId;
         spillCount = 0; sysCount = 0; spillSet = null; setVer++;
-        DwmRule(true);
-        ThreadPool.QueueUserWorkItem(delegate { TrimEtw(); });
+        // Do not pin DWM or terminate ETW sessions: both can interfere with compositor behaviour and diagnostics.
         Log.W("thread boost ON for " + game);
     }
     public static void Stop()
@@ -5101,8 +5102,7 @@ static class Booster
             foreach (KeyValuePair<int, Saved> kv in saved) if (kv.Value.Restrained) { Restore(kv.Key, kv.Value); n++; }
             saved.Clear(); lastCpu.Clear(); gameName = ""; gamePid = 0;
         }
-        DwmRule(false);
-        Log.W("thread boost OFF - " + n + " processes restored (" + sysCount + " Windows workers on the E-cores), P-cores lent out " + spillCount + "x" + (etwStopped.Count > 0 ? ", " + etwStopped.Count + " ETW sessions were stopped" : ""));
+        Log.W("thread boost OFF - " + n + " processes restored; P-cores lent out " + spillCount + "x");
         spill = false; spillSet = null; eLoad = null; pLoad = null;
         string c0 = Core0.LoadText(); if (c0.Length > 0) Log.W("thread boost: " + c0);
     }
@@ -5115,7 +5115,16 @@ static class Booster
         try
         {
             uint[] set = spill && spillSet != null ? spillSet : eCores;
-            if (set != null) SetProcessDefaultCpuSets(h, set, (uint)set.Length);
+            if (set == null || set.Length == 0) return false;
+            if (!sv.CpuSetsCaptured)
+            {
+                uint required;
+                if (!GetProcessDefaultCpuSets(h, null, 0, out required)) return false;
+                uint[] original = required == 0 ? new uint[0] : new uint[required];
+                if (required > 0 && !GetProcessDefaultCpuSets(h, original, required, out required)) return false;
+                sv.OriginalCpuSets = original; sv.CpuSetsCaptured = true;
+            }
+            if (!SetProcessDefaultCpuSets(h, set, (uint)set.Length)) return false;
             sv.Wide = spill; sv.Ver = setVer; sv.Restrained = true; return true;
         }
         finally { CloseHandle(h); }
@@ -5129,11 +5138,23 @@ static class Booster
         try
         {
             uint pc = GetPriorityClass(h); sv.Prio = pc;
-            int io, r; sv.Io = NtQueryInformationProcess(h, 33, out io, 4, out r) == 0 ? io : 2;
+            int io, r;
+            sv.IoCaptured = NtQueryInformationProcess(h, 33, out io, 4, out r) == 0;
+            if (sv.IoCaptured) sv.Io = io;
             if (Lowerable(pc)) SetPriorityClass(h, BELOW_NORMAL);
-            int low = 1; NtSetInformationProcess(h, 33, ref low, 4);
-            if (eco) { PPTS st = new PPTS(); st.Version = 1; st.ControlMask = 1; st.StateMask = 1; SetProcessInformation(h, 4, ref st, 12); }
-            sv.Eco = eco; sv.Demoted = true; sv.IdleTicks = 0;
+            if (sv.IoCaptured) { int low = 1; NtSetInformationProcess(h, 33, ref low, 4); }
+            sv.Eco = false;
+            if (eco)
+            {
+                PPTS prior = new PPTS();
+                if (GetProcessInformation(h, 4, ref prior, 12))
+                {
+                    sv.OriginalEco = prior; sv.EcoCaptured = true;
+                    PPTS st = new PPTS(); st.Version = 1; st.ControlMask = 1; st.StateMask = 1;
+                    sv.Eco = SetProcessInformation(h, 4, ref st, 12);
+                }
+            }
+            sv.Demoted = true; sv.IdleTicks = 0;
         }
         finally { CloseHandle(h); }
     }
@@ -5146,8 +5167,8 @@ static class Booster
         if (h == IntPtr.Zero) return;
         try
         {
-            if (sv.Eco) { PPTS st = new PPTS(); st.Version = 1; st.ControlMask = 0; st.StateMask = 0; SetProcessInformation(h, 4, ref st, 12); }   // Windows decides again
-            int io = sv.Io; NtSetInformationProcess(h, 33, ref io, 4);
+            if (sv.EcoCaptured) SetProcessInformation(h, 4, ref sv.OriginalEco, 12);
+            if (sv.IoCaptured) { int io = sv.Io; NtSetInformationProcess(h, 33, ref io, 4); }
             if (sv.Prio != 0 && GetPriorityClass(h) == BELOW_NORMAL) SetPriorityClass(h, sv.Prio);
         }
         finally { CloseHandle(h); sv.Eco = false; }
@@ -5167,8 +5188,11 @@ static class Booster
         Promote(pid, sv);
         IntPtr h = OpenProcess(0x2000, false, pid);
         if (h == IntPtr.Zero) { sv.Restrained = false; return; }
-        try { if (eCores != null) SetProcessDefaultCpuSets(h, null, 0); }
-        finally { CloseHandle(h); sv.Restrained = false; }
+        try
+        {
+            if (sv.CpuSetsCaptured) SetProcessDefaultCpuSets(h, sv.OriginalCpuSets, (uint)(sv.OriginalCpuSets == null ? 0 : sv.OriginalCpuSets.Length));
+        }
+        finally { CloseHandle(h); sv.Restrained = false; sv.CpuSetsCaptured = false; sv.OriginalCpuSets = null; }
     }
     // Starvation guard: background apps must still get CPU. If the E-cores stay saturated, the soft
     // set is widened to every core but core 0 - the apps keep their lower priority, so the game still
@@ -6348,7 +6372,6 @@ class TrayApp : ApplicationContext
         Ui.StyleMenu(m);
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
         tray.Icon = icoLow; tray.Text = "PUPPYTOOL"; tray.Visible = true;
-        SyncCore0();
         FootstepEq(false);   // 3.28.3: never left on after a crash / reboot mid-game (a running game switches it back on)
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
@@ -6511,7 +6534,10 @@ class TrayApp : ApplicationContext
     }
     void BoostGame(string g, int pid)
     {
-        if (Booster.SetGameHigh(g, true) && !cfg.HighGames.Contains(g)) { cfg.HighGames.Add(g); cfg.Save(); }
+        // Remove legacy PuppyTool-created High-priority IFEO rules. Normal priority is the safe default;
+        // Windows already boosts foreground and I/O-woken threads dynamically.
+        foreach (string oldGame in cfg.HighGames) Booster.SetGameHigh(oldGame, false);
+        if (cfg.HighGames.Count > 0) { cfg.HighGames.Clear(); cfg.Save(); }
         Booster.Start(g, pid);
     }
     public void ToggleBoost()
@@ -6519,9 +6545,8 @@ class TrayApp : ApplicationContext
         cfg.ThreadBoost = !cfg.ThreadBoost;
         if (cfg.ThreadBoost)
         {
-            SyncCore0();
             if (activeGame.Length > 0) BoostGame(activeGame, activePid);
-            Balloon("Thread boost ON: while a game runs, background apps move to the E-cores and the game gets High priority (from its next start).");
+            Balloon("Thread boost ON: background workloads are managed while Windows keeps control of game scheduling.");
         }
         else
         {
@@ -6529,6 +6554,7 @@ class TrayApp : ApplicationContext
             foreach (string g in cfg.HighGames) Booster.SetGameHigh(g, false);
             cfg.HighGames.Clear();
             SyncCore0();
+            SyncCore0(); // remove a core-0 reservation created by an older PuppyTool version, if owned
             Balloon("Thread boost OFF: everything back to Windows defaults.");
         }
         cfg.Save(); Tick();
