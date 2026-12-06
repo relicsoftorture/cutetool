@@ -4604,18 +4604,29 @@ static class GitHub
         try { return (HttpWebResponse)r.GetResponse(); }
         catch (WebException ex) { if (ex.Response != null && !redirect && (int)((HttpWebResponse)ex.Response).StatusCode / 100 == 3) return (HttpWebResponse)ex.Response; throw; }
     }
-    // checks the token against one repo - "" = fine, otherwise the problem
-    public static string Test()
+    // Validate access to every private repository used by the updater.
+    // Previously this checked only PuppyTool, allowing a token that could not
+    // read the private Trinity repo to appear valid and silently miss its build.
+    static string TestRepo(string repo)
     {
-        try { using (HttpWebResponse r = Get("https://api.github.com/repos/" + Owner + "/puppytool", "application/vnd.github+json", true, true)) return ""; }
+        try
+        {
+            using (HttpWebResponse r = Get("https://api.github.com/repos/" + Owner + "/" + repo, "application/vnd.github+json", true, true)) return "";
+        }
         catch (WebException ex)
         {
             HttpWebResponse h = ex.Response as HttpWebResponse;
             if (h != null && (int)h.StatusCode == 401) return "GitHub says the token is wrong or expired.";
-            if (h != null && (int)h.StatusCode == 404) return "The token can't see relicsoftorture/puppytool - give it access to the repos.";
+            if (h != null && (int)h.StatusCode == 404) return "The token cannot access relicsoftorture/" + repo + ". Edit the fine-grained token and grant it access to this repository.";
+            if (h != null && (int)h.StatusCode == 403) return "GitHub denied access to relicsoftorture/" + repo + ". Check token repository selection and Contents: Read-only permission.";
             return ex.Message;
         }
         catch (Exception ex) { return ex.Message; }
+    }
+    public static string Test()
+    {
+        string err = TestRepo("puppytool");
+        return err.Length > 0 ? err : TestRepo("trinity");
     }
     public static Version Ver(string s) { Version v; s = (s ?? "").Trim().TrimStart('v', 'V'); return Version.TryParse(s, out v) ? v : new Version(0, 0); }
     public static Version Installed(GhApp a) { try { return Ver(File.ReadAllText(a.VersionFile)); } catch { return new Version(0, 0); } }
@@ -4875,7 +4886,7 @@ class GitHubForm : PWindow
     {
         app = a; TopMost = true;
         PCard access = new PCard(this, "UPDATE ACCESS", 20, 88, 520, 214);
-        Ui.Wrap(access, "PUPPYTOOL and PUPPYTRINITY update from your private GitHub repositories. Use a fine-grained token with read-only Contents access for the required repositories. The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
+        Ui.Wrap(access, "PUPPYTOOL and PUPPYTRINITY update from private GitHub repositories. Your fine-grained token must include BOTH relicsoftorture/puppytool and relicsoftorture/trinity, with Contents: Read-only permission. The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
         Ui.Text(access, "GitHub fine-grained token", 16, 118, Theme.Text, 8.5f, true);
         tok = new PInput(access, "", 16, 142, 486, 38, false); tok.Box.UseSystemPasswordChar = true;
         st = Ui.Wrap(access, (GitHub.HasToken ? "A token is saved. " : "No token saved yet. ") + GitHub.Status, 16, 184, 486, 24, Theme.Muted, 8f);
