@@ -469,9 +469,8 @@ static class SystemTools
                 // Enumerate PCI devices from the authoritative Enum\\PCI registry tree first.
                 // This avoids relying on Win32_PnPEntity, which can return an empty collection
                 // on some Windows/provider configurations even while Device Manager is populated.
-                bool registryRead=false;
                 try {
-                    using(RegistryKey pciRoot=Registry.LocalMachine.OpenSubKey(@"SYSTEM\\CurrentControlSet\\Enum\\PCI",false)) {
+                    using(RegistryKey pciRoot=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI",false)) {
                         if(pciRoot!=null) {
                             foreach(string hardwareId in pciRoot.GetSubKeyNames()) {
                                 using(RegistryKey hardwareKey=pciRoot.OpenSubKey(hardwareId,false)) {
@@ -479,7 +478,7 @@ static class SystemTools
                                     foreach(string instanceName in hardwareKey.GetSubKeyNames()) {
                                         using(RegistryKey instance=hardwareKey.OpenSubKey(instanceName,false)) {
                                             if(instance==null)continue;
-                                            string id=@"PCI\\"+hardwareId+@"\\"+instanceName;
+                                            string id=@"PCI\"+hardwareId+@"\"+instanceName;
                                             string name=Convert.ToString(instance.GetValue("FriendlyName",instance.GetValue("DeviceDesc",hardwareId)));
                                             string location=Convert.ToString(instance.GetValue("LocationInformation",""));
                                             if(!String.IsNullOrEmpty(id))
@@ -488,7 +487,6 @@ static class SystemTools
                                     }
                                 }
                             }
-                            registryRead=true;
                         }
                     }
                 } catch(Exception ex) {
@@ -502,7 +500,7 @@ static class SystemTools
                                 foreach(ManagementObject m in results) {
                                     try {
                                         string id=Convert.ToString(m["PNPDeviceID"]);
-                                        if(!String.IsNullOrEmpty(id) && id.StartsWith("PCI\\\\",StringComparison.OrdinalIgnoreCase))
+                                        if(!String.IsNullOrEmpty(id) && id.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase))
                                             pnpRows.Add(Tuple.Create(Convert.ToString(m["Name"]),id,Convert.ToString(m["LocationInformation"])));
                                     } finally { m.Dispose(); }
                                 }
@@ -514,7 +512,7 @@ static class SystemTools
                     }
                 }
                 if(pnpRows.Count==0)
-                    scanError="Windows WMI returned no PCI PnP devices. Check that the Windows Management Instrumentation service is running and that PCI devices are present in Device Manager.";
+                    scanError=(String.IsNullOrEmpty(scanError)?"":scanError+" ")+"No PCI devices were found in the Windows PCI registry or WMI. Check Device Manager and Windows device-enumeration permissions.";
                 Dictionary<string,int> locationCounts=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
                 foreach(Tuple<string,string,string> row in pnpRows) {
                     string location=PciLocationKey(row.Item3);if(location==null)continue;
