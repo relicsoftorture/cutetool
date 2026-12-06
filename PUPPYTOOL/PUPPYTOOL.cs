@@ -4817,7 +4817,12 @@ class GitHubForm : Form
             st.Text = err.Length == 0 ? "Token saved and working - getting the newest versions now (then at start and every 6 hours)." : "Saved, but: " + err;
             if (err.Length == 0) app.CheckUpdates(true);
         };
-        chk.Click += delegate { st.Text = "Checking..."; app.CheckUpdates(true); };
+        chk.Click += delegate { if (!GitHub.HasToken) { st.Text = "No GitHub token saved yet. Save a token first."; return; } GitHub.Status = ""; st.Text = "Checking..."; app.CheckUpdates(true); };
+        System.Windows.Forms.Timer statusTimer = new System.Windows.Forms.Timer();
+        statusTimer.Interval = 400;
+        statusTimer.Tick += delegate { if (GitHub.Status.Length > 0) st.Text = GitHub.Status; };
+        statusTimer.Start();
+        FormClosed += delegate { statusTimer.Stop(); statusTimer.Dispose(); };
     }
 }
 
@@ -6305,6 +6310,7 @@ class TrayApp : ApplicationContext
                 catch (Exception ex) { Log.W("update " + a.Name + ": " + ex.Message); GitHub.Status = "Last check failed: " + ex.Message; }
             }
             if (found.Count == 0 && GitHub.Status.StartsWith("Last check failed") == false) GitHub.Status = "Last check " + DateTime.Now.ToString("HH:mm") + ": up to date.";
+            else if (found.Count > 0 && GitHub.Status.Length == 0) GitHub.Status = "Update started: " + string.Join(", ", found.ToArray()) + ".";
             SendOrPostCallback done = delegate(object o)
             {
                 updBusy = false;
