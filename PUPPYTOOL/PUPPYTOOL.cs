@@ -5166,15 +5166,15 @@ static class Booster
     {
         if (!sv.Demoted) return;
         IntPtr h = OpenProcess(0x0200 | 0x1000, false, pid);
-        sv.Demoted = false;
         if (h == IntPtr.Zero) return;
         try
         {
             if (sv.EcoCaptured) SetProcessInformation(h, 4, ref sv.OriginalEco, 12);
             if (sv.IoCaptured) { int io = sv.Io; NtSetInformationProcess(h, 33, ref io, 4); }
             if (sv.Prio != 0 && GetPriorityClass(h) == BELOW_NORMAL) SetPriorityClass(h, sv.Prio);
+            sv.Demoted = false; sv.Eco = false; sv.EcoCaptured = false; sv.IoCaptured = false;
         }
-        finally { CloseHandle(h); sv.Eco = false; }
+        finally { CloseHandle(h); }
     }
     // Chromium changes its helpers' priority by itself (tab hidden / shown, audio starts) - if a
     // demoted process was raised again, lower it again and remember the new value for the restore.
@@ -6556,7 +6556,6 @@ class TrayApp : ApplicationContext
             if (Booster.Active) Booster.Stop();
             foreach (string g in cfg.HighGames) Booster.SetGameHigh(g, false);
             cfg.HighGames.Clear();
-            SyncCore0();
             SyncCore0(); // remove a core-0 reservation created by an older PuppyTool version, if owned
             Balloon("Thread boost OFF: everything back to Windows defaults.");
         }
