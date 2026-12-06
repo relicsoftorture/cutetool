@@ -6577,25 +6577,101 @@ class SendForm : PWindow
 // Native, on-demand screenshot capture and sketch editor. No resident worker or external runtime.
 static class PuppyScreenshot
 {
-    const int WM_HOTKEY = 0x0312, HOTKEY_ID = 0x5050;
+    const int WM_HOTKEY = 0x0312, WM_CAPTURE = 0x8001, HOTKEY_ID = 0x5050;
+    const int WH_KEYBOARD_LL = 13, WM_KEYDOWN = 0x0100, WM_KEYUP = 0x0101, WM_SYSKEYDOWN = 0x0104, WM_SYSKEYUP = 0x0105;
+    const int VK_S = 0x53, VK_LSHIFT = 0xA0, VK_RSHIFT = 0xA1, VK_LWIN = 0x5B, VK_RWIN = 0x5C;
     const uint MOD_ALT = 0x0001, MOD_CONTROL = 0x0002, MOD_SHIFT = 0x0004, MOD_WIN = 0x0008, MOD_NOREPEAT = 0x4000;
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool RegisterHotKey(IntPtr hWnd, int id, uint modifiers, uint key);
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc callback, IntPtr module, uint threadId);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr hWnd, int message, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+    [DllImport("user32.dll")]
+    static extern short GetAsyncKeyState(int key);
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    static extern IntPtr GetModuleHandle(string moduleName);
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct KBDLLHOOKSTRUCT
+    {
+        public uint vkCode, scanCode, flags, time;
+        public UIntPtr extraInfo;
+    }
+    delegate IntPtr LowLevelKeyboardProc(int code, IntPtr wParam, IntPtr lParam);
 
     public sealed class Hotkey : NativeWindow, IDisposable
     {
         readonly Action callback;
+        readonly LowLevelKeyboardProc hookCallback;
+        IntPtr keyboardHook;
+        bool sDown;
         public bool Registered { get; private set; }
+        public bool UsingKeyboardHook { get; private set; }
+
         public Hotkey(Action action)
         {
             callback = action;
             CreateHandle(new CreateParams());
             Registered = RegisterHotKey(Handle, HOTKEY_ID, MOD_WIN | MOD_SHIFT | MOD_NOREPEAT, (uint)Keys.S);
+            if (!Registered)
+            {
+                // Windows reserves Win+Shift+S for Snipping Tool on many systems.
+                // If RegisterHotKey loses that registration race, intercept only this
+                // exact chord with a low-level hook and leave every other key untouched.
+                hookCallback = HookProc;
+                keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, hookCallback, GetModuleHandle(null), 0);
+                UsingKeyboardHook = keyboardHook != IntPtr.Zero;
+                Registered = UsingKeyboardHook;
+            }
         }
+
+        IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam)
+        {
+            if (code >= 0)
+            {
+                int message = wParam.ToInt32();
+                KBDLLHOOKSTRUCT key = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
+                if (message == WM_KEYUP || message == WM_SYSKEYUP)
+                {
+                    if (key.vkCode == VK_S) sDown = false;
+                }
+                else if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN)
+                {
+                    if (key.vkCode == VK_S &&
+                        (((GetAsyncKeyState(VK_LWIN) & 0x8000) != 0) ||
+                         ((GetAsyncKeyState(VK_RWIN) & 0x8000) != 0)))
+                    {
+                        bool shift = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0 ||
+                                     (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0;
+                        if (shift)
+                        {
+                            if (!sDown)
+                            {
+                                sDown = true;
+                                PostMessage(Handle, WM_CAPTURE, IntPtr.Zero, IntPtr.Zero);
+                            }
+                            return (IntPtr)1; // prevent the Windows Snipping Tool from also opening
+                        }
+                    }
+                }
+            }
+            return CallNextHookEx(keyboardHook, code, wParam, lParam);
+        }
+
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == WM_CAPTURE)
+            {
+                if (callback != null) callback();
+                return;
+            }
             if (m.Msg == WM_HOTKEY && m.WParam.ToInt32() == HOTKEY_ID)
             {
                 if (callback != null) callback();
@@ -6603,11 +6679,14 @@ static class PuppyScreenshot
             }
             base.WndProc(ref m);
         }
+
         public void Dispose()
         {
             if (Handle != IntPtr.Zero)
             {
-                if (Registered) UnregisterHotKey(Handle, HOTKEY_ID);
+                if (Registered && !UsingKeyboardHook) UnregisterHotKey(Handle, HOTKEY_ID);
+                if (keyboardHook != IntPtr.Zero) UnhookWindowsHookEx(keyboardHook);
+                keyboardHook = IntPtr.Zero;
                 Registered = false;
                 DestroyHandle();
             }
@@ -6625,7 +6704,7 @@ static class PuppyScreenshot
                 g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
             new SelectForm(shot).Show();
         }
-        catch (Exception ex) { MessageBox.Show("PUPPYTOOL could not capture the screen:\r\n" + ex.Message, "PUPPYTOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (Exception ex) { MessageBox.Show("PUPPYTOOL could not capture the screen:\\r\\n" + ex.Message, "PUPPYTOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
     sealed class SelectForm : Form
@@ -6947,7 +7026,7 @@ class TrayApp : ApplicationContext
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
         timer.Interval = 2000; timer.Tick += delegate { Tick(); }; timer.Start();
-        try { screenshotHotkey = new PuppyScreenshot.Hotkey(delegate { PuppyScreenshot.Capture(); }); if (!screenshotHotkey.Registered) Log.W("screenshot: Win+Shift+S hotkey is already registered by another application"); } catch (Exception ex) { Log.W("screenshot hotkey: " + ex.Message); }
+        try { screenshotHotkey = new PuppyScreenshot.Hotkey(delegate { PuppyScreenshot.Capture(); }); if (!screenshotHotkey.Registered) Log.W("screenshot: unable to register Win+Shift+S or install keyboard fallback"); else if (screenshotHotkey.UsingKeyboardHook) Log.W("screenshot: using low-level fallback because Windows reserved Win+Shift+S"); } catch (Exception ex) { Log.W("screenshot hotkey: " + ex.Message); }
         try { TrayHost.Start(this); } catch (Exception ex) { Log.W("tray: start: " + ex.Message); }
         Log.W("PUPPYTOOL (native) started, mode " + cfg.Mode + ", desktop plan " + hasDesk);
         Tick();
