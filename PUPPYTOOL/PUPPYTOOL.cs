@@ -5188,6 +5188,7 @@ static class Booster
     // work" hint that Thread Director follows) when it has no window you can see
     static void Demote(int pid, Saved sv, bool eco)
     {
+        if (!SameProcess(pid, sv)) return;
         IntPtr h = OpenProcess(0x0200 | 0x1000 | 0x0400, false, pid);   // set-info, query-limited, query
         if (h == IntPtr.Zero) return;
         try
@@ -5255,7 +5256,7 @@ static class Booster
     // demoted process was raised again, lower it again and remember the new value for the restore.
     static void Enforce(int pid, Saved sv)
     {
-        if (!sv.Demoted) return;
+        if (!sv.Demoted || !SameProcess(pid, sv)) return;
         IntPtr h = OpenProcess(0x0200 | 0x1000, false, pid);
         if (h == IntPtr.Zero) return;
         try { uint pc = GetPriorityClass(h); if (Lowerable(pc)) { sv.Prio = pc; SetPriorityClass(h, BELOW_NORMAL); } }
@@ -5676,7 +5677,7 @@ static class Booster
                     lock (gate)
                     {
                         Saved w;
-                        if (!saved.TryGetValue(pid, out w)) { w = NewSaved(p, true); saved[pid] = w; }
+                        if (!saved.TryGetValue(pid, out w) || (w.IdentityKnown && !SameProcess(pid, w))) { w = NewSaved(p, true); saved[pid] = w; }
                         if (!w.Denied && w.IdentityKnown && !w.Restrained)
                         {
                             if (Place(pid, w)) { Demote(pid, w, true); sysCount++; moved.Add(p.ProcessName); }
@@ -5702,7 +5703,7 @@ static class Booster
                     if (fg == gamePid) fn = "";
                     if (Family(pid, fg, fn, snap)) continue;
                     Saved sv;
-                    if (!saved.TryGetValue(pid, out sv)) { sv = NewSaved(p, false); saved[pid] = sv; }
+                    if (!saved.TryGetValue(pid, out sv) || (sv.IdentityKnown && !SameProcess(pid, sv))) { sv = NewSaved(p, false); saved[pid] = sv; }
                     if (sv.Denied || !sv.IdentityKnown) continue;
                     if (!sv.Restrained) { if (Place(pid, sv)) moved.Add(p.ProcessName); else { sv.Denied = true; continue; } }
                     bool placeOnly = Array.IndexOf(PlaceOnly, n) >= 0;
