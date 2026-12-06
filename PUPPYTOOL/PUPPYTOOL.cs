@@ -817,14 +817,14 @@ class Hud : Form
             VButton t = new VButton(); t.Text = names[i]; t.Sub = hints[i]; t.Location = new Point(20, 112 + i * 62); t.Size = new Size(152, 54);
             t.Click += delegate { ShowTab(idx); };
             Controls.Add(t); tabs[i] = t;
-            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 626); p.BackColor = Theme.Bg;
+            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW + 16, 626); p.BackColor = Theme.Bg;
             p.AutoScroll = true; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
             Controls.Add(p); pages[i] = p;
         }
 
         // HOME — current state first, then the controls people use most often.
         Panel h = pages[0];
-        card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 70); h.Controls.Add(card);
+        card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 70); card.Title = "PUPPYTOOL ready"; card.Detail = "Waiting for live system status"; card.DotColor = Theme.Accent; h.Controls.Add(card);
         PCard power = new PCard(h, "POWER MODE", 0, 84, ContentW, 124);
         bAuto = Btn(power, "Automatic", "game-aware switching", 14, 44, 160, 58, delegate { app.SetMode("Auto"); });
         bLow = Btn(power, "Low latency", "gaming plan", 188, 44, 160, 58, delegate { app.SetMode("LowLatency"); });
@@ -2492,7 +2492,7 @@ class IntelligenceForm : PWindow
         PCard intro = new PCard(this, "SYSTEM INTELLIGENCE", 20, 82, 780, 66);
         Label note = new Label(); note.Text = "Scan hardware, device health, active processes, power mode and the latest latency evidence. Nothing is changed."; note.Location = new Point(14, 38); note.Size = new Size(748, 22); note.ForeColor = Theme.Muted; note.BackColor = Color.Transparent; note.Font = Ui.Reg(8.5f); intro.Controls.Add(note);
         report.Location = new Point(20, 160); report.Size = new Size(780, 510); report.Multiline = true; report.ReadOnly = true; report.WordWrap = true; report.ScrollBars = ScrollBars.Vertical;
-        report.BackColor = Theme.Card; report.ForeColor = Theme.Text; report.BorderStyle = BorderStyle.FixedSingle; report.Font = Ui.Reg(8.5f);
+        report.BackColor = Theme.Card; report.ForeColor = Theme.Text; report.BorderStyle = BorderStyle.FixedSingle; report.Font = Ui.Reg(8.5f); report.TabStop = false;
         report.Text = "Select Run scan to collect a lightweight system snapshot. The scan is read-only and takes approximately 1–3 seconds.";
         report.HandleCreated += delegate { Ui.DarkScroll(report); }; Controls.Add(report);
         scan = Btn("Run scan", "collect fresh evidence", 20, 682, 184); scan.Primary = true; scan.Click += delegate { RunScan(); };
