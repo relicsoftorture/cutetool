@@ -817,14 +817,14 @@ class Hud : Form
             VButton t = new VButton(); t.Text = names[i]; t.Sub = hints[i]; t.Location = new Point(20, 112 + i * 62); t.Size = new Size(152, 54);
             t.Click += delegate { ShowTab(idx); };
             Controls.Add(t); tabs[i] = t;
-            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 626); p.BackColor = Theme.Bg;
+            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW + 16, 626); p.BackColor = Theme.Bg;
             p.AutoScroll = true; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
             Controls.Add(p); pages[i] = p;
         }
 
         // HOME — current state first, then the controls people use most often.
         Panel h = pages[0];
-        card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 70); h.Controls.Add(card);
+        card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 70); card.Title = "PUPPYTOOL ready"; card.Detail = "Waiting for live system status"; card.DotColor = Theme.Accent; h.Controls.Add(card);
         PCard power = new PCard(h, "POWER MODE", 0, 84, ContentW, 124);
         bAuto = Btn(power, "Automatic", "game-aware switching", 14, 44, 160, 58, delegate { app.SetMode("Auto"); });
         bLow = Btn(power, "Low latency", "gaming plan", 188, 44, 160, 58, delegate { app.SetMode("LowLatency"); });
@@ -889,9 +889,10 @@ class Hud : Form
         Act(records, "Match diary", "compare saved match results", "diary", 14, 44, 246);
         Act(records, "Game settings", "games and background app rules", "games", 276, 44, 246);
 
-        PCard diag = new PCard(t2, "LATENCY & SCHEDULING DIAGNOSTICS", 0, 456, ContentW, 120);
-        Act(diag, "DPC / ISR latency", "per-driver execution and CPU map", "latency", 14, 44, 246);
-        Act(diag, "Thread Director log", "thread placement and history", "boostlog", 276, 44, 246);
+        PCard diag = new PCard(t2, "INTELLIGENCE & SCHEDULING DIAGNOSTICS", 0, 456, ContentW, 120);
+        Act(diag, "PUPPYTOOL Intelligence", "system scan and recommendations", "intelligence", 14, 44, 164);
+        Act(diag, "DPC / ISR latency", "per-driver execution and CPU map", "latency", 188, 44, 164);
+        Act(diag, "Thread Director log", "thread placement and history", "boostlog", 362, 44, 164);
 
         PCard tool = new PCard(t2, "PUPPYTOOL & SYSTEM", 0, 590, ContentW, 174);
         Act(tool, "GitHub updates", "version, token and update check", "github", 14, 44, 246);
@@ -2300,6 +2301,230 @@ class LatencyForm : PWindow
         list.EndUpdate();
         foreach (VButton b in new VButton[] { b10, b30, b60, bSched, bStart }) b.Enabled = true;
         view.Invalidate();
+    }
+}
+
+// ================================================================ PUPPYTOOL Intelligence (read-only diagnostics)
+static class PuppyIntelligence
+{
+    sealed class ProcSample { public int Pid; public string Name; public TimeSpan Cpu; public long StartTicks; public double TotalPct, OneCorePct; }
+    static string[] FirstRow(string query, string[] fields)
+    {
+        string[] values = new string[fields.Length];
+        try
+        {
+            using (ManagementObjectSearcher q = new ManagementObjectSearcher(query))
+            using (ManagementObjectCollection rows = q.Get())
+                foreach (ManagementObject m in rows)
+                {
+                    try { for (int i = 0; i < fields.Length; i++) { object v = m[fields[i]]; values[i] = v == null ? "" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture); } }
+                    finally { m.Dispose(); }
+                    break;
+                }
+        }
+        catch { }
+        return values;
+    }
+    static List<string[]> Rows(string query, string[] fields, int limit)
+    {
+        List<string[]> result = new List<string[]>();
+        try
+        {
+            using (ManagementObjectSearcher q = new ManagementObjectSearcher(query))
+            using (ManagementObjectCollection rows = q.Get())
+                foreach (ManagementObject m in rows)
+                {
+                    try
+                    {
+                        string[] values = new string[fields.Length];
+                        for (int i = 0; i < fields.Length; i++) { object v = m[fields[i]]; values[i] = v == null ? "" : Convert.ToString(v, System.Globalization.CultureInfo.InvariantCulture); }
+                        result.Add(values);
+                    }
+                    finally { m.Dispose(); }
+                    if (result.Count >= limit) break;
+                }
+        }
+        catch { }
+        return result;
+    }
+    static List<ProcSample> TopCpu()
+    {
+        Dictionary<int, ProcSample> before = new Dictionary<int, ProcSample>();
+        foreach (Process p in Process.GetProcesses())
+        {
+            try
+            {
+                ProcSample x = new ProcSample(); x.Pid = p.Id; x.Name = p.ProcessName; x.Cpu = p.TotalProcessorTime;
+                try { x.StartTicks = p.StartTime.ToUniversalTime().Ticks; } catch { x.StartTicks = 0; }
+                before[x.Pid] = x;
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        Stopwatch sw = Stopwatch.StartNew(); Thread.Sleep(1200); sw.Stop();
+        double elapsed = Math.Max(1, sw.Elapsed.TotalMilliseconds);
+        List<ProcSample> hot = new List<ProcSample>();
+        foreach (Process p in Process.GetProcesses())
+        {
+            try
+            {
+                ProcSample old;
+                if (!before.TryGetValue(p.Id, out old) || old.Name.Equals("PUPPYTOOL", StringComparison.OrdinalIgnoreCase)) continue;
+                TimeSpan delta = p.TotalProcessorTime - old.Cpu;
+                if (delta.TotalMilliseconds <= 0) continue;
+                long start = 0; try { start = p.StartTime.ToUniversalTime().Ticks; } catch { }
+                if (old.StartTicks != 0 && start != 0 && old.StartTicks != start) continue;
+                ProcSample x = new ProcSample(); x.Pid = p.Id; x.Name = p.ProcessName;
+                x.OneCorePct = delta.TotalMilliseconds * 100.0 / elapsed;
+                x.TotalPct = x.OneCorePct / Math.Max(1, Environment.ProcessorCount);
+                hot.Add(x);
+            }
+            catch { }
+            finally { p.Dispose(); }
+        }
+        hot.Sort(delegate(ProcSample a, ProcSample b) { return b.TotalPct.CompareTo(a.TotalPct); });
+        if (hot.Count > 6) hot.RemoveRange(6, hot.Count - 6);
+        return hot;
+    }
+    static string LatestLatency(out string verdict)
+    {
+        verdict = "";
+        try
+        {
+            string dir = Path.Combine(Config.Root, "latency");
+            if (!Directory.Exists(dir)) return "No saved latency report yet. Run DPC / ISR latency while gaming to establish a baseline.";
+            string[] files = Directory.GetFiles(dir, "latency-*.txt");
+            if (files.Length == 0) return "No saved latency report yet. Run DPC / ISR latency while gaming to establish a baseline.";
+            Array.Sort(files, delegate(string a, string b) { return File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a)); });
+            string[] lines = File.ReadAllLines(files[0]);
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine(Path.GetFileName(files[0]) + " · " + File.GetLastWriteTime(files[0]).ToString("yyyy-MM-dd HH:mm"));
+            foreach (string line in lines)
+            {
+                if (line.StartsWith("Verdict:", StringComparison.OrdinalIgnoreCase)) { verdict = line.Substring("Verdict:".Length).Trim(); sb.AppendLine(line); }
+                else if (line.StartsWith("Highest DPC", StringComparison.OrdinalIgnoreCase) || line.StartsWith("Ready time of", StringComparison.OrdinalIgnoreCase) || line.IndexOf("events lost", StringComparison.OrdinalIgnoreCase) >= 0) sb.AppendLine(line);
+            }
+            return sb.ToString().Trim();
+        }
+        catch (Exception ex) { return "Could not read the last latency report: " + ex.Message; }
+    }
+    public static string Scan(TrayApp app)
+    {
+        StringBuilder sb = new StringBuilder();
+        List<string> recommendations = new List<string>();
+        sb.AppendLine("PUPPYTOOL INTELLIGENCE");
+        sb.AppendLine("Read-only system scan · " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+        sb.AppendLine("No settings, priorities, affinities, services or drivers were changed.");
+        sb.AppendLine();
+        string[] os = FirstRow("SELECT Caption,Version,BuildNumber FROM Win32_OperatingSystem", new string[] { "Caption", "Version", "BuildNumber" });
+        sb.AppendLine("WINDOWS");
+        sb.AppendLine("  " + (os[0].Length > 0 ? os[0] : "Windows details unavailable") + (os[1].Length > 0 ? " · " + os[1] : "") + (os[2].Length > 0 ? " (build " + os[2] + ")" : ""));
+        string[] cpu = FirstRow("SELECT Name,NumberOfCores,NumberOfLogicalProcessors FROM Win32_Processor", new string[] { "Name", "NumberOfCores", "NumberOfLogicalProcessors" });
+        sb.AppendLine();
+        sb.AppendLine("CPU TOPOLOGY");
+        sb.AppendLine("  " + (cpu[0].Length > 0 ? cpu[0].Trim() : "CPU name unavailable"));
+        sb.AppendLine("  Physical cores: " + (cpu[1].Length > 0 ? cpu[1] : "unknown") + " · WMI logical processors: " + (cpu[2].Length > 0 ? cpu[2] : "unknown") + " · Windows-visible: " + Environment.ProcessorCount);
+        string[] mem = FirstRow("SELECT TotalVisibleMemorySize,FreePhysicalMemory FROM Win32_OperatingSystem", new string[] { "TotalVisibleMemorySize", "FreePhysicalMemory" });
+        double totalMb = 0, freeMb = 0;
+        double.TryParse(mem[0], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out totalMb);
+        double.TryParse(mem[1], System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out freeMb);
+        if (totalMb > 0) sb.AppendLine("  Memory: " + (totalMb / 1024.0).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " MB total · " + (freeMb / 1024.0).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " MB available (" + (freeMb * 100.0 / totalMb).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "% free)");
+        sb.AppendLine();
+        sb.AppendLine("GRAPHICS");
+        List<string[]> gpus = Rows("SELECT Name,DriverVersion FROM Win32_VideoController", new string[] { "Name", "DriverVersion" }, 6);
+        if (gpus.Count == 0) sb.AppendLine("  GPU information unavailable");
+        foreach (string[] g in gpus) sb.AppendLine("  " + g[0] + (g[1].Length > 0 ? " · driver " + g[1] : ""));
+        sb.AppendLine();
+        sb.AppendLine("DEVICE HEALTH");
+        List<string[]> errors = Rows("SELECT Name,ConfigManagerErrorCode FROM Win32_PnPEntity WHERE ConfigManagerErrorCode <> 0", new string[] { "Name", "ConfigManagerErrorCode" }, 12);
+        if (errors.Count == 0) sb.AppendLine("  No Plug and Play device error codes were reported by WMI (or this query was unavailable).");
+        else
+        {
+            sb.AppendLine("  " + errors.Count + " device(s) reported a non-zero configuration code:");
+            foreach (string[] e in errors) sb.AppendLine("  • " + e[0] + " · code " + e[1]);
+            recommendations.Add("Review the listed device errors in Device Manager. PuppyTool will not reinstall or disable devices automatically.");
+        }
+        sb.AppendLine();
+        sb.AppendLine("CURRENT SESSION");
+        string plan = ""; try { plan = Power.Name(Power.Get()); } catch { }
+        sb.AppendLine("  Power plan: " + (plan.Length > 0 ? plan : "could not be read"));
+        sb.AppendLine("  Game: " + (app != null && app.ActiveGame.Length > 0 ? app.ActiveGame + " (PID " + app.ActivePid + ")" : "no game currently detected"));
+        sb.AppendLine("  Thread Boost setting: " + (app != null && app.ThreadBoostEnabled ? "enabled" : app == null ? "not available in this test view" : "disabled") + " · runtime: " + (Booster.Active ? "active" : "idle"));
+        sb.AppendLine();
+        sb.AppendLine("BACKGROUND CPU SAMPLE");
+        sb.AppendLine("  1.2-second process CPU sample · percentages normalized to all logical processors");
+        List<ProcSample> hot = TopCpu();
+        if (hot.Count == 0) sb.AppendLine("  No measurable process CPU activity in the sample.");
+        foreach (ProcSample p in hot)
+        {
+            sb.AppendLine("  " + p.Name + " (PID " + p.Pid + "): " + p.TotalPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "% total CPU · " + p.OneCorePct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "% of one logical processor");
+            if (p.TotalPct >= 10.0) recommendations.Add(p.Name + " used " + p.TotalPct.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "% of total CPU during this short sample. Check whether it is expected before changing its priority.");
+        }
+        sb.AppendLine();
+        sb.AppendLine("LATEST DPC / ISR EVIDENCE");
+        string verdict;
+        sb.AppendLine("  " + LatestLatency(out verdict).Replace("\n", "\n  "));
+        if (verdict.Length == 0) recommendations.Add("Capture a 30–60 second DPC / ISR report while reproducing the game workload. The scan itself does not start an ETW trace.");
+        else if (verdict.IndexOf("investigate", StringComparison.OrdinalIgnoreCase) >= 0) recommendations.Add("The last ETW report flagged long DPC/ISR execution. Inspect its per-driver totals and repeat the trace under the same workload before changing drivers.");
+        sb.AppendLine();
+        sb.AppendLine("THREAD DIRECTOR");
+        string director = Booster.DirectorStatus();
+        foreach (string line in director.Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)) sb.AppendLine("  " + line);
+        if (app != null && app.ActiveGame.Length == 0) recommendations.Add("Run another scan with your game open to capture its active scheduling and background-process context.");
+        sb.AppendLine();
+        sb.AppendLine("RECOMMENDATIONS");
+        if (recommendations.Count == 0) sb.AppendLine("  No actionable issue was identified by these checks. This is not a guarantee of zero latency or perfect driver health.");
+        else for (int i = 0; i < recommendations.Count; i++) sb.AppendLine("  " + (i + 1) + ". " + recommendations[i]);
+        sb.AppendLine();
+        sb.AppendLine("Interpretation: this is a lightweight snapshot, not a gaming benchmark. DPC/ISR duration is not end-to-end frame latency; compare repeatable ETW captures and in-game frametime data before keeping a tweak.");
+        return sb.ToString();
+    }
+}
+
+class IntelligenceForm : PWindow
+{
+    readonly TrayApp app;
+    readonly TextBox report = new TextBox();
+    readonly VButton scan, latency, copy, save;
+    public IntelligenceForm(TrayApp a) : base("PUPPYTOOL Intelligence", "Evidence-led diagnostics and recommendations · read-only scan", 820, 760, true)
+    {
+        app = a;
+        PCard intro = new PCard(this, "SYSTEM INTELLIGENCE", 20, 82, 780, 66);
+        Label note = new Label(); note.Text = "Scan hardware, device health, active processes, power mode and the latest latency evidence. Nothing is changed."; note.Location = new Point(14, 38); note.Size = new Size(748, 22); note.ForeColor = Theme.Muted; note.BackColor = Color.Transparent; note.Font = Ui.Reg(8.5f); intro.Controls.Add(note);
+        report.Location = new Point(20, 160); report.Size = new Size(780, 510); report.Multiline = true; report.ReadOnly = true; report.WordWrap = true; report.ScrollBars = ScrollBars.Vertical;
+        report.BackColor = Theme.Card; report.ForeColor = Theme.Text; report.BorderStyle = BorderStyle.FixedSingle; report.Font = Ui.Reg(8.5f); report.TabStop = false;
+        report.Text = "Select Run scan to collect a lightweight system snapshot. The scan is read-only and takes approximately 1–3 seconds.";
+        report.HandleCreated += delegate { Ui.DarkScroll(report); }; Controls.Add(report);
+        scan = Btn("Run scan", "collect fresh evidence", 20, 682, 184); scan.Primary = true; scan.Click += delegate { RunScan(); };
+        latency = Btn("DPC / ISR check", "measure during a game", 216, 682, 184); latency.Click += delegate { if (app == null) MessageBox.Show(this, "The latency check is unavailable in this UI preview.", "PUPPYTOOL"); else new LatencyForm(app).Show(); };
+        copy = Btn("Copy report", "clipboard", 412, 682, 184); copy.Click += delegate { try { Clipboard.SetText(report.Text); } catch { } };
+        save = Btn("Save report", "text file", 608, 682, 192); save.Click += delegate { SaveReport(); };
+        Finish();
+    }
+    VButton Btn(string t, string sub, int x, int y, int w)
+    {
+        VButton b = new VButton(); b.Text = t; b.Sub = sub; b.Location = new Point(x, y); b.Size = new Size(w, 46); Controls.Add(b); return b;
+    }
+    void RunScan()
+    {
+        scan.Enabled = false; report.Text = "Scanning Windows hardware, device status and process activity...\r\nNo changes will be made.";
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string result;
+            try { result = PuppyIntelligence.Scan(app); }
+            catch (Exception ex) { result = "PUPPYTOOL Intelligence scan failed:\r\n" + ex.Message; Log.W("intelligence scan: " + ex); }
+            try { BeginInvoke((MethodInvoker)delegate { report.Text = result; scan.Enabled = true; }); } catch { }
+        });
+    }
+    void SaveReport()
+    {
+        using (SaveFileDialog d = new SaveFileDialog())
+        {
+            d.Title = "Save PuppyTool Intelligence report"; d.Filter = "Text report|*.txt"; d.DefaultExt = "txt"; d.FileName = "PUPPYTOOL-Intelligence.txt";
+            if (d.ShowDialog(this) != DialogResult.OK) return;
+            try { File.WriteAllText(d.FileName, report.Text, Encoding.UTF8); }
+            catch (Exception ex) { MessageBox.Show(this, "Could not save report:\r\n" + ex.Message, "PUPPYTOOL"); }
+        }
     }
 }
 
@@ -5016,11 +5241,15 @@ static class Booster
     //            or the audio engine waiting on a lock that app holds) for no gain.
     class Saved { public string Name; public DateTime StartUtc; public bool IdentityKnown; public uint Prio; public int Io; public bool IoCaptured; public PPTS OriginalEco; public bool EcoCaptured; public uint[] OriginalCpuSets, AppliedCpuSets; public bool CpuSetsCaptured; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public int BusyTicks; public bool Wide; public int Ver; public bool Sys; }
     class GameThreadSample { public int Id; public double Cpu; public DateTime StartUtc; }
-    class GameThreadRule { public int Pid, Tid; public DateTime ProcessStartUtc, ThreadStartUtc; public ThreadProcessorNumber Original, Applied; }
+    class GameThreadRule { public int Pid, Tid; public DateTime ProcessStartUtc, ThreadStartUtc, AppliedUtc; public ThreadProcessorNumber Original, Applied; public double LastCpu; public int StableSamples, Confidence; }
     static readonly Dictionary<int, GameThreadRule> gameThreadRules = new Dictionary<int, GameThreadRule>();
     static readonly HashSet<string> directorReservedCoreKeys = new HashSet<string>();
-    // Re-evaluate a preferred P-core only after two consecutive unhealthy samples, unless it is severely loaded.
+    // Risk is counted once per physical core per 5-second sample, not once per managed thread.
     static readonly Dictionary<string, int> directorRiskTicks = new Dictionary<string, int>();
+    static readonly Dictionary<int, int> directorQuietTicks = new Dictionary<int, int>();
+    static readonly Dictionary<int, string> directorLastCore = new Dictionary<int, string>();
+    static readonly Dictionary<int, DateTime> directorExternalOverrides = new Dictionary<int, DateTime>();
+    static long directorMigrations;
     static readonly object threadDirectorGate = new object();
     static readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
     static readonly Dictionary<int, TimeSpan> lastCpu = new Dictionary<int, TimeSpan>();
@@ -5692,6 +5921,10 @@ static class Booster
             foreach (int tid in restored) gameThreadRules.Remove(tid);
             directorReservedCoreKeys.Clear();
             directorRiskTicks.Clear();
+            directorQuietTicks.Clear();
+            directorLastCore.Clear();
+            directorExternalOverrides.Clear();
+            directorMigrations = 0;
         }
     }
     static bool DirectorCoreSafe(string key)
@@ -5735,9 +5968,19 @@ static class Booster
         foreach (GameThreadSample sample in samples) if (sample.Cpu >= 2.5 && chosen.Count < 4) chosen.Add(sample);
         lock (threadDirectorGate)
         {
-            HashSet<int> wanted = new HashSet<int>(); foreach (GameThreadSample sample in chosen) wanted.Add(sample.Id);
+            HashSet<int> wanted = new HashSet<int>(); foreach (GameThreadSample sample in chosen) { wanted.Add(sample.Id); directorQuietTicks.Remove(sample.Id); }
             HashSet<int> externallyChanged = new HashSet<int>();
             HashSet<string> reserved = new HashSet<string>();
+            HashSet<string> riskUpdatedThisPass = new HashSet<string>();
+            foreach (GameThreadSample sample in chosen)
+            {
+                DateTime externalStart;
+                if (directorExternalOverrides.TryGetValue(sample.Id, out externalStart))
+                {
+                    if (externalStart.Ticks == sample.StartUtc.Ticks) externallyChanged.Add(sample.Id);
+                    else directorExternalOverrides.Remove(sample.Id); // TID was reused by a different thread
+                }
+            }
             // Keep stable assignments for still-busy threads. The preference is soft: Windows may
             // move a thread when required, and Intel Thread Director remains in charge of feedback.
             foreach (GameThreadSample sample in chosen)
@@ -5755,18 +5998,26 @@ static class Booster
                         string key = DirectorCoreKey(rule.Applied);
                         bool safe = key.Length > 0 && DirectorCoreSafe(key);
                         int risk = 0;
+                        rule.LastCpu = sample.Cpu;
+                        rule.StableSamples = Math.Min(20, rule.StableSamples + 1);
                         if (key.Length > 0)
                         {
-                            if (safe) directorRiskTicks.Remove(key);
-                            else { directorRiskTicks.TryGetValue(key, out risk); risk++; directorRiskTicks[key] = risk; }
+                            if (safe) { directorRiskTicks.Remove(key); rule.Confidence = Math.Min(98, 50 + rule.StableSamples * 2 + (int)Math.Min(20, sample.Cpu)); }
+                            else
+                            {
+                                directorRiskTicks.TryGetValue(key, out risk);
+                                if (riskUpdatedThisPass.Add(key)) { risk++; directorRiskTicks[key] = risk; }
+                                directorRiskTicks.TryGetValue(key, out risk);
+                                rule.Confidence = Math.Max(5, rule.Confidence - (DirectorCoreCritical(key) ? 30 : 10));
+                            }
                         }
                         // Avoid bouncing a thread for one noisy sample. Severe pressure bypasses the
                         // two-sample guard; otherwise require two consecutive unhealthy 5 s samples.
                         if (safe || (key.Length > 0 && risk < 2 && !DirectorCoreCritical(key))) { reserved.Add(key); continue; }
                         if (!RestoreGameThreadRule(rule)) { if (key.Length > 0) reserved.Add(key); keepRule = true; }
-                        else if (key.Length > 0) Log.W("thread director: TID " + sample.Id + " leaving busy P-core " + key + " after " + risk + " unhealthy sample(s)");
+                        else if (key.Length > 0) { directorLastCore[sample.Id] = key; Log.W("thread director: TID " + sample.Id + " leaving busy P-core " + key + " after " + risk + " unhealthy sample(s); previous hint released where still owned (external changes preserved)"); }
                     }
-                    else externallyChanged.Add(sample.Id);
+                    else { externallyChanged.Add(sample.Id); directorExternalOverrides[sample.Id] = rule.ThreadStartUtc; }
                 }
                 finally { CloseHandle(h); }
                 if (!keepRule) gameThreadRules.Remove(sample.Id); // an external ideal-processor change wins
@@ -5796,8 +6047,11 @@ static class Booster
                     if (!GetThreadIdealProcessorEx(h, out original)) continue;
                     if (!SetThreadIdealProcessorEx(h, ref target, out previous)) continue;
                     GameThreadRule rule = new GameThreadRule(); rule.Pid = gamePid; rule.Tid = sample.Id; rule.ProcessStartUtc = processStartUtc; rule.ThreadStartUtc = sample.StartUtc; rule.Original = original; rule.Applied = target;
+                    rule.AppliedUtc = DateTime.UtcNow; rule.LastCpu = sample.Cpu; rule.StableSamples = 1; rule.Confidence = Math.Min(90, 50 + (int)Math.Min(20, sample.Cpu));
+                    string previousCore; if (directorLastCore.TryGetValue(sample.Id, out previousCore) && previousCore.Length > 0 && previousCore != pCoreKeys[index]) { directorMigrations++; Log.W("thread director: TID " + sample.Id + " migrated from physical P-core " + previousCore + " to " + pCoreKeys[index] + " after pressure reassessment"); }
+                    directorLastCore[sample.Id] = pCoreKeys[index];
                     gameThreadRules[sample.Id] = rule; reserved.Add(pCoreKeys[index]); directorRiskTicks.Remove(pCoreKeys[index]); assigned++;
-                    Log.W("thread director: TID " + sample.Id + " (" + sample.Cpu.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% of one LP) prefers P-core LP" + pLps[index] + "; soft ideal-processor hint, not affinity");
+                    Log.W("thread director: TID " + sample.Id + " (" + sample.Cpu.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% of one LP; confidence " + rule.Confidence + "%) prefers P-core LP" + pLps[index] + "; soft ideal-processor hint, not affinity");
                 }
                 finally { CloseHandle(h); }
             }
@@ -5805,8 +6059,16 @@ static class Booster
             foreach (int tid in stale)
             {
                 GameThreadRule rule = gameThreadRules[tid];
-                if (RestoreGameThreadRule(rule)) gameThreadRules.Remove(tid);
-                else { string held = DirectorCoreKey(rule.Applied); if (held.Length > 0) reserved.Add(held); }
+                // A single quiet sample is not enough to drop a useful hint; restore after two
+                // consecutive samples below the busy threshold. Exited threads are cleaned up now.
+                if (SameGameThread(rule))
+                {
+                    int quiet; directorQuietTicks.TryGetValue(tid, out quiet); quiet++; directorQuietTicks[tid] = quiet;
+                    if (quiet < 2) { string held = DirectorCoreKey(rule.Applied); if (held.Length > 0) reserved.Add(held); continue; }
+                }
+                string oldCore = DirectorCoreKey(rule.Applied);
+                if (RestoreGameThreadRule(rule)) { if (oldCore.Length > 0) directorLastCore[tid] = oldCore; gameThreadRules.Remove(tid); directorQuietTicks.Remove(tid); }
+                else { if (oldCore.Length > 0) reserved.Add(oldCore); }
             }
             directorReservedCoreKeys.Clear(); foreach (string key in reserved) directorReservedCoreKeys.Add(key);
         }
@@ -5819,6 +6081,9 @@ static class Booster
         sb.AppendLine("Game: " + (Active ? gameName + " (PID " + gamePid + ")" : "not active"));
         lock (threadDirectorGate)
         {
+            sb.AppendLine("Game context: " + (gameKey.Length > 0 ? gameKey : "inactive") + " · thread history is scoped to this game session");
+            sb.AppendLine("Thread migrations this session: " + directorMigrations + " · external overrides preserved: " + directorExternalOverrides.Count + " · quiet-thread grace: 2 samples");
+            sb.AppendLine("Confidence is a scheduling heuristic from sustained thread demand and core health, not a frame-rate guarantee.");
             if (gameThreadRules.Count == 0) sb.AppendLine("Managed game threads: none currently assigned.");
             else
             {
@@ -5826,14 +6091,16 @@ static class Booster
                 foreach (GameThreadRule rule in gameThreadRules.Values)
                 {
                     string key = DirectorCoreKey(rule.Applied);
+                    double age = rule.AppliedUtc == DateTime.MinValue ? 0 : (DateTime.UtcNow - rule.AppliedUtc).TotalSeconds;
                     sb.AppendLine("  TID " + rule.Tid + " -> LP" + (rule.Applied.Group * 64 + rule.Applied.Number) +
+                        " · CPU " + rule.LastCpu.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% · confidence " + rule.Confidence + "% · " + age.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " s" +
                         (key.Length > 0 ? " (physical core " + key + ", " + (DirectorCoreSafe(key) ? "healthy" : "under pressure") + ")" : ""));
                 }
             }
             if (directorRiskTicks.Count > 0)
                 foreach (KeyValuePair<string, int> risk in directorRiskTicks) sb.AppendLine("  Reassessment: core " + risk.Key + " has " + risk.Value + " consecutive unhealthy sample(s)");
         }
-        sb.AppendLine("Policy: up to four busiest threads above 2.5% of one logical processor; reassess after two unhealthy samples, or immediately under severe pressure.");
+        sb.AppendLine("Policy: up to four busy threads; two-sample unhealthy-core guard (once per core per sample), two-sample quiet grace, immediate rollback under severe pressure. Soft hints only; no hard affinity.");
         return sb.ToString();
     }
     static void SampleGameThreads()
@@ -7069,6 +7336,7 @@ class TrayApp : ApplicationContext
     }
     public int ActivePid { get { return activePid; } }
     public string ActiveGame { get { return activeGame; } }
+    public bool ThreadBoostEnabled { get { return cfg.ThreadBoost; } }
 
     public void SetMode(string m) { cfg.Mode = m; cfg.Save(); Log.W("mode -> " + m); Tick(); }
 
@@ -7664,6 +7932,7 @@ class TrayApp : ApplicationContext
             case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); break;
             case "timertest": hud.Hide(); RunTimerTest(); break;
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
+            case "intelligence": hud.Hide(); new IntelligenceForm(this).Show(); break;
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;
             case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
