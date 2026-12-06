@@ -5022,9 +5022,16 @@ static class Booster
     static readonly string[] SysWorkers = new string[] { "searchindexer", "searchprotocolhost", "searchfilterhost", "tiworker", "trustedinstaller", "mousocoreworker",
         "usocoreworker", "wuauclt", "compattelrunner", "sihclient", "waasmedicagent", "musnotification", "musnotificationux", "mobsync", "defrag", "dfrgui", "cleanmgr",
         "dismhost", "devicecensus", "aggregatorhost", "sppsvc", "wsqmcons", "spoolsv", "msiexec", "tracerpt", "provtool", "omadmclient" };
+    // Browsers are identified by their executable names (not their product labels or window titles).
+    // Chromium helper processes use the same executable name, so every renderer/utility process is included.
+    static readonly string[] BrowserProcesses = new string[] { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "arc", "chromium", "thorium", "yandex", "waterfox", "librewolf", "floorp", "zen", "opera_gx", "duckduckgo", "sidekick", "maxthon", "centbrowser", "iridium", "helium", "comet", "epicprivacybrowser", "midori", "seamonkey", "palemoon" };
+    static bool IsBrowser(string processName) { return Array.IndexOf(BrowserProcesses, processName) >= 0; }
+    // Known background apps get soft E-core placement even while idle. Priority is lowered only
+    // after sustained CPU use while they are not the foreground app; active foreground apps are restored.
     static readonly string[] Known = new string[] { "discord", "spotify", "steam", "steamwebhelper", "epicgameslauncher", "epicwebhelper", "chrome", "msedge", "firefox",
         "brave", "opera", "vivaldi", "onedrive", "msedgewebview2", "everything", "riotclientservices", "riotclientux", "riotclientuxrender", "eadesktop", "battle.net",
-        "upc", "galaxyclient", "flow.launcher", "sharex", "widgets", "phoneexperiencehost", "crossdeviceservice", "teams", "ms-teams", "slack", "telegram", "whatsapp" };
+        "upc", "galaxyclient", "flow.launcher", "sharex", "widgets", "phoneexperiencehost", "crossdeviceservice", "teams", "ms-teams", "slack", "telegram", "whatsapp",
+        "ubisoftconnect", "goggalaxy", "googledrivesync", "dropbox", "notion", "obsidian", "signal", "viber" };
 
     static void Topology()
     {
@@ -5701,7 +5708,7 @@ static class Booster
                 bool busy = false;
                 // A background app must be using >5% of one core for two consecutive samples before demotion.
                 lock (gate) { if (lastCpu.TryGetValue(pid, out prev) && dt > 0) busy = (cpu - prev).TotalMilliseconds / dt > 0.05; lastCpu[pid] = cpu; }
-                bool known = Array.IndexOf(Known, n) >= 0;
+                bool known = Array.IndexOf(Known, n) >= 0 || IsBrowser(n);
                 if (!known && !busy) { lock (gate) { Saved q; if (saved.TryGetValue(pid, out q) && q.Demoted && ++q.IdleTicks >= 8 && Promote(pid, q)) raised.Add(p.ProcessName); } continue; }
                 lock (gate)
                 {
