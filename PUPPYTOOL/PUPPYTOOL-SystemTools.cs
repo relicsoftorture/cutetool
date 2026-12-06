@@ -7,6 +7,7 @@ using System.IO;
 using System.Management;
 using System.Linq;
 using System.Security.Principal;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -205,18 +206,18 @@ static class SystemTools
 
     sealed class DeviceRow
     {
-        public string Name,Id,Path; public bool Msi; public int Limit,Policy;
+        public string Name,Id,Path; public bool Msi; public int Limit,Policy,HardwareMax; public bool HardwareMaxKnown,HardwareMsix;
     }
     sealed class InterruptForm : PWindow
     {
         DataGridView grid; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CheckedListBox cpus; Label info;
         public InterruptForm():base("Interrupts & device affinity","MSI mode, interrupt processor policy and affinity. Device restart or reboot may be required.",1120,760,true)
         {
-            grid=Grid(this,20,82,1080,300); AddCol(grid,"device","Device",180); AddCol(grid,"id","PnP ID",280); AddCol(grid,"msi","MSI",45); AddCol(grid,"limit","Message limit",65); AddCol(grid,"policy","Interrupt policy",120);
+            grid=Grid(this,20,82,1080,300); AddCol(grid,"device","Device",170); AddCol(grid,"id","PnP ID",260); AddCol(grid,"msi","MSI",45); AddCol(grid,"limit","Message limit",65); AddCol(grid,"hwmax","Hardware max",70); AddCol(grid,"policy","Interrupt policy",110);
             grid.SelectionChanged+=delegate{LoadSelected();};
             msi=new CheckBox();msi.Text="MSI enabled";msi.Location=new Point(22,400);msi.ForeColor=Theme.Text;msi.BackColor=Color.Transparent;Controls.Add(msi);
             Label(this,"MSI message limit",170,398,140,24,Theme.Muted);
-            limit=new NumericUpDown();limit.Location=new Point(310,396);limit.Width=90;limit.Minimum=1;limit.Maximum=16;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;Controls.Add(limit);
+            limit=new NumericUpDown();limit.Location=new Point(310,396);limit.Width=90;limit.Minimum=1;limit.Maximum=2048;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;Controls.Add(limit);
             Label(this,"Interrupt policy",430,398,120,24,Theme.Muted);
             policy=new ComboBox();policy.DropDownStyle=ComboBoxStyle.DropDownList;policy.Location=new Point(550,396);policy.Width=250;policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;Controls.Add(policy);
             Label(this,"CPU affinity (used only with Specified processors)",22,438,500,22,Theme.Muted);
@@ -224,35 +225,98 @@ static class SystemTools
             for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add("CPU "+i);Controls.Add(cpus);
             info=Label(this,"MSI and affinity values are read from the device's PnP registry key. Do not force MSI on for devices whose driver does not support it.",20,630,1080,32,Theme.Muted);
             Ui.Button(this,"Rescan",20,682,110,36,false,delegate{Scan();});
-            Ui.Button(this,"Apply selected",140,682,150,36,true,delegate{Apply();});
-            Ui.Button(this,"Restore previous",300,682,150,36,false,delegate{Restore();});
+            Ui.Button(this,"Max Limit",140,682,130,36,true,delegate{SetVerifiedMaximums();});
+            Ui.Button(this,"Apply selected",280,682,150,36,false,delegate{Apply();});
+            Ui.Button(this,"Restore previous",440,682,150,36,false,delegate{Restore();});
             Ui.Button(this,"Done",996,682,104,36,true,delegate{Close();});
             Scan();Finish();
+        }
+        static string PciLocationKey(string location)
+        {
+            if(String.IsNullOrEmpty(location))return null;
+            Match m=Regex.Match(location,@"PCI bus\\s*(\\d+)\\s*,\\s*device\\s*(\\d+)\\s*,\\s*function\\s*(\\d+)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+            if(!m.Success)return null;
+            return "0:"+m.Groups[1].Value+":"+m.Groups[2].Value+":"+m.Groups[3].Value;
+        }
+        static bool ValidHardwareMaximum(int value,bool msix)
+        {
+            if(msix)return value>=1&&value<=2048;
+            return value==1||value==2||value==4||value==8||value==16;
+        }
+        Dictionary<string,Tuple<int,bool>> ReadNetworkHardwareMaximums()
+        {
+            Dictionary<string,Tuple<int,bool>> found=new Dictionary<string,Tuple<int,bool>>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> ambiguous=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try {
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\\StandardCimv2","SELECT SegmentNumber, BusNumber, DeviceNumber, FunctionNumber, MaxInterruptMessages, MsiInterruptSupported, MsiXInterruptSupported FROM MSFT_NetAdapterHardwareInfoSettingData")) {
+                    foreach(ManagementObject m in q.Get()) {
+                        int segment=Convert.ToInt32(m["SegmentNumber"]);if(segment!=0)continue;
+                        bool msix=Convert.ToBoolean(m["MsiXInterruptSupported"]);
+                        bool msi=Convert.ToBoolean(m["MsiInterruptSupported"]);
+                        if(!msix&&!msi)continue;
+                        int max=Convert.ToInt32(m["MaxInterruptMessages"]);
+                        if(!ValidHardwareMaximum(max,msix))continue;
+                        string key="0:"+Convert.ToInt32(m["BusNumber"])+":"+Convert.ToInt32(m["DeviceNumber"])+":"+Convert.ToInt32(m["FunctionNumber"]);
+                        if(ambiguous.Contains(key))continue;
+                        if(found.ContainsKey(key)){found.Remove(key);ambiguous.Add(key);continue;}
+                        found.Add(key,Tuple.Create(max,msix));
+                    }
+                }
+            } catch { /* Unsupported Windows build/provider: leave every device unverified. */ }
+            return found;
         }
         void Scan()
         {
             devices.Clear();grid.Rows.Clear();
+            Dictionary<string,Tuple<int,bool>> hardware=ReadNetworkHardwareMaximums();
             try {
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE PNPDeviceID LIKE 'PCI%'")) {
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID, LocationInformation FROM Win32_PnPEntity WHERE PNPDeviceID LIKE 'PCI%'")) {
                     foreach(ManagementObject m in q.Get()) {
                         string id=Convert.ToString(m["PNPDeviceID"]);if(String.IsNullOrEmpty(id))continue;
                         string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
                         bool on=false;int lim=0,pol=0;
                         try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
                         try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
-                        DeviceRow d=new DeviceRow();d.Name=Convert.ToString(m["Name"]);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;devices.Add(d);
+                        DeviceRow d=new DeviceRow();d.Name=Convert.ToString(m["Name"]);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;
+                        string location=PciLocationKey(Convert.ToString(m["LocationInformation"]));
+                        Tuple<int,bool> hw;
+                        if(location!=null&&hardware.TryGetValue(location,out hw)){d.HardwareMax=hw.Item1;d.HardwareMsix=hw.Item2;d.HardwareMaxKnown=true;}
+                        devices.Add(d);
                     }
                 }
             }catch(Exception ex){info.Text="Device scan failed: "+ex.Message;}
-            foreach(DeviceRow d in devices){int n=grid.Rows.Add(d.Name,d.Id,d.Msi?"Enabled":"Disabled",d.Limit,d.Policy);grid.Rows[n].Tag=d;}
-            info.Text=devices.Count+" PCI devices found. Settings are driver-specific; changes usually need a device restart or reboot.";
+            int verified=0;
+            foreach(DeviceRow d in devices){if(d.HardwareMaxKnown)verified++;int n=grid.Rows.Add(d.Name,d.Id,d.Msi?"Enabled":"Disabled",d.Limit,d.HardwareMaxKnown?d.HardwareMax.ToString():"—",d.Policy);grid.Rows[n].Tag=d;}
+            info.Text=devices.Count+" PCI devices found; "+verified+" have a verified Windows-reported network-adapter hardware maximum. All others are skipped.";
             if(grid.Rows.Count>0)grid.Rows[0].Selected=true;
+        }
+        void SetVerifiedMaximums()
+        {
+            if(!Admin()){RequireAdmin(this);return;}
+            List<DeviceRow> targets=devices.Where(d=>d.HardwareMaxKnown&&d.Msi).ToList();
+            int skipped=devices.Count-targets.Count;
+            if(targets.Count==0){info.Text="No eligible devices. Only uniquely matched network adapters with a verified hardware maximum and MSI already enabled are eligible; no changes made.";return;}
+            if(MessageBox.Show(this,"Set MessageNumberLimit to the Windows-reported hardware maximum for "+targets.Count+" verified network adapter(s)?\n\nDevices with unknown limits, ambiguous PCI locations, non-network devices, or MSI disabled will be skipped. MSI will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            int changed=0,unchanged=0,failed=0;
+            foreach(DeviceRow d in targets){
+                if(d.HardwareMax==d.Limit){unchanged++;continue;}
+                try{
+                    using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\\MessageSignaledInterruptProperties",true)){
+                        if(k==null||Convert.ToInt32(k.GetValue("MSISupported",0))!=1){skipped++;continue;}
+                        BackupValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");
+                        k.SetValue("MessageNumberLimit",d.HardwareMax,RegistryValueKind.DWord);
+                    }
+                    changed++;
+                }catch{failed++;}
+            }
+            Scan();
+            info.Text="Max Limit finished: "+changed+" updated, "+unchanged+" already at maximum, "+skipped+" skipped, "+failed+" failed. MSI enablement and CPU affinity were not changed. Reboot may be required.";
         }
         DeviceRow Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as DeviceRow:null;}
         void LoadSelected()
         {
             DeviceRow d=Selected();if(d==null)return;
-            msi.Checked=d.Msi;limit.Value=Math.Max(1,Math.Min(16,d.Limit>0?d.Limit:1));policy.SelectedIndex=Math.Max(0,Math.Min(5,d.Policy));
+            msi.Checked=d.Msi;limit.Value=Math.Max(1,Math.Min(2048,d.Limit>0?d.Limit:1));policy.SelectedIndex=Math.Max(0,Math.Min(5,d.Policy));
             for(int i=0;i<cpus.Items.Count;i++)cpus.SetItemChecked(i,false);
             try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",false)){byte[] b=k==null?null:k.GetValue("AssignmentSetOverride") as byte[];if(b!=null)for(int i=0;i<cpus.Items.Count&&i<b.Length*8;i++)cpus.SetItemChecked(i,((b[i/8]>>(i%8))&1)!=0);}}catch{}
         }
@@ -265,7 +329,7 @@ static class SystemTools
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){
                     BackupValue("MSI-"+Safe(d.Id),k,"MSISupported");BackupValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");
                     k.SetValue("MSISupported",msi.Checked?1:0,RegistryValueKind.DWord);
-                    int n=(int)limit.Value;if(n!=1&&n!=2&&n!=4&&n!=8&&n!=16)n=1;k.SetValue("MessageNumberLimit",n,RegistryValueKind.DWord);
+                    int n=(int)limit.Value;if(d.HardwareMaxKnown){if(n>d.HardwareMax)throw new InvalidOperationException("The selected limit exceeds the verified hardware maximum for this device.");if(!d.HardwareMsix&&n!=1&&n!=2&&n!=4&&n!=8&&n!=16)throw new InvalidOperationException("MSI-only devices require a power-of-two limit (1, 2, 4, 8, or 16).");}else if(n>16||(n!=1&&n!=2&&n!=4&&n!=8&&n!=16))throw new InvalidOperationException("Without a verified hardware maximum, manual MSI limits are restricted to 1, 2, 4, 8, or 16.");k.SetValue("MessageNumberLimit",n,RegistryValueKind.DWord);
                 }
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){
                     BackupValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");BackupValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");
