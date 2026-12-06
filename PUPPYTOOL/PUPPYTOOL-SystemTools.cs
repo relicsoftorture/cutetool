@@ -79,7 +79,7 @@ static class SystemTools
     }
     sealed class AutorunsForm : PWindow
     {
-        DataGridView grid; List<AutorunItem> items=new List<AutorunItem>(); ComboBox category; Label status;
+        DataGridView grid; List<AutorunItem> items=new List<AutorunItem>(); ComboBox category; TextBox search; Label status;
         static readonly string[] Categories=new string[]{"Everything","Logon","Explorer","Internet Explorer","Scheduled Tasks","Services","Drivers","Codecs","Boot Execute","Image Hijacks","AppInit","KnownDLLs","Winlogon","Winsock Providers","Print Monitors","LSA Providers","Network Providers","WMI","Office","Startup folders","Other registry"};
         const string DisabledSuffix=" [PUPPYTOOL disabled]";
         public AutorunsForm():base("Autoruns","Broad Windows auto-start inventory inspired by Sysinternals Autoruns. Some advanced locations are read-only.",1040,700,true)
@@ -88,6 +88,11 @@ static class SystemTools
             category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,100); category.Size=new Size(230,30);
             category.Items.AddRange(Categories); category.SelectedIndex=0;
             category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; Controls.Add(category); category.SelectedIndexChanged+=delegate{RenderRows();};
+            Label(this,"SEARCH ENTRIES",275,78,180,20,Theme.Muted);
+            search=new TextBox(); search.Location=new Point(275,100); search.Size=new Size(390,30); search.BorderStyle=BorderStyle.FixedSingle;
+            search.BackColor=Theme.Panel; search.ForeColor=Theme.Text; search.Font=new Font("Segoe UI",10f); Controls.Add(search);
+            search.TextChanged+=delegate{RenderRows();};
+            Label(this,"Search name, command, path or registry location",680,104,340,24,Theme.Muted);
             grid=Grid(this,20,140,1000,430); AddCol(grid,"category","Category",105); AddCol(grid,"name","Entry",115); AddCol(grid,"command","Image path / command",250); AddCol(grid,"source","Location",190); AddCol(grid,"state","State",65); AddCol(grid,"action","Action",65);
             status=Label(this,"Scanning common and advanced Windows auto-start locations...",20,580,1000,34,Theme.Muted);
             Ui.Button(this,"Refresh",20,630,110,36,false,delegate{LoadRows();});
@@ -279,14 +284,21 @@ static class SystemTools
         {
             grid.Rows.Clear();
             string selected=category.SelectedItem==null?"Everything":category.SelectedItem.ToString();
+            string query=search==null?"":search.Text.Trim();
             foreach(AutorunItem it in items) {
                 if(selected!="Everything"&&selected!=it.Category)continue;
+                if(query.Length>0) {
+                    string haystack=String.Join("\\n",new string[]{it.Category,it.Name,it.Command,it.Location,it.OriginalState,it.ValueName,it.TaskName,it.FilePath});
+                    if(haystack.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;
+                }
                 string state=it.Disabled?"Disabled":(it.Kind=="readonly"?"Read-only":(it.Kind=="task"?"Enabled":"Enabled"));
                 if(it.Kind=="readonly"&&!String.IsNullOrEmpty(it.OriginalState))state=it.OriginalState;
                 int n=grid.Rows.Add(it.Category,it.Name,it.Command,it.Location,state,it.CanDisable?"Manage":"View");
                 grid.Rows[n].Tag=it;
             }
-            status.Text=items.Count+" entries scanned across registry views, loaded user hives, Startup folders, scheduled tasks, services, drivers and advanced persistence locations. Advanced system-critical entries are read-only.";
+            int visible=grid.Rows.Count;
+            status.Text=(query.Length>0||selected!="Everything"?(visible+" of "+items.Count+" entries shown. "):"")+
+                items.Count+" entries scanned across registry views, loaded user hives, Startup folders, scheduled tasks, services, drivers and advanced persistence locations. Advanced system-critical entries are read-only.";
         }
         AutorunItem Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as AutorunItem:null;}
         void Toggle(bool restore)
