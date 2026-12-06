@@ -879,8 +879,8 @@ class Hud : Form
         Act(t2, "GitHub updates", "token, check now", "github", 16, 276);
         Act(t2, "More...", "rollback, exit", "more", 194, 276);
         Sec(t2, "DIAGNOSTICS", 332);
-        Act(t2, "Latency check", "DPC / ISR, drivers", "latency", 16, 352);
-        Act(t2, "Thread boost log", "what it moved, why", "boostlog", 194, 352);
+        Act(t2, "Latency check", "per-driver DPC/ISR + CPU map", "latency", 16, 352);
+        Act(t2, "Thread boost log", "Director assignments + history", "boostlog", 194, 352);
         Sec(t2, "POWER PLANS", 404);
         Btn(t2, "Power plan editor", "every setting, plain words - create / edit", 16, 424, 348, 44, delegate { app.Action("powerplans"); });
         Sec(t2, "SYSTEM TOOLS", 476);
@@ -1890,7 +1890,7 @@ class LatencyReport
     public string Verdict()
     {
         double m = Math.Max(MaxDpcUs, MaxIsrUs);
-        return m < 250 ? "Good - nothing will cause stutter or input lag" : m < 1000 ? "OK - short spikes, rarely noticeable" : m < 2000 ? "High - may cause stutters / audio crackle" : "Bad - a driver is blocking the CPU (" + (MaxDpcUs >= MaxIsrUs ? MaxDpcDriver : MaxIsrDriver) + ")";
+        return m < 250 ? "No long DPC/ISR observed" : m < 1000 ? "Short DPC/ISR spikes observed" : m < 2000 ? "Long DPC/ISR spike - investigate" : "Very long DPC/ISR - investigate " + (MaxDpcUs >= MaxIsrUs ? MaxDpcDriver : MaxIsrDriver);
     }
     public string Text()
     {
@@ -1901,11 +1901,14 @@ class LatencyReport
         sb.AppendLine("Verdict: " + Verdict());
         sb.AppendLine(string.Format(ci, "Highest DPC {0:0} us ({1}), highest ISR {2:0} us ({3})", MaxDpcUs, MaxDpcDriver, MaxIsrUs, MaxIsrDriver));
         sb.AppendLine(string.Format(ci, "{0:N0} DPCs, {1:N0} interrupts, {2} events lost", DpcCount, IsrCount, EventsLost));
+        double totalDriverUs = 0; foreach (LatencyDriver d in Drivers) totalDriverUs += d.SumUs;
+        sb.AppendLine(string.Format(ci, "Observed driver DPC/ISR execution total: {0:0.0} ms (sum of recorded routine durations; not total system latency).", totalDriverUs / 1000.0));
         sb.AppendLine();
-        sb.AppendLine("Driver                      Type   Count      Max us   Avg us   >100us  >500us  >1ms");
+        sb.AppendLine("Driver                      Type   Count      Max us   Avg us   Total ms  Share   >100us  >500us  >1ms");
         foreach (LatencyDriver d in Drivers)
-            sb.AppendLine(string.Format(ci, "{0,-27} {1,-5} {2,9:N0} {3,9:0.0} {4,8:0.0} {5,8:N0} {6,7:N0} {7,5:N0}", d.Name.Length > 27 ? d.Name.Substring(0, 27) : d.Name, d.Isr ? "ISR" : "DPC", d.Count, d.MaxUs, d.Count > 0 ? d.SumUs / d.Count : 0, d.Over100, d.Over500, d.Over1000));
+            sb.AppendLine(string.Format(ci, "{0,-27} {1,-5} {2,9:N0} {3,9:0.0} {4,8:0.0} {5,8:0.0} {6,6:0.0}% {7,8:N0} {8,7:N0} {9,5:N0}", d.Name.Length > 27 ? d.Name.Substring(0, 27) : d.Name, d.Isr ? "ISR" : "DPC", d.Count, d.MaxUs, d.Count > 0 ? d.SumUs / d.Count : 0, d.SumUs / 1000.0, totalDriverUs > 0 ? d.SumUs * 100.0 / totalDriverUs : 0, d.Over100, d.Over500, d.Over1000));
         sb.AppendLine();
+        sb.AppendLine("Per-driver total/share helps distinguish frequent short callbacks from fewer long callbacks. ETW duration is not the same as end-to-end frame latency.");
         sb.AppendLine("DPC + ISR time per CPU (ms):");
         for (int i = 0; i < CpuDpcUs.Length; i++) sb.AppendLine(string.Format(ci, "  CPU {0,2}: {1,8:0.0}", i, CpuDpcUs[i] / 1000));
         if (Sched)
@@ -2226,6 +2229,8 @@ class LatencyForm : PWindow
         lc.Controls.Add(list);
         bSave = Btn("Copy report", "to the clipboard", 20, 632, 170); bSave.Click += delegate { if (last != null) { try { Clipboard.SetText(last.Text()); view.Status = "Report copied."; view.Invalidate(); } catch { } } };
         bFolder = Btn("Reports folder", "every check is saved", 198, 632, 170); bFolder.Click += delegate { try { Directory.CreateDirectory(Dir); Process.Start("explorer.exe", "\"" + Dir + "\""); } catch { } };
+        VButton bDirector = Btn("Thread Director", "current assignments", 376, 632, 170);
+        bDirector.Click += delegate { MessageBox.Show(Booster.DirectorStatus(), "PUPPYTOOL - Thread Director", MessageBoxButtons.OK, MessageBoxIcon.Information); };
         Pick(30);
         Finish();
     }
@@ -4501,7 +4506,7 @@ static class Diary
         }
         catch { }
     }
-    class Grp { public string Key; public int N; public double Fps, Low, Lat; public int LatN; }
+    class Grp { public string Key; public int N; public double Fps, Low, Low01, Stutters, Lat; public int LatN; }
     // comparison of settings combinations for one game (or all games when game == null)
     public static string Summary(string game)
     {
@@ -4515,9 +4520,11 @@ static class Diary
             if (f.Length < 9 || (game != null && !string.Equals(f[1], game, StringComparison.OrdinalIgnoreCase))) continue;
             string key = (game == null ? f[1] + "  |  " : "") + set;
             Grp x; if (!g.TryGetValue(key, out x)) { x = new Grp(); x.Key = key; g[key] = x; }
-            double fps, low, lat;
+            double fps, low, low01, stutters, lat;
             if (double.TryParse(f[3], System.Globalization.NumberStyles.Float, Inv, out fps)) x.Fps += fps;
             if (double.TryParse(f[4], System.Globalization.NumberStyles.Float, Inv, out low)) x.Low += low;
+            if (f.Length > 5 && double.TryParse(f[5], System.Globalization.NumberStyles.Float, Inv, out low01)) x.Low01 += low01;
+            if (f.Length > 6 && double.TryParse(f[6], System.Globalization.NumberStyles.Float, Inv, out stutters)) x.Stutters += stutters;
             if (double.TryParse(f[7], System.Globalization.NumberStyles.Float, Inv, out lat)) { x.Lat += lat; x.LatN++; }
             x.N++;
         }
@@ -4534,8 +4541,8 @@ static class Diary
         bool first = true;
         foreach (Grp x in l2)
         {
-            sb.AppendLine(string.Format(Inv, "{0} {1,2} matches   {2,4:0} FPS   1% low {3,4:0}   input latency {4}   {5}", first ? "*" : " ", x.N, x.Fps / x.N, x.Low / x.N,
-                x.LatN > 0 ? (x.Lat / x.LatN).ToString("0.0", Inv) + " ms" : "  n/a  ", x.Key));
+            sb.AppendLine(string.Format(Inv, "{0} {1,2} matches   {2,4:0} FPS   1% {3,4:0}   0.1% {4,4:0}   stutters {5,4:0.0}   input {6}   {7}", first ? "*" : " ", x.N, x.Fps / x.N, x.Low / x.N, x.Low01 / x.N, x.Stutters / x.N,
+                x.LatN > 0 ? (x.Lat / x.LatN).ToString("0.0", Inv) + " ms" : "n/a", x.Key));
             first = false;
         }
         return sb.ToString();
@@ -4997,6 +5004,8 @@ static class Booster
     class GameThreadRule { public int Pid, Tid; public DateTime ProcessStartUtc, ThreadStartUtc; public ThreadProcessorNumber Original, Applied; }
     static readonly Dictionary<int, GameThreadRule> gameThreadRules = new Dictionary<int, GameThreadRule>();
     static readonly HashSet<string> directorReservedCoreKeys = new HashSet<string>();
+    // Re-evaluate a preferred P-core only after two consecutive unhealthy samples, unless it is severely loaded.
+    static readonly Dictionary<string, int> directorRiskTicks = new Dictionary<string, int>();
     static readonly object threadDirectorGate = new object();
     static readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
     static readonly Dictionary<int, TimeSpan> lastCpu = new Dictionary<int, TimeSpan>();
@@ -5667,6 +5676,7 @@ static class Booster
             foreach (KeyValuePair<int, GameThreadRule> kv in gameThreadRules) if (RestoreGameThreadRule(kv.Value)) restored.Add(kv.Key);
             foreach (int tid in restored) gameThreadRules.Remove(tid);
             directorReservedCoreKeys.Clear();
+            directorRiskTicks.Clear();
         }
     }
     static bool DirectorCoreSafe(string key)
@@ -5679,6 +5689,17 @@ static class Booster
             if (lastPInterruptLoad != null && j < lastPInterruptLoad.Length) irq = Math.Max(irq, lastPInterruptLoad[j]);
         }
         return load < 80 && dpc < 5.0 && irq < 2.0;
+    }
+    static bool DirectorCoreCritical(string key)
+    {
+        double load = 0, dpc = 0, irq = 0;
+        for (int j = 0; j < pCoreKeys.Length; j++) if (pCoreKeys[j] == key)
+        {
+            if (lastPLoad != null && j < lastPLoad.Length) load = Math.Max(load, lastPLoad[j]);
+            if (lastPDpcLoad != null && j < lastPDpcLoad.Length) dpc = Math.Max(dpc, lastPDpcLoad[j]);
+            if (lastPInterruptLoad != null && j < lastPInterruptLoad.Length) irq = Math.Max(irq, lastPInterruptLoad[j]);
+        }
+        return load >= 95 || dpc >= 10.0 || irq >= 5.0;
     }
     static double DirectorCoreScore(int index)
     {
@@ -5717,8 +5738,18 @@ static class Booster
                     if (GetThreadIdealProcessorEx(h, out current) && SameProcessor(current, rule.Applied))
                     {
                         string key = DirectorCoreKey(rule.Applied);
-                        if (key.Length > 0 && DirectorCoreSafe(key)) { reserved.Add(key); continue; }
+                        bool safe = key.Length > 0 && DirectorCoreSafe(key);
+                        int risk = 0;
+                        if (key.Length > 0)
+                        {
+                            if (safe) directorRiskTicks.Remove(key);
+                            else { directorRiskTicks.TryGetValue(key, out risk); risk++; directorRiskTicks[key] = risk; }
+                        }
+                        // Avoid bouncing a thread for one noisy sample. Severe pressure bypasses the
+                        // two-sample guard; otherwise require two consecutive unhealthy 5 s samples.
+                        if (safe || (key.Length > 0 && risk < 2 && !DirectorCoreCritical(key))) { reserved.Add(key); continue; }
                         if (!RestoreGameThreadRule(rule)) { if (key.Length > 0) reserved.Add(key); keepRule = true; }
+                        else if (key.Length > 0) Log.W("thread director: TID " + sample.Id + " leaving busy P-core " + key + " after " + risk + " unhealthy sample(s)");
                     }
                     else externallyChanged.Add(sample.Id);
                 }
@@ -5750,7 +5781,7 @@ static class Booster
                     if (!GetThreadIdealProcessorEx(h, out original)) continue;
                     if (!SetThreadIdealProcessorEx(h, ref target, out previous)) continue;
                     GameThreadRule rule = new GameThreadRule(); rule.Pid = gamePid; rule.Tid = sample.Id; rule.ProcessStartUtc = processStartUtc; rule.ThreadStartUtc = sample.StartUtc; rule.Original = original; rule.Applied = target;
-                    gameThreadRules[sample.Id] = rule; reserved.Add(pCoreKeys[index]); assigned++;
+                    gameThreadRules[sample.Id] = rule; reserved.Add(pCoreKeys[index]); directorRiskTicks.Remove(pCoreKeys[index]); assigned++;
                     Log.W("thread director: TID " + sample.Id + " (" + sample.Cpu.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% of one LP) prefers P-core LP" + pLps[index] + "; soft ideal-processor hint, not affinity");
                 }
                 finally { CloseHandle(h); }
@@ -5764,6 +5795,31 @@ static class Booster
             }
             directorReservedCoreKeys.Clear(); foreach (string key in reserved) directorReservedCoreKeys.Add(key);
         }
+    }
+    public static string DirectorStatus()
+    {
+        StringBuilder sb = new StringBuilder();
+        sb.AppendLine("PUPPYTOOL Thread Director");
+        sb.AppendLine("A soft ideal-processor preference only; Windows and Intel Thread Director retain scheduling control.");
+        sb.AppendLine("Game: " + (Active ? gameName + " (PID " + gamePid + ")" : "not active"));
+        lock (threadDirectorGate)
+        {
+            if (gameThreadRules.Count == 0) sb.AppendLine("Managed game threads: none currently assigned.");
+            else
+            {
+                sb.AppendLine("Managed game threads: " + gameThreadRules.Count);
+                foreach (GameThreadRule rule in gameThreadRules.Values)
+                {
+                    string key = DirectorCoreKey(rule.Applied);
+                    sb.AppendLine("  TID " + rule.Tid + " -> LP" + (rule.Applied.Group * 64 + rule.Applied.Number) +
+                        (key.Length > 0 ? " (physical core " + key + ", " + (DirectorCoreSafe(key) ? "healthy" : "under pressure") + ")" : ""));
+                }
+            }
+            if (directorRiskTicks.Count > 0)
+                foreach (KeyValuePair<string, int> risk in directorRiskTicks) sb.AppendLine("  Reassessment: core " + risk.Key + " has " + risk.Value + " consecutive unhealthy sample(s)");
+        }
+        sb.AppendLine("Policy: up to four busiest threads above 2.5% of one logical processor; reassess after two unhealthy samples, or immediately under severe pressure.");
+        return sb.ToString();
     }
     static void SampleGameThreads()
     {
@@ -6989,6 +7045,7 @@ class TrayApp : ApplicationContext
                     if (l.IndexOf("thread boost", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("core 0", StringComparison.OrdinalIgnoreCase) >= 0) keep.Add(l);
             if (keep.Count > 400) keep.RemoveRange(0, keep.Count - 400);
             if (keep.Count == 0) keep.Add("Nothing yet - Thread boost writes here while a game runs.");
+            keep.Add(""); keep.Add(Booster.DirectorStatus());
             string dst = Path.Combine(Config.Root, "thread-boost-log.txt");
             File.WriteAllLines(dst, keep.ToArray());
             Process.Start("notepad.exe", "\"" + dst + "\"");
