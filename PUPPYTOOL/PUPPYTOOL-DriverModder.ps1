@@ -16,7 +16,7 @@
     The downloaded package is kept in C:\ProgramData\PUPPYOS\Drivers - pick an older version to roll back.
     Log: C:\ProgramData\PUPPYOS\driver-modder.log
 #>
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'Stop'
 $Root = Join-Path $env:ProgramData 'PUPPYOS'
 $Store = Join-Path $Root 'Drivers'
 New-Item -ItemType Directory $Store -Force | Out-Null
@@ -32,20 +32,22 @@ $ListUrl = 'https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/servi
 # ---------------------------------------------------------------- UI
 $bg = [Drawing.Color]::FromArgb(18, 10, 31); $panel = [Drawing.Color]::FromArgb(32, 20, 52); $fg = [Drawing.Color]::White; $acc = [Drawing.Color]::FromArgb(155, 92, 255)
 $f = New-Object Windows.Forms.Form
-$f.Text = 'PUPPYOS Driver modder'; $f.ClientSize = New-Object Drawing.Size(640, 560); $f.StartPosition = 'CenterScreen'; $f.BackColor = $bg; $f.ForeColor = $fg
+$f.Text = 'PUPPYOS NVIDIA Driver'; $f.ClientSize = New-Object Drawing.Size(760, 650); $f.StartPosition = 'CenterScreen'; $f.BackColor = $bg; $f.ForeColor = $fg
 $f.FormBorderStyle = 'FixedSingle'; $f.MaximizeBox = $false; $f.Font = New-Object Drawing.Font('Segoe UI', 9.5)
-$head = New-Object Windows.Forms.Label; $head.Location = '16,12'; $head.Size = '608,40'; $head.Font = New-Object Drawing.Font('Segoe UI Semibold', 10.5); $f.Controls.Add($head)
-$lv = New-Object Windows.Forms.ListView; $lv.Location = '16,58'; $lv.Size = '608,220'; $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.MultiSelect = $false
+$head = New-Object Windows.Forms.Label; $head.Location = '20,14'; $head.Size = '720,48'; $head.Font = New-Object Drawing.Font('Segoe UI Semibold', 10.5); $f.Controls.Add($head)
+$lv = New-Object Windows.Forms.ListView; $lv.Location = '20,72'; $lv.Size = '720,250'; $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.MultiSelect = $false
 $lv.BackColor = $panel; $lv.ForeColor = $fg; $lv.BorderStyle = 'None'; $lv.HideSelection = $false
-[void]$lv.Columns.Add('Version', 90); [void]$lv.Columns.Add('Released', 110); [void]$lv.Columns.Add('Driver', 380)
+[void]$lv.Columns.Add('Version', 100); [void]$lv.Columns.Add('Released', 125); [void]$lv.Columns.Add('Driver', 470)
 $f.Controls.Add($lv)
 function Box($text, $x, $y) { $c = New-Object Windows.Forms.CheckBox; $c.Text = $text; $c.Location = New-Object Drawing.Point($x, $y); $c.AutoSize = $true; $f.Controls.Add($c); $c }
-$kCpl = Box 'Keep NVIDIA Control Panel' 16 288
-$kAud = Box 'Keep HD Audio (sound over DisplayPort)' 230 288
-$kPhx = Box 'Keep PhysX' 520 288
-$go = New-Object Windows.Forms.Button; $go.Text = 'Download, mod and install'; $go.Location = '16,318'; $go.Size = '608,40'; $go.FlatStyle = 'Flat'; $go.BackColor = $acc; $go.ForeColor = $fg; $f.Controls.Add($go)
-$bar = New-Object Windows.Forms.ProgressBar; $bar.Location = '16,366'; $bar.Size = '608,10'; $f.Controls.Add($bar)
-$log = New-Object Windows.Forms.TextBox; $log.Location = '16,384'; $log.Size = '608,160'; $log.Multiline = $true; $log.ScrollBars = 'Vertical'; $log.ReadOnly = $true
+$profile = New-Object Windows.Forms.Label; $profile.Text = 'BARE DRIVER PROFILE'; $profile.Location = '20,332'; $profile.Size = '720,22'; $profile.ForeColor = [Drawing.Color]::FromArgb(214,120,255); $profile.Font = New-Object Drawing.Font('Segoe UI Semibold', 9.5); $f.Controls.Add($profile)
+$hint = New-Object Windows.Forms.Label; $hint.Text = 'Only the NVIDIA display driver and required installer core are staged. Optional components stay unchecked.'; $hint.Location = '20,356'; $hint.Size = '720,22'; $hint.ForeColor = [Drawing.Color]::FromArgb(185,175,205); $f.Controls.Add($hint)
+$kCpl = Box 'Keep NVIDIA Control Panel' 20 388
+$kAud = Box 'Keep HD Audio (DisplayPort / HDMI)' 260 388
+$kPhx = Box 'Keep PhysX runtime' 570 388
+$go = New-Object Windows.Forms.Button; $go.Text = 'Download, mod and install'; $go.Location = '20,418'; $go.Size = '720,42'; $go.FlatStyle = 'Flat'; $go.BackColor = $acc; $go.ForeColor = $fg; $f.Controls.Add($go)
+$bar = New-Object Windows.Forms.ProgressBar; $bar.Location = '20,470'; $bar.Size = '720,10'; $f.Controls.Add($bar)
+$log = New-Object Windows.Forms.TextBox; $log.Location = '20,490'; $log.Size = '720,140'; $log.Multiline = $true; $log.ScrollBars = 'Vertical'; $log.ReadOnly = $true
 $log.BackColor = $panel; $log.ForeColor = [Drawing.Color]::FromArgb(210, 200, 235); $log.BorderStyle = 'None'; $log.Font = New-Object Drawing.Font('Consolas', 9); $f.Controls.Add($log)
 
 function L($m) {
@@ -94,7 +96,7 @@ function Get-7z {
 function Extract($z, $exe, $dir, [string[]]$items) {
     $a = @('x', '-y', ('-o"{0}"' -f $dir), ('"{0}"' -f $exe)) + @($items | ForEach-Object { '"' + $_ + '"' })
     $p = Start-Process $z -ArgumentList $a -PassThru -WindowStyle Hidden
-    [void](WaitProc $p 900)
+    if (-not (WaitProc $p 900)) { try { $p.Kill() } catch { }; throw '7-Zip extraction timed out after 15 minutes' }
     return $p.ExitCode
 }
 
@@ -147,11 +149,9 @@ $go.Add_Click({
             if (-not $inf) { throw "this driver doesn't list your GPU (DEV_$devId) - stopped" }
             L ('your GPU is supported ({0})' -f $inf.Name)
         }
-        # 4. no EULA / consent prompts
-        $cfgf = Join-Path $dir 'setup.cfg'
-        $c = Get-Content $cfgf | Where-Object { $_ -notmatch 'name="\$\{\{(EulaHtmlFile|FunctionalConsentFile|PrivacyPolicyFile)\}\}' }
-        Set-Content $cfgf $c -Encoding UTF8
-        L 'setup.cfg: EULA / consent / privacy prompts removed'
+        # 4. Keep NVIDIA's signed installer manifest intact. The supported -noeula switch
+        # handles unattended setup; editing setup.cfg can invalidate package assumptions.
+        L 'installer manifest left intact; optional NVIDIA software was excluded at extraction'
 
         # 5. install (clean)
         foreach ($n in 'MSIAfterburner', 'RTSS') { Get-Process $n -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
@@ -160,17 +160,22 @@ $go.Add_Click({
         $p = Start-Process (Join-Path $dir 'setup.exe') -ArgumentList '-s -clean -noreboot -noeula -nofinish' -PassThru
         [void](WaitProc $p 1500); $bar.Style = 'Blocks'; $bar.Value = 100
         L ('setup exit code {0}' -f $p.ExitCode)
-        if ((Installed-Version) -ne $x.Version -and $p.ExitCode -ne 0) {
-            # some driver versions refuse to install without their NvApp folder: unpack all, then strip
+        if ((Installed-Version) -ne $x.Version) {
+            # Some releases require installer metadata not present in the minimal extraction.
+            # Retry from the signed full package, but retain only the display driver, installer core,
+            # and optional components explicitly selected above.
             L 'setup refused the minimal package - retrying with the full package stripped instead'
             Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
             [void](Extract $z $exe $dir @())
-            $keepDirs = @('Display.Driver', 'NVI2', 'MSVCRT', 'NvApp') + $(if ($kAud.Checked) { 'HDAudio' }) + $(if ($kPhx.Checked) { 'PhysX' })
+            $keepDirs = @('Display.Driver', 'NVI2', 'MSVCRT') + $(if ($kAud.Checked) { 'HDAudio' }) + $(if ($kPhx.Checked) { 'PhysX' })
             Get-ChildItem $dir -Directory | Where-Object { $keepDirs -notcontains $_.Name } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-            $na = Join-Path $dir 'NvApp'
-            if (Test-Path $na) { Get-ChildItem $na -Recurse -File | Where-Object { $_.Extension -ne '.txt' -and $_.DirectoryName -notmatch 'EULA|Privacy' } | Remove-Item -Force -ErrorAction SilentlyContinue }
-            Get-ChildItem $dir -Directory -Recurse | Where-Object { $_.Name -match 'Telemetry|FrameView' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
-            $c = Get-Content $cfgf | Where-Object { $_ -notmatch 'name="\$\{\{(EulaHtmlFile|FunctionalConsentFile|PrivacyPolicyFile)\}\}' }; Set-Content $cfgf $c -Encoding UTF8
+            # NvApp is not part of a bare display-driver install. Preserve it only when the
+            # user explicitly chose the Control Panel, since some DCH packages stage it there.
+            if ($kCpl.Checked) {
+                $na = Join-Path $dir 'NvApp'
+                if (Test-Path $na) { L 'retaining NvApp payload because Control Panel was selected' }
+            } else { Remove-Item (Join-Path $dir 'NvApp') -Recurse -Force -ErrorAction SilentlyContinue }
+            Get-ChildItem $dir -Directory -Recurse | Where-Object { $_.Name -match 'Telemetry|FrameView|ShadowPlay|NvVAD|Shield|USB-C|Updater' } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
             $bar.Style = 'Marquee'
             $p = Start-Process (Join-Path $dir 'setup.exe') -ArgumentList '-s -clean -noreboot -noeula -nofinish' -PassThru
             [void](WaitProc $p 1500); $bar.Style = 'Blocks'
@@ -178,14 +183,18 @@ $go.Add_Click({
         }
         $now = Installed-Version
         L ('driver now: {0} (before: {1})' -f $(if ($now) { $now } else { 'unknown' }), $before)
+        if ($now -ne $x.Version) { throw ('driver installation did not verify: expected {0}, detected {1}; original package retained for rollback' -f $x.Version, $(if ($now) { $now } else { 'unknown' })) }
+        $gpuAfter = Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match 'VEN_10DE' } | Select-Object -First 1
+        if (-not $gpuAfter -or $gpuAfter.Status -ne 'OK') { throw 'NVIDIA display device did not return to PnP Status OK; do not continue without checking Device Manager' }
+        L ('PnP verification: {0} | {1}' -f $gpuAfter.FriendlyName, $gpuAfter.Status)
 
         # 6. barebone extras + PUPPYOS settings back
         if (-not $kCpl.Checked) {
             Get-AppxPackage -AllUsers -Name '*NVIDIAControlPanel*' -ErrorAction SilentlyContinue | Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue
             Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '*NVIDIAControlPanel*' } | Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue | Out-Null
-            $svc = Get-Service 'NVDisplay.ContainerLocalSystem' -ErrorAction SilentlyContinue
-            if ($svc) { Stop-Service $svc.Name -Force -ErrorAction SilentlyContinue; Set-Service $svc.Name -StartupType Disabled -ErrorAction SilentlyContinue }
-            L 'NVIDIA Control Panel removed, NVIDIA display container service disabled'
+            # Do not disable NVDisplay.ContainerLocalSystem: it is shared by NVIDIA display
+            # features and may be needed by later Control Panel / driver components.
+            L 'NVIDIA Control Panel package removed; shared display container service left intact'
         }
         foreach ($k in @(@('HKLM:\SOFTWARE\NVIDIA Corporation\NvControlPanel2\Client', 'OptInOrOutPreference'),
                          @('HKLM:\SOFTWARE\NVIDIA Corporation\Global\FTS', 'EnableRID44231'),
@@ -208,7 +217,7 @@ $go.Add_Click({
         }
         Start-ScheduledTask -TaskName 'PUPPYOS Afterburner' -ErrorAction SilentlyContinue
         Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-        L 'done - reboot now to finish'
+        L 'bare driver install verified; reboot now to finish'
         if ([Windows.Forms.MessageBox]::Show("Barebone driver $($x.Version) installed. Reboot now?", 'PUPPYOS Driver modder', 'YesNo', 'Question') -eq 'Yes') { Restart-Computer -Force }
     } catch { L ('STOPPED: ' + $_.Exception.Message); $bar.Style = 'Blocks'; $bar.Value = 0 }
     finally { $go.Enabled = $true; $lv.Enabled = $true }
