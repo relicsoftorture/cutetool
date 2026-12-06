@@ -1,0 +1,291 @@
+// PUPPYTOOL-SystemTools.cs - themed Autoruns, CPU scheduler and device interrupt affinity tools. Windows build validation enabled.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Management;
+using System.Linq;
+using System.Security.Principal;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+static class SystemTools
+{
+    static bool Admin()
+    {
+        try { return new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator); }
+        catch { return false; }
+    }
+    static void RequireAdmin(IWin32Window owner)
+    {
+        if (!Admin()) MessageBox.Show(owner, "Run PUPPYTOOL as administrator to change system startup, CPU scheduler or device settings.", "Administrator required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+    static Label Label(Control p, string s, int x, int y, int w, int h, Color? color)
+    {
+        Label l = new Label(); l.Text = s; l.Location = new Point(x,y); l.Size = new Size(w,h); l.ForeColor = color ?? Theme.Text; l.BackColor = Color.Transparent; l.Font = Ui.Reg(8.5f); p.Controls.Add(l); return l;
+    }
+    static DataGridView Grid(Control p, int x, int y, int w, int h)
+    {
+        DataGridView g = new DataGridView(); g.Location=new Point(x,y); g.Size=new Size(w,h); g.BackgroundColor=Theme.Bg; g.BorderStyle=BorderStyle.None;
+        g.GridColor=Theme.Line; g.EnableHeadersVisualStyles=false; g.ColumnHeadersDefaultCellStyle.BackColor=Theme.PanelHi; g.ColumnHeadersDefaultCellStyle.ForeColor=Theme.Text;
+        g.ColumnHeadersDefaultCellStyle.SelectionBackColor=Theme.PanelHi; g.DefaultCellStyle.BackColor=Theme.Card; g.DefaultCellStyle.ForeColor=Theme.Text;
+        g.DefaultCellStyle.SelectionBackColor=Theme.PanelHi; g.DefaultCellStyle.SelectionForeColor=Theme.Accent2; g.RowHeadersVisible=false;
+        g.AllowUserToAddRows=false; g.AllowUserToDeleteRows=false; g.ReadOnly=true; g.MultiSelect=false; g.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        g.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill; g.Font=Ui.Reg(8f); p.Controls.Add(g); Ui.DarkScroll(g); return g;
+    }
+    static void AddCol(DataGridView g,string name,string header,int fill=100) { g.Columns.Add(name,header); g.Columns[name].FillWeight=fill; }
+    static void BackupValue(string id, RegistryKey key, string name)
+    {
+        try {
+            string root=@"Software\PUPPYOS\SystemToolsBackup\"+id;
+            using(RegistryKey b=Registry.LocalMachine.CreateSubKey(root)) {
+                object val=key.GetValue(name,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
+                if(val==null) { b.SetValue(name+"__MISSING",1,RegistryValueKind.DWord); return; }
+                RegistryValueKind kind=key.GetValueKind(name);
+                b.SetValue(name+"__KIND",(int)kind,RegistryValueKind.DWord);
+                if(kind==RegistryValueKind.Binary) b.SetValue(name,(byte[])val,RegistryValueKind.Binary);
+                else if(kind==RegistryValueKind.MultiString) b.SetValue(name,(string[])val,RegistryValueKind.MultiString);
+                else if(kind==RegistryValueKind.DWord || kind==RegistryValueKind.QWord) b.SetValue(name,val,kind);
+                else b.SetValue(name,Convert.ToString(val),RegistryValueKind.String);
+            }
+        } catch { }
+    }
+    static void RestoreValue(string id, RegistryKey key, string name)
+    {
+        try {
+            using(RegistryKey b=Registry.LocalMachine.OpenSubKey(@"Software\PUPPYOS\SystemToolsBackup\"+id,false)) {
+                if(b==null) return;
+                if(b.GetValue(name+"__MISSING")!=null) { key.DeleteValue(name,false); return; }
+                int k=Convert.ToInt32(b.GetValue(name+"__KIND",1));
+                RegistryValueKind kind=(RegistryValueKind)k; object val=b.GetValue(name);
+                if(val!=null) key.SetValue(name,val,kind);
+            }
+        } catch { }
+    }
+    public static void OpenAutoruns() { using(AutorunsForm f=new AutorunsForm()) f.ShowDialog(); }
+    public static void OpenScheduler() { using(SchedulerForm f=new SchedulerForm()) f.ShowDialog(); }
+    public static void OpenInterrupts() { using(InterruptForm f=new InterruptForm()) f.ShowDialog(); }
+
+    sealed class AutorunItem
+    {
+        public string Category, Name, Command, Location, Kind, KeyPath, FilePath; public bool Disabled;
+        public RegistryHive Hive; public RegistryView View;
+        public override string ToString(){return Name;}
+    }
+    sealed class AutorunsForm : PWindow
+    {
+        DataGridView grid; List<AutorunItem> items=new List<AutorunItem>(); ComboBox category; Label status;
+        public AutorunsForm():base("Autoruns","Inspect and manage common Windows auto-start locations. Changes can be restored.",1040,700,true)
+        {
+            Label(this,"CATEGORY",20,78,100,20,Theme.Muted);
+            category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,100); category.Size=new Size(230,30);
+            category.Items.AddRange(new object[]{"All","Registry Run","RunOnce","Startup folders"}); category.SelectedIndex=0;
+            category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; Controls.Add(category); category.SelectedIndexChanged+=delegate{LoadRows();};
+            grid=Grid(this,20,140,1000,430); AddCol(grid,"category","Location",110); AddCol(grid,"name","Entry",100); AddCol(grid,"command","Image path / command",260); AddCol(grid,"source","Registry / folder",190); AddCol(grid,"state","State",65);
+            status=Label(this,"Only common logon auto-start entries are listed in this first view. System services and boot drivers are not changed here.",20,580,1000,34,Theme.Muted);
+            Ui.Button(this,"Refresh",20,630,110,36,false,delegate{LoadRows();});
+            Ui.Button(this,"Disable selected",140,630,150,36,true,delegate{Toggle(false);});
+            Ui.Button(this,"Restore selected",300,630,150,36,false,delegate{Toggle(true);});
+            Ui.Button(this,"Open location",460,630,130,36,false,delegate{OpenLocation();});
+            Ui.Button(this,"Done",916,630,104,36,true,delegate{Close();});
+            LoadRows(); Finish();
+        }
+        void AddReg(RegistryHive hive,RegistryView view,string path,string cat)
+        {
+            try { using(RegistryKey b=RegistryKey.OpenBaseKey(hive,view)) using(RegistryKey k=b.OpenSubKey(path,false)) {
+                if(k==null)return;
+                foreach(string n in k.GetValueNames()) {
+                    object v=k.GetValue(n,null,RegistryValueOptions.DoNotExpandEnvironmentNames); if(v==null)continue;
+                    string cmd=Convert.ToString(v); bool disabled=n.EndsWith(" [PUPPYTOOL disabled]",StringComparison.OrdinalIgnoreCase);
+                    AutorunItem it=new AutorunItem(); it.Category=cat; it.Name=disabled?n.Substring(0,n.Length-" [PUPPYTOOL disabled]".Length):n; it.Disabled=disabled; it.Command=cmd; it.Location=hive.ToString()+"\\"+path; it.Kind="reg"; it.KeyPath=path; it.Hive=hive; it.View=view; items.Add(it);
+                }
+            }} catch{}
+        }
+        void AddFolder(string path)
+        {
+            try { if(!Directory.Exists(path))return; foreach(string f in Directory.GetFiles(path)) {
+                bool disabled=f.EndsWith(".puppy-disabled",StringComparison.OrdinalIgnoreCase);
+                string original=disabled?f.Substring(0,f.Length-".puppy-disabled".Length):f;
+                string ext=Path.GetExtension(original).ToLowerInvariant(); if(ext!=".lnk"&&ext!=".url"&&ext!=".bat"&&ext!=".cmd"&&ext!=".exe")continue;
+                AutorunItem it=new AutorunItem(); it.Category="Startup folders"; it.Name=Path.GetFileName(original); it.Disabled=disabled; it.Command=original; it.Location=path; it.Kind="file"; it.FilePath=original; items.Add(it);
+            }}catch{}
+        }
+        void LoadRows()
+        {
+            items.Clear();
+            AddReg(RegistryHive.CurrentUser,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\Run","Registry Run");
+            AddReg(RegistryHive.LocalMachine,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\Run","Registry Run");
+            AddReg(RegistryHive.CurrentUser,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","RunOnce");
+            AddReg(RegistryHive.LocalMachine,RegistryView.Registry64,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","RunOnce");
+            AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.Startup));
+            AddFolder(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup));
+            grid.Rows.Clear();
+            foreach(AutorunItem it in items) {
+                if(category.SelectedItem!=null && category.SelectedItem.ToString()!="All" && category.SelectedItem.ToString()!=it.Category)continue;
+                int n=grid.Rows.Add(it.Category,it.Name,it.Command,it.Location,it.Disabled?"Disabled":"Enabled");
+                grid.Rows[n].Tag=it;
+            }
+            status.Text=items.Count+" standard Run/RunOnce and Startup-folder entries found. Winlogon core values and AppInit settings are intentionally excluded.";
+        }
+        AutorunItem Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as AutorunItem:null;}
+        void Toggle(bool restore)
+        {
+            AutorunItem it=Selected(); if(it==null)return;
+            if(it.Kind=="reg") {
+                try { using(RegistryKey b=RegistryKey.OpenBaseKey(it.Hive,it.View)) using(RegistryKey k=b.OpenSubKey(it.KeyPath,true)) {
+                    if(k==null)return;
+                    string target=it.Name;
+                    if(restore) {
+                        string disabled=target+" [PUPPYTOOL disabled]";
+                        if(k.GetValue(disabled)!=null){object v=k.GetValue(disabled,null,RegistryValueOptions.DoNotExpandEnvironmentNames);RegistryValueKind kind=k.GetValueKind(disabled);k.SetValue(target,v,kind);k.DeleteValue(disabled,false);}
+                    } else if(k.GetValue(target)!=null) {
+                        object v=k.GetValue(target,null,RegistryValueOptions.DoNotExpandEnvironmentNames); RegistryValueKind kind=k.GetValueKind(target);
+                        k.SetValue(target+" [PUPPYTOOL disabled]",v,kind); k.DeleteValue(target,false);
+                    }
+                }}
+                catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            } else if(it.Kind=="file") {
+                try { string dest=it.FilePath+".puppy-disabled"; if(restore){if(File.Exists(dest))File.Move(dest,it.FilePath);} else if(File.Exists(it.FilePath))File.Move(it.FilePath,dest); }
+                catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+            }
+            LoadRows();
+        }
+        void OpenLocation(){AutorunItem it=Selected();if(it==null)return;try{if(it.Kind=="file")Process.Start("explorer.exe","/select,\""+it.FilePath+"\"");else Process.Start("regedit.exe");}catch{}}
+    }
+
+    sealed class SchedulerForm : PWindow
+    {
+        CheckedListBox reserved, small; Label info; string key=@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel";
+        public SchedulerForm():base("CPU scheduler","Reserved CPU sets and Small Processor Mask. These are boot-level settings; reboot required.",900,700,true)
+        {
+            int n=Math.Min(64,Environment.ProcessorCount);
+            Label(this,"RESERVED CPU SETS",20,82,360,22,Theme.Text);
+            Label(this,"Selected logical processors are reserved from normal scheduling where Windows supports this policy.",20,108,850,28,Theme.Muted);
+            reserved=new CheckedListBox(); reserved.Location=new Point(20,142); reserved.Size=new Size(850,150); reserved.BackColor=Theme.Card; reserved.ForeColor=Theme.Text; reserved.CheckOnClick=true; reserved.BorderStyle=BorderStyle.FixedSingle;
+            for(int i=0;i<n;i++)reserved.Items.Add("CPU "+i,MaskHas(ReadReserved(),i)); Controls.Add(reserved);
+            Label(this,"SMALL PROCESSOR MASK",20,312,360,22,Theme.Text);
+            Label(this,"Choose logical processors Windows should classify through SmallProcessorMask. Topology varies by CPU; verify core mapping before applying.",20,338,850,36,Theme.Muted);
+            small=new CheckedListBox(); small.Location=new Point(20,382); small.Size=new Size(850,150); small.BackColor=Theme.Card; small.ForeColor=Theme.Text; small.CheckOnClick=true; small.BorderStyle=BorderStyle.FixedSingle;
+            uint mask=ReadSmall();
+            for(int i=0;i<n&&i<32;i++)small.Items.Add("CPU "+i,((mask>>i)&1)!=0); Controls.Add(small);
+            info=Label(this,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",20,548,850,38,Theme.Muted);
+            Ui.Button(this,"Refresh",20,620,110,36,false,delegate{RefreshValues();});
+            Ui.Button(this,"Apply (reboot)",140,620,160,36,true,delegate{Apply();});
+            Ui.Button(this,"Restore previous",310,620,150,36,false,delegate{Restore();});
+            Ui.Button(this,"Done",766,620,104,36,true,delegate{Close();});
+            Finish();
+        }
+        static bool MaskHas(ulong m,int i){return i<64 && ((m>>i)&1UL)!=0;}
+        ulong ReadReserved(){try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(key,false)){byte[] b=k==null?null:k.GetValue("ReservedCpuSets") as byte[];if(b!=null&&b.Length>=8)return BitConverter.ToUInt64(b,0);}}catch{}return 0;}
+        uint ReadSmall(){try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(key+@"\KGroups\00",false)){object v=k==null?null:k.GetValue("SmallProcessorMask");if(v!=null)return Convert.ToUInt32(v);}}catch{}return 0;}
+        void RefreshValues(){ulong r=ReadReserved();uint s=ReadSmall();for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,MaskHas(r,i));for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,((s>>i)&1)!=0);info.Text="Refreshed current registry values.";}
+        void Apply()
+        {
+            if(!Admin()){RequireAdmin(this);return;}
+            if(MessageBox.Show(this,"These kernel scheduler masks are advanced, hardware-dependent settings. Incorrect masks can reduce performance or affect boot scheduling. Create a restore point/backup and reboot after applying. Continue?","Confirm scheduler changes",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            try {
+                ulong r=0; for(int i=0;i<reserved.Items.Count;i++)if(reserved.GetItemChecked(i))r|=(1UL<<i);
+                uint s=0; for(int i=0;i<small.Items.Count&&i<32;i++)if(small.GetItemChecked(i))s|=(1U<<i);
+                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(key)) { BackupValue("Scheduler",k,"ReservedCpuSets"); k.SetValue("ReservedCpuSets",BitConverter.GetBytes(r),RegistryValueKind.Binary); }
+                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(key+@"\KGroups\00")) { BackupValue("SmallMask",k,"SmallProcessorMask"); k.SetValue("SmallProcessorMask",s,RegistryValueKind.DWord); }
+                info.Text="Saved. Restart Windows for the kernel scheduler settings to be re-read.";
+            } catch(Exception ex){MessageBox.Show(this,ex.Message,"Apply failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        }
+        void Restore()
+        {
+            if(!Admin()){RequireAdmin(this);return;}
+            try {
+                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(key))RestoreValue("Scheduler",k,"ReservedCpuSets");
+                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(key+@"\KGroups\00"))RestoreValue("SmallMask",k,"SmallProcessorMask");
+                RefreshValues(); info.Text="Previous registry values restored. Reboot to finish.";
+            }catch(Exception ex){MessageBox.Show(this,ex.Message,"Restore failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        }
+    }
+
+    sealed class DeviceRow
+    {
+        public string Name,Id,Path; public bool Msi; public int Limit,Policy;
+    }
+    sealed class InterruptForm : PWindow
+    {
+        DataGridView grid; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CheckedListBox cpus; Label info;
+        public InterruptForm():base("Interrupts & device affinity","MSI mode, interrupt processor policy and affinity. Device restart or reboot may be required.",1120,760,true)
+        {
+            grid=Grid(this,20,82,1080,300); AddCol(grid,"device","Device",180); AddCol(grid,"id","PnP ID",280); AddCol(grid,"msi","MSI",45); AddCol(grid,"limit","Message limit",65); AddCol(grid,"policy","Interrupt policy",120);
+            grid.SelectionChanged+=delegate{LoadSelected();};
+            msi=new CheckBox();msi.Text="MSI enabled";msi.Location=new Point(22,400);msi.ForeColor=Theme.Text;msi.BackColor=Color.Transparent;Controls.Add(msi);
+            Label(this,"MSI message limit",170,398,140,24,Theme.Muted);
+            limit=new NumericUpDown();limit.Location=new Point(310,396);limit.Width=90;limit.Minimum=1;limit.Maximum=16;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;Controls.Add(limit);
+            Label(this,"Interrupt policy",430,398,120,24,Theme.Muted);
+            policy=new ComboBox();policy.DropDownStyle=ComboBoxStyle.DropDownList;policy.Location=new Point(550,396);policy.Width=250;policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;Controls.Add(policy);
+            Label(this,"CPU affinity (used only with Specified processors)",22,438,500,22,Theme.Muted);
+            cpus=new CheckedListBox();cpus.Location=new Point(20,466);cpus.Size=new Size(1080,155);cpus.CheckOnClick=true;cpus.BackColor=Theme.Card;cpus.ForeColor=Theme.Text;cpus.BorderStyle=BorderStyle.FixedSingle;
+            for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add("CPU "+i);Controls.Add(cpus);
+            info=Label(this,"MSI and affinity values are read from the device's PnP registry key. Do not force MSI on for devices whose driver does not support it.",20,630,1080,32,Theme.Muted);
+            Ui.Button(this,"Rescan",20,682,110,36,false,delegate{Scan();});
+            Ui.Button(this,"Apply selected",140,682,150,36,true,delegate{Apply();});
+            Ui.Button(this,"Restore previous",300,682,150,36,false,delegate{Restore();});
+            Ui.Button(this,"Done",996,682,104,36,true,delegate{Close();});
+            Scan();Finish();
+        }
+        void Scan()
+        {
+            devices.Clear();grid.Rows.Clear();
+            try {
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity WHERE PNPDeviceID LIKE 'PCI%'")) {
+                    foreach(ManagementObject m in q.Get()) {
+                        string id=Convert.ToString(m["PNPDeviceID"]);if(String.IsNullOrEmpty(id))continue;
+                        string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
+                        bool on=false;int lim=0,pol=0;
+                        try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
+                        try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
+                        DeviceRow d=new DeviceRow();d.Name=Convert.ToString(m["Name"]);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;devices.Add(d);
+                    }
+                }
+            }catch(Exception ex){info.Text="Device scan failed: "+ex.Message;}
+            foreach(DeviceRow d in devices){int n=grid.Rows.Add(d.Name,d.Id,d.Msi?"Enabled":"Disabled",d.Limit,d.Policy);grid.Rows[n].Tag=d;}
+            info.Text=devices.Count+" PCI devices found. Settings are driver-specific; changes usually need a device restart or reboot.";
+            if(grid.Rows.Count>0)grid.Rows[0].Selected=true;
+        }
+        DeviceRow Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as DeviceRow:null;}
+        void LoadSelected()
+        {
+            DeviceRow d=Selected();if(d==null)return;
+            msi.Checked=d.Msi;limit.Value=Math.Max(1,Math.Min(16,d.Limit>0?d.Limit:1));policy.SelectedIndex=Math.Max(0,Math.Min(5,d.Policy));
+            for(int i=0;i<cpus.Items.Count;i++)cpus.SetItemChecked(i,false);
+            try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",false)){byte[] b=k==null?null:k.GetValue("AssignmentSetOverride") as byte[];if(b!=null)for(int i=0;i<cpus.Items.Count&&i<b.Length*8;i++)cpus.SetItemChecked(i,((b[i/8]>>(i%8))&1)!=0);}}catch{}
+        }
+        void Apply()
+        {
+            DeviceRow d=Selected();if(d==null)return;if(!Admin()){RequireAdmin(this);return;}
+            if(policy.SelectedIndex==4 && !cpus.CheckedItems.Cast<object>().Any()){MessageBox.Show(this,"Choose at least one CPU for Specified processors.");return;}
+            if(msi.Checked && !d.Msi && MessageBox.Show(this,"This driver currently does not report MSI as enabled. Forcing MSI can cause a device to stop working if its driver or hardware does not support it. Continue?","MSI compatibility warning",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            try{
+                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){
+                    BackupValue("MSI-"+Safe(d.Id),k,"MSISupported");BackupValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");
+                    k.SetValue("MSISupported",msi.Checked?1:0,RegistryValueKind.DWord);
+                    int n=(int)limit.Value;if(n!=1&&n!=2&&n!=4&&n!=8&&n!=16)n=1;k.SetValue("MessageNumberLimit",n,RegistryValueKind.DWord);
+                }
+                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){
+                    BackupValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");BackupValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");
+                    int pol=policy.SelectedIndex;k.SetValue("DevicePolicy",pol,RegistryValueKind.DWord);
+                    if(pol==4){byte[] b=new byte[8];bool any=false;for(int i=0;i<cpus.Items.Count&&i<64;i++)if(cpus.GetItemChecked(i)){b[i/8]|=(byte)(1<<(i%8));any=true;}if(!any)throw new InvalidOperationException("Choose at least one CPU for Specified processors.");k.SetValue("AssignmentSetOverride",b,RegistryValueKind.Binary);}
+                    else k.DeleteValue("AssignmentSetOverride",false);
+                }
+                info.Text="Saved for "+d.Name+". Restart the device or reboot Windows to apply driver settings.";
+                Scan();
+            }catch(Exception ex){MessageBox.Show(this,ex.Message,"Apply failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        }
+        static string Safe(string s){using(System.Security.Cryptography.SHA256 h=System.Security.Cryptography.SHA256.Create()){byte[] b=h.ComputeHash(System.Text.Encoding.UTF8.GetBytes(s));return BitConverter.ToString(b).Replace("-","").Substring(0,16);}}
+        void Restore()
+        {
+            DeviceRow d=Selected();if(d==null||!Admin()){RequireAdmin(this);return;}
+            try{
+                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){RestoreValue("MSI-"+Safe(d.Id),k,"MSISupported");RestoreValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");}
+                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){RestoreValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");RestoreValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");}
+                Scan();info.Text="Previous settings restored. Restart the device or reboot.";
+            }catch(Exception ex){MessageBox.Show(this,ex.Message,"Restore failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        }
+    }
+}
