@@ -80,8 +80,8 @@ jobs:
         shell: pwsh
         run: |
           $p = Get-Content 'PUPPYTOOL/PUPPYTOOL-DriverModder.ps1' -Raw
-          if ($p -notmatch "Extract \$z \$exe \$dir @\(\)") { throw 'NVIDIA installer must extract the complete package tree' }
-          if ($p -notmatch "\$packages = @\('Display.Driver'\)") { throw 'NVIDIA installer must select Display.Driver through NVIDIA Setup' }
-          if ($p -match "Remove-Item \(Join-Path \$dir 'NvApp'\)") { throw 'NVIDIA installer must not delete NvApp referenced by the installer manifest' }
-          if ($p -match "Get-ChildItem \$dir -Directory \| Where-Object") { throw 'NVIDIA installer must not prune sibling package directories' }
+          if (-not $p.Contains('Extract $z $exe $dir @()')) { throw 'NVIDIA installer must extract the complete package tree' }
+          if (-not $p.Contains("$packages = @('Display.Driver')")) { throw 'NVIDIA installer must select Display.Driver through NVIDIA Setup' }
+          if ($p.Contains("Remove-Item (Join-Path `$dir 'NvApp')")) { throw 'NVIDIA installer must not delete NvApp referenced by the installer manifest' }
+          if ($p.Contains('Get-ChildItem $dir -Directory | Where-Object')) { throw 'NVIDIA installer must not prune sibling package directories' }
           Write-Host 'NVIDIA package integrity checks passed.'
