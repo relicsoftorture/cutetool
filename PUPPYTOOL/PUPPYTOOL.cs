@@ -4988,19 +4988,19 @@ static class Booster
     //  Demoted - priority / I/O / EcoQoS only while the app really wants CPU. A waiting thread does not
     //            compete with the game, and lowering an idle app only risks priority inversion (the game
     //            or the audio engine waiting on a lock that app holds) for no gain.
-    class Saved { public string Name; public uint Prio; public int Io; public bool IoCaptured; public PPTS OriginalEco; public bool EcoCaptured; public uint[] OriginalCpuSets; public bool CpuSetsCaptured; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public int BusyTicks; public bool Wide; public int Ver; public bool Sys; }
+    class Saved { public string Name; public DateTime StartUtc; public bool IdentityKnown; public uint Prio; public int Io; public bool IoCaptured; public PPTS OriginalEco; public bool EcoCaptured; public uint[] OriginalCpuSets, AppliedCpuSets; public bool CpuSetsCaptured; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public int BusyTicks; public bool Wide; public int Ver; public bool Sys; }
     static readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
     static readonly Dictionary<int, TimeSpan> lastCpu = new Dictionary<int, TimeSpan>();
     static readonly object gate = new object();
-    static uint[] eCores = null, wideCores = null, gameSets = null; static int[] eLps = null; static bool topoDone = false;
+    static uint[] eCores = null, wideCores = null, gameSets = null; static int[] eLps = null, allLps = null; static string[] allCoreKeys = null; static bool topoDone = false;
     static PerformanceCounter[] eLoad; static int hotTicks, coolTicks; static bool spill;
     // P-core candidates exclude every logical processor belonging to physical core 0.
-    static uint[] pIds = null; static int[] pLps = null; static string[] pCoreKeys = null; static PerformanceCounter[] pLoad, pDpcLoad, pInterruptLoad;
+    static uint[] pIds = null; static int[] pLps = null; static string[] pCoreKeys = null; static PerformanceCounter[] pLoad, pDpcLoad, pInterruptLoad, allDpcLoad, allInterruptLoad;
     static uint[] spillSet = null; static int setVer = 0, spillCount = 0, sysCount = 0; static List<string> etwStopped = new List<string>();
     static readonly Dictionary<int, uint[]> dwmOriginalCpuSets = new Dictionary<int, uint[]>();
-    static uint[] gameOriginalCpuSets = null; static bool gameCpuSetsCaptured = false; static int gameCpuPid = 0;
+    static uint[] gameOriginalCpuSets = null; static bool gameCpuSetsCaptured = false; static int gameCpuPid = 0; static DateTime gameCpuStartUtc = DateTime.MinValue;
     static int gamePid = 0; static string gameName = "", gameKey = ""; static DateTime lastTick = DateTime.MinValue;
-    static int mySession = -1;
+    static int mySession = -1; static readonly Dictionary<int, TimeSpan> gameThreadCpu = new Dictionary<int, TimeSpan>(); static DateTime gameThreadSampleUtc = DateTime.MinValue, lastThreadDiagUtc = DateTime.MinValue, lastDpcDiagUtc = DateTime.MinValue;
     public static bool Active { get { return gameName.Length > 0; } }
     public static int RestrainedCount { get { lock (gate) { int n = 0; foreach (Saved v in saved.Values) if (v.Restrained) n++; return n; } } }
     public static int DemotedCount { get { lock (gate) { int n = 0; foreach (Saved v in saved.Values) if (v.Restrained && v.Demoted) n++; return n; } } }
@@ -5053,6 +5053,7 @@ static class Booster
                 off += size;
             }
             if (ids.Count == 0) return;
+            allLps = lps.ToArray(); allCoreKeys = coreKeys.ToArray();
             List<uint> wide = new List<uint>(), game = new List<uint>();
             for (int i = 0; i < ids.Count; i++) if (!coreZero[i]) { wide.Add(ids[i]); game.Add(ids[i]); }
             wideCores = wide.ToArray(); gameSets = game.ToArray();
@@ -5067,7 +5068,8 @@ static class Booster
                 pi.Add(ids[i]); pl.Add(lps[i]); pk.Add(coreKeys[i]);
             }
             pIds = pi.ToArray(); pLps = pl.ToArray(); pCoreKeys = pk.ToArray();
-            Log.W("thread boost: " + eCores.Length + " E-core CPU Sets; " + pIds.Length + " P-core CPU Sets available for smart spill/DWM; physical core 0 excluded from game and spill sets");
+            HashSet<string> physical = new HashSet<string>(coreKeys);
+            Log.W("thread boost: topology detected " + ids.Count + " logical processors across " + physical.Count + " physical cores (" + eCores.Length + " E-core CPU Sets, " + pIds.Length + " non-core-0 P-core CPU Sets); core 0 excluded from game/spill sets");
         }
         finally { Marshal.FreeHGlobal(buf); }
     }
@@ -5101,7 +5103,7 @@ static class Booster
     {
         lock (gate)
         {
-            gameName = game; gamePid = pid; lastCpu.Clear(); lastTick = DateTime.MinValue; Core0.ResetLoad(); spill = false; hotTicks = 0; coolTicks = 0;
+            gameName = game; gamePid = pid; lastCpu.Clear(); gameThreadCpu.Clear(); gameThreadSampleUtc = DateTime.MinValue; lastThreadDiagUtc = DateTime.MinValue; lastDpcDiagUtc = DateTime.MinValue; lastTick = DateTime.MinValue; Core0.ResetLoad(); spill = false; hotTicks = 0; coolTicks = 0;
             // "FortniteClient-Win64-Shipping" -> "fortniteclient": the game's helper processes are left alone too
             string g = game.ToLowerInvariant(); int cut = g.IndexOfAny(new char[] { '-', '_', ' ', '.' }); gameKey = cut >= 4 ? g.Substring(0, cut) : g;
         }
@@ -5129,14 +5131,16 @@ static class Booster
         GameCpuRule(false);
         Log.W("thread boost OFF - " + n + " processes restored; P-cores lent out " + spillCount + "x" + (etwStopped.Count > 0 ? ", " + etwStopped.Count + " ETW sessions were stopped" : ""));
         spill = false; spillSet = null;
-        DisposeCounters(eLoad); DisposeCounters(pLoad); DisposeCounters(pDpcLoad); DisposeCounters(pInterruptLoad);
-        eLoad = null; pLoad = null; pDpcLoad = null; pInterruptLoad = null;
+        DisposeCounters(eLoad); DisposeCounters(pLoad); DisposeCounters(pDpcLoad); DisposeCounters(pInterruptLoad); DisposeCounters(allDpcLoad); DisposeCounters(allInterruptLoad);
+        eLoad = null; pLoad = null; pDpcLoad = null; pInterruptLoad = null; allDpcLoad = null; allInterruptLoad = null;
+        lock (gate) gameThreadCpu.Clear();
         string c0 = Core0.LoadText(); if (c0.Length > 0) Log.W("thread boost: " + c0);
     }
 
     // tier 1: the soft CPU set only
     static bool Place(int pid, Saved sv)
     {
+        if (!SameProcess(pid, sv)) return false;
         IntPtr h = OpenProcess(0x2000 | 0x1000, false, pid);   // set-limited + query-limited (required by GetProcessDefaultCpuSets)
         if (h == IntPtr.Zero) return false;
         try
@@ -5150,6 +5154,7 @@ static class Booster
                 sv.OriginalCpuSets = original; sv.CpuSetsCaptured = true;
             }
             if (!SetProcessDefaultCpuSets(h, set, (uint)set.Length)) return false;
+            sv.AppliedCpuSets = (uint[])set.Clone();
             sv.Wide = spill; sv.Ver = setVer; sv.Restrained = true; return true;
         }
         finally { CloseHandle(h); }
@@ -5187,14 +5192,27 @@ static class Booster
     static bool Promote(int pid, Saved sv)
     {
         if (!sv.Demoted) return true;
+        if (!SameProcess(pid, sv)) { Log.W("thread boost: PID " + pid + " changed identity; skipped stale priority restore"); sv.Demoted = false; sv.IoCaptured = false; sv.EcoCaptured = false; sv.Prio = 0; return true; }
         IntPtr h = OpenProcess(0x0200 | 0x1000, false, pid);
         if (h == IntPtr.Zero) return false;
         try
         {
             bool ecoOk = !sv.EcoCaptured;
-            if (sv.EcoCaptured && SetProcessInformation(h, 4, ref sv.OriginalEco, 12)) { sv.EcoCaptured = false; ecoOk = true; }
+            if (sv.EcoCaptured)
+            {
+                PPTS currentEco = new PPTS();
+                if (!sv.Eco || !GetProcessInformation(h, 4, ref currentEco, 12) || (currentEco.StateMask & 1) == 0)
+                { sv.EcoCaptured = false; ecoOk = true; } // preserve a later external change
+                else if (SetProcessInformation(h, 4, ref sv.OriginalEco, 12)) { sv.EcoCaptured = false; ecoOk = true; }
+            }
             bool ioOk = !sv.IoCaptured;
-            if (sv.IoCaptured) { int io = sv.Io; if (NtSetInformationProcess(h, 33, ref io, 4) == 0) { sv.IoCaptured = false; ioOk = true; } }
+            if (sv.IoCaptured)
+            {
+                int currentIo, returned;
+                if (NtQueryInformationProcess(h, 33, out currentIo, 4, out returned) != 0 || currentIo != 1)
+                { sv.IoCaptured = false; ioOk = true; } // preserve a later external change
+                else { int io = sv.Io; if (NtSetInformationProcess(h, 33, ref io, 4) == 0) { sv.IoCaptured = false; ioOk = true; } }
+            }
             bool prioOk = sv.Prio == 0;
             if (sv.Prio != 0)
             {
@@ -5220,16 +5238,25 @@ static class Booster
     }
     static bool Restore(int pid, Saved sv)
     {
+        if (!SameProcess(pid, sv)) { Log.W("thread boost: PID " + pid + " changed identity; skipped stale CPU-set restore"); sv.Restrained = false; sv.CpuSetsCaptured = false; sv.OriginalCpuSets = null; sv.AppliedCpuSets = null; sv.Demoted = false; return true; }
         bool promoted = Promote(pid, sv);
         if (!sv.Restrained) return promoted;
-        IntPtr h = OpenProcess(0x2000, false, pid);
+        IntPtr h = OpenProcess(0x2000 | 0x1000, false, pid);
         if (h == IntPtr.Zero) return false;
         try
         {
             if (sv.CpuSetsCaptured)
             {
+                uint[] current;
+                if (!CaptureDefaultCpuSets(h, out current)) return false;
+                if (!SameSet(current, sv.AppliedCpuSets))
+                {
+                    Log.W("thread boost: PID " + pid + " CPU Sets changed externally; preserved external settings instead of overwriting them");
+                    sv.CpuSetsCaptured = false; sv.OriginalCpuSets = null; sv.AppliedCpuSets = null; sv.Restrained = false;
+                    return promoted;
+                }
                 if (!ApplyCpuSets(h, sv.OriginalCpuSets)) return false;
-                sv.CpuSetsCaptured = false; sv.OriginalCpuSets = null;
+                sv.CpuSetsCaptured = false; sv.OriginalCpuSets = null; sv.AppliedCpuSets = null;
             }
             sv.Restrained = false;
             return promoted;
@@ -5292,6 +5319,30 @@ static class Booster
         }
         return set.ToArray();
     }
+    static void SampleDpcDiagnostics()
+    {
+        if (allDpcLoad == null && allInterruptLoad == null) return;
+        double[] d = null, irq = null;
+        try
+        {
+            if (allDpcLoad != null) { d = new double[allDpcLoad.Length]; for (int i = 0; i < d.Length; i++) d[i] = allDpcLoad[i].NextValue(); }
+            if (allInterruptLoad != null) { irq = new double[allInterruptLoad.Length]; for (int i = 0; i < irq.Length; i++) irq[i] = allInterruptLoad[i].NextValue(); }
+        }
+        catch (Exception ex)
+        {
+            DisposeCounters(allDpcLoad); DisposeCounters(allInterruptLoad); allDpcLoad = null; allInterruptLoad = null;
+            Log.W("thread boost: all-processor DPC/ISR diagnostics stopped: " + ex.Message); return;
+        }
+        if ((DateTime.UtcNow - lastDpcDiagUtc).TotalSeconds < 30) return;
+        lastDpcDiagUtc = DateTime.UtcNow;
+        List<string> hot = new List<string>();
+        for (int i = 0; i < allLps.Length; i++)
+        {
+            double dv = d == null ? 0 : d[i], iv = irq == null ? 0 : irq[i];
+            if (dv >= 2.0 || iv >= 1.0) hot.Add("LP" + allLps[i] + " DPC " + dv.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% / ISR " + iv.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%");
+        }
+        if (hot.Count > 0) Log.W("thread boost: per-logical-processor interrupt activity (diagnostic only; not routine latency): " + string.Join("; ", hot.ToArray()));
+    }
     static int hotPTicks;
     static void CheckSpill()
     {
@@ -5302,6 +5353,7 @@ static class Booster
             {
                 eLoad = Counters(eLps);
                 if (pLps != null) { pLoad = Counters(pLps); pDpcLoad = OptionalCounters(pLps, "% DPC Time"); pInterruptLoad = OptionalCounters(pLps, "% Interrupt Time"); }
+                if (allLps != null) { allDpcLoad = OptionalCounters(allLps, "% DPC Time"); allInterruptLoad = OptionalCounters(allLps, "% Interrupt Time"); }
                 return;
             }
             double sum = 0; foreach (PerformanceCounter c in eLoad) sum += c.NextValue();
@@ -5318,6 +5370,7 @@ static class Booster
                 try { irq = new double[pInterruptLoad.Length]; for (int i = 0; i < irq.Length; i++) irq[i] = pInterruptLoad[i].NextValue(); }
                 catch (Exception ex) { DisposeCounters(pInterruptLoad); pInterruptLoad = null; irq = null; Log.W("thread boost: interrupt counters stopped: " + ex.Message); }
             }
+            SampleDpcDiagnostics();
             if (avg > 90) { hotTicks++; coolTicks = 0; } else if (avg < 65) { coolTicks++; hotTicks = 0; } else { hotTicks = 0; coolTicks = 0; }
             bool want = spill ? coolTicks < 3 : hotTicks >= 2;
             uint[] next = null;
@@ -5378,6 +5431,25 @@ static class Booster
         catch (Exception ex) { Log.W("thread boost: ETW: " + ex.Message); }
     }
 
+    static bool SameSet(uint[] a, uint[] b)
+    {
+        if (a == null || b == null) return a == b;
+        if (a.Length != b.Length) return false;
+        HashSet<uint> values = new HashSet<uint>(a); return values.SetEquals(b);
+    }
+    static bool SameProcess(int pid, Saved sv)
+    {
+        if (sv == null || !sv.IdentityKnown) return false;
+        try { using (Process p = Process.GetProcessById(pid)) return !p.HasExited && p.StartTime.ToUniversalTime().Ticks == sv.StartUtc.Ticks; }
+        catch { return false; }
+    }
+    static Saved NewSaved(Process p, bool system)
+    {
+        Saved sv = new Saved(); sv.Name = p.ProcessName; sv.Sys = system;
+        try { sv.StartUtc = p.StartTime.ToUniversalTime(); sv.IdentityKnown = true; }
+        catch { sv.Denied = true; }
+        return sv;
+    }
     static bool CaptureDefaultCpuSets(IntPtr h, out uint[] original)
     {
         original = null; uint required = 0;
@@ -5398,6 +5470,8 @@ static class Booster
         if (on)
         {
             if (gamePid <= 0 || gameSets == null || gameSets.Length == 0 || gameCpuSetsCaptured) return;
+            try { using (Process gp = Process.GetProcessById(gamePid)) gameCpuStartUtc = gp.StartTime.ToUniversalTime(); }
+            catch { Log.W("thread boost: game identity unavailable; Core 0 CPU-set rule skipped"); return; }
             IntPtr h = OpenProcess(0x2000 | 0x1000, false, gamePid);
             if (h == IntPtr.Zero) { Log.W("thread boost: game CPU rule: could not open game process"); return; }
             try
@@ -5412,14 +5486,20 @@ static class Booster
         }
         else if (gameCpuSetsCaptured)
         {
-            IntPtr h = OpenProcess(0x2000, false, gameCpuPid);
-            if (h == IntPtr.Zero) { gameCpuSetsCaptured = false; gameOriginalCpuSets = null; gameCpuPid = 0; return; }
+            bool sameGame = false;
+            try { using (Process gp = Process.GetProcessById(gameCpuPid)) sameGame = !gp.HasExited && gp.StartTime.ToUniversalTime().Ticks == gameCpuStartUtc.Ticks; } catch { }
+            if (!sameGame) { gameCpuSetsCaptured = false; gameOriginalCpuSets = null; gameCpuPid = 0; gameCpuStartUtc = DateTime.MinValue; return; }
+            IntPtr h = OpenProcess(0x2000 | 0x1000, false, gameCpuPid);
+            if (h == IntPtr.Zero) { Log.W("thread boost: game CPU-set restore deferred; process handle unavailable"); return; }
             try
             {
+                uint[] current;
+                if (!CaptureDefaultCpuSets(h, out current)) { Log.W("thread boost: game CPU-set restore deferred; current state unavailable"); return; }
+                if (!SameSet(current, gameSets)) { Log.W("thread boost: game CPU Sets changed externally; preserving external settings"); gameCpuSetsCaptured = false; gameOriginalCpuSets = null; gameCpuPid = 0; gameCpuStartUtc = DateTime.MinValue; return; }
                 if (ApplyCpuSets(h, gameOriginalCpuSets))
                 {
                     Log.W("thread boost: original game CPU Sets restored");
-                    gameCpuSetsCaptured = false; gameOriginalCpuSets = null; gameCpuPid = 0;
+                    gameCpuSetsCaptured = false; gameOriginalCpuSets = null; gameCpuPid = 0; gameCpuStartUtc = DateTime.MinValue;
                 }
                 else Log.W("thread boost: game CPU-set restore failed; original state retained for retry");
             }
@@ -5473,6 +5553,49 @@ static class Booster
         catch (Exception ex) { Log.W("thread boost: DWM rule: " + ex.Message); }
     }
 
+    static void SampleGameThreads()
+    {
+        if (gamePid <= 0) return;
+        try
+        {
+            using (Process gp = Process.GetProcessById(gamePid))
+            {
+                if (gp.HasExited) return;
+                DateTime now = DateTime.UtcNow;
+                double dt = gameThreadSampleUtc == DateTime.MinValue ? 0 : (now - gameThreadSampleUtc).TotalMilliseconds;
+                List<KeyValuePair<int, double>> busy = new List<KeyValuePair<int, double>>();
+                ProcessThreadCollection threads = gp.Threads;
+                foreach (ProcessThread t in threads)
+                {
+                    try
+                    {
+                        TimeSpan cpu = t.TotalProcessorTime, prev;
+                        if (dt > 0 && gameThreadCpu.TryGetValue(t.Id, out prev))
+                        {
+                            double pct = (cpu - prev).TotalMilliseconds * 100.0 / dt;
+                            if (pct > 0.1) busy.Add(new KeyValuePair<int, double>(t.Id, pct));
+                        }
+                        gameThreadCpu[t.Id] = cpu;
+                    }
+                    catch { }
+                    finally { try { t.Dispose(); } catch { } }
+                }
+                gameThreadSampleUtc = now;
+                if ((now - lastThreadDiagUtc).TotalSeconds >= 30)
+                {
+                    lastThreadDiagUtc = now;
+                    busy.Sort(delegate(KeyValuePair<int, double> a, KeyValuePair<int, double> b) { return b.Value.CompareTo(a.Value); });
+                    int count = Math.Min(5, busy.Count); List<string> top = new List<string>();
+                    for (int i = 0; i < count; i++) top.Add("TID " + busy[i].Key + " " + busy[i].Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% of one logical processor");
+                    Log.W("thread boost: game thread CPU sample (" + threads.Count + " threads; busiest " + (top.Count == 0 ? "none" : string.Join("; ", top.ToArray())) + "). Diagnostic only; no thread affinity changes applied");
+                    List<int> gone = new List<int>(); foreach (int id in gameThreadCpu.Keys) { bool found = false; foreach (ProcessThread t in gp.Threads) { try { if (t.Id == id) found = true; } catch { } finally { try { t.Dispose(); } catch { } } if (found) break; } if (!found) gone.Add(id); }
+                    foreach (int id in gone) gameThreadCpu.Remove(id);
+                }
+            }
+        }
+        catch (Exception ex) { Log.W("thread boost: game thread diagnostics unavailable: " + ex.Message); }
+    }
+
     // focus hook: the program you alt-tab to gets its normal settings back immediately
     public static void OnForeground(int pid)
     {
@@ -5496,6 +5619,7 @@ static class Booster
         if (!Active) return;
         Core0.Sample();
         CheckSpill();
+        SampleGameThreads();
         DateTime now = DateTime.Now; double dt = lastTick == DateTime.MinValue ? 0 : (now - lastTick).TotalMilliseconds; lastTick = now;
         if (mySession < 0) using (Process me = Process.GetCurrentProcess()) mySession = me.SessionId;
         int cores = Environment.ProcessorCount;
@@ -5516,8 +5640,8 @@ static class Booster
                     lock (gate)
                     {
                         Saved w;
-                        if (!saved.TryGetValue(pid, out w)) { w = new Saved(); w.Name = p.ProcessName; w.Sys = true; saved[pid] = w; }
-                        if (!w.Denied && !w.Restrained)
+                        if (!saved.TryGetValue(pid, out w)) { w = NewSaved(p, true); saved[pid] = w; }
+                        if (!w.Denied && w.IdentityKnown && !w.Restrained)
                         {
                             if (Place(pid, w)) { Demote(pid, w, true); sysCount++; moved.Add(p.ProcessName); }
                             else w.Denied = true;
@@ -5542,8 +5666,8 @@ static class Booster
                     if (fg == gamePid) fn = "";
                     if (Family(pid, fg, fn, snap)) continue;
                     Saved sv;
-                    if (!saved.TryGetValue(pid, out sv)) { sv = new Saved(); sv.Name = p.ProcessName; saved[pid] = sv; }
-                    if (sv.Denied) continue;
+                    if (!saved.TryGetValue(pid, out sv)) { sv = NewSaved(p, false); saved[pid] = sv; }
+                    if (sv.Denied || !sv.IdentityKnown) continue;
                     if (!sv.Restrained) { if (Place(pid, sv)) moved.Add(p.ProcessName); else { sv.Denied = true; continue; } }
                     bool placeOnly = Array.IndexOf(PlaceOnly, n) >= 0;
                     sv.BusyTicks = busy ? Math.Min(3, sv.BusyTicks + 1) : 0;
