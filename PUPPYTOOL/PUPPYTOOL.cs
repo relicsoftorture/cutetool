@@ -4995,7 +4995,7 @@ static class Booster
     static uint[] eCores = null, wideCores = null, gameSets = null; static int[] eLps = null, allLps = null; static string[] allCoreKeys = null; static bool topoDone = false;
     static PerformanceCounter[] eLoad; static int hotTicks, coolTicks; static bool spill;
     // P-core candidates exclude every logical processor belonging to physical core 0.
-    static uint[] pIds = null; static int[] pLps = null; static string[] pCoreKeys = null; static PerformanceCounter[] pLoad, pDpcLoad, pInterruptLoad, allDpcLoad, allInterruptLoad;
+    static uint[] pIds = null; static int[] pLps = null; static string[] pCoreKeys = null; static PerformanceCounter[] pLoad, pDpcLoad, pInterruptLoad, allLoad, allDpcLoad, allInterruptLoad;
     static uint[] spillSet = null; static int setVer = 0, spillCount = 0, sysCount = 0; static List<string> etwStopped = new List<string>();
     static readonly Dictionary<int, uint[]> dwmOriginalCpuSets = new Dictionary<int, uint[]>(), dwmAppliedCpuSets = new Dictionary<int, uint[]>();
     static readonly Dictionary<int, DateTime> dwmStartTimes = new Dictionary<int, DateTime>();
@@ -5133,8 +5133,8 @@ static class Booster
         ThreadPool.QueueUserWorkItem(delegate { RetryRestoreAfterStop(); });
         Log.W("thread boost OFF - " + n + " processes restored; P-cores lent out " + spillCount + "x" + (etwStopped.Count > 0 ? ", " + etwStopped.Count + " ETW sessions were stopped" : ""));
         spill = false; spillSet = null;
-        DisposeCounters(eLoad); DisposeCounters(pLoad); DisposeCounters(pDpcLoad); DisposeCounters(pInterruptLoad); DisposeCounters(allDpcLoad); DisposeCounters(allInterruptLoad);
-        eLoad = null; pLoad = null; pDpcLoad = null; pInterruptLoad = null; allDpcLoad = null; allInterruptLoad = null;
+        DisposeCounters(eLoad); DisposeCounters(pLoad); DisposeCounters(pDpcLoad); DisposeCounters(pInterruptLoad); DisposeCounters(allLoad); DisposeCounters(allDpcLoad); DisposeCounters(allInterruptLoad);
+        eLoad = null; pLoad = null; pDpcLoad = null; pInterruptLoad = null; allLoad = null; allDpcLoad = null; allInterruptLoad = null;
         lock (gate) gameThreadCpu.Clear();
         string c0 = Core0.LoadText(); if (c0.Length > 0) Log.W("thread boost: " + c0);
     }
@@ -5347,26 +5347,31 @@ static class Booster
     }
     static void SampleDpcDiagnostics()
     {
-        if (allDpcLoad == null && allInterruptLoad == null) return;
-        double[] d = null, irq = null;
+        if (allLoad == null && allDpcLoad == null && allInterruptLoad == null) return;
+        double[] load = null, d = null, irq = null;
         try
         {
+            if (allLoad != null) { load = new double[allLoad.Length]; for (int i = 0; i < load.Length; i++) load[i] = allLoad[i].NextValue(); }
             if (allDpcLoad != null) { d = new double[allDpcLoad.Length]; for (int i = 0; i < d.Length; i++) d[i] = allDpcLoad[i].NextValue(); }
             if (allInterruptLoad != null) { irq = new double[allInterruptLoad.Length]; for (int i = 0; i < irq.Length; i++) irq[i] = allInterruptLoad[i].NextValue(); }
         }
         catch (Exception ex)
         {
-            DisposeCounters(allDpcLoad); DisposeCounters(allInterruptLoad); allDpcLoad = null; allInterruptLoad = null;
+            DisposeCounters(allLoad); DisposeCounters(allDpcLoad); DisposeCounters(allInterruptLoad); allLoad = null; allDpcLoad = null; allInterruptLoad = null;
             Log.W("thread boost: all-processor DPC/ISR diagnostics stopped: " + ex.Message); return;
         }
         if ((DateTime.UtcNow - lastDpcDiagUtc).TotalSeconds < 30) return;
         lastDpcDiagUtc = DateTime.UtcNow;
-        List<string> hot = new List<string>();
+        List<string> hot = new List<string>(); List<KeyValuePair<int, double>> busy = new List<KeyValuePair<int, double>>();
         for (int i = 0; i < allLps.Length; i++)
         {
-            double dv = d == null ? 0 : d[i], iv = irq == null ? 0 : irq[i];
+            double lv = load == null ? 0 : load[i], dv = d == null ? 0 : d[i], iv = irq == null ? 0 : irq[i];
+            if (load != null) busy.Add(new KeyValuePair<int, double>(allLps[i], lv));
             if (dv >= 2.0 || iv >= 1.0) hot.Add("LP" + allLps[i] + " DPC " + dv.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% / ISR " + iv.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%");
         }
+        busy.Sort(delegate(KeyValuePair<int, double> a, KeyValuePair<int, double> b) { return b.Value.CompareTo(a.Value); });
+        List<string> top = new List<string>(); for (int i = 0; i < Math.Min(5, busy.Count); i++) top.Add("LP" + busy[i].Key + " " + busy[i].Value.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "%");
+        if (top.Count > 0) Log.W("thread boost: busiest logical processors: " + string.Join("; ", top.ToArray()));
         if (hot.Count > 0) Log.W("thread boost: per-logical-processor interrupt activity (diagnostic only; not routine latency): " + string.Join("; ", hot.ToArray()));
     }
     static int hotPTicks;
@@ -5379,7 +5384,7 @@ static class Booster
             {
                 eLoad = Counters(eLps);
                 if (pLps != null) { pLoad = Counters(pLps); pDpcLoad = OptionalCounters(pLps, "% DPC Time"); pInterruptLoad = OptionalCounters(pLps, "% Interrupt Time"); }
-                if (allLps != null) { allDpcLoad = OptionalCounters(allLps, "% DPC Time"); allInterruptLoad = OptionalCounters(allLps, "% Interrupt Time"); }
+                if (allLps != null) { allLoad = Counters(allLps); allDpcLoad = OptionalCounters(allLps, "% DPC Time"); allInterruptLoad = OptionalCounters(allLps, "% Interrupt Time"); }
                 return;
             }
             double sum = 0; foreach (PerformanceCounter c in eLoad) sum += c.NextValue();
