@@ -297,12 +297,12 @@ static class SystemTools
             List<DeviceRow> targets=devices.Where(d=>d.HardwareMaxKnown&&d.Msi&&d.HardwareMsiActive).ToList();
             int skipped=devices.Count-targets.Count;
             if(targets.Count==0){info.Text="No eligible devices. Only uniquely matched network adapters with a verified hardware maximum, registry MSI support enabled, and MSI/MSI-X currently active are eligible; no changes made.";return;}
-            if(MessageBox.Show(this,"Set MessageNumberLimit to the Windows-reported hardware maximum for "+targets.Count+" verified network adapter(s)?\n\nDevices with unknown limits, ambiguous PCI locations, non-network devices, or MSI/MSI-X is not currently active will be skipped. MSI will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            if(MessageBox.Show(this,"Set MessageNumberLimit to the Windows-reported hardware maximum for "+targets.Count+" verified network adapter(s)?\n\nDevices with unknown limits, ambiguous PCI locations, non-network devices, or whose MSI/MSI-X is not currently active will be skipped. MSI will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             int changed=0,unchanged=0,failed=0;
             foreach(DeviceRow d in targets){
                 if(d.HardwareMax==d.Limit){unchanged++;continue;}
                 try{
-                    using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\\MessageSignaledInterruptProperties",true)){
+                    using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\MessageSignaledInterruptProperties",true)){
                         if(k==null||Convert.ToInt32(k.GetValue("MSISupported",0))!=1){skipped++;continue;}
                         BackupValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");
                         k.SetValue("MessageNumberLimit",d.HardwareMax,RegistryValueKind.DWord);
