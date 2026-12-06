@@ -271,19 +271,34 @@ static class SystemTools
             devices.Clear();grid.Rows.Clear();
             Dictionary<string,Tuple<int,bool,bool>> hardware=ReadNetworkHardwareMaximums();
             try {
+                List<Tuple<string,string,string>> pnpRows=new List<Tuple<string,string,string>>();
                 using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID, LocationInformation FROM Win32_PnPEntity WHERE PNPDeviceID LIKE 'PCI%'")) {
-                    foreach(ManagementObject m in q.Get()) {
-                        string id=Convert.ToString(m["PNPDeviceID"]);if(String.IsNullOrEmpty(id))continue;
-                        string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
-                        bool on=false;int lim=0,pol=0;
-                        try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
-                        try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
-                        DeviceRow d=new DeviceRow();d.Name=Convert.ToString(m["Name"]);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;
-                        string location=PciLocationKey(Convert.ToString(m["LocationInformation"]));
-                        Tuple<int,bool,bool> hw;
-                        if(location!=null&&hardware.TryGetValue(location,out hw)){d.HardwareMax=hw.Item1;d.HardwareMsix=hw.Item2;d.HardwareMsiActive=hw.Item3;d.HardwareMaxKnown=true;}
-                        devices.Add(d);
+                    using(ManagementObjectCollection results=q.Get()) {
+                        foreach(ManagementObject m in results) {
+                            pnpRows.Add(Tuple.Create(Convert.ToString(m["Name"]),Convert.ToString(m["PNPDeviceID"]),Convert.ToString(m["LocationInformation"])));
+                            m.Dispose();
+                        }
                     }
+                }
+                Dictionary<string,int> locationCounts=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+                foreach(Tuple<string,string,string> row in pnpRows) {
+                    string location=PciLocationKey(row.Item3);if(location==null)continue;
+                    int count;if(!locationCounts.TryGetValue(location,out count))count=0;
+                    locationCounts[location]=count+1;
+                }
+                foreach(Tuple<string,string,string> row in pnpRows) {
+                    string id=row.Item2;if(String.IsNullOrEmpty(id))continue;
+                    string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
+                    bool on=false;int lim=0,pol=0;
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
+                    DeviceRow d=new DeviceRow();d.Name=row.Item1;d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;
+                    string location=PciLocationKey(row.Item3);
+                    Tuple<int,bool,bool> hw;int locationCount=0;
+                    if(location!=null&&locationCounts.TryGetValue(location,out locationCount)&&locationCount==1&&hardware.TryGetValue(location,out hw)){
+                        d.HardwareMax=hw.Item1;d.HardwareMsix=hw.Item2;d.HardwareMsiActive=hw.Item3;d.HardwareMaxKnown=true;
+                    }
+                    devices.Add(d);
                 }
             }catch(Exception ex){info.Text="Device scan failed: "+ex.Message;}
             int verified=0;
