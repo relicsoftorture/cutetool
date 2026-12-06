@@ -7,6 +7,8 @@ using System.IO;
 using System.Management;
 using System.Linq;
 using System.Security.Principal;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -421,48 +423,85 @@ static class SystemTools
         {
             public int ReportedMax; public bool Verified,Msix,Active,NoInterrupt; public string Status;
         }
-        Dictionary<string,HardwareInfo> ReadNetworkHardwareMaximums()
+        [StructLayout(LayoutKind.Sequential)]
+        struct SP_DEVINFO_DATA
+        {
+            public uint cbSize;
+            public Guid ClassGuid;
+            public uint DevInst;
+            public IntPtr Reserved;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct DEVPROPKEY
+        {
+            public Guid fmtid;
+            public uint pid;
+        }
+        [DllImport("setupapi.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+        static extern IntPtr SetupDiGetClassDevsW(IntPtr ClassGuid,string Enumerator,IntPtr hwndParent,uint Flags);
+        [DllImport("setupapi.dll", ExactSpelling=true, SetLastError=true)]
+        static extern bool SetupDiEnumDeviceInfo(IntPtr DeviceInfoSet,uint MemberIndex,ref SP_DEVINFO_DATA DeviceInfoData);
+        [DllImport("setupapi.dll", CharSet=CharSet.Unicode, ExactSpelling=true, SetLastError=true)]
+        static extern bool SetupDiGetDeviceInstanceIdW(IntPtr DeviceInfoSet,ref SP_DEVINFO_DATA DeviceInfoData,StringBuilder DeviceInstanceId,int DeviceInstanceIdSize,out int RequiredSize);
+        [DllImport("setupapi.dll", ExactSpelling=true, SetLastError=true)]
+        static extern bool SetupDiGetDevicePropertyW(IntPtr DeviceInfoSet,ref SP_DEVINFO_DATA DeviceInfoData,ref DEVPROPKEY PropertyKey,out uint PropertyType,[Out] byte[] PropertyBuffer,uint PropertyBufferSize,out uint RequiredSize,uint Flags);
+        [DllImport("setupapi.dll", ExactSpelling=true, SetLastError=true)]
+        static extern bool SetupDiDestroyDeviceInfoList(IntPtr DeviceInfoSet);
+
+        static bool TryGetPciPropertyUInt32(IntPtr set,ref SP_DEVINFO_DATA device,uint propertyId,out uint value)
+        {
+            value=0;
+            DEVPROPKEY key=new DEVPROPKEY();
+            key.fmtid=new Guid("3AB22E31-8264-4B4E-9AF5-A8D2D8E33E62");
+            key.pid=propertyId;
+            byte[] data=new byte[4];
+            uint type,required;
+            if(!SetupDiGetDevicePropertyW(set,ref device,ref key,out type,data,4,out required,0))return false;
+            const uint DEVPROP_TYPE_UINT32=0x00000007;
+            if(type!=DEVPROP_TYPE_UINT32||required<4)return false;
+            value=BitConverter.ToUInt32(data,0);
+            return true;
+        }
+        Dictionary<string,HardwareInfo> ReadPciHardwareMaximums()
         {
             Dictionary<string,HardwareInfo> found=new Dictionary<string,HardwareInfo>(StringComparer.OrdinalIgnoreCase);
-            HashSet<string> ambiguous=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // pciprop.h: DEVPKEY_PciDevice_InterruptSupport (PID 14) is a bitmask:
+            // line-based=1, MSI=2, MSI-X=4. PID 15 is the hardware message maximum.
+            // These are generic PCI properties, unlike MSFT_NetAdapterHardwareInfoSettingData,
+            // which only describes network adapters.
+            IntPtr set=SetupDiGetClassDevsW(IntPtr.Zero,"PCI",IntPtr.Zero,0x00000002|0x00000004);
+            if(set==new IntPtr(-1))return found;
             try {
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\StandardCimv2",
-                    "SELECT SegmentNumber, BusNumber, DeviceNumber, FunctionNumber, LocationInformationString, MaxInterruptMessages, NumMsixTableEntries, MsiSupported, MsiInterruptSupported, MsiXSupported, MsiXInterruptSupported, MsiEnabled, MsiXEnabled, NoInterrupt FROM MSFT_NetAdapterHardwareInfoSettingData")) {
-                    using(ManagementObjectCollection rows=q.Get()) {
-                        foreach(ManagementObject m in rows) {
-                            try {
-                                int segment=Convert.ToInt32(m["SegmentNumber"]);
-                                if(segment!=0)continue;
-                                string location=Convert.ToString(m["LocationInformationString"]);
-                                string key=PciLocationKey(location);
-                                if(String.IsNullOrEmpty(key))continue;
-                                bool msi=Convert.ToBoolean(m["MsiSupported"])&&Convert.ToBoolean(m["MsiInterruptSupported"]);
-                                bool msix=Convert.ToBoolean(m["MsiXSupported"])&&Convert.ToBoolean(m["MsiXInterruptSupported"]);
-                                bool noInterrupt=Convert.ToBoolean(m["NoInterrupt"]);
-                                bool active=(msi&&Convert.ToBoolean(m["MsiEnabled"]))||(msix&&Convert.ToBoolean(m["MsiXEnabled"]));
-                                int max=Convert.ToInt32(m["MaxInterruptMessages"]);
-                                int msixEntries=Convert.ToInt32(m["NumMsixTableEntries"]);
-                                if(msix&&msixEntries>0)max=msixEntries;
-                                if(ambiguous.Contains(key))continue;
-                                if(found.ContainsKey(key)){found.Remove(key);ambiguous.Add(key);continue;}
-                                HardwareInfo info=new HardwareInfo();
-                                info.ReportedMax=max;info.Msix=msix;info.NoInterrupt=noInterrupt;info.Active=active;
-                                if(!msi&&!msix)
-                                    info.Status="Windows does not confirm MSI/MSI-X hardware support";
-                                else if(!ValidHardwareMaximum(max,msix))
-                                    info.Status="Windows did not report a valid hardware maximum";
-                                else {
-                                    info.Verified=true;
-                                    info.Status=active?"Verified hardware maximum (currently active)":"Verified hardware maximum (MSI currently inactive)";
-                                    if(noInterrupt)info.Status+="; device currently reports no interrupt use";
-                                }
-                                found.Add(key,info);
-                            } finally { m.Dispose(); }
-                        }
+                for(uint index=0;;index++) {
+                    SP_DEVINFO_DATA device=new SP_DEVINFO_DATA();
+                    device.cbSize=(uint)Marshal.SizeOf(typeof(SP_DEVINFO_DATA));
+                    if(!SetupDiEnumDeviceInfo(set,index,ref device))break;
+                    StringBuilder instanceId=new StringBuilder(1024);
+                    int required;
+                    if(!SetupDiGetDeviceInstanceIdW(set,ref device,instanceId,instanceId.Capacity,out required))continue;
+                    string id=instanceId.ToString();
+                    if(String.IsNullOrEmpty(id))continue;
+                    uint interruptSupport,maximum;
+                    if(!TryGetPciPropertyUInt32(set,ref device,14,out interruptSupport)||
+                       !TryGetPciPropertyUInt32(set,ref device,15,out maximum))continue;
+                    bool msi=(interruptSupport&2)!=0;
+                    bool msix=(interruptSupport&4)!=0;
+                    HardwareInfo info=new HardwareInfo();
+                    info.ReportedMax=(int)maximum;
+                    info.Msix=msix;
+                    if(!msi&&!msix)
+                        info.Status="Hardware reports line-based interrupts only";
+                    else if(!ValidHardwareMaximum((int)maximum,msix))
+                        info.Status="Windows did not report a valid hardware message maximum";
+                    else {
+                        info.Verified=true;
+                        info.Status=msix?"Verified MSI-X hardware maximum":"Verified MSI hardware maximum";
                     }
+                    found[id]=info;
                 }
-            } catch { /* Unsupported provider/build: leave devices unverified. */ }
-            foreach(string key in ambiguous)found.Remove(key);
+            } finally {
+                SetupDiDestroyDeviceInfoList(set);
+            }
             return found;
         }
         static string SimplifyDeviceName(string name)
@@ -489,23 +528,20 @@ static class SystemTools
         void Scan()
         {
             devices.Clear();grid.Rows.Clear();
-            Dictionary<string,HardwareInfo> hardware=ReadNetworkHardwareMaximums();
+            Dictionary<string,HardwareInfo> hardware=ReadPciHardwareMaximums();
             Dictionary<string,string> pnpNames=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-            Dictionary<string,string> pnpLocations=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-            Dictionary<string,string> videoNames=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                        Dictionary<string,string> videoNames=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             string scanError=null;
             // Resolve friendly names and bus locations from PnP, not raw registry resource tokens.
             try {
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID, LocationInformation FROM Win32_PnPEntity")) {
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity")) {
                     using(ManagementObjectCollection rows=q.Get()) {
                         foreach(ManagementObject m in rows) {
                             try {
                                 string id=Convert.ToString(m["PNPDeviceID"]);
                                 if(String.IsNullOrEmpty(id)||!id.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase))continue;
                                 string name=Convert.ToString(m["Name"]);
-                                string location=Convert.ToString(m["LocationInformation"]);
                                 if(!String.IsNullOrWhiteSpace(name))pnpNames[id]=name;
-                                if(!String.IsNullOrWhiteSpace(location))pnpLocations[id]=location;
                             } finally { m.Dispose(); }
                         }
                     }
@@ -550,32 +586,24 @@ static class SystemTools
                 // WMI enumeration is a fallback if the PCI registry cannot be read.
                 if(pnpRows.Count==0) {
                     foreach(KeyValuePair<string,string> item in pnpNames)
-                        pnpRows.Add(Tuple.Create(item.Value,item.Key,pnpLocations.ContainsKey(item.Key)?pnpLocations[item.Key]:""));
-                }
-                Dictionary<string,int> locationCounts=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
-                foreach(Tuple<string,string,string> row in pnpRows) {
-                    string location=pnpLocations.ContainsKey(row.Item2)?pnpLocations[row.Item2]:row.Item3;
-                    string locationKey=PciLocationKey(location);if(locationKey==null)continue;
-                    int count;if(!locationCounts.TryGetValue(locationKey,out count))count=0;
-                    locationCounts[locationKey]=count+1;
+                        pnpRows.Add(Tuple.Create(item.Value,item.Key,""));
                 }
                 foreach(Tuple<string,string,string> row in pnpRows) {
                     string id=row.Item2;if(String.IsNullOrEmpty(id))continue;
-                    string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
+                    string p=@"SYSTEM\\CurrentControlSet\\Enum\\"+id+@"\\Device Parameters\\Interrupt Management";
                     bool on=false;int lim=0,pol=0;
-                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
-                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
                     string rawName=videoNames.ContainsKey(id)?videoNames[id]:(pnpNames.ContainsKey(id)?pnpNames[id]:row.Item1);
                     DeviceRow d=new DeviceRow();d.Name=SimplifyDeviceName(rawName);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;
-                    string location=pnpLocations.ContainsKey(id)?pnpLocations[id]:row.Item3;
-                    string locationKey=PciLocationKey(location);
-                    HardwareInfo hw;int locationCount=0;
-                    if(locationKey!=null&&locationCounts.TryGetValue(locationKey,out locationCount)&&locationCount==1&&hardware.TryGetValue(locationKey,out hw)) {
-                        d.HardwareMax=hw.ReportedMax;d.HardwareMsix=hw.Msix;d.HardwareMsiActive=hw.Active;d.HardwareMaxKnown=hw.Verified;
+                    HardwareInfo hw;
+                    if(hardware.TryGetValue(id,out hw)) {
+                        d.HardwareMax=hw.ReportedMax;d.HardwareMsix=hw.Msix;d.HardwareMaxKnown=hw.Verified;
                         d.HardwareStatus=hw.Status;
                         if(hw.Verified)d.HardwareEligible=true;
-                    } else d.HardwareStatus="No Windows hardware-maximum data for this device";
+                    } else d.HardwareStatus="No verified Windows PCI interrupt maximum";
                     devices.Add(d);
+                }
                 }
             } catch(Exception ex) {
                 scanError+="Device scan failed ("+ex.GetType().Name+"): "+ex.Message;
@@ -602,7 +630,7 @@ static class SystemTools
             List<DeviceRow> targets=devices.Where(d=>d.HardwareEligible).ToList();
             int skipped=devices.Count-targets.Count;
             if(targets.Count==0){info.Text="No verified hardware maxima are available. Review Hardware status: only devices with an unambiguous Windows-reported maximum can be changed. No changes made.";return;}
-            if(MessageBox.Show(this,"Set MessageNumberLimit to the verified hardware maximum for "+targets.Count+" device(s)?\n\nOnly devices with an unambiguous hardware-reported maximum are included. Windows currently exposes this maximum through its network-adapter hardware provider; other device types without authoritative maximum data are skipped. MSI/MSI-X will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            if(MessageBox.Show(this,"Set MessageNumberLimit to the verified hardware maximum for "+targets.Count+" device(s)?\n\nOnly devices with an unambiguous hardware-reported maximum are included. Windows PCI hardware properties are used for every supported PCI device; devices without a verified hardware maximum are skipped. MSI/MSI-X will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             int changed=0,unchanged=0,failed=0;
             foreach(DeviceRow d in targets){
                 if(d.HardwareMax==d.Limit){unchanged++;continue;}
