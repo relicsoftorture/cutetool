@@ -123,10 +123,13 @@ static class Power
             // after this succeeds, later launches preserve edits made in the power-plan editor.
             if (desc == LegacyLowDesc)
             {
-                bool eMinOk = false, pMinOk = false;
+                bool eMinOk = false, pMinOk = false, schedOk = false, shortSchedOk = false, overUtilOk = false;
                 Guid cpu = new Guid("54533251-82be-4824-96c1-47b60b740d00");
                 Guid eMin = new Guid("893dee8e-2bef-41e0-89c6-b55d0929964c");
                 Guid pMin = new Guid("893dee8e-2bef-41e0-89c6-b55d0929964d");
+                Guid sched = new Guid("93b8b6dc-0698-4d1c-9ee4-0644e900c85d");
+                Guid shortSched = new Guid("bae08b81-2d5e-4688-ad6a-13243356654b");
+                Guid overUtil = new Guid("943c8cb6-6f93-4227-ad87-e9a3feec08d1");
                 foreach (PowerCfg.PSub sub in PowerCfg.Read(g))
                 {
                     if (sub.Id != cpu) continue;
@@ -136,13 +139,19 @@ static class Power
                             eMinOk = PowerCfg.Write(g, setting, true, 5) && PowerCfg.Write(g, setting, false, 5);
                         else if (setting.Id == pMin)
                             pMinOk = PowerCfg.Write(g, setting, true, 100) && PowerCfg.Write(g, setting, false, 100);
+                        else if (setting.Id == sched)
+                            schedOk = PowerCfg.Write(g, setting, true, 2) && PowerCfg.Write(g, setting, false, 2);
+                        else if (setting.Id == shortSched)
+                            shortSchedOk = PowerCfg.Write(g, setting, true, 2) && PowerCfg.Write(g, setting, false, 2);
+                        else if (setting.Id == overUtil)
+                            overUtilOk = PowerCfg.Write(g, setting, true, 5) && PowerCfg.Write(g, setting, false, 5);
                     }
                 }
-                if (eMinOk && pMinOk)
+                if (eMinOk && pMinOk && schedOk && shortSchedOk && overUtilOk)
                 {
                     byte[] d = Encoding.Unicode.GetBytes(LowDesc + "\0");
                     uint r = PowerWriteDescription(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, d, (uint)d.Length);
-                    Log.W("power plan migrated to 14700KF profile (E-core min 5%, P-core min 100%): " + r);
+                    Log.W("power plan migrated to 14700KF profile (E/P min 5/100%, scheduler 2/2, parking threshold 5): " + r);
                 }
                 else Log.W("power plan migration incomplete; will retry next launch");
             }
