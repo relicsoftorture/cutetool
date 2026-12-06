@@ -29,7 +29,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
     Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
     L ('previous version kept in {0}' -f $prev)
 }
-foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'AimTuner.cs', 'PUPPYTOOL-FootstepEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest') {
+foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-FootstepEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
@@ -41,16 +41,10 @@ foreach ($c in (Join-Path $PSScriptRoot '..\Extras\Check-PUPPYOS.ps1'), (Join-Pa
 # PawnIO modules (CPU temperature, LGPL-2.1, SHA-256 checked by PUPPYTOOL before use)
 $pio = Join-Path $PSScriptRoot 'pawnio'
 if ((Test-Path $pio) -and ((Resolve-Path $pio).Path -ne (Join-Path $PT.Dir 'pawnio'))) { New-Item -ItemType Directory (Join-Path $PT.Dir 'pawnio') -Force | Out-Null; Copy-Item (Join-Path $pio '*') (Join-Path $PT.Dir 'pawnio') -Force }
-# OS update files: the checklist script + the canonical NVIDIA profile.
-# PUPPYOS and PUPPYTOOL share %ProgramData%\PUPPYOS\PUPPYOS-Base.nip so every import
-# (setup, the manual BAT, and Tools > Re-import NVIDIA Profile) uses the exact same file.
+# OS update files: the checklist script + NVIDIA profile, from the release zip (..\Extras) or the playbook (..\)
 foreach ($f in 'Apply-Checklist.ps1', 'PUPPYOS-Base.nip') {
     foreach ($c in (Join-Path $PSScriptRoot ('..\Extras\' + $f)), (Join-Path $PSScriptRoot ('..\' + $f))) {
-        if (Test-Path $c) {
-            $dest = if ($f -eq 'PUPPYOS-Base.nip') { $PT.Root } else { $PT.Dir }
-            Copy-Item -LiteralPath $c -Destination (Join-Path $dest $f) -Force
-            break
-        }
+        if (Test-Path $c) { Copy-Item -LiteralPath $c -Destination (Join-Path $PT.Dir $f) -Force; break }
     }
 }
 
@@ -69,19 +63,13 @@ if (Test-Path $csc) {
     $out = & $csc /nologo /target:winexe /optimize+ /platform:x64 ('/out:' + $exe) `
         /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
         /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
-        ('/win32manifest:' + (Join-Path $PT.Dir 'PUPPYTOOL.manifest')) $uia (Join-Path $PT.Dir 'PUPPYTOOL.cs') 2>&1
+        ('/win32manifest:' + (Join-Path $PT.Dir 'PUPPYTOOL.manifest')) $uia (Join-Path $PT.Dir 'PUPPYTOOL.cs') (Join-Path $PT.Dir 'PUPPYTOOL-SystemTools.cs') 2>&1
     if ((Test-Path $exe) -and $LASTEXITCODE -eq 0) { L 'native PUPPYTOOL.exe built' }
     else { L ('native build FAILED - using the PowerShell tray version: ' + (($out | Out-String).Trim() -replace '\s+', ' ')); Remove-Item $exe -Force -ErrorAction SilentlyContinue }
 } else { L 'csc.exe not found - using the PowerShell tray version' }
-# Aim Tuner (Raw Accel curve finder) - separate exe, started from PUPPYTOOL > Mouse tuner
-$tun = Join-Path $PT.Dir 'PUPPYOS-AimTuner.exe'
-if (Test-Path $csc) {
-    Get-Process 'PUPPYOS-AimTuner' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    Remove-Item $tun -Force -ErrorAction SilentlyContinue
-    $out = & $csc /nologo /target:winexe /optimize+ /platform:x64 ('/out:' + $tun) `
-        /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll (Join-Path $PT.Dir 'AimTuner.cs') 2>&1
-    if ((Test-Path $tun) -and $LASTEXITCODE -eq 0) { L 'Aim Tuner built' } else { L ('Aim Tuner build FAILED: ' + (($out | Out-String).Trim() -replace '\s+', ' ')) }
-}
+# Retire the old Raw Accel-based Aim Tuner from existing PUPPYTOOL installs.
+Get-Process 'PUPPYOS-AimTuner' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $PT.Dir 'PUPPYOS-AimTuner.exe') -Force -ErrorAction SilentlyContinue
 if (-not (Test-Path $PT.Config)) { PT-WriteConfig (PT-DefaultConfig) }
 # CRU profiles (also kept here in case the Manual folder is deleted)
 $cruSrc = Join-Path $PSScriptRoot '..\Manual\CRU'
