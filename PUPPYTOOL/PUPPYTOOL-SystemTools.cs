@@ -234,7 +234,7 @@ static class SystemTools
         static string PciLocationKey(string location)
         {
             if(String.IsNullOrEmpty(location))return null;
-            Match m=Regex.Match(location,@"PCI bus\\s*(\\d+)\\s*,\\s*device\\s*(\\d+)\\s*,\\s*function\\s*(\\d+)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+            Match m=Regex.Match(location,@"PCI bus\s*(\d+)\s*,\s*device\s*(\d+)\s*,\s*function\s*(\d+)",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
             if(!m.Success)return null;
             return "0:"+m.Groups[1].Value+":"+m.Groups[2].Value+":"+m.Groups[3].Value;
         }
@@ -248,7 +248,7 @@ static class SystemTools
             Dictionary<string,Tuple<int,bool>> found=new Dictionary<string,Tuple<int,bool>>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> ambiguous=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try {
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\\StandardCimv2","SELECT SegmentNumber, BusNumber, DeviceNumber, FunctionNumber, MaxInterruptMessages, MsiInterruptSupported, MsiXInterruptSupported FROM MSFT_NetAdapterHardwareInfoSettingData")) {
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\StandardCimv2","SELECT SegmentNumber, BusNumber, DeviceNumber, FunctionNumber, MaxInterruptMessages, MsiInterruptSupported, MsiXInterruptSupported FROM MSFT_NetAdapterHardwareInfoSettingData")) {
                     foreach(ManagementObject m in q.Get()) {
                         int segment=Convert.ToInt32(m["SegmentNumber"]);if(segment!=0)continue;
                         bool msix=Convert.ToBoolean(m["MsiXInterruptSupported"]);
