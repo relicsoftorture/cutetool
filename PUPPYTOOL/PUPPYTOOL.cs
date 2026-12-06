@@ -5606,6 +5606,7 @@ static class Booster
             {
                 if (gp.HasExited) return;
                 DateTime now = DateTime.UtcNow;
+                if (gameThreadSampleUtc != DateTime.MinValue && (now - gameThreadSampleUtc).TotalSeconds < 5) return;
                 double dt = gameThreadSampleUtc == DateTime.MinValue ? 0 : (now - gameThreadSampleUtc).TotalMilliseconds;
                 List<KeyValuePair<int, double>> busy = new List<KeyValuePair<int, double>>();
                 ProcessThreadCollection threads = gp.Threads;
