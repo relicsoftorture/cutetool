@@ -85,7 +85,7 @@ static class SystemTools
             Label(this,"CATEGORY",20,78,100,20,Theme.Muted);
             category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,100); category.Size=new Size(230,30);
             category.Items.AddRange(Categories); category.SelectedIndex=0;
-            category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; Controls.Add(category); category.SelectedIndexChanged+=delegate{LoadRows();};
+            category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; Controls.Add(category); category.SelectedIndexChanged+=delegate{RenderRows();};
             grid=Grid(this,20,140,1000,430); AddCol(grid,"category","Category",105); AddCol(grid,"name","Entry",115); AddCol(grid,"command","Image path / command",250); AddCol(grid,"source","Location",190); AddCol(grid,"state","State",65); AddCol(grid,"action","Action",65);
             status=Label(this,"Scanning common and advanced Windows auto-start locations...",20,580,1000,34,Theme.Muted);
             Ui.Button(this,"Refresh",20,630,110,36,false,delegate{LoadRows();});
@@ -272,13 +272,15 @@ static class SystemTools
             AddServices(true);
             AddWmiSubscriptions();
         }
-        void LoadRows()
+        void LoadRows(){ScanAll();RenderRows();}
+        void RenderRows()
         {
-            ScanAll(); grid.Rows.Clear();
+            grid.Rows.Clear();
             string selected=category.SelectedItem==null?"Everything":category.SelectedItem.ToString();
             foreach(AutorunItem it in items) {
                 if(selected!="Everything"&&selected!=it.Category)continue;
                 string state=it.Disabled?"Disabled":(it.Kind=="readonly"?"Read-only":(it.Kind=="task"?"Enabled":"Enabled"));
+                if(it.Kind=="readonly"&&!String.IsNullOrEmpty(it.OriginalState))state=it.OriginalState;
                 int n=grid.Rows.Add(it.Category,it.Name,it.Command,it.Location,state,it.CanDisable?"Manage":"View");
                 grid.Rows[n].Tag=it;
             }
