@@ -206,14 +206,14 @@ static class SystemTools
 
     sealed class DeviceRow
     {
-        public string Name,Id,Path; public bool Msi; public int Limit,Policy,HardwareMax; public bool HardwareMaxKnown,HardwareMsix,HardwareMsiActive;
+        public string Name,Id,Path,HardwareStatus; public bool Msi; public int Limit,Policy,HardwareMax; public bool HardwareMaxKnown,HardwareMsix,HardwareMsiActive,HardwareEligible;
     }
     sealed class InterruptForm : PWindow
     {
         DataGridView grid; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CheckedListBox cpus; Label info;
         public InterruptForm():base("Interrupts & device affinity","MSI mode, interrupt processor policy and affinity. Device restart or reboot may be required.",1120,760,true)
         {
-            grid=Grid(this,20,82,1080,300); AddCol(grid,"device","Device",170); AddCol(grid,"id","PnP ID",260); AddCol(grid,"msi","MSI",45); AddCol(grid,"limit","Message limit",65); AddCol(grid,"hwmax","Hardware max",70); AddCol(grid,"policy","Interrupt policy",110);
+            grid=Grid(this,20,82,1080,300); AddCol(grid,"device","Device",170); AddCol(grid,"id","PnP ID",260); AddCol(grid,"msi","MSI",45); AddCol(grid,"limit","Message limit",65); AddCol(grid,"hwmax","Hardware max",70); AddCol(grid,"policy","Interrupt policy",90); AddCol(grid,"hwstatus","Hardware status",150);
             grid.SelectionChanged+=delegate{LoadSelected();};
             msi=new CheckBox();msi.Text="MSI enabled";msi.Location=new Point(22,400);msi.ForeColor=Theme.Text;msi.BackColor=Color.Transparent;Controls.Add(msi);
             Label(this,"MSI message limit",170,398,140,24,Theme.Muted);
@@ -243,24 +243,43 @@ static class SystemTools
             if(msix)return value>=1&&value<=2048;
             return value==1||value==2||value==4||value==8||value==16;
         }
-        Dictionary<string,Tuple<int,bool,bool>> ReadNetworkHardwareMaximums()
+        sealed class HardwareInfo
         {
-            Dictionary<string,Tuple<int,bool,bool>> found=new Dictionary<string,Tuple<int,bool,bool>>(StringComparer.OrdinalIgnoreCase);
+            public int ReportedMax; public bool Verified,Msix,Active,NoInterrupt; public string Status;
+        }
+        Dictionary<string,HardwareInfo> ReadNetworkHardwareMaximums()
+        {
+            Dictionary<string,HardwareInfo> found=new Dictionary<string,HardwareInfo>(StringComparer.OrdinalIgnoreCase);
             HashSet<string> ambiguous=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try {
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\StandardCimv2","SELECT SegmentNumber, BusNumber, DeviceNumber, FunctionNumber, MaxInterruptMessages, MsiInterruptSupported, MsiXInterruptSupported, MsiEnabled, MsiXEnabled FROM MSFT_NetAdapterHardwareInfoSettingData")) {
+                using(ManagementObjectSearcher q=new ManagementObjectSearcher(@"root\StandardCimv2","SELECT SegmentNumber, BusNumber, DeviceNumber, FunctionNumber, MaxInterruptMessages, MsiSupported, MsiInterruptSupported, MsiXSupported, MsiXInterruptSupported, MsiEnabled, MsiXEnabled, NoInterrupt FROM MSFT_NetAdapterHardwareInfoSettingData")) {
                     foreach(ManagementObject m in q.Get()) {
                         int segment=Convert.ToInt32(m["SegmentNumber"]);if(segment!=0)continue;
-                        bool msix=Convert.ToBoolean(m["MsiXInterruptSupported"]);
-                        bool msi=Convert.ToBoolean(m["MsiInterruptSupported"]);
-                        if(!msix&&!msi)continue;
+                        bool msiSupported=Convert.ToBoolean(m["MsiSupported"]);
+                        bool msiInterrupt=Convert.ToBoolean(m["MsiInterruptSupported"]);
+                        bool msixSupported=Convert.ToBoolean(m["MsiXSupported"]);
+                        bool msixInterrupt=Convert.ToBoolean(m["MsiXInterruptSupported"]);
+                        bool msi=msiSupported&&msiInterrupt;
+                        bool msix=msixSupported&&msixInterrupt;
                         int max=Convert.ToInt32(m["MaxInterruptMessages"]);
-                        if(!ValidHardwareMaximum(max,msix))continue;
+                        bool noInterrupt=Convert.ToBoolean(m["NoInterrupt"]);
                         string key="0:"+Convert.ToInt32(m["BusNumber"])+":"+Convert.ToInt32(m["DeviceNumber"])+":"+Convert.ToInt32(m["FunctionNumber"]);
                         if(ambiguous.Contains(key))continue;
                         if(found.ContainsKey(key)){found.Remove(key);ambiguous.Add(key);continue;}
-                        bool active=Convert.ToBoolean(m["MsiEnabled"])||Convert.ToBoolean(m["MsiXEnabled"]);
-                        found.Add(key,Tuple.Create(max,msix,active));
+                        HardwareInfo info=new HardwareInfo();
+                        info.ReportedMax=max; info.Msix=msix; info.NoInterrupt=noInterrupt;
+                        info.Active=(msi&&Convert.ToBoolean(m["MsiEnabled"]))||(msix&&Convert.ToBoolean(m["MsiXEnabled"]));
+                        if((msiInterrupt&&!msiSupported)||(msixInterrupt&&!msixSupported))
+                            info.Status="Conflicting Windows capability flags";
+                        else if(!msi&&!msix)
+                            info.Status="Windows reports no verified MSI/MSI-X support";
+                        else if(!ValidHardwareMaximum(max,msix))
+                            info.Status="Reported maximum is invalid for supported mode";
+                        else {
+                            info.Verified=true;
+                            info.Status="Hardware maximum verified";
+                        }
+                        found.Add(key,info);
                     }
                 }
             } catch { /* Unsupported Windows build/provider: leave every device unverified. */ }
@@ -269,7 +288,7 @@ static class SystemTools
         void Scan()
         {
             devices.Clear();grid.Rows.Clear();
-            Dictionary<string,Tuple<int,bool,bool>> hardware=ReadNetworkHardwareMaximums();
+            Dictionary<string,HardwareInfo> hardware=ReadNetworkHardwareMaximums();
             try {
                 List<Tuple<string,string,string>> pnpRows=new List<Tuple<string,string,string>>();
                 using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID, LocationInformation FROM Win32_PnPEntity WHERE PNPDeviceID LIKE 'PCI%'")) {
@@ -294,25 +313,36 @@ static class SystemTools
                     try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null)pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));}}catch{}
                     DeviceRow d=new DeviceRow();d.Name=row.Item1;d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;
                     string location=PciLocationKey(row.Item3);
-                    Tuple<int,bool,bool> hw;int locationCount=0;
+                    HardwareInfo hw;int locationCount=0;
                     if(location!=null&&locationCounts.TryGetValue(location,out locationCount)&&locationCount==1&&hardware.TryGetValue(location,out hw)){
-                        d.HardwareMax=hw.Item1;d.HardwareMsix=hw.Item2;d.HardwareMsiActive=hw.Item3;d.HardwareMaxKnown=true;
-                    }
+                        d.HardwareMax=hw.ReportedMax;d.HardwareMsix=hw.Msix;d.HardwareMsiActive=hw.Active;d.HardwareMaxKnown=hw.Verified;
+                        d.HardwareStatus=hw.Status;
+                        if(hw.Verified&&hw.NoInterrupt) d.HardwareStatus="NoInterrupt reported by Windows";
+                        else if(hw.Verified&&!d.Msi) d.HardwareStatus="PnP MSI setting is disabled";
+                        else if(hw.Verified&&!hw.Active) d.HardwareStatus="MSI/MSI-X is not currently active";
+                        else if(hw.Verified) { d.HardwareEligible=true;d.HardwareStatus="Eligible"; }
+                    } else d.HardwareStatus="No unique network-adapter hardware match";
                     devices.Add(d);
                 }
             }catch(Exception ex){info.Text="Device scan failed: "+ex.Message;}
-            int verified=0;
-            foreach(DeviceRow d in devices){if(d.HardwareMaxKnown)verified++;int n=grid.Rows.Add(d.Name,d.Id,d.Msi?"Enabled":"Disabled",d.Limit,d.HardwareMaxKnown?d.HardwareMax.ToString():"—",d.Policy);grid.Rows[n].Tag=d;}
-            info.Text=devices.Count+" PCI devices found; "+verified+" have a verified Windows-reported network-adapter hardware maximum. All others are skipped.";
+            int verified=0,eligible=0;
+            foreach(DeviceRow d in devices){
+                if(d.HardwareMaxKnown)verified++;
+                if(d.HardwareEligible)eligible++;
+                string maxText=d.HardwareMax>0?(d.HardwareMaxKnown?d.HardwareMax.ToString():d.HardwareMax+" (unverified)"):"—";
+                int n=grid.Rows.Add(d.Name,d.Id,d.Msi?"Enabled":"Disabled",d.Limit,maxText,d.Policy,d.HardwareStatus);
+                grid.Rows[n].Tag=d;
+            }
+            info.Text=devices.Count+" PCI devices found; "+verified+" verified hardware maxima; "+eligible+" currently eligible. Select a row to see its skip reason.";
             if(grid.Rows.Count>0)grid.Rows[0].Selected=true;
         }
         void SetVerifiedMaximums()
         {
             if(!Admin()){RequireAdmin(this);return;}
-            List<DeviceRow> targets=devices.Where(d=>d.HardwareMaxKnown&&d.Msi&&d.HardwareMsiActive).ToList();
+            List<DeviceRow> targets=devices.Where(d=>d.HardwareEligible).ToList();
             int skipped=devices.Count-targets.Count;
-            if(targets.Count==0){info.Text="No eligible devices. Only uniquely matched network adapters with a verified hardware maximum, registry MSI support enabled, and MSI/MSI-X currently active are eligible; no changes made.";return;}
-            if(MessageBox.Show(this,"Set MessageNumberLimit to the Windows-reported hardware maximum for "+targets.Count+" verified network adapter(s)?\n\nDevices with unknown limits, ambiguous PCI locations, non-network devices, or whose MSI/MSI-X is not currently active will be skipped. MSI will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            if(targets.Count==0){info.Text="No eligible devices. Review the Hardware status column for each device's exact skip reason. No changes made.";return;}
+            if(MessageBox.Show(this,"Set MessageNumberLimit to the verified hardware maximum for "+targets.Count+" network adapter(s)?\n\nOnly devices with consistent Windows capability flags, a valid maximum, MSI enabled in the PnP registry, and MSI/MSI-X currently active are included. Unknown, ambiguous, inactive, or unsupported devices are skipped. MSI will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             int changed=0,unchanged=0,failed=0;
             foreach(DeviceRow d in targets){
                 if(d.HardwareMax==d.Limit){unchanged++;continue;}
@@ -326,7 +356,7 @@ static class SystemTools
                 }catch{failed++;}
             }
             Scan();
-            info.Text="Max Limit finished: "+changed+" updated, "+unchanged+" already at maximum, "+skipped+" skipped, "+failed+" failed. MSI enablement and CPU affinity were not changed. Reboot may be required.";
+            info.Text="Max Limit finished: "+changed+" updated, "+unchanged+" already at maximum, "+skipped+" skipped, "+failed+" failed. See Hardware status for device-level eligibility. MSI enablement and CPU affinity were not changed. Reboot may be required.";
         }
         DeviceRow Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as DeviceRow:null;}
         void LoadSelected()
