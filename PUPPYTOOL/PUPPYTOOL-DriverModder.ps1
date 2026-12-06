@@ -7,8 +7,7 @@
                (+ HD Audio / Control Panel / PhysX only if you tick them)
       removed  NVIDIA App / GeForce Experience, telemetry, FrameView SDK, ShadowPlay/NvVAD, USB-C
                driver, Shield controller, updater, EULA/consent prompts (setup.cfg)
-      after    NVIDIA Control Panel app removed, NVIDIA display container service disabled (it only
-               serves the Control Panel), NVIDIA telemetry opt-out, then PUPPYOS re-applies its
+      after    NVIDIA Control Panel removed when not selected, telemetry opt-out, then PUPPYOS re-applies its
                NVIDIA profile (PUPPYOS-Base.nip) and dynamic P-states off, restarts Afterburner
 
     The driver files themselves are NOT modified: NVIDIA/Microsoft signatures stay valid, no test
@@ -138,7 +137,8 @@ $go.Add_Click({
         # 2. unpack only what's needed
         $z = Get-7z
         $dir = Join-Path $env:TEMP ('PUPPYOS-NV-' + $x.Version); Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-        $keep = @('Display.Driver', 'NVI2', 'MSVCRT', 'EULA.txt', 'ListDevices.txt', 'setup.cfg', 'setup.exe', 'NvApp\*.txt')
+        $keep = @('Display.Driver', 'NVI2', 'MSVCRT', 'EULA.txt', 'ListDevices.txt', 'setup.cfg', 'setup.exe')
+        if ($kCpl.Checked) { $keep += 'NvApp' } else { $keep += 'NvApp\*.txt' }
         if ($kAud.Checked) { $keep += 'HDAudio' }; if ($kPhx.Checked) { $keep += 'PhysX' }
         L ('unpacking: ' + ($keep -join ', ')); $bar.Value = 0
         $rc = Extract $z $exe $dir $keep
@@ -149,6 +149,13 @@ $go.Add_Click({
             if (-not $inf) { throw "this driver doesn't list your GPU (DEV_$devId) - stopped" }
             L ('your GPU is supported ({0})' -f $inf.Name)
         }
+        $catalogs = @(Get-ChildItem (Join-Path $dir 'Display.Driver') -Filter '*.cat' -Recurse -File)
+        if ($catalogs.Count -eq 0) { throw 'no driver catalog (.cat) found in Display.Driver - package integrity check failed' }
+        foreach ($cat in $catalogs) {
+            $csig = Get-AuthenticodeSignature -LiteralPath $cat.FullName
+            if ($csig.Status -ne 'Valid' -or -not $csig.SignerCertificate) { throw ('driver catalog signature invalid: ' + $cat.Name + ' (' + $csig.Status + ')') }
+        }
+        L ('verified {0} signed driver catalog(s); original INF/CAT/SYS files will not be modified' -f $catalogs.Count)
         # 4. Keep NVIDIA's signed installer manifest intact. The supported -noeula switch
         # handles unattended setup; editing setup.cfg can invalidate package assumptions.
         L 'installer manifest left intact; optional NVIDIA software was excluded at extraction'
@@ -209,7 +216,7 @@ $go.Add_Click({
         $nvpi = Join-Path $Root 'nvidiaProfileInspector.exe'; $nip = Join-Path $Root 'PUPPYOS-Base.nip'
         if ((Test-Path $nvpi) -and (Test-Path $nip)) {
             $q = Start-Process $nvpi -ArgumentList @('-silentImport', ('"{0}"' -f $nip)) -PassThru -WindowStyle Hidden
-            if (WaitProc $q 60) { L 'PUPPYOS NVIDIA profile imported' } else { $q | Stop-Process -Force -ErrorAction SilentlyContinue; L 'profile import hung - import PUPPYOS-Base.nip by hand' }
+            if ((WaitProc $q 60) -and $q.ExitCode -eq 0) { L 'PUPPYOS NVIDIA profile import command completed (verify profile in NVIDIA Profile Inspector if needed)' } else { $q | Stop-Process -Force -ErrorAction SilentlyContinue; L 'profile import failed or timed out - import PUPPYOS-Base.nip by hand' }
         }
         if ($gpu) {
             $ap = Get-ItemProperty ("HKLM:\SYSTEM\CurrentControlSet\Enum\{0}\Device Parameters\Interrupt Management\Affinity Policy" -f $gpu.InstanceId) -ErrorAction SilentlyContinue
