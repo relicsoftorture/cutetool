@@ -70,6 +70,7 @@ if (Test-Path $csc) {
 # Retire the old Raw Accel-based Aim Tuner from existing PUPPYTOOL installs.
 Get-Process 'PUPPYOS-AimTuner' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $PT.Dir 'PUPPYOS-AimTuner.exe') -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $PT.Dir 'AimTuner.cs') -Force -ErrorAction SilentlyContinue
 if (-not (Test-Path $PT.Config)) { PT-WriteConfig (PT-DefaultConfig) }
 # CRU profiles (also kept here in case the Manual folder is deleted)
 $cruSrc = Join-Path $PSScriptRoot '..\Manual\CRU'
