@@ -5008,7 +5008,7 @@ static class Booster
     public static bool Spilling { get { return spill; } }
     // voice / music apps: placed on the E-cores, never lowered (a lowered voice app under load crackles,
     // and the audio engine waits on it - classic priority inversion)
-    static readonly string[] PlaceOnly = new string[] { "discord", "spotify", "teams", "ms-teams", "slack", "zoom", "voicemeeter", "voicemeeterpro", "voicemeeter8", "voicemeeter8x64", "telegram", "whatsapp" };
+    static readonly string[] PlaceOnly = new string[] { "discord", "spotify", "teams", "ms-teams", "slack", "zoom", "voicemeeter", "voicemeeterpro", "voicemeeter8", "voicemeeter8x64", "telegram", "whatsapp", "signal", "viber" };
 
     static readonly string[] Never = new string[] { "system", "idle", "registry", "smss", "csrss", "wininit", "winlogon", "services", "lsass", "lsaiso", "svchost", "dwm",
         "fontdrvhost", "audiodg", "explorer", "shellexperiencehost", "startmenuexperiencehost", "searchhost", "searchapp", "textinputhost", "ctfmon", "sihost", "taskhostw",
