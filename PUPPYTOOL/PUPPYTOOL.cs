@@ -5119,7 +5119,10 @@ static class Booster
             if (!sv.CpuSetsCaptured)
             {
                 uint required;
-                if (!GetProcessDefaultCpuSets(h, null, 0, out required)) return false;
+                bool queried = GetProcessDefaultCpuSets(h, null, 0, out required);
+                int queryError = Marshal.GetLastWin32Error();
+                // ERROR_INSUFFICIENT_BUFFER is the documented size-query result when a process has a set list.
+                if (!queried && queryError != 122) return false;
                 uint[] original = required == 0 ? new uint[0] : new uint[required];
                 if (required > 0 && !GetProcessDefaultCpuSets(h, original, required, out required)) return false;
                 sv.OriginalCpuSets = original; sv.CpuSetsCaptured = true;
