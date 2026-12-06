@@ -223,7 +223,6 @@ static class SystemTools
                 AddUserHives(view,@"Software\Microsoft\Windows\CurrentVersion\RunOnce","Logon",true);
                 // Winlogon values are shown but intentionally read-only: disabling them can prevent sign-in.
                 AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Winlogon","Winlogon",false);
-                AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows NT\CurrentVersion\Windows","Winlogon",false);
                 AddReg(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Policies\System","Winlogon",false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Group Policy\Scripts","Logon",3,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Policies\Microsoft\Windows\System\Scripts","Logon",3,false);
@@ -243,7 +242,7 @@ static class SystemTools
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\ShellExecuteHooks","Explorer",1,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\ShellServiceObjectDelayLoad","Explorer",1,false);
                 AddRegTree(RegistryHive.CurrentUser,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Extensions\Approved","Explorer",0,false);
-                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Classes\\*\shellex","Explorer",2,false);
+                AddRegTree(RegistryHive.CurrentUser,view,@"Software\Classes\*\shellex","Explorer",2,false);
                 AddRegTree(RegistryHive.CurrentUser,view,@"Software\Classes\Directory\shellex","Explorer",2,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects","Explorer",1,false);
                 AddRegTree(RegistryHive.LocalMachine,view,@"Software\Microsoft\Internet Explorer\Extensions","Internet Explorer",1,false);
