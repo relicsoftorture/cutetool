@@ -1160,7 +1160,7 @@ class Hud : Form
         PCard apps = new PCard(t2, "APPLICATIONS", 0, 0, ContentW, 120);
         Tl(apps, "hwinfo", "HWiNFO", "hardware sensors", 14, 44, 246);
         Tl(apps, "trinity", "Trinity", "art finder", 276, 44, 246);
-        Act(apps, "Check Trinity updates", "check and download automatically", "trinity-update", 538, 44, 246);
+        Tl(apps, "incacontrol", "INCA Control", "LAMZU INCA mouse utility", 538, 44, 246);
 
         PCard data = new PCard(t2, "BACKUP & CONFIGURATION", 0, 134, ContentW, 174);
         Act(data, "CuteOS Manual", "open documentation folder", "manual", 14, 44, 246);
@@ -4923,7 +4923,9 @@ static class GitHub
     public static string Test()
     {
         string err = TestRepo("puppytool");
-        return err.Length > 0 ? err : TestRepo("trinity");
+        if (err.Length > 0) return err;
+        err = TestRepo("trinity");
+        return err.Length > 0 ? err : TestRepo("incacontrol");
     }
     public static Version Ver(string s) { Version v; s = (s ?? "").Trim().TrimStart('v', 'V'); return Version.TryParse(s, out v) ? v : new Version(0, 0); }
     public static Version Installed(GhApp a) { try { return Ver(File.ReadAllText(a.VersionFile)); } catch { return new Version(0, 0); } }
@@ -5176,14 +5178,86 @@ static class Trinity
     }
 }
 
+// ---------------------------------------------------------------- INCA Control (LAMZU INCA mouse utility)
+static class IncaControl
+{
+    public static readonly string DefaultDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\INCA Control");
+    public static string Exe { get { return Path.Combine(DefaultDir, "INCA-Control.exe"); } }
+    public static bool Running() { return Process.GetProcessesByName("INCA-Control").Length > 0; }
+    static string Hash(string file)
+    {
+        using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+        using (FileStream f = File.OpenRead(file))
+            return BitConverter.ToString(sha.ComputeHash(f)).Replace("-", "").ToLowerInvariant();
+    }
+    // Returns a wait reason, or empty when up to date/updated. Downloads are SHA-256 verified before install.
+    public static string Update(bool gameRunning, out bool changed)
+    {
+        changed = false;
+        string[] parts = GitHub.RawText("incacontrol", "download/SHA256.txt").Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+        string want = parts.Length > 0 ? parts[0].ToLowerInvariant() : "";
+        if (want.Length != 64) throw new Exception("INCA Control download/SHA256.txt has no valid SHA-256 checksum");
+        string exe = Exe;
+        if (File.Exists(exe) && Hash(exe) == want) return "";
+        if (gameRunning) return "waits until your game closes";
+        if (Running()) return "waits until you close INCA Control";
+        string tag = want.Substring(0, 12);
+        string zip = Path.Combine(Path.GetTempPath(), "INCA-Control-" + tag + ".zip");
+        string tmp = Path.Combine(Path.GetTempPath(), "INCA-Control-" + tag);
+        GitHub.RawFile("incacontrol", "download/INCA-Control.zip", zip);
+        if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
+        System.IO.Compression.ZipFile.ExtractToDirectory(zip, tmp);
+        File.Delete(zip);
+        try
+        {
+            string[] found = Directory.GetFiles(tmp, "INCA-Control.exe", SearchOption.AllDirectories);
+            if (found.Length != 1) throw new Exception("INCA-Control.exe is missing or duplicated in the update package");
+            if (Hash(found[0]) != want) throw new Exception("INCA Control checksum mismatch; update was not installed");
+            Directory.CreateDirectory(Path.GetDirectoryName(exe));
+            if (File.Exists(exe)) File.Copy(exe, Path.Combine(Path.GetDirectoryName(exe), "INCA-Control.prev.exe"), true);
+            File.Copy(found[0], exe, true);
+        }
+        finally { try { Directory.Delete(tmp, true); } catch { } }
+        Shortcut(exe);
+        changed = true;
+        Log.W("INCA Control updated (" + tag + ") in " + Path.GetDirectoryName(exe));
+        return "";
+    }
+    static void Shortcut(string exe)
+    {
+        try
+        {
+            string lnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "INCA Control.lnk");
+            Type t = Type.GetTypeFromProgID("WScript.Shell");
+            object sh = Activator.CreateInstance(t);
+            object l = t.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
+            Type lt = l.GetType();
+            lt.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, l, new object[] { exe });
+            lt.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, l, new object[] { Path.GetDirectoryName(exe) });
+            lt.InvokeMember("Description", System.Reflection.BindingFlags.SetProperty, null, l, new object[] { "INCA Control - LAMZU INCA mouse utility" });
+            lt.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, l, null);
+        }
+        catch (Exception ex) { Log.W("INCA Control shortcut: " + ex.Message); }
+    }
+    public static void Launch()
+    {
+        string exe = Exe;
+        if (!File.Exists(exe)) throw new FileNotFoundException("INCA Control.exe was not found", exe);
+        if (Running()) return;
+        ProcessStartInfo si = new ProcessStartInfo();
+        si.FileName = "explorer.exe"; si.Arguments = "\"" + exe + "\""; si.UseShellExecute = true;
+        Process.Start(si);
+    }
+}
+
 class GitHubForm : PWindow
 {
     PInput tok; Label st; readonly TrayApp app;
-    public GitHubForm(TrayApp a) : base("GitHub updates", "Secure update access for PuppyTool, PuppyOS and PuppyTrinity.", 560, 390, false)
+    public GitHubForm(TrayApp a) : base("GitHub updates", "Secure update access for CuteTool, Trinity and INCA Control.", 560, 390, false)
     {
         app = a; TopMost = true;
         PCard access = new PCard(this, "UPDATE ACCESS", 20, 88, 520, 214);
-        Ui.Wrap(access, "PUPPYTOOL and PUPPYTRINITY update from private GitHub repositories. Your fine-grained token must include BOTH relicsoftorture/puppytool and relicsoftorture/trinity, with Contents: Read-only permission. The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
+        Ui.Wrap(access, "CuteTool, Trinity and INCA Control update from private GitHub repositories. Your fine-grained token must include relicsoftorture/puppytool, relicsoftorture/trinity and relicsoftorture/incacontrol, with Contents: Read-only permission. The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
         Ui.Text(access, "GitHub fine-grained token", 16, 118, Theme.Text, 8.5f, true);
         tok = new PInput(access, "", 16, 142, 486, 38, false); tok.Box.UseSystemPasswordChar = true;
         st = Ui.Wrap(access, (GitHub.HasToken ? "A token is saved. " : "No token saved yet. ") + GitHub.Status, 16, 184, 486, 24, Theme.Muted, 8f);
@@ -7476,6 +7550,14 @@ class TrayApp : ApplicationContext
         {
             List<string> found = new List<string>();
             GitHub.Status = "";   // 3.29.0: one failed check no longer sticks as "Last check failed" forever
+            // INCA Control is independently packaged; only install when the mouse utility is closed.
+            try
+            {
+                bool incaChanged; string incaWhy = IncaControl.Update(gameNow || activeGame.Length > 0, out incaChanged);
+                if (incaChanged) found.Add("INCA Control (done)");
+                else if (incaWhy.Length > 0) { Log.W("INCA Control update " + incaWhy); if (manual) found.Add("INCA Control update " + incaWhy); }
+            }
+            catch (Exception ex) { Log.W("update INCA Control: " + ex.Message); GitHub.Status = "Last check failed: INCA Control: " + ex.Message; }
             // 3.30.0: PUPPYTRINITY first - the PUPPYTOOL installer below stops this process
             try
             {
@@ -7892,6 +7974,7 @@ class TrayApp : ApplicationContext
         hud.Hide();
         if (id == "restart64" && activeGame.Length > 0) { Balloon("Close the game first - restarting the graphics driver would crash it."); return; }
         if (id == "trinity") { OpenTrinity(); return; }
+        if (id == "incacontrol") { OpenIncaControl(); return; }
         Ps(Path.Combine(Dir, "PUPPYTOOL-Tools.ps1"), "-Tool " + id, true);
     }
     // update check first (when a token is saved), then open - like the other tools
@@ -7923,6 +8006,44 @@ class TrayApp : ApplicationContext
             if (ui != null) ui.Post(go, null); else go(null);
         });
     }
+    // Check INCA Control for a verified update, then launch it without inheriting CuteTool elevation.
+    void OpenIncaControl()
+    {
+        bool have = File.Exists(IncaControl.Exe);
+        if (!GitHub.HasToken)
+        {
+            if (have) { try { IncaControl.Launch(); } catch (Exception ex) { Balloon("INCA Control could not start: " + ex.Message); } }
+            else { Balloon("INCA Control downloads from your private GitHub repo. Add incacontrol to your read-only token."); new GitHubForm(this).Show(); }
+            return;
+        }
+        if (updBusy) { Balloon("An update check is already running."); return; }
+        updBusy = true;
+        Balloon(have ? "Checking INCA Control for updates..." : "Downloading INCA Control...");
+        SynchronizationContext ui = SynchronizationContext.Current;
+        bool gameNow = activeGame.Length > 0;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string msg = "";
+            try
+            {
+                bool changed;
+                string why = IncaControl.Update(gameNow, out changed);
+                if (changed) msg = "INCA Control updated.";
+                else if (why.Length > 0) msg = "INCA Control update " + why + ".";
+                else msg = "INCA Control is up to date.";
+            }
+            catch (Exception ex) { msg = "INCA Control update failed: " + ex.Message; Log.W(msg); }
+            SendOrPostCallback done = delegate(object o)
+            {
+                updBusy = false;
+                Balloon(msg);
+                if (!File.Exists(IncaControl.Exe)) return;
+                try { IncaControl.Launch(); } catch (Exception ex) { Balloon("INCA Control could not start: " + ex.Message); }
+            };
+            if (ui != null) ui.Post(done, null); else done(null);
+        });
+    }
+
     // Manual Trinity-only update check. Uses the same SHA-256 verified package path as automatic updates,
     // but does not launch Trinity afterwards; the user can open it when ready.
     void CheckTrinityUpdates()
@@ -7981,7 +8102,7 @@ class TrayApp : ApplicationContext
             case "logs": hud.Hide(); try { Process.Start("explorer.exe", "\"" + Config.Root + "\""); } catch { } break;
             case "manual": hud.Hide(); try { Process.Start("explorer.exe", "\"" + manual + "\""); } catch { } break;
             case "github": hud.Hide(); new GitHubForm(this).Show(); break;
-            case "trinity-update": CheckTrinityUpdates(); break;
+            
             case "more": ShowMenu(); break;
             case "eq":
                 if (!EqInstalled || EqDetached()) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); }   // install, or re-attach in the Configurator
