@@ -1012,8 +1012,16 @@ class SmoothScrollPanel : Panel
     }
     protected override void WndProc(ref Message m)
     {
+        // This host has no border or other non-client chrome. Suppress the native non-client
+        // paint altogether; ShowScrollBar(false) alone allows Windows to briefly repaint the
+        // vertical bar during the wheel animation before our post-paint hide runs.
+        if (m.Msg == WM_NCPAINT)
+        {
+            m.Result = IntPtr.Zero;
+            return;
+        }
         base.WndProc(ref m);
-        if (m.Msg == WM_SIZE || m.Msg == WM_STYLECHANGED || m.Msg == WM_NCPAINT || m.Msg == WM_WINDOWPOSCHANGED)
+        if (m.Msg == WM_SIZE || m.Msg == WM_STYLECHANGED || m.Msg == WM_WINDOWPOSCHANGED)
             HideNativeBars();
     }
     protected override void Dispose(bool disposing)
@@ -1151,8 +1159,8 @@ class Hud : Form, IMessageFilter
         Act(quick, "Check CuteOS", "verify applied configuration", "check", 12, 96, 410);
         Act(quick, "Repair CuteOS", "re-apply supported settings", "repair", 430, 96, 418);
 
-        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 630, ContentW, 76);
-        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 38, 836, 32, delegate { app.Action("tray"); });
+        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 630, ContentW, 100);
+        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 40, 836, 48, delegate { app.Action("tray"); });
 
         // CONFIGURATION — separate device areas into readable cards.
         Panel c = pages[1];
