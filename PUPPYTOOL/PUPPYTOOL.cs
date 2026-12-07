@@ -8009,18 +8009,18 @@ class TrayApp : ApplicationContext
             if (have)
             {
                 try { IncaControl.Launch(); }
-                catch (Exception ex) { MessageBox.Show(this, "INCA Control could not start:\n" + ex.Message, "INCA Control", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+                catch (Exception ex) { MessageBox.Show( "INCA Control could not start:\n" + ex.Message, "INCA Control", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             }
             else
             {
-                MessageBox.Show(this, "INCA Control is hosted in your private GitHub repository. Save a token with Contents: Read-only access to relicsoftorture/incacontrol, then click INCA Control again.", "INCA Control setup required", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show( "INCA Control is hosted in your private GitHub repository. Save a token with Contents: Read-only access to relicsoftorture/incacontrol, then click INCA Control again.", "INCA Control setup required", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 new GitHubForm(this).Show();
             }
             return;
         }
         if (updBusy)
         {
-            MessageBox.Show(this, "An INCA Control download or update is already in progress.", "INCA Control", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show( "An INCA Control download or update is already in progress.", "INCA Control", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         updBusy = true;
@@ -8046,12 +8046,12 @@ class TrayApp : ApplicationContext
                 updBusy = false;
                 if (failure.Length > 0)
                 {
-                    MessageBox.Show(this, "INCA Control could not be downloaded or updated.\n\n" + failure, "INCA Control download failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show( "INCA Control could not be downloaded or updated.\n\n" + failure, "INCA Control download failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
                 if (wait.Length > 0)
                 {
-                    MessageBox.Show(this, "INCA Control cannot be updated right now: " + wait + ".\nClose the game or INCA Control and click again.", "INCA Control update deferred", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    MessageBox.Show( "INCA Control cannot be updated right now: " + wait + ".\nClose the game or INCA Control and click again.", "INCA Control update deferred", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
                 try
@@ -8062,7 +8062,7 @@ class TrayApp : ApplicationContext
                 catch (Exception ex)
                 {
                     Log.W("INCA Control launch failed: " + ex);
-                    MessageBox.Show(this, "INCA Control was downloaded, but Windows could not start it.\n\n" + ex.Message, "INCA Control launch failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show( "INCA Control was downloaded, but Windows could not start it.\n\n" + ex.Message, "INCA Control launch failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
             };
             if (ui != null) ui.Post(done, null); else done(null);
