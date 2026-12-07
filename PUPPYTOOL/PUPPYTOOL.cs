@@ -55,25 +55,16 @@ static class Theme
     }
     public static Bitmap TrayBitmap(int size, Color tint)
     {
-        Bitmap bmp = new Bitmap(size,size,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        Bitmap bmp=new Bitmap(size,size,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using(Graphics g=Graphics.FromImage(bmp))
         {
-            g.Clear(Color.Transparent);
-            g.SmoothingMode=SmoothingMode.AntiAlias;
-            PointF[] pts=new PointF[10];
-            double a0=-Math.PI/2.0;
-            for(int i=0;i<10;i++)
-            {
-                double a=a0+i*Math.PI/5.0;
-                float r=(i%2==0)?size*.43f:size*.19f;
-                pts[i]=new PointF(size*.5f+(float)Math.Cos(a)*r,size*.5f+(float)Math.Sin(a)*r);
-            }
-            using(GraphicsPath p=new GraphicsPath())
-            {
-                p.AddPolygon(pts);
-                using(LinearGradientBrush b=new LinearGradientBrush(new Rectangle(0,0,size,size),tint,Color.FromArgb(235,220,229),45f)) g.FillPath(b,p);
-                using(Pen edge=new Pen(Color.FromArgb(125,24,20,29),Math.Max(1f,size*.012f))) g.DrawPath(edge,p);
-            }
+            g.Clear(Color.Transparent);g.SmoothingMode=SmoothingMode.AntiAlias;
+            float u=size/32f; GraphicsPath star=new GraphicsPath();
+            PointF[] pts=new PointF[]{new PointF(16*u,2*u),new PointF(19*u,12*u),new PointF(29*u,16*u),new PointF(19*u,20*u),new PointF(16*u,30*u),new PointF(13*u,20*u),new PointF(3*u,16*u),new PointF(13*u,12*u)};
+            star.AddPolygon(pts);
+            using(LinearGradientBrush b=new LinearGradientBrush(new Rectangle(0,0,size,size),tint,Color.FromArgb(235,218,225),45f))g.FillPath(b,star);
+            using(SolidBrush dot=new SolidBrush(Color.FromArgb(210,tint)))g.FillEllipse(dot,22*u,23*u,5*u,5*u);
+            star.Dispose();
         }
         return bmp;
     }
@@ -7132,7 +7123,7 @@ class TrayApp : ApplicationContext
     {
         ToolStripMenuItem i = new ToolStripMenuItem(text); i.ForeColor = Theme.Text; if (click != null) i.Click += click; m.Items.Add(i); return i;
     }
-    // tray icon: the original five-point star, tinted subtly for the active power mode
+    // tray icon: the original eight-point sparkle, tinted subtly for the active power mode
     static Icon MakeIcon(Color c)
     {
         // drawn at 256 px and scaled down: smoother edges than drawing at 32 px
