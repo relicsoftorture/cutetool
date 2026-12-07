@@ -427,7 +427,7 @@ static class SystemTools
             policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});
             policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;edit.Controls.Add(policy);
             Label(edit,"Logical processors",16,106,180,18,Theme.Muted);
-            cpus=new CheckedListBox();cpus.Location=new Point(16,128);cpus.Size=new Size(1048,72);cpus.CheckOnClick=true;cpus.BackColor=Theme.Card;cpus.ForeColor=Theme.Text;cpus.BorderStyle=BorderStyle.FixedSingle;
+            cpus=new CheckedListBox();cpus.Location=new Point(16,128);cpus.Size=new Size(1048,72);cpus.CheckOnClick=true;cpus.MultiColumn=true;cpus.ColumnWidth=84;cpus.BackColor=Theme.Card;cpus.ForeColor=Theme.Text;cpus.BorderStyle=BorderStyle.FixedSingle;
             for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add("CPU "+i);edit.Controls.Add(cpus);
             info=Label(this,"Select a device.",20,576,1080,28,Theme.Muted);
             Ui.Button(this,"Rescan",20,646,112,40,false,delegate{Scan();});
@@ -642,15 +642,17 @@ static class SystemTools
                 if(d.HardwareMaxKnown)verified++;
                 if(d.HardwareEligible)eligible++;
                 string maxText=d.HardwareMax>0?(d.HardwareMaxKnown?d.HardwareMax.ToString():d.HardwareMax+" (unverified)"):"—";
-                int n=grid.Rows.Add(d.Name,d.Msi?"Enabled":"Disabled",d.Limit,maxText,d.Policy,d.HardwareStatus);
+                string policyText=d.Policy>=0&&d.Policy<6?new string[]{"Default","All close","One close","All CPUs","Specified","Spread"}[d.Policy]:"Default";
+                string supportText=d.HardwareMaxKnown?(d.HardwareMsix?"MSI-X verified":"MSI verified"):(d.HardwareStatus.IndexOf("line-based",StringComparison.OrdinalIgnoreCase)>=0?"Line only":"Unverified");
+                int n=grid.Rows.Add(d.Name,d.Msi?"On":"Off",d.Limit,maxText,policyText,supportText);
                 grid.Rows[n].Tag=d;
             }
             if(!String.IsNullOrEmpty(scanError))
-                info.Text=scanError+devices.Count+" PCI devices loaded; "+eligible+" eligible for verified Max Limit.";
+                info.Text=devices.Count+" devices loaded · "+eligible+" safe-max eligible · "+scanError.Trim();
             else if(devices.Count==0)
-                info.Text="No PCI devices were found in the Windows PCI registry or PnP enumeration.";
+                info.Text="No PCI devices found.";
             else
-                info.Text=devices.Count+" PCI devices found; "+verified+" verified hardware maxima; "+eligible+" eligible for Max Limit. Only Windows-reported hardware maxima are used.";
+                info.Text=devices.Count+" devices · "+verified+" verified limits · "+eligible+" safe-max eligible";
             if(grid.Rows.Count>0)grid.Rows[0].Selected=true;
         }
         void SetVerifiedMaximums()
@@ -658,7 +660,7 @@ static class SystemTools
             if(!Admin()){RequireAdmin(this);return;}
             List<DeviceRow> targets=devices.Where(d=>d.HardwareEligible).ToList();
             int skipped=devices.Count-targets.Count;
-            if(targets.Count==0){info.Text="No verified hardware maxima are available. Review Hardware status: only devices with an unambiguous Windows-reported maximum can be changed. No changes made.";return;}
+            if(targets.Count==0){info.Text="No verified hardware maximum available · no changes made.";return;}
             if(MessageBox.Show(this,"Set MessageNumberLimit to the verified hardware maximum for "+targets.Count+" device(s)?\n\nOnly devices with an unambiguous hardware-reported maximum are included. Windows PCI hardware properties are used for every supported PCI device; devices without a verified hardware maximum are skipped. MSI/MSI-X will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             int changed=0,unchanged=0,failed=0;
             foreach(DeviceRow d in targets){
@@ -673,13 +675,14 @@ static class SystemTools
                 }catch{failed++;}
             }
             Scan();
-            info.Text="Safe maximum complete: "+changed+" updated, "+unchanged+" already correct, "+skipped+" skipped, "+failed+" failed. MSI and CPU affinity were not changed. Restart or reboot may be required.";
+            info.Text="Safe max · "+changed+" updated · "+unchanged+" unchanged · "+skipped+" skipped · "+failed+" failed";
         }
         DeviceRow Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as DeviceRow:null;}
         void LoadSelected()
         {
             DeviceRow d=Selected();if(d==null)return;
             msi.Checked=d.Msi;limit.Value=Math.Max(1,Math.Min(2048,d.Limit>0?d.Limit:1));policy.SelectedIndex=Math.Max(0,Math.Min(5,d.Policy));
+            info.Text=d.Name+" · "+d.HardwareStatus;
             for(int i=0;i<cpus.Items.Count;i++)cpus.SetItemChecked(i,false);
             try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",false)){byte[] b=k==null?null:k.GetValue("AssignmentSetOverride") as byte[];if(b!=null)for(int i=0;i<cpus.Items.Count&&i<b.Length*8;i++)cpus.SetItemChecked(i,((b[i/8]>>(i%8))&1)!=0);}}catch{}
         }
@@ -700,7 +703,7 @@ static class SystemTools
                     if(pol==4){byte[] b=new byte[8];bool any=false;for(int i=0;i<cpus.Items.Count&&i<64;i++)if(cpus.GetItemChecked(i)){b[i/8]|=(byte)(1<<(i%8));any=true;}if(!any)throw new InvalidOperationException("Choose at least one CPU for Specified processors.");k.SetValue("AssignmentSetOverride",b,RegistryValueKind.Binary);}
                     else k.DeleteValue("AssignmentSetOverride",false);
                 }
-                info.Text="Saved for "+d.Name+". Restart the device or Windows to apply driver settings. If anything behaves unexpectedly, use Restore backup.";
+                info.Text="Saved for "+d.Name+" · restart device or Windows to apply";
                 Scan();
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Apply failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }
@@ -711,7 +714,7 @@ static class SystemTools
             try{
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){RestoreValue("MSI-"+Safe(d.Id),k,"MSISupported");RestoreValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");}
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){RestoreValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");RestoreValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");}
-                Scan();info.Text="Previous settings restored for "+d.Name+". Restart the device or Windows to apply them.";
+                Scan();info.Text="Restored for "+d.Name+" · restart device or Windows to apply";
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Restore failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }
     }
