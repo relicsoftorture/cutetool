@@ -80,28 +80,27 @@ static class SystemTools
     sealed class AutorunsForm : PWindow
     {
         DataGridView grid; List<AutorunItem> items=new List<AutorunItem>(); ComboBox category; TextBox search; Label status;
-        static readonly string[] Categories=new string[]{"Everything","Logon","Scheduled Tasks","Image Hijacks","Startup folders"};
+        VButton toggleAction, openAction;
+        static readonly string[] Categories=new string[]{"All items","Logon","Scheduled Tasks","Image Hijacks","Startup folders"};
         const string DisabledSuffix=" [PUPPYTOOL disabled]";
-        public AutorunsForm():base("CuteTool Autoruns","Find and manage apps that start with Windows. Changes can be restored.",1120,760,true)
+        public AutorunsForm():base("Autoruns","Manage apps that start with Windows.",1120,760,true)
         {
-            Label(this,"FILTER",20,78,100,18,Theme.Muted);
-            category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,101); category.Size=new Size(220,34);
+            category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,84); category.Size=new Size(210,38);
             category.Items.AddRange(Categories); category.SelectedIndex=0;
-            category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; category.Font=new Font("Segoe UI",10f); Controls.Add(category);
+            category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; category.Font=Ui.Reg(9.5f); Controls.Add(category);
             category.SelectedIndexChanged+=delegate{RenderRows();};
-            Label(this,"SEARCH STARTUP ITEMS",260,78,260,18,Theme.Muted);
-            search=new TextBox(); search.Location=new Point(260,101); search.Size=new Size(820,34); search.BorderStyle=BorderStyle.FixedSingle;
-            search.BackColor=Theme.Panel; search.ForeColor=Theme.Text; search.Font=new Font("Segoe UI",10f); Controls.Add(search);
-            search.TextChanged+=delegate{RenderRows();};
-            Label(this,"Search by app, command, file path or registry location",260,141,820,20,Theme.Muted);
-            grid=Grid(this,20,174,1080,386);
-            AddCol(grid,"category","Category",120); AddCol(grid,"name","Startup item",190); AddCol(grid,"command","Command / file",340); AddCol(grid,"source","Location",290); AddCol(grid,"state","Status",100);
-            status=Label(this,"Scanning startup locations...",20,574,1080,34,Theme.Muted);
-            Ui.Button(this,"Refresh",20,642,112,40,false,delegate{LoadRows();});
-            Ui.Button(this,"Disable",142,642,120,40,true,delegate{Toggle(false);});
-            Ui.Button(this,"Enable / restore",272,642,156,40,false,delegate{Toggle(true);});
-            Ui.Button(this,"Open location",438,642,140,40,false,delegate{OpenLocation();});
-            Ui.Button(this,"Done",996,642,104,40,true,delegate{Close();});
+            search=new TextBox(); search.Location=new Point(242,84); search.Size=new Size(858,38); search.BorderStyle=BorderStyle.FixedSingle;
+            search.BackColor=Theme.Panel; search.ForeColor=Theme.Text; search.Font=Ui.Reg(9.5f);
+            search.HandleCreated+=delegate{Ui.SendMessage(search.Handle,0x1501,new IntPtr(1),"Search apps or commands");};
+            Controls.Add(search); search.TextChanged+=delegate{RenderRows();};
+            grid=Grid(this,20,136,1080,448);
+            AddCol(grid,"name","Startup item",220); AddCol(grid,"command","Command",520); AddCol(grid,"category","Type",150); AddCol(grid,"state","Status",90);
+            status=Label(this,"Scanning...",20,594,1080,24,Theme.Muted);
+            grid.SelectionChanged+=delegate{UpdateActionButtons();};
+            Ui.Button(this,"Refresh",20,646,112,40,false,delegate{LoadRows();});
+            toggleAction=Ui.Button(this,"Disable",144,646,150,40,true,delegate{ToggleSelected();});
+            openAction=Ui.Button(this,"Open location",306,646,150,40,false,delegate{OpenLocation();});
+            Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
             LoadRows(); Finish();
         }
         static string HiveName(RegistryHive h){return h==RegistryHive.CurrentUser?"HKCU":h==RegistryHive.LocalMachine?"HKLM":h==RegistryHive.Users?"HKU":h.ToString();}
@@ -286,23 +285,34 @@ static class SystemTools
         void RenderRows()
         {
             grid.Rows.Clear();
-            string selected=category.SelectedItem==null?"Everything":category.SelectedItem.ToString();
+            string selected=category.SelectedItem==null?"All items":category.SelectedItem.ToString();
             string query=search==null?"":search.Text.Trim();
             foreach(AutorunItem it in items) {
-                if(selected!="Everything"&&selected!=it.Category)continue;
+                if(selected!="All items"&&selected!=it.Category)continue;
                 if(query.Length>0) {
                     string haystack=String.Join("\\n",new string[]{it.Category,it.Name,it.Command,it.Location,it.OriginalState,it.ValueName,it.TaskName,it.FilePath});
                     if(haystack.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;
                 }
                 string state=it.Disabled?"Disabled":"Enabled";
-                int n=grid.Rows.Add(it.Category,it.Name,it.Command,it.Location,state);
+                int n=grid.Rows.Add(it.Name,it.Command,it.Category,state);
                 grid.Rows[n].Tag=it;
             }
             int visible=grid.Rows.Count;
-            status.Text=(query.Length>0||selected!="Everything"?(visible+" of "+items.Count+" shown  ·  "):"")+
-                items.Count+" manageable startup entries. Select an entry to enable, disable or open its location.";
+            status.Text=(query.Length>0||selected!="All items")?(visible+" shown · "+items.Count+" total"):(items.Count+" startup items");
+            UpdateActionButtons();
         }
         AutorunItem Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as AutorunItem:null;}
+        void UpdateActionButtons()
+        {
+            AutorunItem it=Selected();
+            if(toggleAction!=null){toggleAction.Text=it!=null&&it.Disabled?"Enable":"Disable";toggleAction.Enabled=it!=null&&it.CanDisable;}
+            if(openAction!=null)openAction.Enabled=it!=null;
+        }
+        void ToggleSelected()
+        {
+            AutorunItem it=Selected();
+            if(it!=null)Toggle(it.Disabled);
+        }
         void Toggle(bool restore)
         {
             AutorunItem it=Selected(); if(it==null)return;
@@ -402,28 +412,29 @@ static class SystemTools
     sealed class InterruptForm : PWindow
     {
         DataGridView grid; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CheckedListBox cpus; Label info;
-        public InterruptForm():base("Interrupts & device affinity","Review device interrupt settings. Use verified limits; advanced affinity changes are optional.",1120,760,true)
+        public InterruptForm():base("Device affinity","Per-device MSI and processor assignment.",1120,760,true)
         {
-            Label(this,"DEVICE INTERRUPT SETTINGS",20,78,360,18,Theme.Muted);
-            Label(this,"Select a device to review its current MSI and processor assignment. Safe changes use verified hardware limits only.",20,101,1080,24,Theme.Muted);
-            grid=Grid(this,20,136,1080,224); AddCol(grid,"device","Device",220); AddCol(grid,"msi","MSI",65); AddCol(grid,"limit","Message limit",105); AddCol(grid,"hwmax","Verified max",105); AddCol(grid,"policy","CPU policy",155); AddCol(grid,"hwstatus","Hardware support",390);
+            grid=Grid(this,20,86,1080,238);
+            AddCol(grid,"device","Device",270); AddCol(grid,"msi","MSI",65); AddCol(grid,"limit","Limit",85); AddCol(grid,"hwmax","HW max",85); AddCol(grid,"policy","CPU policy",175); AddCol(grid,"hwstatus","Support",240);
             grid.SelectionChanged+=delegate{LoadSelected();};
-            Label(this,"CONFIGURATION",20,378,240,18,Theme.Muted);
-            msi=new CheckBox();msi.Text="Enable MSI (only if supported)";msi.Location=new Point(22,408);msi.Size=new Size(220,28);msi.ForeColor=Theme.Text;msi.BackColor=Color.Transparent;Controls.Add(msi);
-            Label(this,"MESSAGE LIMIT",270,382,140,18,Theme.Muted);
-            limit=new NumericUpDown();limit.Location=new Point(270,408);limit.Width=110;limit.Height=30;limit.Minimum=1;limit.Maximum=2048;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;Controls.Add(limit);
-            Label(this,"PROCESSOR POLICY",430,382,190,18,Theme.Muted);
-            policy=new ComboBox();policy.DropDownStyle=ComboBoxStyle.DropDownList;policy.Location=new Point(430,408);policy.Width=360;policy.Height=30;policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;Controls.Add(policy);
-            Label(this,"PROCESSOR SELECTION",20,454,240,18,Theme.Muted);
-            Label(this,"Only used when the policy is set to Specified processors.",270,454,810,18,Theme.Muted);
-            cpus=new CheckedListBox();cpus.Location=new Point(20,480);cpus.Size=new Size(1080,82);cpus.CheckOnClick=true;cpus.BackColor=Theme.Card;cpus.ForeColor=Theme.Text;cpus.BorderStyle=BorderStyle.FixedSingle;
-            for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add("CPU "+i);Controls.Add(cpus);
-            info=Label(this,"Safe action: apply only the Windows-verified hardware maximum. MSI enablement and CPU affinity remain unchanged by this action.",20,574,1080,44,Theme.Muted);
-            Ui.Button(this,"Rescan",20,650,112,40,false,delegate{Scan();});
-            Ui.Button(this,"Set safe maximum",142,650,170,40,true,delegate{SetVerifiedMaximums();});
-            Ui.Button(this,"Apply settings",322,650,160,40,false,delegate{Apply();});
-            Ui.Button(this,"Restore backup",492,650,150,40,false,delegate{Restore();});
-            Ui.Button(this,"Done",996,650,104,40,true,delegate{Close();});
+
+            PCard edit=new PCard(this,"SELECTED DEVICE",20,340,1080,224);
+            msi=new CheckBox();msi.Text="Enable MSI";msi.Location=new Point(16,54);msi.Size=new Size(180,28);msi.ForeColor=Theme.Text;msi.BackColor=Color.Transparent;edit.Controls.Add(msi);
+            Label(edit,"Message limit",230,42,150,18,Theme.Muted);
+            limit=new NumericUpDown();limit.Location=new Point(230,64);limit.Width=120;limit.Height=30;limit.Minimum=1;limit.Maximum=2048;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;edit.Controls.Add(limit);
+            Label(edit,"CPU policy",390,42,150,18,Theme.Muted);
+            policy=new ComboBox();policy.DropDownStyle=ComboBoxStyle.DropDownList;policy.Location=new Point(390,64);policy.Width=430;policy.Height=30;
+            policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});
+            policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;edit.Controls.Add(policy);
+            Label(edit,"Logical processors",16,106,180,18,Theme.Muted);
+            cpus=new CheckedListBox();cpus.Location=new Point(16,128);cpus.Size=new Size(1048,72);cpus.CheckOnClick=true;cpus.BackColor=Theme.Card;cpus.ForeColor=Theme.Text;cpus.BorderStyle=BorderStyle.FixedSingle;
+            for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add("CPU "+i);edit.Controls.Add(cpus);
+            info=Label(this,"Select a device.",20,576,1080,28,Theme.Muted);
+            Ui.Button(this,"Rescan",20,646,112,40,false,delegate{Scan();});
+            Ui.Button(this,"Safe max",144,646,130,40,true,delegate{SetVerifiedMaximums();});
+            Ui.Button(this,"Apply",286,646,120,40,false,delegate{Apply();});
+            Ui.Button(this,"Restore",418,646,120,40,false,delegate{Restore();});
+            Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
             Scan();Finish();
         }
         static string PciLocationKey(string location)
