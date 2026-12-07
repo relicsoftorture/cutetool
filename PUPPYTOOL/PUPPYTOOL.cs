@@ -78,30 +78,25 @@ static class Theme
         }
         return bmp;
     }
-    static Bitmap artwork;
-    public static Bitmap Artwork
+    // Resolution-independent replacement for the old raster hero image.
+    public static void FillGradient(Graphics g, Rectangle r, float angle)
     {
-        get
+        if (r.Width < 1 || r.Height < 1) return;
+        using (LinearGradientBrush baseBrush = new LinearGradientBrush(r, Bg, PanelHi, angle))
+            g.FillRectangle(baseBrush, r);
+        using (GraphicsPath glow = new GraphicsPath())
         {
-            if (artwork == null)
+            glow.AddEllipse(r.X + r.Width * .28f, r.Y - r.Height * .72f, r.Width * .82f, r.Height * 1.65f);
+            using (PathGradientBrush pb = new PathGradientBrush(glow))
             {
-                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CuteOS-Hero.jpg");
-                if (File.Exists(path)) using (Bitmap source = new Bitmap(path)) artwork = new Bitmap(source);
-                else
-                {
-                    artwork = new Bitmap(960, 540);
-                    using (Graphics g = Graphics.FromImage(artwork))
-                    {
-                        g.Clear(Bg);
-                        using (Font f = new Font("Segoe UI", 30f, FontStyle.Bold))
-                        using (SolidBrush b = new SolidBrush(Muted)) g.DrawString("CuteOS", f, b, 48, 220);
-                    }
-                }
+                pb.CenterColor = Color.FromArgb(58, Accent);
+                pb.SurroundColors = new Color[] { Color.FromArgb(0, Accent) };
+                g.FillPath(pb, glow);
             }
-            return artwork;
         }
+        using (LinearGradientBrush shade = new LinearGradientBrush(r, Color.FromArgb(0, Bg), Color.FromArgb(82, Bg), angle + 90f))
+            g.FillRectangle(shade, r);
     }
-    // Artwork is shipped as CuteOS-Hero.jpg beside the executable and copied by the updater.
 
     public static GraphicsPath Round(RectangleF r, float rad)
     {
@@ -543,15 +538,7 @@ class HeroArt : Control
             g.SetClip(p);
             try
             {
-                Bitmap art=Theme.Artwork;
-                float scale=Width/(float)art.Width;
-                float artHeight=art.Height*scale;
-                float artY=(Height-artHeight)*.43f;
-                g.InterpolationMode=InterpolationMode.HighQualityBicubic; g.PixelOffsetMode=PixelOffsetMode.HighQuality; g.CompositingQuality=CompositingQuality.HighQuality;
-                g.DrawImage(art,new RectangleF(0,artY,Width,artHeight));
-                using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(0,0,Width,Height),Color.FromArgb(238,12,11,16),Color.FromArgb(15,12,11,16),0f))
-                    g.FillRectangle(shade,0,0,Width,Height);
-                using(SolidBrush fade=new SolidBrush(Color.FromArgb(45,12,11,16)))g.FillRectangle(fade,0,0,Width,Height);
+                Theme.FillGradient(g, new Rectangle(0,0,Width,Height), 18f);
                 Theme.Sparkle(g,new RectangleF(22,28,30,30),Theme.Accent2,Theme.Low,false);
                 using(Font f=Ui.Semi(21f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteOS",f,b,62,28);
                 using(Font f=Ui.Reg(9f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute. Optimized.",f,b,64,61);
@@ -577,11 +564,7 @@ class ArtSidebar : Control
         using(GraphicsPath p=Theme.Round(new RectangleF(.5f,.5f,Width-1,Height-1),14))
         {
             g.SetClip(p);
-            Bitmap art=Theme.Artwork;
-            float sourceX=art.Width*.42f,sourceW=art.Width-sourceX;
-            g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=PixelOffsetMode.HighQuality;g.CompositingQuality=CompositingQuality.HighQuality;
-            g.DrawImage(art,new Rectangle(0,0,Width,Height),sourceX,0,sourceW,art.Height,GraphicsUnit.Pixel);
-            using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(0,0,Width,Height),Color.FromArgb(12,10,14,30),Color.FromArgb(210,10,9,14),90f))g.FillRectangle(shade,0,0,Width,Height);
+            Theme.FillGradient(g, new Rectangle(0,0,Width,Height), 90f);
             Theme.Sparkle(g,new RectangleF(20,Height-92,20,20),Theme.Accent2,Theme.Low,false);
             using(Font f=Ui.Semi(13f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteTool",f,b,48,Height-98);
             using(Font f=Ui.Reg(7.5f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute.\nOptimized.",f,b,new RectangleF(48,Height-76,Width-56,32));
@@ -650,7 +633,17 @@ static class Ui
         }
         catch { return false; }
     }
-    public static void DarkScroll(Control c) { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { } }
+    public static void DarkScroll(Control c)
+    {
+        try
+        {
+            if (c == null || !c.IsHandleCreated) return;
+            SetWindowTheme(c.Handle, "DarkMode_Explorer", null);
+            SetWindowTheme(c.Handle, "DarkMode_ItemsView", null);
+            c.Invalidate();
+        }
+        catch { }
+    }
     public static Font Semi(float pt) { return new Font("Segoe UI Semibold", pt); }
     public static Font Reg(float pt) { return new Font("Segoe UI", pt); }
     public static float K(Graphics g) { return Math.Max(1f, g.DpiX / 96f); }
@@ -974,6 +967,7 @@ class SmoothScrollPanel : Panel, IMessageFilter
     [DllImport("user32.dll")] static extern bool ShowScrollBar(IntPtr hWnd, int wBar, bool show);
     [DllImport("user32.dll", EntryPoint="GetWindowLong")] static extern int GetWindowLong32(IntPtr hWnd, int index);
     [DllImport("user32.dll", EntryPoint="SetWindowLong")] static extern int SetWindowLong32(IntPtr hWnd, int index, int value);
+    [DllImport("user32.dll", EntryPoint="SetWindowPos")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     protected override CreateParams CreateParams
     {
         get
@@ -1025,8 +1019,13 @@ class SmoothScrollPanel : Panel, IMessageFilter
         {
             int style = GetWindowLong32(Handle, GWL_STYLE);
             int clean = style & ~(WS_HSCROLL | WS_VSCROLL);
-            if (clean != style) SetWindowLong32(Handle, GWL_STYLE, clean);
+            if (clean != style)
+            {
+                SetWindowLong32(Handle, GWL_STYLE, clean);
+                SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0037);
+            }
             ShowScrollBar(Handle, 3, false);
+            Ui.DarkScroll(this);
         }
         catch { }
     }
@@ -4914,12 +4913,35 @@ static class GitHub
         }
         catch (Exception ex) { return ex.Message; }
     }
+    static string TestContent(string repo, string path)
+    {
+        try
+        {
+            string url = "https://api.github.com/repos/" + Owner + "/" + repo + "/contents/" + path + "?ref=main";
+            using (HttpWebResponse r = Get(url, "application/vnd.github+json", true, true)) return "";
+        }
+        catch (WebException ex)
+        {
+            HttpWebResponse h = ex.Response as HttpWebResponse;
+            if (h != null && (int)h.StatusCode == 404)
+                return "The token can see relicsoftorture/" + repo + " but cannot read " + path + ". Select this repository in your fine-grained token and grant Contents: Read-only.";
+            if (h != null && (int)h.StatusCode == 403)
+                return "GitHub denied access to " + repo + "/" + path + ". Grant Contents: Read-only to this repository.";
+            return ex.Message;
+        }
+        catch (Exception ex) { return ex.Message; }
+    }
     public static string Test()
     {
         string err = TestRepo("puppytool");
         if (err.Length > 0) return err;
         err = TestRepo("trinity");
-        return err.Length > 0 ? err : TestRepo("incacontrol");
+        if (err.Length > 0) return err;
+        err = TestRepo("incacontrol");
+        if (err.Length > 0) return err;
+        err = TestContent("incacontrol", "download/SHA256.txt");
+        if (err.Length > 0) return err;
+        return TestContent("incacontrol", "download/INCA-Control.zip");
     }
     public static Version Ver(string s) { Version v; s = (s ?? "").Trim().TrimStart('v', 'V'); return Version.TryParse(s, out v) ? v : new Version(0, 0); }
     public static Version Installed(GhApp a) { try { return Ver(File.ReadAllText(a.VersionFile)); } catch { return new Version(0, 0); } }
@@ -4970,17 +4992,35 @@ static class GitHub
     // one file from main (contents API, raw); big files answer with a redirect that must not get the token
     public static string RawText(string repo, string path)
     {
-        return Text("https://api.github.com/repos/" + Owner + "/" + repo + "/contents/" + path + "?ref=main", "application/vnd.github.raw");
+        string url = "https://api.github.com/repos/" + Owner + "/" + repo + "/contents/" + path + "?ref=main";
+        try { return Text(url, "application/vnd.github.raw"); }
+        catch (WebException ex)
+        {
+            HttpWebResponse h = ex.Response as HttpWebResponse;
+            if (h != null && (int)h.StatusCode == 404)
+                throw new Exception("GitHub returned 404 for " + repo + "/" + path + ". The saved token must include this private repository with Contents: Read-only access.", ex);
+            throw;
+        }
     }
     public static void RawFile(string repo, string path, string file)
     {
         string url = "https://api.github.com/repos/" + Owner + "/" + repo + "/contents/" + path + "?ref=main";
-        using (HttpWebResponse r = Get(url, "application/vnd.github.raw", true, false))
+        try
         {
-            if ((int)r.StatusCode / 100 != 3) { Save(r, file); return; }
-            url = r.Headers["Location"];
+            using (HttpWebResponse r = Get(url, "application/vnd.github.raw", true, false))
+            {
+                if ((int)r.StatusCode / 100 != 3) { Save(r, file); return; }
+                url = r.Headers["Location"];
+            }
+            using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, file);
         }
-        using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, file);
+        catch (WebException ex)
+        {
+            HttpWebResponse h = ex.Response as HttpWebResponse;
+            if (h != null && (int)h.StatusCode == 404)
+                throw new Exception("GitHub returned 404 for " + repo + "/" + path + ". Confirm the saved token has Contents: Read-only access to this private repository.", ex);
+            throw;
+        }
     }
     // --- write side (power plan editor): a single commit on main via the Git Data API
     static string Req(string method, string url, string body)
