@@ -86,6 +86,17 @@ static class UiTest
         }
         catch (Exception e) { Console.WriteLine("FAIL tray customization layout: " + e); fail++; }
 
+        // Simple system-tool UI smoke tests: both windows must construct and render cleanly.
+        try
+        {
+            Type autorunsType = typeof(SystemTools).GetNestedType("AutorunsForm", BindingFlags.NonPublic);
+            Type affinityType = typeof(SystemTools).GetNestedType("InterruptForm", BindingFlags.NonPublic);
+            if (autorunsType == null || affinityType == null) throw new InvalidOperationException("System tool forms were not found.");
+            using (Form f = (Form)Activator.CreateInstance(autorunsType, true)) Snap(f, "autoruns.png", null);
+            using (Form f = (Form)Activator.CreateInstance(affinityType, true)) Snap(f, "affinity.png", null);
+        }
+        catch (Exception e) { Console.WriteLine("FAIL system-tool UI: " + e); fail++; }
+
         // 3.34.2: the low-latency plan gets its name back ("PUPPYOS")
         try
         {
