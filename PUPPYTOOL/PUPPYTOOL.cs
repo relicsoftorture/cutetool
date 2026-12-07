@@ -53,6 +53,20 @@ static class Theme
         using(Graphics g=Graphics.FromImage(bmp)){g.Clear(Color.Transparent);Blob(g,new RectangleF(size*.06f,size*.06f,size*.88f,size*.88f),c1,c2,true);}
         return bmp;
     }
+    static Bitmap artwork;
+    public static Bitmap Artwork
+    {
+        get
+        {
+            if (artwork == null)
+            {
+                byte[] bytes = Convert.FromBase64String(ArtworkData);
+                using (MemoryStream ms = new MemoryStream(bytes)) using (Bitmap source = new Bitmap(ms)) artwork = new Bitmap(source);
+            }
+            return artwork;
+        }
+    }
+    const string ArtworkData = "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";
     public static GraphicsPath Round(RectangleF r, float rad)
     {
         float d = rad * 2; GraphicsPath p = new GraphicsPath();
@@ -476,6 +490,39 @@ class StatusCard : Control
     }
 }
 
+// Wide anime hero panel used by the Home dashboard. Artwork is embedded so installs remain self-contained.
+class HeroArt : Control
+{
+    public HeroArt()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Theme.Card;
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias;
+        Rectangle r=ClientRectangle; if(r.Width<2||r.Height<2)return;
+        using(GraphicsPath p=Theme.Round(new RectangleF(0.5f,0.5f,Width-1,Height-1),14))
+        {
+            g.SetClip(p);
+            try
+            {
+                Bitmap art=Theme.Artwork;
+                g.DrawImage(art,new Rectangle(0,0,Width,Height),0,0,art.Width,art.Height,GraphicsUnit.Pixel);
+                using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(0,0,Width,Height),Color.FromArgb(238,12,11,16),Color.FromArgb(15,12,11,16),0f))
+                    g.FillRectangle(shade,0,0,Width,Height);
+                using(SolidBrush fade=new SolidBrush(Color.FromArgb(45,12,11,16)))g.FillRectangle(fade,0,0,Width,Height);
+                Theme.Blob(g,new RectangleF(22,28,30,30),Theme.Accent2,Theme.Low,false);
+                using(Font f=Ui.Semi(21f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteOS",f,b,62,28);
+                using(Font f=Ui.Reg(9f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute. Optimized.",f,b,64,61);
+                using(Font f=Ui.Reg(8f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("A calmer, cleaner way to tune your system.",f,b,24,112);
+                using(Pen pen=new Pen(Theme.Line,1f))g.DrawPath(pen,p);
+            }
+            finally { g.ResetClip(); }
+        }
+    }
+}
+
 // what Discord will show (roughly) - updated every 2 s
 class RpcPreview : Control
 {
@@ -864,7 +911,7 @@ class Hud : Form
     {
         app = a;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(960, 720); KeyPreview = true;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(960, 780); KeyPreview = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
 
@@ -886,7 +933,7 @@ class Hud : Form
             VButton t = new VButton(); t.Text = names[i]; t.Sub = hints[i]; t.Location = new Point(20, 112 + i * 62); t.Size = new Size(152, 54);
             t.Click += delegate { ShowTab(idx); };
             Controls.Add(t); tabs[i] = t;
-            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 540); p.BackColor = Theme.Bg;
+            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 620); p.BackColor = Theme.Bg;
             p.AutoScroll = true; p.HorizontalScroll.Enabled = false; p.HorizontalScroll.Visible = false; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
             Controls.Add(p); pages[i] = p;
         }
@@ -899,29 +946,30 @@ class Hud : Form
         // HOME — compact dashboard matching the supplied CuteTool reference.
         Panel h = pages[0];
         card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 62); h.Controls.Add(card);
+        HeroArt hero = new HeroArt(); hero.Location = new Point(0, 76); hero.Size = new Size(ContentW, 164); h.Controls.Add(hero);
 
-        PCard power = new PCard(h, "POWER MODE", 0, 76, 330, 220);
-        bAuto = Btn(power, "Automatic", "game-aware", 12, 52, 94, 112, delegate { app.SetMode("Auto"); });
-        bLow = Btn(power, "Low latency", "gaming", 114, 52, 94, 112, delegate { app.SetMode("LowLatency"); });
-        bDesk = Btn(power, "Desktop", "everyday", 216, 52, 102, 112, delegate { app.SetMode("Desktop"); });
+        PCard power = new PCard(h, "POWER MODE", 0, 252, 330, 200);
+        bAuto = Btn(power, "Automatic", "game-aware", 12, 48, 94, 112, delegate { app.SetMode("Auto"); });
+        bLow = Btn(power, "Low latency", "gaming", 114, 48, 94, 112, delegate { app.SetMode("LowLatency"); });
+        bDesk = Btn(power, "Desktop", "everyday", 216, 48, 102, 112, delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
 
-        PCard game = new PCard(h, "GAMING AUTOMATION", 344, 76, 376, 220);
+        PCard game = new PCard(h, "GAMING AUTOMATION", 344, 252, 376, 200);
         bBoost = Sw(game, "Thread boost", "game scheduling", 12, 48, 168, delegate { app.ToggleBoost(); });
         bClose = Sw(game, "Background apps", "close / lower apps", 190, 48, 174, delegate { app.ToggleClose(); });
-        bReport = Sw(game, "Match report", "capture performance", 12, 78, 140, delegate { app.ToggleReport(); });
-        bTimer = Sw(game, "Timer resolution", "game timer", 190, 104, 174, delegate { app.ToggleTimer(); });
-        bEq = Sw(game, "Footstep EQ", "game audio profile", 12, 160, 168, delegate { app.Action("eq"); });
-        bRpcHome = Sw(game, "Discord presence", "CUTEOS RPC", 190, 160, 174, delegate { app.ToggleRpc(); });
+        bReport = Sw(game, "Match report", "capture performance", 12, 100, 168, delegate { app.ToggleReport(); });
+        bTimer = Sw(game, "Timer resolution", "game timer", 190, 100, 174, delegate { app.ToggleTimer(); });
+        bEq = Sw(game, "Footstep EQ", "game audio profile", 12, 152, 168, delegate { app.Action("eq"); });
+        bRpcHome = Sw(game, "Discord presence", "CUTEOS RPC", 190, 152, 174, delegate { app.ToggleRpc(); });
 
-        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 312, ContentW, 158);
+        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 466, ContentW, 150);
         Act(quick, "Clean temporary files", "temporary files and caches", "clean", 12, 42, 338);
         Act(quick, "Flush DNS cache", "network name cache", "dns", 362, 42, 346);
-        Act(quick, "Check PUPPYOS", "verify applied configuration", "check", 12, 98, 338);
-        Act(quick, "Repair PUPPYOS", "re-apply supported settings", "repair", 362, 98, 346);
+        Act(quick, "Check PUPPYOS", "verify applied configuration", "check", 12, 96, 338);
+        Act(quick, "Repair PUPPYOS", "re-apply supported settings", "repair", 362, 96, 346);
 
-        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 484, ContentW, 86);
-        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 40, 696, 36, delegate { app.Action("tray"); });
+        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 630, ContentW, 76);
+        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 38, 696, 32, delegate { app.Action("tray"); });
 
         // CONFIGURATION — separate device areas into readable cards.
         Panel c = pages[1];
@@ -989,7 +1037,7 @@ class Hud : Form
         Note(setup, "Create a Discord application named CUTEOS, copy its Application ID into Customize,\n" +
                     "upload the blob artwork using your configured image key, and enable activity sharing in Discord privacy settings.", 112);
 
-        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(920, 34); footer.Location = new Point(22, 678); footer.BackColor = Color.Transparent;
+        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(920, 34); footer.Location = new Point(22, 738); footer.BackColor = Color.Transparent;
         Controls.Add(footer);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
@@ -1057,7 +1105,7 @@ class Hud : Form
         using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, Width, Math.Max(1, (int)(1.2f * k)));
         Theme.Blob(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
         using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 98 * k, Width - 18 * k, 98 * k);
-        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 662 * k, Width - 18 * k, 662 * k);
+        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 722 * k, Width - 18 * k, 722 * k);
         using (Pen p = new Pen(Theme.Line, 1f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 18 * k)) g.DrawPath(p, gp);
     }
     float DeviceDpiScale() { using (Graphics g = CreateGraphics()) return g.DpiX / 96f; }
