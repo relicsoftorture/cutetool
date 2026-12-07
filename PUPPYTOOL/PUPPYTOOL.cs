@@ -957,14 +957,12 @@ class PSeg : Control
 // Native WinForms scroll host with animated wheel movement and a custom muted scrollbar.
 // Wheel-only scroll host. Native Win32 scrollbars are disabled at the window-style
 // level; scrolling remains available through the mouse wheel over any child control.
-class SmoothScrollPanel : Panel, IMessageFilter
+class SmoothScrollPanel : Panel
 {
     readonly System.Windows.Forms.Timer motion = new System.Windows.Forms.Timer();
     int targetY;
     int wheelRemainder;
-    bool filterAdded;
-    const int WM_MOUSEWHEEL = 0x020A, WM_SIZE = 0x0005, WM_STYLECHANGED = 0x007D;
-    const int WM_NCPAINT = 0x0085, WM_WINDOWPOSCHANGED = 0x0047;
+    const int WM_SIZE = 0x0005, WM_STYLECHANGED = 0x007D, WM_NCPAINT = 0x0085, WM_WINDOWPOSCHANGED = 0x0047;
     const int SB_BOTH = 3, WS_CLIPCHILDREN = 0x02000000, WS_CLIPSIBLINGS = 0x04000000;
     [DllImport("user32.dll")] static extern bool ShowScrollBar(IntPtr hWnd, int wBar, bool show);
 
@@ -973,9 +971,8 @@ class SmoothScrollPanel : Panel, IMessageFilter
         get
         {
             CreateParams cp = base.CreateParams;
-            // Keep WS_VSCROLL/WS_HSCROLL: WinForms AutoScroll needs them to calculate and move
-            // its display rectangle. Hide the non-client bars after layout instead of stripping
-            // the styles, which previously disabled the actual scrolling range.
+            // Keep the native scroll styles so WinForms can maintain the virtual display rectangle.
+            // Hide non-client bars after layout rather than disabling the scrolling engine.
             cp.Style |= WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
             return cp;
         }
@@ -997,7 +994,7 @@ class SmoothScrollPanel : Panel, IMessageFilter
             }
             else
             {
-                int step = Math.Max(1, (int)(Math.Abs(delta) * .28f));
+                int step = Math.Max(1, (int)(Math.Abs(delta) * .32f));
                 AutoScrollPosition = new Point(0, current + step * Math.Sign(delta));
             }
             HideNativeBars();
@@ -1006,7 +1003,6 @@ class SmoothScrollPanel : Panel, IMessageFilter
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        if (!filterAdded) { Application.AddMessageFilter(this); filterAdded = true; }
         HideNativeBars();
     }
     protected override void OnLayout(LayoutEventArgs levent)
@@ -1022,11 +1018,7 @@ class SmoothScrollPanel : Panel, IMessageFilter
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
-        {
-            if (filterAdded) { Application.RemoveMessageFilter(this); filterAdded = false; }
-            motion.Dispose();
-        }
+        if (disposing) motion.Dispose();
         base.Dispose(disposing);
     }
     void HideNativeBars()
@@ -1035,29 +1027,20 @@ class SmoothScrollPanel : Panel, IMessageFilter
         try { ShowScrollBar(Handle, SB_BOTH, false); } catch { }
     }
     int MaxScroll { get { return Math.Max(0, DisplayRectangle.Height - ClientSize.Height); } }
-    void Wheel(int delta)
+
+    // Called by the HUD-level wheel router, regardless of which nested child owns focus.
+    public void ScrollByWheel(int delta)
     {
+        if (delta == 0 || !Visible) return;
         if (!motion.Enabled) targetY = Math.Max(0, -AutoScrollPosition.Y);
         wheelRemainder += delta;
         int notches = wheelRemainder / 120;
         wheelRemainder -= notches * 120;
         if (notches == 0) return;
-        int old = targetY;
-        targetY = Math.Max(0, Math.Min(MaxScroll, targetY - notches * 78));
-        if (targetY != old) motion.Start();
-    }
-    public bool PreFilterMessage(ref Message m)
-    {
-        if (m.Msg != WM_MOUSEWHEEL) return false;
-        // FromChildHandle also resolves nested HWND controls (buttons, text boxes, card panels).
-        Control c = Control.FromChildHandle(m.HWnd);
-        while (c != null && c != this) c = c.Parent;
-        if (c != this) return false;
-        int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xffff));
-        if (delta == 0) return false;
-        Wheel(delta);
-        m.Result = IntPtr.Zero;
-        return true;
+        int next = Math.Max(0, Math.Min(MaxScroll, targetY - notches * 84));
+        if (next == targetY) return;
+        targetY = next;
+        motion.Start();
     }
 }
 
@@ -1104,13 +1087,13 @@ class HudHeader : Control
     }
 }
 
-class Hud : Form
+class Hud : Form, IMessageFilter
 {
     readonly TrayApp app;
     VButton bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq, bRpcHome, bRpcTab, bTray;
     StatusCard card; RpcPreview preview; Label footer, rpcStatus;
     readonly VButton[] tabs = new VButton[4];
-    readonly Panel[] pages = new Panel[4];
+    readonly SmoothScrollPanel[] pages = new SmoothScrollPanel[4];
     readonly Dictionary<string, VButton> toolBtns = new Dictionary<string, VButton>();
     HudHeader header;
     string version = "";
@@ -1276,6 +1259,35 @@ class Hud : Form
         l.AutoSize = false; l.Size = new Size(ContentW - 28, 44); l.Location = new Point(14, y); p.Controls.Add(l);
     }
     static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "cru", "hwinfo" };
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        Application.AddMessageFilter(this);
+    }
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        Application.RemoveMessageFilter(this);
+        base.OnHandleDestroyed(e);
+    }
+    public bool PreFilterMessage(ref Message m)
+    {
+        if (m.Msg != 0x020A || !Visible || WindowState == FormWindowState.Minimized) return false;
+        Point cursor = Control.MousePosition;
+        if (!Bounds.Contains(cursor)) return false;
+        foreach (SmoothScrollPanel page in pages)
+        {
+            if (page == null || !page.Visible || !page.IsHandleCreated) continue;
+            Rectangle viewport = page.RectangleToScreen(page.ClientRectangle);
+            if (!viewport.Contains(cursor)) continue;
+            int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xffff));
+            if (delta == 0) return false;
+            page.ScrollByWheel(delta);
+            m.Result = IntPtr.Zero;
+            return true;
+        }
+        return false;
+    }
+
     void ShowTab(int i)
     {
         string[] titles = { "Welcome back, owner ♡", "Configuration", "Tools & diagnostics", "Discord Rich Presence" };
@@ -1309,7 +1321,6 @@ class Hud : Form
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; float k = DeviceDpiScale();
         using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, Width, Math.Max(1, (int)(1.2f * k)));
-        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 722 * k, Width - 18 * k, 722 * k);
         using (Pen p = new Pen(Theme.Line, 1f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 18 * k)) g.DrawPath(p, gp);
     }
     float DeviceDpiScale() { using (Graphics g = CreateGraphics()) return g.DpiX / 96f; }
