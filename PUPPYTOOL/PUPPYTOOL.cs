@@ -961,20 +961,22 @@ class SmoothScrollPanel : Panel, IMessageFilter
 {
     readonly System.Windows.Forms.Timer motion = new System.Windows.Forms.Timer();
     int targetY;
+    int wheelRemainder;
     bool filterAdded;
     const int WM_MOUSEWHEEL = 0x020A, WM_SIZE = 0x0005, WM_STYLECHANGED = 0x007D;
-    const int GWL_STYLE = -16, WS_HSCROLL = 0x00100000, WS_VSCROLL = 0x00200000;
+    const int WM_NCPAINT = 0x0085, WM_WINDOWPOSCHANGED = 0x0047;
+    const int SB_BOTH = 3, WS_CLIPCHILDREN = 0x02000000, WS_CLIPSIBLINGS = 0x04000000;
     [DllImport("user32.dll")] static extern bool ShowScrollBar(IntPtr hWnd, int wBar, bool show);
-    [DllImport("user32.dll", EntryPoint="GetWindowLong")] static extern int GetWindowLong32(IntPtr hWnd, int index);
-    [DllImport("user32.dll", EntryPoint="SetWindowLong")] static extern int SetWindowLong32(IntPtr hWnd, int index, int value);
-    [DllImport("user32.dll", EntryPoint="SetWindowPos")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
     protected override CreateParams CreateParams
     {
         get
         {
             CreateParams cp = base.CreateParams;
-            cp.Style &= ~(WS_HSCROLL | WS_VSCROLL);
-            cp.Style |= 0x02000000 | 0x04000000;
+            // Keep WS_VSCROLL/WS_HSCROLL: WinForms AutoScroll needs them to calculate and move
+            // its display rectangle. Hide the non-client bars after layout instead of stripping
+            // the styles, which previously disabled the actual scrolling range.
+            cp.Style |= WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
             return cp;
         }
     }
@@ -985,10 +987,19 @@ class SmoothScrollPanel : Panel, IMessageFilter
         motion.Interval = 12;
         motion.Tick += delegate
         {
-            int current = -AutoScrollPosition.Y;
+            int current = Math.Max(0, -AutoScrollPosition.Y);
+            targetY = Math.Max(0, Math.Min(MaxScroll, targetY));
             int delta = targetY - current;
-            if (Math.Abs(delta) <= 1) { AutoScrollPosition = new Point(0, targetY); motion.Stop(); }
-            else AutoScrollPosition = new Point(0, current + Math.Max(1, (int)(Math.Abs(delta) * .28f)) * Math.Sign(delta));
+            if (Math.Abs(delta) <= 1)
+            {
+                AutoScrollPosition = new Point(0, targetY);
+                motion.Stop();
+            }
+            else
+            {
+                int step = Math.Max(1, (int)(Math.Abs(delta) * .28f));
+                AutoScrollPosition = new Point(0, current + step * Math.Sign(delta));
+            }
             HideNativeBars();
         };
     }
@@ -998,10 +1009,16 @@ class SmoothScrollPanel : Panel, IMessageFilter
         if (!filterAdded) { Application.AddMessageFilter(this); filterAdded = true; }
         HideNativeBars();
     }
+    protected override void OnLayout(LayoutEventArgs levent)
+    {
+        base.OnLayout(levent);
+        HideNativeBars();
+    }
     protected override void WndProc(ref Message m)
     {
         base.WndProc(ref m);
-        if (m.Msg == WM_SIZE || m.Msg == WM_STYLECHANGED) HideNativeBars();
+        if (m.Msg == WM_SIZE || m.Msg == WM_STYLECHANGED || m.Msg == WM_NCPAINT || m.Msg == WM_WINDOWPOSCHANGED)
+            HideNativeBars();
     }
     protected override void Dispose(bool disposing)
     {
@@ -1015,36 +1032,78 @@ class SmoothScrollPanel : Panel, IMessageFilter
     void HideNativeBars()
     {
         if (!IsHandleCreated) return;
-        try
-        {
-            int style = GetWindowLong32(Handle, GWL_STYLE);
-            int clean = style & ~(WS_HSCROLL | WS_VSCROLL);
-            if (clean != style)
-            {
-                SetWindowLong32(Handle, GWL_STYLE, clean);
-                SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0037);
-            }
-            ShowScrollBar(Handle, 3, false);
-            Ui.DarkScroll(this);
-        }
-        catch { }
+        try { ShowScrollBar(Handle, SB_BOTH, false); } catch { }
     }
     int MaxScroll { get { return Math.Max(0, DisplayRectangle.Height - ClientSize.Height); } }
     void Wheel(int delta)
     {
-        targetY = Math.Max(0, Math.Min(MaxScroll, targetY - (delta / 120) * 78));
-        motion.Start();
+        if (!motion.Enabled) targetY = Math.Max(0, -AutoScrollPosition.Y);
+        wheelRemainder += delta;
+        int notches = wheelRemainder / 120;
+        wheelRemainder -= notches * 120;
+        if (notches == 0) return;
+        int old = targetY;
+        targetY = Math.Max(0, Math.Min(MaxScroll, targetY - notches * 78));
+        if (targetY != old) motion.Start();
     }
     public bool PreFilterMessage(ref Message m)
     {
         if (m.Msg != WM_MOUSEWHEEL) return false;
-        Control c = Control.FromHandle(m.HWnd);
+        // FromChildHandle also resolves nested HWND controls (buttons, text boxes, card panels).
+        Control c = Control.FromChildHandle(m.HWnd);
         while (c != null && c != this) c = c.Parent;
         if (c != this) return false;
         int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xffff));
-        Wheel(delta); m.Result = IntPtr.Zero; return true;
+        if (delta == 0) return false;
+        Wheel(delta);
+        m.Result = IntPtr.Zero;
+        return true;
     }
 }
+
+// Fixed opaque HUD header. It sits above the independently scrolling pages so their
+// child cards cannot bleed through the title area or paint across the divider.
+class HudHeader : Control
+{
+    public string BrandSubtitle = "", PageTitle = "", PageSubtitle = "";
+    public HudHeader(string version)
+    {
+        BrandSubtitle = (version.Length > 0 ? "v" + version + "  ·  " : "") + "Performance control center";
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                 ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.Opaque, true);
+        BackColor = Theme.Bg;
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        float k = Ui.K(g);
+        using (SolidBrush bg = new SolidBrush(Theme.Bg)) g.FillRectangle(bg, ClientRectangle);
+        using (GraphicsPath glow = new GraphicsPath())
+        {
+            glow.AddEllipse(18 * k, -86 * k, 260 * k, 190 * k);
+            using (PathGradientBrush pb = new PathGradientBrush(glow))
+            {
+                pb.CenterColor = Color.FromArgb(12, Theme.Low);
+                pb.SurroundColors = new Color[] { Color.FromArgb(0, Theme.Low) };
+                g.FillPath(pb, glow);
+            }
+        }
+        Theme.Sparkle(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
+        using (Font f = Ui.Semi(17f * k)) using (SolidBrush b = new SolidBrush(Theme.Text))
+            g.DrawString("CUTETOOL", f, b, 72 * k, 18 * k);
+        using (Font f = Ui.Reg(9f * k)) using (SolidBrush b = new SolidBrush(Theme.Muted))
+            g.DrawString(BrandSubtitle, f, b, 74 * k, 49 * k);
+        using (Font f = Ui.Semi(15f * k)) using (SolidBrush b = new SolidBrush(Theme.Text))
+            g.DrawString(PageTitle, f, b, 210 * k, 18 * k);
+        using (Font f = Ui.Reg(8.5f * k)) using (SolidBrush b = new SolidBrush(Theme.Muted))
+            g.DrawString(PageSubtitle, f, b, 211 * k, 49 * k);
+        using (Pen p = new Pen(Theme.Line, 1f * k))
+            g.DrawLine(p, 18 * k, 98 * k, Width - 18 * k, 98 * k);
+    }
+}
+
 class Hud : Form
 {
     readonly TrayApp app;
@@ -1053,7 +1112,7 @@ class Hud : Form
     readonly VButton[] tabs = new VButton[4];
     readonly Panel[] pages = new Panel[4];
     readonly Dictionary<string, VButton> toolBtns = new Dictionary<string, VButton>();
-    Label pageTitle, pageSub;
+    HudHeader header;
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
     const int ContentX = 210, ContentW = 860;
@@ -1065,16 +1124,6 @@ class Hud : Form
         BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(1120, 860); MinimumSize = new Size(1120, 860); KeyPreview = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
-
-        Label title = new Label(); title.Text = "CUTETOOL"; title.Font = Ui.Semi(17f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(72, 18);
-        Label sub = new Label(); sub.Text = (version.Length > 0 ? "v" + version + "  ·  " : "") + "Performance control center"; sub.Font = Ui.Reg(9f); sub.ForeColor = Theme.Muted; sub.BackColor = Color.Transparent; sub.AutoSize = true; sub.Location = new Point(74, 49);
-        Controls.Add(title); Controls.Add(sub);
-
-        // A quiet section header keeps the main workspace visually distinct from the fixed sidebar.
-        pageTitle = new Label(); pageTitle.Font = Ui.Semi(15f); pageTitle.ForeColor = Theme.Text; pageTitle.BackColor = Color.Transparent;
-        pageTitle.AutoSize = true; pageTitle.Location = new Point(ContentX, 18); Controls.Add(pageTitle);
-        pageSub = new Label(); pageSub.Font = Ui.Reg(8.5f); pageSub.ForeColor = Theme.Muted; pageSub.BackColor = Color.Transparent;
-        pageSub.AutoSize = true; pageSub.Location = new Point(ContentX + 1, 49); Controls.Add(pageSub);
 
         string[] names = { "Home", "Configuration", "Tools & logs", "Discord RPC" };
         string[] hints = { "Live system status", "Tune your setup", "Utilities & diagnostics", "Rich presence" };
@@ -1191,13 +1240,16 @@ class Hud : Form
 
         footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(1080, 34); footer.Location = new Point(22, 818); footer.BackColor = Color.Transparent;
         Controls.Add(footer);
+        // Add last and keep at the front: scrolling pages must never paint over the fixed header.
+        header = new HudHeader(version); header.Location = new Point(0, 0); header.Size = new Size(Width, 108);
+        Controls.Add(header);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
-        Paint += delegate(object sender, PaintEventArgs e) { Theme.Sparkle(e.Graphics, new RectangleF(19, 17, 40, 40), Theme.Accent, Theme.Accent2, true); };
         ShowTab(0);
         float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
         if (k > 1.01f) Scale(new SizeF(k, k));
         Region = new Region(Theme.Round(new RectangleF(0, 0, Width, Height), 18 * k));
+        header.BringToFront();
     }
 
     void Sec(Panel p, string text, int y) { p.Controls.Add(new SectionTitle(text, 14, y, ContentW - 28)); }
@@ -1233,11 +1285,12 @@ class Hud : Form
             "Maintenance, logs, diagnostics and startup management",
             "Control what Discord displays on your profile"
         };
-        pageTitle.Text = titles[i]; pageSub.Text = descriptions[i];
+        header.PageTitle = titles[i]; header.PageSubtitle = descriptions[i]; header.Invalidate();
         for (int j = 0; j < 4; j++)
         {
             tabs[j].Selected = j == i; tabs[j].Invalidate(); pages[j].Visible = j == i;
         }
+        header.BringToFront();
         if (i == 1 || i == 2)
         {
             string tr = Path.Combine(Config.Root, "Tools");
@@ -1256,8 +1309,6 @@ class Hud : Form
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; float k = DeviceDpiScale();
         using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, Width, Math.Max(1, (int)(1.2f * k)));
-        Theme.Sparkle(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
-        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 98 * k, Width - 18 * k, 98 * k);
         using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 722 * k, Width - 18 * k, 722 * k);
         using (Pen p = new Pen(Theme.Line, 1f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 18 * k)) g.DrawPath(p, gp);
     }
