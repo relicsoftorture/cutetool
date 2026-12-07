@@ -32,25 +32,35 @@ static class Theme
     public static readonly Color Desk = Color.FromArgb(190, 166, 187);
     public static readonly Color Card = Color.FromArgb(17, 16, 22);
     public static readonly Color Line = Color.FromArgb(76, 70, 82);
-    // CuteTool blob mark: one organic silhouette, used consistently in the HUD, windows and tray icon.
-    public static void Blob(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
+    // Restrained four-point sparkle mark, rendered natively so it stays crisp at every DPI.
+    public static void Sparkle(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
     {
         float w=box.Width,h=box.Height;if(w<=0||h<=0)return;
-        GraphicsPath p=new GraphicsPath();
-        p.AddBezier(box.X+w*.50f,box.Y+h*.035f,box.X+w*.77f,box.Y-h*.015f,box.X+w*1.02f,box.Y+h*.20f,box.X+w*.96f,box.Y+h*.48f);
-        p.AddBezier(box.X+w*.96f,box.Y+h*.48f,box.X+w*1.04f,box.Y+h*.77f,box.X+w*.78f,box.Y+h*1.02f,box.X+w*.52f,box.Y+h*.96f);
-        p.AddBezier(box.X+w*.52f,box.Y+h*.96f,box.X+w*.25f,box.Y+h*1.04f,box.X+w*.015f,box.Y+h*.80f,box.X+w*.06f,box.Y+h*.53f);
-        p.AddBezier(box.X+w*.06f,box.Y+h*.53f,box.X+w*.00f,box.Y+h*.25f,box.X+w*.23f,box.Y+h*.045f,box.X+w*.50f,box.Y+h*.035f);
-        p.CloseFigure();
         SmoothingMode old=g.SmoothingMode;g.SmoothingMode=SmoothingMode.AntiAlias;
-        using(LinearGradientBrush b=new LinearGradientBrush(box,c1,c2,55f))g.FillPath(b,p);
-        if(edge)using(Pen pen=new Pen(Color.FromArgb(110,20,16,24),Math.Max(1f,w*.018f)))g.DrawPath(pen,p);
-        g.SmoothingMode=old;p.Dispose();
+        float cx=box.X+w*.46f,cy=box.Y+h*.52f;
+        PointF[] pts=new PointF[]{
+            new PointF(cx,box.Y+h*.02f),new PointF(cx+w*.105f,cy-h*.10f),
+            new PointF(box.X+w*.96f,cy),new PointF(cx+w*.105f,cy+h*.10f),
+            new PointF(cx,box.Y+h*.98f),new PointF(cx-w*.105f,cy+h*.10f),
+            new PointF(box.X+w*.02f,cy),new PointF(cx-w*.105f,cy-h*.10f)};
+        using(GraphicsPath p=new GraphicsPath())
+        {
+            p.AddPolygon(pts);
+            using(LinearGradientBrush b=new LinearGradientBrush(box,c1,c2,45f))g.FillPath(b,p);
+            if(edge)using(Pen pen=new Pen(Color.FromArgb(90,18,15,23),Math.Max(1f,w*.018f)))g.DrawPath(pen,p);
+        }
+        float r=Math.Max(1.5f,w*.075f);
+        using(SolidBrush b=new SolidBrush(c2))
+        {
+            g.FillEllipse(b,box.X+w*.76f,box.Y+h*.12f,r*1.15f,r*1.15f);
+            g.FillEllipse(b,box.X+w*.12f,box.Y+h*.76f,r*.72f,r*.72f);
+        }
+        g.SmoothingMode=old;
     }
-    public static Bitmap BlobBitmap(int size,Color c1,Color c2)
+    public static Bitmap SparkleBitmap(int size,Color c1,Color c2)
     {
         Bitmap bmp=new Bitmap(size,size,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using(Graphics g=Graphics.FromImage(bmp)){g.Clear(Color.Transparent);Blob(g,new RectangleF(size*.06f,size*.06f,size*.88f,size*.88f),c1,c2,true);}
+        using(Graphics g=Graphics.FromImage(bmp)){g.Clear(Color.Transparent);Sparkle(g,new RectangleF(size*.06f,size*.06f,size*.88f,size*.88f),c1,c2,true);}
         return bmp;
     }
     public static Bitmap TrayBitmap(int size, Color tint)
@@ -75,13 +85,24 @@ static class Theme
         {
             if (artwork == null)
             {
-                byte[] bytes = Convert.FromBase64String(ArtworkData);
-                using (MemoryStream ms = new MemoryStream(bytes)) using (Bitmap source = new Bitmap(ms)) artwork = new Bitmap(source);
+                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "CuteOS-Hero.jpg");
+                if (File.Exists(path)) using (Bitmap source = new Bitmap(path)) artwork = new Bitmap(source);
+                else
+                {
+                    artwork = new Bitmap(960, 540);
+                    using (Graphics g = Graphics.FromImage(artwork))
+                    {
+                        g.Clear(Bg);
+                        using (Font f = new Font("Segoe UI", 30f, FontStyle.Bold))
+                        using (SolidBrush b = new SolidBrush(Muted)) g.DrawString("CuteOS", f, b, 48, 220);
+                    }
+                }
             }
             return artwork;
         }
     }
-    const string ArtworkData = "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABQODxIPDRQSEBIXFRQYHjIhHhwcHj0sLiQySUBMS0dARkVQWnNiUFVtVkVGZIhlbXd7gYKBTmCNl4x9lnN+gXz/2wBDARUXFx4aHjshITt8U0ZTfHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHx8fHz/wAARCAEYAaQDASIAAhEBAxEB/8QAGgABAQEBAQEAAAAAAAAAAAAAAAECAwQFBv/EADUQAAICAQMDAgQEBgICAwAAAAABAhEDEiExBEFRYXETIjKBBZGhsSNCUnLB8DPRFOGCkvH/xAAXAQEBAQEAAAAAAAAAAAAAAAAAAQID/8QAGREBAQEAAwAAAAAAAAAAAAAAAAERIUFR/9oADAMBAAIRAxEAPwD8mACgCFAAAAQoAAhQBAAKCFAAEApAALwvchX2AEKAAAAAqIANAJ9igQ79K/nku7RwZ36V1N34KrpmWqLSVtHmW59DSlH1e548kdM5cb7iwY4DyLiTb8ehmUv0Mpd2RFddqoji3uzSSrcXtQGVLTs+DpVmKNReh1e37AN0ZqjclvZF6gROzr08VKdvlcHJxrdHbpWrkntZYPoYklG1u2do7tJujz4tpbM9HPqdFdsmNxi8copfLyu58WK/gP0mv2Z9+T+J0kJc6Nn/AL+R8bo1jamsv/G6T9OdzNWuUT04ncfYzkwvFKUXvXf/ACMOzZEbn9SR2SMabafg3dICyx61st1wcseN5JqK5Z6MDcskFe1nqhhjjzSmluyjrCCxwUY7JAoKr8eCFObKFIUAQoAEKAAIUAAAABAKAAIAAKAKsAAAAAAoFFS9AIuTdDaJLbAcG8D/AIsfXYiTfPAVRyRbuk72A+hJ6V7I8WZpy9UenPOot+h4rtts1VYe7ovYtE7mUORRaKBErDNcGWBqLtU+37FMJ07OjW1oDJGqexsmz2YHs6fKprfZnsXCPkLbZn0cGdZEot/NX5m5Ve7FmhHps0JtJKLd+T42Nfw5/b9z6T0LFP4snGM4uCdbW1sfMg3okuLaFH0cCXVdO47LLDj1Xg4Rjpk2XpJPHOORfS3pl6HpzxU7yR5b0zXiX/sg4rglkYA9XRRcst9on0tClGjy9JDRiXl7s9cHuaVz01swdMmCGSWqV2APxJQDmyhQAIUAAAAAAAAAAAAAAAAAAAKYFvyibeS6S6QJp9SpFrsOAFGuEYsWBoqVmLNOVJLuBuznL6rNcLcw26sDply64Lz3Oa2D59iAafBO4s0wBqMefYJGlJKyjldpFDTUmu17FSIMm4PZolEXKoC32NQxznbjFtJW6PXHpoY46ptNrzwR9XGH0R1V9kaz1Xme6v7P/BrHJwmpLsZi0pb7J7Mbp+q5IjrPqZyxvC942nv+j/UxCtle93X2GnWnXKV0TGrk3e6QV7ukSm5wlxNWdrcMqcvpyR0z913/AGZy6aSU4rhpnszQUscvK+Y0PNki1Jp89xhhryJdu5W7ivK2/wCv99D0dNj0q3ywPTF0dYvc4lUiq9aewMQfygD8UCA5shQAAAAAAAAAAAAAAAAAABraK35AKJpIxqYt+QN0EOxJfSkBHLwQhQL2BCgFyVd2QvdLsgD3QfK9N/uO9js2wM9igIAEwygWwuSJfoUDusfxMUmvqi7OR6vw9/x3F8SizPVYPhZGl9Mt0VXnMtfqa37hq0RG4RydQqtyrbfhHePTRj9bv9EcMHUPDGUdN3ur7GZ5J5JPXJv07GuFdepeNuPw3F0qaitjm3aTMhd190RG4ScJKUXTXDO04LHOOWC+Sb48PujgmerppQkniyfTL9H2YVmT0ZPQ+pil8bEn/VFpnzM0WtpKnF17+x6vw/JajC+U/wA0WC9O4yyOmmqXPoetZcada4/mfD6mXws+RQVfNf57/wCTnHI29279xo/RJ2rTteg7nxsXUSxr/KdM9vTdY8k1BxtvuXR9OOVRjVWDhYKr8qUEObKgAAAAAIUAAQCgAAAAAAAqdbkHYADSRErZsAzMuV7G2tjm+QBrFP4c1JJOvJkAVu3fkAABfPqC1brkAlZW1wJSUV7E7AQq5HcvcDMuLNIVaZqUdMmvDAzXfuXkcM1psDfT5FjzQm+E9z6GWOTqoafhrHHtKfP5HzlBpX+TPsYpa4Rl5Vmor5DxNZNGRuLTMTg4ScWqZ9TqYQzx+X6l/MuDxSy49GjLvOOylHcg8rVSTNVuYlNNtceDpqVEQMy2cZGiyjcfcoifZ9jced1fscbadPxudIuvVEHqeeSjU6nF8NrguGWjJGWN7qV1/vJxx5pR4la8PdG1ng8ieXHGSW22z/QquXVb5LjbcYq1/k5KKas+5DH0k8cs6iqUWnLvVHwfoeztfuKOtnv/AA/Fu5vsj58XqlGu7PtdLBQwRrvuywdQAaV+YABzZACAUEKAAAAAAAAAAAAAAAABuK2bJF/ML+SvUyB2ObVMqn5LtPh7gYBWmuUQCgcK2ACNx2g5PvsjMU26XLLNpypfStkBl7svYLdlYE7lIi9wKjt1Sisvyu7Se3ZnJR1HvnjU+jhKK3j/AKyq8SSasqRvRSv1p+gSQHTBHXGcO6Vo6Y5XBxm7jDfT5MYXoyqaV1z7dz058F/Pi3UuUu69Cj5mbNly3JpqCdUuEYSTT1SfHY+rLpY5OnlHE0r+n09zzw6OE19Vq9pImDx4sUMmRRerfsiqOm63riz6WLHCOe403FPjt2PF1EUs00tknSGDmr7o3FaotLmmYOmLeVej/YDWJxerHKNxly/BxSlFyjJJSiz0YYpdRpjw1t+Rz62OnqrX80FLb8gOf1PmK+50x6G2re3ejnFXydMcayqL2U0gj0asjjJ6qhVS07bPY8WXFLE3jl9UNvddj9Ji6WL/AA54lFa5Jpt+f9o+X1uLUlk71UvYti4+dilpyJvj/J9/BOM8UXDsqrwfBUXex78GV46a58eRB9IHn+Jr3QKr4AAMMgAAAAAAQCgAAAAAAAAAAAAKgAAAAAqRCvgA92AANR+VSl34RIlf0xX3J/L9wLW4l2NL6Lfcyt4gSP1NBi6l7mmriwOuBKUknw9j0R6qODG8WS1JNpUrbPHjnpv03GDC88pf7uVXaGeMZPVemW2+56YYo0tVuMt4zXb3PnwhNXUd1s00fS/DlNY2mlzfgQdIdGlvrZ6YQUFSSr0KimlR7Ozh8KKbdcu67HZmWgMpKK2Vex8zqv8Ann/cfVSPk5XqyuXZtslK5GsbrIiCtyMvVFX1GPQqcnVHn6vIp9W9L+WHyL1o9XWZIx+Hhi0pq38v8ux82Pb2FV6FGkn9jtF68VV88Lafp/tnLHL5TpCXwssZLdc/9oD9DLKsbxr+pr9j5rVSyY5cxk17r/8ADr1E/lw07qK39v8AUZ6iLlJZf6lUv7l/6o0r5mWGjK64e6NY3q2W8vCOueLyK4q3H9maww+EtuXyyIscU68f/KgehU1YKPz4AMIhSFAAAAAAAAAAAAAAAAAFIUAAAABQIV8hcgABVAClSt0SMXJ0uTtOCx41f1y/QDnP6EI/T9iS2jE1H6UBznyvzLCVNoSW5iu/dAejFheZ6YxcpJeT09JCWDItcXBrytn6E/C7lklJNcUz3PJF5nhl/TfuWKxlxqUo5IV6xrn1O2OOnd8szF1UXzx7nWJVbtOq4IwCiEo0R32A5Zm1jaj9UtkeHqsaxyxxS4j/AJPoqG9t2/J4fxG4yT422/37kqPJW1mJOvuzbdKjlPmP9xBnHtkj6lgrdehHyn4LjfzbkRvE9nZ6Ix1rSvqvb3PK3pd/Zo7QlsnyVX0enl8XFCD2dPT7rt+X7Ht+Dq+VfTlgpRb8rZnznLRijmi7kpKX34f5n2sNdR0+qHEZao+z5X7mor5F/Dm1JV/Kybb+nKPX12JOc6/5caTkv6o9pL9meKV/LLyv1CNW1xwDKlsCD44IDKAKQCgAAQpAKAAAAAAAADv0sIzm9Sulwa6ylOMUkqQHnAAAAAAC/YAXTtZLfkJ9gLTl2Nxwzl6LyznwVb7sD0w+Hi+l6pPbbucsstc2+3CJH5fm7mShJfLEsHSSYbqTvsw1tuQTIqaf2MdzcpWqlz2ZhcgfS/Co/XserP06m9UW1Pt4PB0PU/AnpkrjLb2PrJppNcGorx9K8mPNKOZS+ZXFy/az3UZrauxFFLhtexVbCvvRnU06l+ZoAQpjJkjjg5TdJBGrik5TdRXLPkdbllnyub2Tfyx8KzvmzvKre0Vwjy5eY+islEZxnL5kjcnSMzhcdub2MobJRXnc3i6XNlSeODfe+ER1q1PlKka+JO71Nez3KO2X8N6iPzKKk67PY4RhPHtOLiuU+35np6fPDHO/4kW/59bs7ZcXxU8mCSc/TawrlgkpY5R5T+pePVH0vwTqXDO+nm9pL5fc+Rjz6Z3OFS4tbNHqprTnwtNpp2u327Fg+3+JdO5Rj1GK1lw7prx3R8zJCOXC8mFVTuUF/L6r0/Y+r0vVxyfD1NKORXB/4/O0fP67DLoupUsaaxu2qf5o1VrwWgdJzjq+bEpXupRem15oGUfFAKZQAAAEAAFAAAAAAAAAG8c3jlqiXLk+LLU1TqjBAKAAAAAAFAAACrk0t/7V+oSSTvl/sLtpR5eyATdJeWMSvLBeZIZKc3XC2RrD8rlP+lbe/CAThWtv+qjL2Wx2ytSl6N6jjMozJcWZaqmW7kWXCID7V5Pp9H1il8k/ll48+x8vugmB+jW4Pm9H13GLI9+0vJ9FO1ZtVe6pnFZJ45OORao3tJc16nYy0mFcM/XYcS+WSyS/pi/38Hz1mn1WXVkf08R7Iz+IJLqEl3W5xxT+HlTvbhmdR7Jdl5ZwzP5zu2k78KzyW5TYFXNsSluu1EyOlSMLd0RG477v7GjLfZFSoCnTFllimpRfuvJzBR7epwxzQWbHzW558GWWGTV03wejoJ3GWN8cmeowJO0VXrhN9T0zhB6au49k/K8HbD+IRzYP/G69NrjX3T9f+zxdE5LKq4adkyL4jeRbrVTXj2A9MllwNwiozjzGVXaBzx9blxR0xnKK8XQKPiFIUwgAAAAAEKAAASbaS3bAArTi2mqaIAKQAACgAgAABqMZS4TYGSm1i8zivub+HCL3uQGMeKU/pXu3wdnCGCNupT7WYlmlxF17cI5t+eSg25Nt7tmsW09X9KbMG4cS9iDB6sOL+CpS4btrz2S/c4YsbyZFFd+X4Pb1LWPGox2pVFf5LFeSUre3CMS4K38uxhvyRCCsTdNMt6dl2JP6kvCASVUTjgN2kmVKkvXcBCNTi5J1ab80fZh12CTpycf7kfH5ZYlivvKUZRuLTXlElLSmz42HNPFJyhKr/JnqzdYp9LPtOqr38F0eHPl+NmlPtwvY49vU0uCwXzv2Mo7wk8ijH0V/Yw2k5P1NJ/Dxu7TZx5+xRG7ZqG25hrc3FWyDS8miC74KKAAPR0brMvXY9WVxcoy5Tel/4PFgemafh2dcEtayY33Wpe6LFaWV4Zv+mS/JnbooKcckG9pRVP17Hiztrb1s6dH1HwciveL2YHXVbadJp014YOvVdMsmZ5IYlPUrbutwB8QoBlEKAAAAAAAAnTTWzAA1KUpu5O2ZBUtwAK6vYgAAoAtW3QSv28lk+y2QE2XCv3Dk3s22iGoRsDWNVuJul7m0tjnLdgZQLW3uAIdumV5Kau0ckrex7MaXSq2tWV9u0SjpUejxtczkePLNylu7ZrJKTnJydtcmIUnrfH7hUnGqTMyWiXzcr9zrah/En9XKiee5TnctyIq8+pZfU2JbIw/IDk3x9iR2Wrv2KgL2LwiLkvcC8IcwakTnYrA5STg6/IsFvZqSc9lylsZi9K3V32A3mbcl4MtVGu7ELk9+EJupAZ5bOiqK3OaWlV3ZqKvdga3fsKd7lABFIVceoFut0d+nenqISXDZwarhnfpactL2adoquedNTkn/ACtxON0/Q9GVqXUTUu9b+GefJFrnlAerF1+THBRXC8g8a44A0cygEQAAAAU/AAF0vwKfgCAtPwEgPX0XQy6u3q0wjy6Mdbgh0+d44ScqW7Z6vwvrIdPqx5bUZO0/DPF1GR5s08j5ky9K5FAIgVK3SIaWyb+wB+FwicodgtgB0TqaiuEjFFve+4HZHKaqR0jNSXr4NNRdX9yjhv8ALXJ0UXOVNK34W5vRB7LI4r+09EMWH4WiOVK/qfDYV5rWN1i3n3l49v8AskZaZWt5dm+x6J4MGKNznJp8UcJThF/JBL1e7AxJqc3yot3aI3umu3BXJcykc5ST9EREm3J2xDj3I5anpRq6XoBvHCM29X0pWzMnF8QSRuL09O/M3+iOdAZpNLakjSSXdlIBrSq2e/gyvI7mW2pbfkBpPcX3InsTsBdVWzKV8eDM3wjS5A7Y41Cu5zbWpvnwbcqjscoK/YCxjqlb4OgSAAGbt7GgBUQknTA6RqSce/KFOO5hPujtjlGctMuGVXPNPVkUu7RtpZYp92jPU4nCKfZPZkwSV6Xw+PRgc5Jwbi9muwPd8TDSU4KbW1tAYPmg0os1GKW73IjCi2aUF33NkAUuyAACwKKAVrhlTX80VJfkQoHSOCGT/jnT/pkc8mDJj+qLryhwenD1P8uTjyVXiFH0Z4MeXekvVHCfRyW8Gn7jB5S/y/c6PBlXMJGdEo2pRa90RGUrQrcq9DT8d+4E2XL/ACNNJbNb+O51WP4GPXNfO/pXg47e5RHGzaWhbybl48FTUVaXzPj0JWmOuSvwu7AU6t1uR7LyR5NW7X2JqvdgRJq239kHFBzS7kg+XvXdkE3W0VbGh9wpO9uf2K/VgZUUuCszqt0jUVqe/C5A27l7RVGW0hKdbRM8sC6rKnZKr3KAMvaRokkBW9Ua7rgxdmojZSp8Acp/U/Q1Dlv7GZJqbTLG6X5gdOUl5NJUjMeS6rdIDRlvst2WvzKklwBEqKUgFE1qhfdckLF0/TuBhbGjMlpbQQHqbefppLmcVdefU8XHB3xTePIpLsXqYR+I5Y/pe9FVhTtXYOVAiNan5GpkRUmwNJ2UiiUCFAAFAAAoKAI5JGG2+SDtHPLH9L+xX1OWXEq9kcCp0B0+JN8zl+ZdUn/M39zK3KvCKKvtsb6eMXlWpJVugsen63T8Lky3TTiqSCumZTz5KhFtR2Rzlinhd5Y1Hxatlj1OWEXGDSjfjc4TlLLLzXcDr/5ai28eNKT7y3ZylknPdsyo7i9/RERfcjfgNhLa2BmrZ0m1GKSJHz+hnI7n7AVKjnOTb0o1dIihfagMq06XLPRL5ccYwpvlv1MRiou6t+ped2BIwVXJ2/BrgcGbvcCgAAGrQKgMF5JJUwgJkV01zwWCvUJcGYvS/RgWD3kbXhES5ruzSVIB7FJaKAAAAAgGpq8cZ+Plf+DC5O+Ba4ZIPurR5+HuBpFben2MWaj3AlJgzeltPsANqNcmgAABOQFlVhItAC0ClEMSl2RZNyemO/sTQl9Tr0W7IMg1cVxG/dl1PxFfYDBTep+n5F1LvBASKlKUVFW+KOrkot6P/t/0ahohC6cZSXPhGNMd2sif2KottzE5anfYKMptqEW/Y6ZOmnjwvJkqK7IDzt7iVKKUdl+5l7/cO73IiXRkPk7Yce2p/YCRx95fkSb3rsjq0cpcX6gS6aRmX1Md7D5YBK3fg2SPBQBSEk+wBuwRclAAACgl0TUgLLdGbo1ZiXNALsui0k2FyjV2BUvUV62QjW9oDWn1KYTaNakBogAAAAdME1DJb4oz1CrK5LiW5k1P5saXjYK5pGlUVucre6qgEJ7ysB8gDuUAohQUAi0EigQNNqlt5ZpKyZNo0u4HNypVDZee7MlSLRBKKDSW1/oUSvJpeuy9CHox4lSct67eoVzyQbcpy2itl6nGUttK28nbqp3JQXY874A9vQyjjjKcnHbanz52J+I9RHJCMIO1yzhipY235MNap7+dwOSf6HSUbWxz7s6xdpERzhDXNRf3PTLwjENpOSVsqkm2u/goHCW6o7s45Go5JJgYZG9yy8mPQg6QfJTnC1Lc6AG6IS7YYFRTMeDQAjfgpAJXkhWwlYESd+glyWToL5lvwBE7fsajzRFSWyKuQNAADLVewNGWq9gCbRpOzIA2AnYAFXDIGBia3vyRHTTqTRzWz3A03QFgDqACimkgAKRu3pXIAG0q2JODa27bgBXIABAW+wAHXG4xWprfsdHkb42QAV5qbUp+tGQAjWN/y+tkT/jO/UADnNVNmdTjuAQdVOueH3E3GXL38oADGudVqZJRc/mbAAehmSoACLdm3wABCMADS4KAAMt2AASK3XHIAGTT2jQAEXBX2AA0AAA4AAmnwR2uQACdM2nYAFAACG9EzRpp+QAOQAA//9k=";
+    // Artwork is shipped as CuteOS-Hero.jpg beside the executable and copied by the updater.
+
     public static GraphicsPath Round(RectangleF r, float rad)
     {
         float d = rad * 2; GraphicsPath p = new GraphicsPath();
@@ -471,7 +492,7 @@ class SectionTitle : Control
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         float u = Height / 18f;
-        Theme.Blob(g, new RectangleF(1, 3 * u, 11 * u, 11 * u), Theme.Low, Theme.Accent, false);
+        Theme.Sparkle(g, new RectangleF(1, 3 * u, 11 * u, 11 * u), Theme.Low, Theme.Accent, false);
         using (Font f = new Font("Segoe UI Semibold", 7.5f)) using (SolidBrush b = new SolidBrush(Theme.Accent2))
         {
             g.DrawString(Text, f, b, 16 * u, 2 * u);
@@ -501,7 +522,7 @@ class StatusCard : Control
         using (Font f = new Font("Segoe UI Semibold", 12f)) using (SolidBrush tb = new SolidBrush(Theme.Text)) g.DrawString(Title, f, tb, 32 * u, 8 * u);
         StringFormat sf = new StringFormat(); sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
         using (Font f = new Font("Segoe UI", 8.5f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Detail, f, mb, new RectangleF(33 * u, 36 * u, Width - 44 * u, 18 * u), sf);
-        Theme.Blob(g, new RectangleF(Width - 46 * u, 12 * u, 36 * u, 36 * u), Color.FromArgb(70, Theme.Low), Color.FromArgb(70, Theme.Accent), false);
+        Theme.Sparkle(g, new RectangleF(Width - 46 * u, 12 * u, 36 * u, 36 * u), Color.FromArgb(70, Theme.Low), Color.FromArgb(70, Theme.Accent), false);
     }
 }
 
@@ -523,11 +544,14 @@ class HeroArt : Control
             try
             {
                 Bitmap art=Theme.Artwork;
-                g.DrawImage(art,new Rectangle(0,0,Width,Height),0,0,art.Width,art.Height,GraphicsUnit.Pixel);
+                float scale=Width/(float)art.Width;
+                float artHeight=art.Height*scale;
+                float artY=(Height-artHeight)*.43f;
+                g.DrawImage(art,new RectangleF(0,artY,Width,artHeight));
                 using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(0,0,Width,Height),Color.FromArgb(238,12,11,16),Color.FromArgb(15,12,11,16),0f))
                     g.FillRectangle(shade,0,0,Width,Height);
                 using(SolidBrush fade=new SolidBrush(Color.FromArgb(45,12,11,16)))g.FillRectangle(fade,0,0,Width,Height);
-                Theme.Blob(g,new RectangleF(22,28,30,30),Theme.Accent2,Theme.Low,false);
+                Theme.Sparkle(g,new RectangleF(22,28,30,30),Theme.Accent2,Theme.Low,false);
                 using(Font f=Ui.Semi(21f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteOS",f,b,62,28);
                 using(Font f=Ui.Reg(9f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute. Optimized.",f,b,64,61);
                 using(Font f=Ui.Reg(8f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("A calmer, cleaner way to tune your system.",f,b,24,112);
@@ -556,7 +580,7 @@ class ArtSidebar : Control
             float sourceX=art.Width*.42f,sourceW=art.Width-sourceX;
             g.DrawImage(art,new Rectangle(0,0,Width,Height),sourceX,0,sourceW,art.Height,GraphicsUnit.Pixel);
             using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(0,0,Width,Height),Color.FromArgb(12,10,14,30),Color.FromArgb(210,10,9,14),90f))g.FillRectangle(shade,0,0,Width,Height);
-            Theme.Blob(g,new RectangleF(20,Height-92,20,20),Theme.Accent2,Theme.Low,false);
+            Theme.Sparkle(g,new RectangleF(20,Height-92,20,20),Theme.Accent2,Theme.Low,false);
             using(Font f=Ui.Semi(13f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteTool",f,b,48,Height-98);
             using(Font f=Ui.Reg(8f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute. Optimized.",f,b,48,Height-74);
             g.ResetClip();using(Pen pen=new Pen(Theme.Line,1f))g.DrawPath(pen,p);
@@ -583,7 +607,7 @@ class RpcPreview : Control
         using (Font hf = new Font("Segoe UI Semibold", 7.5f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Shown ? head : "NOTHING SHOWN", hf, mb, 14 * u, 10 * u);
         RectangleF img = new RectangleF(14 * u, 32 * u, 76 * u, 76 * u);
         using (GraphicsPath ip = Theme.Round(img, 10 * u)) using (SolidBrush ib = new SolidBrush(Theme.PanelHi)) g.FillPath(ib, ip);
-        Theme.Blob(g, new RectangleF(img.X + 10 * u, img.Y + 10 * u, img.Width - 20 * u, img.Height - 20 * u), Theme.Low, Theme.Accent, true);
+        Theme.Sparkle(g, new RectangleF(img.X + 10 * u, img.Y + 10 * u, img.Width - 20 * u, img.Height - 20 * u), Theme.Low, Theme.Accent, true);
         float x = 104 * u, w = Width - x - 12 * u;
         StringFormat sf = new StringFormat(); sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
         using (Font tf = new Font("Segoe UI Semibold", 10f)) using (Font f = new Font("Segoe UI", 8.5f))
@@ -721,7 +745,7 @@ class PWindow : Form
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ShowInTaskbar = true; KeyPreview = true;
         BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "CUTETOOL - " + title;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
-        try { Icon = Icon.FromHandle(Theme.BlobBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
+        try { Icon = Icon.FromHandle(Theme.SparkleBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
     }
     protected override CreateParams CreateParams
     {
@@ -744,7 +768,7 @@ class PWindow : Form
             using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(7, Theme.Low); pb.SurroundColors = new Color[] { Color.FromArgb(0, Theme.Low) }; g.FillPath(pb, gp); }
         }
         using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, W, Math.Max(1, 1 * k));
-        Theme.Blob(g, new RectangleF(20 * k, 19 * k, 34 * k, 34 * k), Theme.Low, Theme.Accent, true);
+        Theme.Sparkle(g, new RectangleF(20 * k, 19 * k, 34 * k, 34 * k), Theme.Low, Theme.Accent, true);
         using (Font f = Ui.Semi(14f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(title, f, b, 64 * k, 12 * k);
         using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(sub, f, b, 66 * k, 41 * k);
         using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(20 * k, 0, W - 40 * k + 1, 2), Color.FromArgb(70, Theme.Accent), Color.FromArgb(0, Theme.Accent), 0f))
@@ -816,7 +840,7 @@ class PCard : Panel
             using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
         }
         if (Title.Length == 0) return;
-        Theme.Blob(g, new RectangleF(14 * k, 12 * k, 13 * k, 13 * k), Theme.Low, Theme.Accent, false);
+        Theme.Sparkle(g, new RectangleF(14 * k, 12 * k, 13 * k, 13 * k), Theme.Low, Theme.Accent, false);
         string t = Title.ToUpperInvariant(); float tw;
         using (Font f = Ui.Semi(8f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) { g.DrawString(t, f, b, 31 * k, 10 * k); tw = g.MeasureString(t, f).Width; }
         if (Hint.Length > 0) using (Font f = Ui.Reg(8f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 33 * k + tw, 10 * k);
@@ -935,6 +959,99 @@ class PSeg : Control
     }
 }
 
+// Native WinForms scroll host with animated wheel movement and a custom muted scrollbar.
+class SmoothScrollPanel : Panel, IMessageFilter
+{
+    readonly System.Windows.Forms.Timer motion = new System.Windows.Forms.Timer();
+    int targetY, dragStartY, dragStartScroll;
+    bool dragging, filterAdded;
+    [DllImport("user32.dll")] static extern bool ShowScrollBar(IntPtr hWnd, int wBar, bool show);
+    const int WM_MOUSEWHEEL = 0x020A;
+    public SmoothScrollPanel()
+    {
+        AutoScroll = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        motion.Interval = 12;
+        motion.Tick += delegate
+        {
+            int current = -AutoScrollPosition.Y;
+            int delta = targetY - current;
+            if (Math.Abs(delta) <= 1) { AutoScrollPosition = new Point(0, targetY); motion.Stop(); }
+            else AutoScrollPosition = new Point(0, current + Math.Max(1, (int)(Math.Abs(delta) * .28f)) * Math.Sign(delta));
+            HideNativeBar(); Invalidate();
+        };
+    }
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!filterAdded) { Application.AddMessageFilter(this); filterAdded = true; }
+        HideNativeBar();
+    }
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            if (filterAdded) { Application.RemoveMessageFilter(this); filterAdded = false; }
+            motion.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+    void HideNativeBar() { if (IsHandleCreated) ShowScrollBar(Handle, 1, false); }
+    int MaxScroll { get { return Math.Max(0, DisplayRectangle.Height - ClientSize.Height); } }
+    void Wheel(int delta)
+    {
+        targetY = Math.Max(0, Math.Min(MaxScroll, targetY - (delta / 120) * 78));
+        motion.Start();
+    }
+    public bool PreFilterMessage(ref Message m)
+    {
+        if (m.Msg != WM_MOUSEWHEEL) return false;
+        Control c = Control.FromHandle(m.HWnd);
+        while (c != null && c != this) c = c.Parent;
+        if (c != this) return false;
+        int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xffff));
+        Wheel(delta); m.Result = IntPtr.Zero; return true;
+    }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left || MaxScroll <= 0) return;
+        Rectangle thumb = ThumbBounds();
+        if (thumb.Contains(e.Location)) { dragging = true; dragStartY = e.Y; dragStartScroll = -AutoScrollPosition.Y; Capture = true; }
+        else if (e.X >= Width - 14) { targetY = (int)((e.Y / (float)Math.Max(1, Height)) * MaxScroll); motion.Start(); }
+    }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (!dragging) return;
+        int travel = Math.Max(1, Height - ThumbBounds().Height);
+        targetY = Math.Max(0, Math.Min(MaxScroll, dragStartScroll + (int)((e.Y - dragStartY) * (MaxScroll / (float)travel))));
+        AutoScrollPosition = new Point(0, targetY); HideNativeBar(); Invalidate();
+    }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); dragging = false; Capture = false; }
+    Rectangle ThumbBounds()
+    {
+        int max = MaxScroll;
+        if (max <= 0) return Rectangle.Empty;
+        int total = DisplayRectangle.Height;
+        int h = Math.Max(34, (int)(Height * (ClientSize.Height / (float)Math.Max(1, total))));
+        int y = (int)((Height - h) * (-AutoScrollPosition.Y / (float)max));
+        return new Rectangle(Width - 9, y + 3, 5, h - 6);
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        int max = MaxScroll; if (max <= 0) return;
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        Rectangle track = new Rectangle(Width - 10, 4, 7, Height - 8);
+        using (GraphicsPath p = Theme.Round(track, 4))
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(35, Theme.Line))) e.Graphics.FillPath(b, p);
+        Rectangle thumb = ThumbBounds();
+        using (GraphicsPath p = Theme.Round(thumb, 4))
+        using (SolidBrush b = new SolidBrush(Theme.Low)) e.Graphics.FillPath(b, p);
+    }
+}
+
 class Hud : Form
 {
     readonly TrayApp app;
@@ -974,8 +1091,8 @@ class Hud : Form
             VButton t = new VButton(); t.Text = names[i]; t.Sub = hints[i]; t.Location = new Point(20, 112 + i * 62); t.Size = new Size(152, 54);
             t.Click += delegate { ShowTab(idx); };
             Controls.Add(t); tabs[i] = t;
-            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 680); p.BackColor = Theme.Bg;
-            p.AutoScroll = true; p.HorizontalScroll.Enabled = false; p.HorizontalScroll.Visible = false; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
+            SmoothScrollPanel p = new SmoothScrollPanel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 680); p.BackColor = Theme.Bg;
+            p.AutoScroll = true; p.HorizontalScroll.Enabled = false; p.HorizontalScroll.Visible = false; p.Visible = i == 0;
             Controls.Add(p); pages[i] = p;
         }
 
@@ -1074,16 +1191,16 @@ class Hud : Form
         PCard prev = new PCard(rp, "LIVE PREVIEW", 0, 160, ContentW, 204);
         preview = new RpcPreview(); preview.Location = new Point(14, 44); preview.Size = new Size(508, 132); prev.Controls.Add(preview);
         PCard setup = new PCard(rp, "ONE-TIME SETUP", 0, 378, ContentW, 170);
-        Btn(setup, "Save blob artwork", "1024 px Discord image", 14, 44, 246, 54, delegate { app.ExportBlob(); });
+        Btn(setup, "Save sparkle artwork", "1024 px Discord image", 14, 44, 246, 54, delegate { app.ExportSparkle(); });
         Btn(setup, "Discord developer portal", "create or manage your application", 276, 44, 246, 54, delegate { app.OpenUrl("https://discord.com/developers/applications"); });
         Note(setup, "Create a Discord application named CUTEOS, copy its Application ID into Customize,\n" +
-                    "upload the blob artwork using your configured image key, and enable activity sharing in Discord privacy settings.", 112);
+                    "upload the sparkle artwork using your configured image key, and enable activity sharing in Discord privacy settings.", 112);
 
         footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(1080, 34); footer.Location = new Point(22, 818); footer.BackColor = Color.Transparent;
         Controls.Add(footer);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
-        Paint += delegate(object sender, PaintEventArgs e) { Theme.Blob(e.Graphics, new RectangleF(19, 17, 40, 40), Theme.Accent, Theme.Accent2, true); };
+        Paint += delegate(object sender, PaintEventArgs e) { Theme.Sparkle(e.Graphics, new RectangleF(19, 17, 40, 40), Theme.Accent, Theme.Accent2, true); };
         ShowTab(0);
         float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
         if (k > 1.01f) Scale(new SizeF(k, k));
@@ -1146,7 +1263,7 @@ class Hud : Form
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; float k = DeviceDpiScale();
         using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, Width, Math.Max(1, (int)(1.2f * k)));
-        Theme.Blob(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
+        Theme.Sparkle(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
         using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 98 * k, Width - 18 * k, 98 * k);
         using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 722 * k, Width - 18 * k, 722 * k);
         using (Pen p = new Pen(Theme.Line, 1f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 18 * k)) g.DrawPath(p, gp);
@@ -1286,7 +1403,7 @@ class PickForm : PWindow
             RectangleF r = new RectangleF(e.Bounds.X + 2, e.Bounds.Y + 2, e.Bounds.Width - 4, e.Bounds.Height - 4);
             if (sel) using (GraphicsPath p = Theme.Round(r, 8)) using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width + 1, r.Height), Theme.Low, Theme.Accent, 0f)) g.FillPath(b, p);
             else if (e.Index == hot) using (GraphicsPath p = Theme.Round(r, 8)) using (SolidBrush b = new SolidBrush(Theme.PanelHi)) g.FillPath(b, p);
-            Theme.Blob(g, new RectangleF(r.X + 8, r.Y + r.Height / 2 - 6, 12, 12), sel ? Color.White : Theme.Low, sel ? Color.White : Theme.Accent, false);
+            Theme.Sparkle(g, new RectangleF(r.X + 8, r.Y + r.Height / 2 - 6, 12, 12), sel ? Color.White : Theme.Low, sel ? Color.White : Theme.Accent, false);
             StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
             using (SolidBrush tb = new SolidBrush(sel ? Color.White : Theme.Text)) g.DrawString(lb.Items[e.Index].ToString(), lb.Font, tb, new RectangleF(r.X + 28, r.Y, r.Width - 32, r.Height), sf);
         };
@@ -2354,7 +2471,7 @@ class LatencyView : Control
             using (GraphicsPath p = Theme.Round(tr, 6)) using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillPath(b, p);
             RectangleF fr = new RectangleF(0, 4, Math.Max(12, (w - 1) * Progress / 100f), 12);
             using (GraphicsPath p = Theme.Round(fr, 6)) using (LinearGradientBrush lb = new LinearGradientBrush(tr, Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
-            Theme.Blob(g, new RectangleF(fr.Right - 6, 0, 20, 20), Theme.Low, Theme.Accent, true);
+            Theme.Sparkle(g, new RectangleF(fr.Right - 6, 0, 20, 20), Theme.Low, Theme.Accent, true);
         }
         using (Font f = new Font("Segoe UI", 9f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Status, f, mb, new RectangleF(0, 22, w, 20));
         if (Rep == null) return;
@@ -7157,8 +7274,8 @@ class TrayApp : ApplicationContext
     {
         try
         {
-            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CuteTool-blob.png");
-            using (Bitmap b = Theme.BlobBitmap(1024, Theme.Low, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
+            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CuteTool-sparkles.png");
+            using (Bitmap b = Theme.SparkleBitmap(1024, Theme.Low, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
             hud.Hide();
             Process.Start("explorer.exe", "/select,\"" + f + "\"");
             Balloon("CuteTool-blob.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) using your chosen image key.");
