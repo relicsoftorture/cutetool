@@ -403,7 +403,7 @@ class VButton : Control
         using (GraphicsPath p = Theme.Round(r, 10))
         {
             Color fill = down ? Theme.PanelHi : (hoverAmount > 0.01f ? Color.FromArgb((int)(22 + 24 * hoverAmount), 22, 63) : Theme.Panel);
-            if (Selected && !down) fill = Color.FromArgb(56, 30, 96);
+            if (Selected && !down) fill = Theme.PanelHi;
             using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
             if (hi) using (LinearGradientBrush lb = new LinearGradientBrush(r, Theme.Low, Theme.Accent, 0f)) using (Pen pen = new Pen(lb, 1.4f)) g.DrawPath(pen, p);
             else using (Pen pen = new Pen(hoverAmount > 0.01f ? Color.FromArgb((int)(Theme.Line.A + (150 - Theme.Line.A) * hoverAmount), Theme.Accent) : Theme.Line, 1f + hoverAmount * 0.45f)) g.DrawPath(pen, p);
@@ -429,7 +429,7 @@ class VButton : Control
             using (GraphicsPath tp = Theme.Round(tr, 8))
             {
                 if (On) using (LinearGradientBrush lb = new LinearGradientBrush(tr, Theme.Low, Theme.Accent2, 0f)) g.FillPath(lb, tp);
-                else using (SolidBrush ob = new SolidBrush(Color.FromArgb(64, 44, 96))) g.FillPath(ob, tp);
+                else using (SolidBrush ob = new SolidBrush(Color.FromArgb(55, 51, 62))) g.FillPath(ob, tp);
             }
             using (SolidBrush kb = new SolidBrush(On ? Color.White : Theme.Muted)) g.FillEllipse(kb, On ? tr.Right - 14 : tr.X + 2, tr.Y + 2, 12, 12);
         }
@@ -808,7 +808,7 @@ class PSwitch : Control
         using (GraphicsPath tp = Theme.Round(tr, 9 * k))
         {
             if (on && Enabled) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(tr.X, tr.Y, tr.Width + 1, tr.Height), Theme.Low, Theme.Accent2, 0f)) g.FillPath(lb, tp);
-            else using (SolidBrush ob = new SolidBrush(hover && Enabled ? Color.FromArgb(80, 56, 120) : Color.FromArgb(58, 40, 90))) g.FillPath(ob, tp);
+            else using (SolidBrush ob = new SolidBrush(hover && Enabled ? Color.FromArgb(65, 58, 72) : Color.FromArgb(43, 40, 49))) g.FillPath(ob, tp);
         }
         float kn = 14 * k;
         using (SolidBrush kb = new SolidBrush(on && Enabled ? Color.White : Theme.Muted)) g.FillEllipse(kb, on ? tr.Right - kn - 2 * k : tr.X + 2 * k, tr.Y + 2 * k, kn, kn);
@@ -2323,7 +2323,7 @@ class LatencyForm : PWindow
         {
             Color fg = Theme.Text;
             if (e.ColumnIndex == 3) { double v; if (double.TryParse(e.SubItem.Text, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out v)) fg = v < 250 ? Theme.Text : v < 1000 ? Color.FromArgb(240, 200, 80) : Theme.Low; }
-            using (SolidBrush b = new SolidBrush(e.ItemIndex % 2 == 0 ? Theme.Card : Color.FromArgb(31, 18, 51))) e.Graphics.FillRectangle(b, e.Bounds);
+            using (SolidBrush b = new SolidBrush(e.ItemIndex % 2 == 0 ? Theme.Card : Color.FromArgb(25, 23, 30))) e.Graphics.FillRectangle(b, e.Bounds);
             TextRenderer.DrawText(e.Graphics, e.SubItem.Text, list.Font, new Rectangle(e.Bounds.X + 6, e.Bounds.Y, e.Bounds.Width - 8, e.Bounds.Height), fg, TextFormatFlags.VerticalCenter | (e.ColumnIndex >= 2 ? TextFormatFlags.Right : TextFormatFlags.Left) | TextFormatFlags.EndEllipsis);
         };
         foreach (string[] c in new string[][] { new string[] { "Driver", "190" }, new string[] { "Type", "60" }, new string[] { "Count", "80" }, new string[] { "Max \u00b5s", "80" }, new string[] { "Avg \u00b5s", "70" }, new string[] { ">100 \u00b5s", "70" }, new string[] { ">500 \u00b5s", "70" }, new string[] { ">1 ms", "60" } })
@@ -3789,16 +3789,16 @@ class TsGraph : Form
     {
         List<Series> o = new List<Series>();
         Action<int, int, string, Color> add = delegate(int m, int k, string n, Color c) { if (On(m)) { Series s = new Series(); s.M = m; s.Kind = k; s.Name = n; s.Col = c; o.Add(s); } };
-        Color hot = Color.FromArgb(255, 160, 60), pw = Color.FromArgb(240, 200, 60), clk = Color.FromArgb(80, 200, 190);
-        if (gid == TsBar.G_CPU) { add(Ts.CPU, 0, "CPU usage", Color.FromArgb(80, 190, 255)); add(Ts.CPUT, 1, "CPU temperature", hot); add(Ts.CPUW, 2, "CPU power", pw); }
-        else if (gid == TsBar.G_RAM) add(Ts.RAM, 0, "RAM usage", Color.FromArgb(185, 145, 255));
+        Color hot = Theme.Desk, pw = Theme.Accent2, clk = Theme.Desk;
+        if (gid == TsBar.G_CPU) { add(Ts.CPU, 0, "CPU usage", Theme.Accent); add(Ts.CPUT, 1, "CPU temperature", hot); add(Ts.CPUW, 2, "CPU power", pw); }
+        else if (gid == TsBar.G_RAM) add(Ts.RAM, 0, "RAM usage", Theme.Low);
         else if (gid == TsBar.G_GPU)
         {
-            add(Ts.GPU, 0, "GPU usage", Color.FromArgb(118, 215, 90)); add(Ts.GPUT, 1, "GPU temperature", hot);
+            add(Ts.GPU, 0, "GPU usage", Theme.Accent2); add(Ts.GPUT, 1, "GPU temperature", hot);
             add(Ts.GPUW, Ts.GpuPowerPct ? 0 : 2, Ts.GpuPowerPct ? "GPU power (TDP)" : "GPU power", pw); add(Ts.GPUCLK, 3, "GPU clock", clk);
-            add(Ts.VRAM, 0, "VRAM usage", Color.FromArgb(118, 215, 90)); add(Ts.MEMCLK, 3, "VRAM clock", clk);
+            add(Ts.VRAM, 0, "VRAM usage", Theme.Accent2); add(Ts.MEMCLK, 3, "VRAM clock", clk);
         }
-        else if (gid == TsBar.G_DISK) { add(Ts.DISKA, 0, "Storage utilization", Color.FromArgb(150, 170, 255)); add(Ts.DISKT, 1, "SSD temperature", hot); }
+        else if (gid == TsBar.G_DISK) { add(Ts.DISKA, 0, "Storage utilization", Theme.Accent2); add(Ts.DISKT, 1, "SSD temperature", hot); }
         return o;
     }
     static string ValueText(int kind, double v)
@@ -6941,7 +6941,7 @@ static class PuppyScreenshot
                 if (r.Width > 0 && r.Height > 0)
                 {
                     e.Graphics.DrawImage(shot, r, r, GraphicsUnit.Pixel);
-                    using (Pen p = new Pen(Color.FromArgb(190, 110, 75, 255), 2)) e.Graphics.DrawRectangle(p, r);
+                    using (Pen p = new Pen(Color.FromArgb(190, Theme.Accent.R, Theme.Accent.G, Theme.Accent.B), 2)) e.Graphics.DrawRectangle(p, r);
                     using (SolidBrush b = new SolidBrush(Color.White))
                         e.Graphics.DrawString(r.Width + " × " + r.Height, Font, b, r.Left, Math.Max(0, r.Top - 22));
                 }
