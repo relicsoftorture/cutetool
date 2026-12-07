@@ -995,7 +995,7 @@ class Hud : Form
         bDesk = Btn(power, "Desktop", "everyday", 216, 48, 102, 112, delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
 
-        PCard game = new PCard(h, "GAMING AUTOMATION", 344, 252, 376, 200);
+        PCard game = new PCard(h, "GAMING AUTOMATION", 344, 252, 376, 210);
         bBoost = Sw(game, "Thread boost", "game scheduling", 12, 48, 168, delegate { app.ToggleBoost(); });
         bClose = Sw(game, "Background apps", "close / lower apps", 190, 48, 174, delegate { app.ToggleClose(); });
         bReport = Sw(game, "Match report", "capture performance", 12, 100, 168, delegate { app.ToggleReport(); });
@@ -1114,9 +1114,9 @@ class Hud : Form
     static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "cru", "hwinfo" };
     void ShowTab(int i)
     {
-        string[] titles = { "Welcome to CuteTool", "Configuration", "Tools & diagnostics", "Discord Rich Presence" };
+        string[] titles = { "Welcome back, owner ♡", "Configuration", "Tools & diagnostics", "Discord Rich Presence" };
         string[] descriptions = {
-            "Your system status and the controls you use most",
+            "Let’s make your system even better.",
             "Hardware, display, input and scheduling utilities",
             "Maintenance, logs, diagnostics and startup management",
             "Control what Discord displays on your profile"
