@@ -5182,8 +5182,8 @@ static class Trinity
 static class IncaControl
 {
     public static readonly string DefaultDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Programs\INCA Control");
-    public static string Exe { get { return Path.Combine(DefaultDir, "INCA-Control.exe"); } }
-    public static bool Running() { return Process.GetProcessesByName("INCA-Control").Length > 0; }
+    public static string Exe { get { return Path.Combine(DefaultDir, "MouseHub.exe"); } }
+    public static bool Running() { return Process.GetProcessesByName("MouseHub").Length > 0; }
     static string Hash(string file)
     {
         using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
@@ -5210,11 +5210,11 @@ static class IncaControl
         File.Delete(zip);
         try
         {
-            string[] found = Directory.GetFiles(tmp, "INCA-Control.exe", SearchOption.AllDirectories);
+            string[] found = Directory.GetFiles(tmp, "MouseHub.exe", SearchOption.AllDirectories);
             if (found.Length != 1) throw new Exception("INCA-Control.exe is missing or duplicated in the update package");
             if (Hash(found[0]) != want) throw new Exception("INCA Control checksum mismatch; update was not installed");
             Directory.CreateDirectory(Path.GetDirectoryName(exe));
-            if (File.Exists(exe)) File.Copy(exe, Path.Combine(Path.GetDirectoryName(exe), "INCA-Control.prev.exe"), true);
+            if (File.Exists(exe)) File.Copy(exe, Path.Combine(Path.GetDirectoryName(exe), "MouseHub.prev.exe"), true);
             File.Copy(found[0], exe, true);
         }
         finally { try { Directory.Delete(tmp, true); } catch { } }
@@ -5242,7 +5242,7 @@ static class IncaControl
     public static void Launch()
     {
         string exe = Exe;
-        if (!File.Exists(exe)) throw new FileNotFoundException("INCA Control.exe was not found", exe);
+        if (!File.Exists(exe)) throw new FileNotFoundException("INCA Control executable was not found", exe);
         if (Running()) return;
         ProcessStartInfo si = new ProcessStartInfo();
         si.FileName = "explorer.exe"; si.Arguments = "\"" + exe + "\""; si.UseShellExecute = true;
