@@ -430,7 +430,7 @@ class VButton : Control
     }
 }
 
-// section title with a little paw and a hairline
+// section title with the CuteTool blob mark and a hairline
 class SectionTitle : Control
 {
     public SectionTitle(string t, int x, int y, int w)
@@ -620,7 +620,7 @@ class PawMenu : ToolStripRenderer
     protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = e.Item != null && e.Item.Selected ? Color.White : Theme.Accent2; base.OnRenderArrow(e); }
 }
 
-// borderless PUPPYTOOL window: paw + title + subtitle header, close (and minimise) button, drag by the header,
+// borderless CuteTool window: blob + title + subtitle header, close (and minimise) button, drag by the header,
 // gradient top edge, rounded corners on Windows 11. Content starts at y = HeadH (96-dpi layout, Finish() scales it).
 class PWindow : Form
 {
@@ -706,7 +706,7 @@ class PWindow : Form
     }
 }
 
-// rounded card that groups settings; its title has the little paw like the HUD sections
+// rounded card that groups settings; its title uses the same blob mark as the HUD
 class PCard : Panel
 {
     public string Title = "", Hint = "";
@@ -887,7 +887,7 @@ class Hud : Form
             t.Click += delegate { ShowTab(idx); };
             Controls.Add(t); tabs[i] = t;
             Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 540); p.BackColor = Theme.Bg;
-            p.AutoScroll = true; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
+            p.AutoScroll = true; p.HorizontalScroll.Enabled = false; p.HorizontalScroll.Visible = false; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
             Controls.Add(p); pages[i] = p;
         }
 
@@ -7032,7 +7032,7 @@ class TrayApp : ApplicationContext
     {
         ToolStripMenuItem i = new ToolStripMenuItem(text); i.ForeColor = Theme.Text; if (click != null) i.Click += click; m.Items.Add(i); return i;
     }
-    // tray icon: a paw (PUPPYtool) - mode colour blended into the PUPPYOS violet
+    // tray icon: the CuteTool blob mark, tinted subtly for the active power mode
     static Icon MakeIcon(Color c)
     {
         // drawn at 256 px and scaled down: smoother edges than drawing at 32 px
@@ -7069,7 +7069,7 @@ class TrayApp : ApplicationContext
             using (Bitmap b = Theme.BlobBitmap(1024, Theme.Low, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
             hud.Hide();
             Process.Start("explorer.exe", "/select,\"" + f + "\"");
-            Balloon("CuteTool-blob.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) named paw.");
+            Balloon("CuteTool-blob.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) named paw (the default RPC image key).");
         }
         catch (Exception ex) { Balloon("Could not save the blob image: " + ex.Message); }
     }
