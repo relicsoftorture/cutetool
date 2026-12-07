@@ -1191,7 +1191,7 @@ class Hud : Form
         PCard prev = new PCard(rp, "LIVE PREVIEW", 0, 160, ContentW, 204);
         preview = new RpcPreview(); preview.Location = new Point(14, 44); preview.Size = new Size(508, 132); prev.Controls.Add(preview);
         PCard setup = new PCard(rp, "ONE-TIME SETUP", 0, 378, ContentW, 170);
-        Btn(setup, "Save sparkle artwork", "1024 px Discord image", 14, 44, 246, 54, delegate { app.ExportSparkle(); });
+        Btn(setup, "Save sparkle artwork", "1024 px Discord image", 14, 44, 246, 54, delegate { app.ExportBlob(); });
         Btn(setup, "Discord developer portal", "create or manage your application", 276, 44, 246, 54, delegate { app.OpenUrl("https://discord.com/developers/applications"); });
         Note(setup, "Create a Discord application named CUTEOS, copy its Application ID into Customize,\n" +
                     "upload the sparkle artwork using your configured image key, and enable activity sharing in Discord privacy settings.", 112);
