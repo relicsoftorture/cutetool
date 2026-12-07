@@ -470,7 +470,7 @@ class StatusCard : Control
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         using (GraphicsPath p = Theme.Round(r, 12 * u))
         {
-            using (LinearGradientBrush lb = new LinearGradientBrush(r, Color.FromArgb(34, 29, 39), Theme.Panel, 0f)) g.FillPath(lb, p);
+            using (SolidBrush fill = new SolidBrush(Theme.Panel)) g.FillPath(fill, p);
             using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
         }
         using (SolidBrush glow = new SolidBrush(Color.FromArgb(60, DotColor))) g.FillEllipse(glow, 11 * u, 13 * u, 16 * u, 16 * u);
@@ -730,7 +730,7 @@ class PCard : Panel
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         using (GraphicsPath p = Theme.Round(r, 12 * k))
         {
-            using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 0, Width, Height + 1), Color.FromArgb(30, 27, 36), Theme.Card, 90f)) g.FillPath(lb, p);
+            using (SolidBrush fill = new SolidBrush(Theme.Card)) g.FillPath(fill, p);
             using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
         }
         if (Title.Length == 0) return;
