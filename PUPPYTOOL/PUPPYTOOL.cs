@@ -53,6 +53,21 @@ static class Theme
         using(Graphics g=Graphics.FromImage(bmp)){g.Clear(Color.Transparent);Blob(g,new RectangleF(size*.06f,size*.06f,size*.88f,size*.88f),c1,c2,true);}
         return bmp;
     }
+    public static Bitmap TrayBitmap(int size, Color tint)
+    {
+        Bitmap bmp=new Bitmap(size,size,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using(Graphics g=Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.Transparent);g.SmoothingMode=SmoothingMode.AntiAlias;
+            float u=size/32f; GraphicsPath star=new GraphicsPath();
+            PointF[] pts=new PointF[]{new PointF(16*u,2*u),new PointF(19*u,12*u),new PointF(29*u,16*u),new PointF(19*u,20*u),new PointF(16*u,30*u),new PointF(13*u,20*u),new PointF(3*u,16*u),new PointF(13*u,12*u)};
+            star.AddPolygon(pts);
+            using(LinearGradientBrush b=new LinearGradientBrush(new Rectangle(0,0,size,size),tint,Color.FromArgb(235,218,225),45f))g.FillPath(b,star);
+            using(SolidBrush dot=new SolidBrush(Color.FromArgb(210,tint)))g.FillEllipse(dot,22*u,23*u,5*u,5*u);
+            star.Dispose();
+        }
+        return bmp;
+    }
     static Bitmap artwork;
     public static Bitmap Artwork
     {
@@ -519,6 +534,32 @@ class HeroArt : Control
                 using(Pen pen=new Pen(Theme.Line,1f))g.DrawPath(pen,p);
             }
             finally { g.ResetClip(); }
+        }
+    }
+}
+
+// Decorative artwork rail for editor windows, cropped from the embedded original illustration.
+class ArtSidebar : Control
+{
+    public ArtSidebar()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint|ControlStyles.ResizeRedraw,true);
+        BackColor=Theme.Card;
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+        using(GraphicsPath p=Theme.Round(new RectangleF(.5f,.5f,Width-1,Height-1),14))
+        {
+            g.SetClip(p);
+            Bitmap art=Theme.Artwork;
+            float sourceX=art.Width*.42f,sourceW=art.Width-sourceX;
+            g.DrawImage(art,new Rectangle(0,0,Width,Height),sourceX,0,sourceW,art.Height,GraphicsUnit.Pixel);
+            using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(0,0,Width,Height),Color.FromArgb(12,10,14,30),Color.FromArgb(210,10,9,14),90f))g.FillRectangle(shade,0,0,Width,Height);
+            Theme.Blob(g,new RectangleF(20,Height-92,20,20),Theme.Accent2,Theme.Low,false);
+            using(Font f=Ui.Semi(13f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteTool",f,b,48,Height-98);
+            using(Font f=Ui.Reg(8f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute. Optimized.",f,b,48,Height-74);
+            g.ResetClip();using(Pen pen=new Pen(Theme.Line,1f))g.DrawPath(pen,p);
         }
     }
 }
@@ -1888,6 +1929,7 @@ class RpcForm : PWindow
     public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while CUTETOOL runs (Rich Presence, through the Discord app).", 880, 612, false)
     {
         s = settings; TopMost = true;
+        ArtSidebar artRail = new ArtSidebar(); artRail.SetBounds(560, 84, 300, 464); Controls.Add(artRail);
         tabs = new PSeg(this, new string[] { "Status", "Pictures", "Buttons", "Spotify" }, 0, 20, 84, 520);
         for (int i = 0; i < pages.Length; i++) { pages[i] = new Panel(); pages[i].BackColor = Theme.Bg; pages[i].SetBounds(20, 128, 520, 420); pages[i].Visible = i == 0; Controls.Add(pages[i]); }
         tabs.Changed += delegate { for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == tabs.Selected; };
@@ -7084,7 +7126,7 @@ class TrayApp : ApplicationContext
     static Icon MakeIcon(Color c)
     {
         // drawn at 256 px and scaled down: smoother edges than drawing at 32 px
-        using (Bitmap big = Theme.BlobBitmap(256, c, Theme.Accent))
+        using (Bitmap big = Theme.TrayBitmap(256, c))
         {
             Bitmap bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (Graphics g = Graphics.FromImage(bmp)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(big, new Rectangle(0, 0, 32, 32)); }
@@ -7117,7 +7159,7 @@ class TrayApp : ApplicationContext
             using (Bitmap b = Theme.BlobBitmap(1024, Theme.Low, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
             hud.Hide();
             Process.Start("explorer.exe", "/select,\"" + f + "\"");
-            Balloon("CuteTool-blob.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) named paw (the default RPC image key).");
+            Balloon("CuteTool-blob.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) using your chosen image key.");
         }
         catch (Exception ex) { Balloon("Could not save the blob image: " + ex.Message); }
     }
