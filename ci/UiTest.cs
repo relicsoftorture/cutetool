@@ -44,6 +44,31 @@ static class UiTest
         AppDomain.CurrentDomain.UnhandledException += delegate(object o, UnhandledExceptionEventArgs e) { Console.WriteLine("FAIL unhandled: " + e.ExceptionObject); };
         AppDomain.CurrentDomain.ProcessExit += delegate { Console.WriteLine("process exit"); };
         int fail = 0;
+        // Regression guard: wheel input must move a scroll host while its native bars stay hidden.
+        try
+        {
+            using (Form scrollWindow = new Form())
+            {
+                scrollWindow.StartPosition = FormStartPosition.Manual;
+                scrollWindow.Location = new Point(10, 10);
+                scrollWindow.Size = new Size(430, 280);
+                SmoothScrollPanel scroll = new SmoothScrollPanel();
+                scroll.Location = new Point(0, 0); scroll.Size = new Size(400, 210);
+                scroll.AutoScrollMinSize = new Size(0, 620);
+                scrollWindow.Controls.Add(scroll);
+                scrollWindow.Show(); Pump(200);
+                int range = scroll.DisplayRectangle.Height - scroll.ClientSize.Height;
+                scroll.ScrollByWheel(-120); Pump(420);
+                int moved = -scroll.AutoScrollPosition.Y;
+                Console.WriteLine("hidden-scroll regression: range=" + range + " moved=" + moved);
+                if (range < 100 || moved <= 0) { Console.WriteLine("FAIL: hidden wheel scrolling"); fail++; }
+                scroll.ScrollByWheel(120); Pump(420);
+                int returned = -scroll.AutoScrollPosition.Y;
+                if (returned > 1) { Console.WriteLine("FAIL: wheel did not scroll back to top: " + returned); fail++; }
+                scrollWindow.Close();
+            }
+        }
+        catch (Exception e) { Console.WriteLine("FAIL hidden-scroll test: " + e); fail++; }
         // 3.34.2: the low-latency plan gets its name back ("PUPPYOS")
         try
         {
