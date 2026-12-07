@@ -861,6 +861,7 @@ class Hud : Form
     readonly VButton[] tabs = new VButton[4];
     readonly Panel[] pages = new Panel[4];
     readonly Dictionary<string, VButton> toolBtns = new Dictionary<string, VButton>();
+    Label pageTitle, pageSub;
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
     const int ContentX = 190, ContentW = 540;
@@ -876,6 +877,12 @@ class Hud : Form
         Label title = new Label(); title.Text = "CUTETOOL"; title.Font = Ui.Semi(17f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(72, 18);
         Label sub = new Label(); sub.Text = (version.Length > 0 ? "v" + version + "  ·  " : "") + "Performance control center"; sub.Font = Ui.Reg(9f); sub.ForeColor = Theme.Muted; sub.BackColor = Color.Transparent; sub.AutoSize = true; sub.Location = new Point(74, 49);
         Controls.Add(title); Controls.Add(sub);
+
+        // A quiet section header keeps the main workspace visually distinct from the fixed sidebar.
+        pageTitle = new Label(); pageTitle.Font = Ui.Semi(15f); pageTitle.ForeColor = Theme.Text; pageTitle.BackColor = Color.Transparent;
+        pageTitle.AutoSize = true; pageTitle.Location = new Point(ContentX, 18); Controls.Add(pageTitle);
+        pageSub = new Label(); pageSub.Font = Ui.Reg(8.5f); pageSub.ForeColor = Theme.Muted; pageSub.BackColor = Color.Transparent;
+        pageSub.AutoSize = true; pageSub.Location = new Point(ContentX + 1, 49); Controls.Add(pageSub);
 
         string[] names = { "Home", "Configuration", "Tools & logs", "Discord RPC" };
         string[] hints = { "Live system status", "Tune your setup", "Utilities & diagnostics", "Rich presence" };
@@ -1017,6 +1024,14 @@ class Hud : Form
     static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "cru", "hwinfo" };
     void ShowTab(int i)
     {
+        string[] titles = { "Welcome to CuteTool", "Configuration", "Tools & diagnostics", "Discord Rich Presence" };
+        string[] descriptions = {
+            "Your system status and the controls you use most",
+            "Hardware, display, input and scheduling utilities",
+            "Maintenance, logs, diagnostics and startup management",
+            "Control what Discord displays on your profile"
+        };
+        pageTitle.Text = titles[i]; pageSub.Text = descriptions[i];
         for (int j = 0; j < 4; j++)
         {
             tabs[j].Selected = j == i; tabs[j].Invalidate(); pages[j].Visible = j == i;
