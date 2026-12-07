@@ -20,17 +20,19 @@ using System.Windows.Forms;
 
 static class Theme
 {
-    public static readonly Color Bg = Color.FromArgb(13, 17, 27);
-    public static readonly Color Panel = Color.FromArgb(22, 29, 43);
-    public static readonly Color PanelHi = Color.FromArgb(32, 42, 60);
-    public static readonly Color Accent = Color.FromArgb(139, 117, 255);
-    public static readonly Color Accent2 = Color.FromArgb(183, 169, 255);
-    public static readonly Color Text = Color.FromArgb(239, 243, 250);
-    public static readonly Color Muted = Color.FromArgb(151, 163, 183);
-    public static readonly Color Low = Color.FromArgb(255, 111, 157);
-    public static readonly Color Desk = Color.FromArgb(100, 168, 255);
-    public static readonly Color Card = Color.FromArgb(17, 24, 39);
-    public static readonly Color Line = Color.FromArgb(43, 55, 75);
+    // CuteTool "deep sea glass" palette: graphite-blue surfaces, mint controls,
+    // a clear sky-blue desktop state, and high-contrast text across every sub-window.
+    public static readonly Color Bg = Color.FromArgb(10, 17, 23);
+    public static readonly Color Panel = Color.FromArgb(17, 28, 36);
+    public static readonly Color PanelHi = Color.FromArgb(27, 43, 52);
+    public static readonly Color Accent = Color.FromArgb(67, 190, 171);
+    public static readonly Color Accent2 = Color.FromArgb(151, 229, 211);
+    public static readonly Color Text = Color.FromArgb(238, 247, 245);
+    public static readonly Color Muted = Color.FromArgb(145, 169, 167);
+    public static readonly Color Low = Color.FromArgb(57, 178, 158);
+    public static readonly Color Desk = Color.FromArgb(112, 177, 225);
+    public static readonly Color Card = Color.FromArgb(13, 23, 30);
+    public static readonly Color Line = Color.FromArgb(37, 57, 65);
     // the PUPPYTOOL paw (tray icon, HUD, Discord picture) - vectors, so it's sharp at any size
     public static void Paw(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
     {
@@ -86,7 +88,7 @@ static class Power
     [DllImport("powrprof.dll")] static extern uint PowerReadDescription(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
     // the name you chose for the low-latency plan (3.25.0). The .pow carries an older name, and on some
     // installs the playbook's rename step didn't stick - PUPPYTOOL puts it back at start.
-    public const string LowName = "PUPPYOS", LowDesc = "14700KF Low Latency v2";
+    public const string LowName = "CUTEOS", LowDesc = "14700KF Low Latency v2";
     const string LegacyLowDesc = "For all the good boys.";
     public static string Name(string s)
     {
@@ -621,7 +623,7 @@ class PWindow : Form
     {
         this.title = title; this.sub = sub; canMin = minimise;
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ShowInTaskbar = true; KeyPreview = true;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "PUPPYTOOL - " + title;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "CUTETOOL - " + title;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
         try { Icon = Icon.FromHandle(Theme.PawBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
     }
@@ -857,7 +859,7 @@ class Hud : Form
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
 
-        Label title = new Label(); title.Text = "PUPPYTOOL"; title.Font = Ui.Semi(17f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(72, 18);
+        Label title = new Label(); title.Text = "CUTETOOL"; title.Font = Ui.Semi(17f); title.ForeColor = Theme.Text; title.BackColor = Color.Transparent; title.AutoSize = true; title.Location = new Point(72, 18);
         Label sub = new Label(); sub.Text = (version.Length > 0 ? "v" + version + "  ·  " : "") + "Performance control center"; sub.Font = Ui.Reg(9f); sub.ForeColor = Theme.Muted; sub.BackColor = Color.Transparent; sub.AutoSize = true; sub.Location = new Point(74, 49);
         Controls.Add(title); Controls.Add(sub);
 
@@ -889,7 +891,7 @@ class Hud : Form
         bReport = Sw(game, "Match report", "capture match performance", 14, 112, 246, delegate { app.ToggleReport(); });
         bTimer = Sw(game, "Timer resolution", "test and apply in games", 276, 112, 246, delegate { app.ToggleTimer(); });
         bEq = Sw(game, "Footstep EQ", "game audio profile", 14, 176, 246, delegate { app.Action("eq"); });
-        bRpcHome = Sw(game, "Discord presence", "show PUPPYOS on Discord", 276, 176, 246, delegate { app.ToggleRpc(); });
+        bRpcHome = Sw(game, "Discord presence", "show CUTEOS on Discord", 276, 176, 246, delegate { app.ToggleRpc(); });
 
         PCard quick = new PCard(h, "QUICK ACTIONS", 0, 456, ContentW, 160);
         Act(quick, "Clean temporary files", "temporary files and caches", "clean", 14, 46, 246);
@@ -954,7 +956,7 @@ class Hud : Form
         // DISCORD RPC — enable, preview and setup in one place.
         Panel rp = pages[3];
         PCard presence = new PCard(rp, "DISCORD RICH PRESENCE", 0, 0, ContentW, 146);
-        bRpcTab = Sw(presence, "Discord RPC", "toggle your PUPPYOS presence", 14, 48, 246, delegate { app.ToggleRpc(); });
+        bRpcTab = Sw(presence, "Discord RPC", "toggle your CUTEOS presence", 14, 48, 246, delegate { app.ToggleRpc(); });
         VButton cust = Btn(presence, "Customize", "edit title, details and buttons", 276, 48, 246, 58, delegate { app.OpenRpcForm(); });
         rpcStatus = Ui.Wrap(presence, "Not connected.", 14, 112, 508, 26, Theme.Muted, 8.5f);
         PCard prev = new PCard(rp, "LIVE PREVIEW", 0, 160, ContentW, 204);
@@ -962,7 +964,7 @@ class Hud : Form
         PCard setup = new PCard(rp, "ONE-TIME SETUP", 0, 378, ContentW, 170);
         Btn(setup, "Save paw image", "1024 px image for Discord", 14, 44, 246, 54, delegate { app.ExportPaw(); });
         Btn(setup, "Discord developer portal", "create or manage your application", 276, 44, 246, 54, delegate { app.OpenUrl("https://discord.com/developers/applications"); });
-        Note(setup, "Create a Discord application named PUPPYOS, copy its Application ID into Customize,\n" +
+        Note(setup, "Create a Discord application named CUTEOS, copy its Application ID into Customize,\n" +
                     "upload the paw art asset as 'paw', and enable activity sharing in Discord privacy settings.", 112);
 
         footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(710, 38); footer.Location = new Point(22, 750); footer.BackColor = Color.Transparent;
@@ -1049,7 +1051,7 @@ class Hud : Form
     public void RefreshRpc(bool on, string status, bool shown, string details, string state, DateTime start, int type)
     {
         bRpcHome.On = on; bRpcTab.On = on;
-        bRpcHome.Sub = on ? (status.StartsWith("Connected") ? "showing on Discord" : "waiting for Discord") : "show PUPPYOS on Discord";
+        bRpcHome.Sub = on ? (status.StartsWith("Connected") ? "showing on Discord" : "waiting for Discord") : "show CUTEOS on Discord";
         bRpcTab.Sub = on ? status.Split('\n')[0].Trim() : "off";
         rpcStatus.Text = on ? status : "Off — your Discord profile shows nothing from PUPPYTOOL.";
         preview.Shown = on && shown; preview.Status = on ? "Hidden while a game runs (your setting)." : "Turn it on to show this on your profile.";
@@ -1185,10 +1187,10 @@ class RpcSettings
     public static readonly string FilePath = Path.Combine(Config.Root, "discord-rpc.json");
     public bool On = false;
     public string AppId = "";
-    public string Details = "Who's a good boy?", State = "Chilling on PUPPYOS";
+    public string Details = "Who's a good boy?", State = "Chilling on CUTEOS";
     public string GameDetails = "Playing {game}", GameState = "PUPPYOS \u2022 {plan}";
     public bool HideInGame = false;
-    public string LargeImage = "paw", LargeText = "PUPPYOS {version}", SmallImage = "", SmallText = "";
+    public string LargeImage = "paw", LargeText = "CUTEOS {version}", SmallImage = "", SmallText = "";
     public int Type = 0;     // 0 Playing, 2 Listening to, 3 Watching, 5 Competing in
     public int Timer = 2;    // 0 off, 1 since PUPPYTOOL started, 2 per game (desktop: since PUPPYTOOL started)
     public string B1Label = "", B1Url = "", B2Label = "", B2Url = "";
@@ -1801,7 +1803,7 @@ class RpcForm : PWindow
     PInput appId, det, sta, gdet, gsta, limg, ltxt, simg, stxt, b1l, b1u, b2l, b2u, spCid; PSwitch hide; PSeg type, timer, tabs, pvMode; Label err, spSt;
     readonly Panel[] pages = new Panel[4]; RpcPreview pv;
     static readonly int[] Types = { 0, 2, 3, 5 };
-    public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while PUPPYTOOL runs (Rich Presence, through the Discord app).", 880, 612, false)
+    public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while CUTETOOL runs (Rich Presence, through the Discord app).", 880, 612, false)
     {
         s = settings; TopMost = true;
         tabs = new PSeg(this, new string[] { "Status", "Pictures", "Buttons", "Spotify" }, 0, 20, 84, 520);
@@ -1963,7 +1965,7 @@ class LatencyReport
     {
         System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
         StringBuilder sb = new StringBuilder();
-        sb.AppendLine("PUPPYTOOL latency check - " + When.ToString("yyyy-MM-dd HH:mm") + ", " + Seconds + " s");
+        sb.AppendLine("CUTETOOL latency check - " + When.ToString("yyyy-MM-dd HH:mm") + ", " + Seconds + " s");
         if (Error.Length > 0) { sb.AppendLine("ERROR: " + Error); return sb.ToString(); }
         sb.AppendLine("Verdict: " + Verdict());
         sb.AppendLine(string.Format(ci, "Highest DPC {0:0} us ({1}), highest ISR {2:0} us ({3})", MaxDpcUs, MaxDpcDriver, MaxIsrUs, MaxIsrDriver));
@@ -2587,7 +2589,7 @@ class MediaWidget : TaskbarWidget
     string title = "", artist = ""; bool playing, has;
     int hover, zPrevL, zPrevR, zPlayR, zNextR;
     readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
-    public MediaWidget(TraySettings s) : base("PUPPYTOOL Media Bar")
+    public MediaWidget(TraySettings s) : base("CUTETOOL Media Bar")
     {
         S = s;
         t.Interval = 500; t.Tick += delegate { Poll(); };
@@ -3364,7 +3366,7 @@ class TsBar : Form
     public TsBar(IntPtr tb, bool primary)
     {
         Tb = tb; Primary = primary;
-        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Text = "PUPPYTOOL sensors"; Size = new Size(1, 1);
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Text = "CUTETOOL sensors"; Size = new Size(1, 1);
         IntPtr h = Handle;
         if (tb != IntPtr.Zero)
         {
@@ -4283,7 +4285,7 @@ static class TrayHost
         {
             if (MessageBox.Show("The speed test downloads and uploads throwaway data from Cloudflare's speed test server (speed.cloudflare.com) for a few seconds." + Environment.NewLine + Environment.NewLine +
                 "On a fast connection that can be a few hundred MB, and games or downloads will slow down while it runs." + Environment.NewLine + Environment.NewLine + "Run it now?",
-                "PUPPYTOOL - Speed test", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                "CUTETOOL - Speed test", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             S.SpeedTestOk = true; S.Save();
         }
         Ts.SpeedTest(delegate { ui.Post(delegate { Refresh(false); }, null); });
@@ -4300,11 +4302,11 @@ static class TrayHost
         }
         if (MessageBox.Show("Show CPU temperature?" + Environment.NewLine + Environment.NewLine +
             "Windows doesn't let apps read the CPU's temperature sensor on its own, so PUPPYTOOL installs PawnIO: a small, signed, open-source driver (the one LibreHardwareMonitor uses). It's verified before it runs and can be removed any time from Settings > Apps.",
-            "PUPPYTOOL - CPU temperature", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            "CUTETOOL - CPU temperature", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         Thread th = new Thread(delegate()
         {
             string err = Ts.InstallPawnIo();
-            ui.Post(delegate { if (err.Length > 0) MessageBox.Show(err, "PUPPYTOOL - CPU temperature", MessageBoxButtons.OK, MessageBoxIcon.Warning); else app.Notify("CPU temperature is on."); }, null);
+            ui.Post(delegate { if (err.Length > 0) MessageBox.Show(err, "CUTETOOL - CPU temperature", MessageBoxButtons.OK, MessageBoxIcon.Warning); else app.Notify("CPU temperature is on."); }, null);
         });
         th.IsBackground = true; th.Start();
     }
@@ -5954,7 +5956,7 @@ static class Booster
     public static string DirectorStatus()
     {
         StringBuilder sb = new StringBuilder();
-        sb.AppendLine("PUPPYTOOL Thread Director");
+        sb.AppendLine("CUTETOOL Thread Director");
         sb.AppendLine("A soft ideal-processor preference only; Windows and Intel Thread Director retain scheduling control.");
         sb.AppendLine("Game: " + (Active ? gameName + " (PID " + gamePid + ")" : "not active"));
         lock (threadDirectorGate)
@@ -6844,7 +6846,7 @@ static class PuppyScreenshot
                 g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
             new SelectForm(shot).Show();
         }
-        catch (Exception ex) { MessageBox.Show("PUPPYTOOL could not capture the screen:\\r\\n" + ex.Message, "PUPPYTOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (Exception ex) { MessageBox.Show("PUPPYTOOL could not capture the screen:\\r\\n" + ex.Message, "CUTETOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
     sealed class SelectForm : Form
@@ -6886,7 +6888,7 @@ static class PuppyScreenshot
                 catch (Exception ex)
                 {
                     Log.W("screenshot clipboard: " + ex.Message);
-                    MessageBox.Show("PUPPYTOOL could not copy the screenshot to the clipboard:\r\n" + ex.Message, "PUPPYTOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show("PUPPYTOOL could not copy the screenshot to the clipboard:\r\n" + ex.Message, "CUTETOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 finally { crop.Dispose(); }
             };
@@ -6954,7 +6956,7 @@ class TrayApp : ApplicationContext
         hud = new Hud(this);
         ContextMenuStrip m = new ContextMenuStrip();
         m.ForeColor = Theme.Text; m.ShowImageMargin = false; m.ShowCheckMargin = true;   // the tick shows the current mode
-        mStatus = Item(m, "PUPPYTOOL", null); mStatus.Enabled = false;
+        mStatus = Item(m, "CUTETOOL", null); mStatus.Enabled = false;
         m.Items.Add(new ToolStripSeparator());
         mAuto = Item(m, "Auto - Low Latency while a game runs", delegate { SetMode("Auto"); });
         mLow = Item(m, "Always Low Latency", delegate { SetMode("LowLatency"); });
@@ -6962,7 +6964,7 @@ class TrayApp : ApplicationContext
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Power plans...", delegate { new PowerForm().Show(); });
         m.Items.Add(new ToolStripSeparator());
-        Item(m, "Open PUPPYTOOL", delegate { ShowHud(); });
+        Item(m, "Open CUTETOOL", delegate { ShowHud(); });
         Item(m, "Screenshot  (Win + Shift + S)", delegate { PuppyScreenshot.Capture(); });
         Item(m, "Repair PUPPYOS", delegate { Action("repair"); });
         Item(m, "Re-test timer resolution", delegate { RunTimerTest(); });
@@ -6975,13 +6977,13 @@ class TrayApp : ApplicationContext
         });
         Item(m, "Clean now", delegate { Action("clean"); });
         m.Items.Add(new ToolStripSeparator());
-        Item(m, "Exit PUPPYTOOL", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
+        Item(m, "Exit CUTETOOL", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
         Application.ApplicationExit += delegate { if (screenshotHotkey != null) screenshotHotkey.Dispose(); if (Booster.Active) Booster.Stop(); DiscordRpc.Shutdown(); };
         HookForeground();
         if (!hasDesk) { mAuto.Enabled = false; mDesk.Enabled = false; }
         Ui.StyleMenu(m);
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
-        tray.Icon = icoLow; tray.Text = "PUPPYTOOL"; tray.Visible = true;
+        tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         FootstepEq(false);   // 3.28.3: never left on after a crash / reboot mid-game (a running game switches it back on)
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
@@ -7086,7 +7088,7 @@ class TrayApp : ApplicationContext
                         (spSrc == "app window" && rpc.SpotifyClientId.Length > 0 && SpotifyApi.Status.Length > 0 && SpotifyApi.Status != "Logged in" ? "  \u2022  " + SpotifyApi.Status : "");
         hud.RefreshRpc(rpc.On, DiscordRpc.Status + spLine, json != null, d, st, start, rpc.Type);
     }
-    void Balloon(string t) { tray.ShowBalloonTip(2500, "PUPPYTOOL", t, ToolTipIcon.Info); }
+    void Balloon(string t) { tray.ShowBalloonTip(2500, "CUTETOOL", t, ToolTipIcon.Info); }
     public void Notify(string t) { Balloon(t); }
     // the Thread boost lines of puppytool.log, newest last
     void OpenBoostLog()
@@ -7624,8 +7626,8 @@ class TrayApp : ApplicationContext
             string plan = low ? "Low Latency" : (cur == Power.DeskGuid ? "Quiet Desktop" : "Other plan");
             string why = running.Length > 0 ? "Game running: " + running + (activeAuto ? " (auto-detected)" : "") : (cfg.Mode == "Auto" ? (low ? "Game just closed - switching soon" : "No game running") : "Fixed mode");
             tray.Icon = low ? icoLow : icoDesk;
-            string tip = "PUPPYTOOL: " + plan; if (tip.Length > 63) tip = tip.Substring(0, 63); tray.Text = tip;
-            mStatus.Text = "PUPPYTOOL - " + plan;
+            string tip = "CUTETOOL: " + plan; if (tip.Length > 63) tip = tip.Substring(0, 63); tray.Text = tip;
+            mStatus.Text = "CUTETOOL - " + plan;
             mAuto.Checked = cfg.Mode == "Auto"; mLow.Checked = cfg.Mode == "LowLatency"; mDesk.Checked = cfg.Mode == "Desktop";
             BoostTick();
             hud.Refresh2(plan, why, low, cfg);

@@ -22,7 +22,7 @@ static class SystemTools
     }
     static void RequireAdmin(IWin32Window owner)
     {
-        if (!Admin()) MessageBox.Show(owner, "Run PUPPYTOOL as administrator to change system startup, CPU scheduler or device settings.", "Administrator required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        if (!Admin()) MessageBox.Show(owner, "Run CUTETOOL as administrator to change system startup, CPU scheduler or device settings.", "Administrator required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
     static Label Label(Control p, string s, int x, int y, int w, int h, Color? color)
     {
@@ -80,9 +80,9 @@ static class SystemTools
     sealed class AutorunsForm : PWindow
     {
         DataGridView grid; List<AutorunItem> items=new List<AutorunItem>(); ComboBox category; TextBox search; Label status;
-        static readonly string[] Categories=new string[]{"Everything","Logon","Explorer","Internet Explorer","Scheduled Tasks","Services","Drivers","Codecs","Boot Execute","Image Hijacks","AppInit","KnownDLLs","Winlogon","Winsock Providers","Print Monitors","LSA Providers","Network Providers","WMI","Office","Startup folders","Other registry"};
+        static readonly string[] Categories=new string[]{"Everything","Logon","Scheduled Tasks","Image Hijacks","Startup folders"};
         const string DisabledSuffix=" [PUPPYTOOL disabled]";
-        public AutorunsForm():base("Autoruns","Broad Windows auto-start inventory inspired by Sysinternals Autoruns. Some advanced locations are read-only.",1040,700,true)
+        public AutorunsForm():base("CuteTool Autoruns","Only startup entries that CuteTool can enable or disable are listed.",1040,700,true)
         {
             Label(this,"CATEGORY",20,78,100,20,Theme.Muted);
             category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,100); category.Size=new Size(230,30);
@@ -105,6 +105,7 @@ static class SystemTools
         static string HiveName(RegistryHive h){return h==RegistryHive.CurrentUser?"HKCU":h==RegistryHive.LocalMachine?"HKLM":h==RegistryHive.Users?"HKU":h.ToString();}
         void AddReg(RegistryHive hive,RegistryView view,string path,string cat,bool canDisable)
         {
+            if(!canDisable)return;
             try { using(RegistryKey b=RegistryKey.OpenBaseKey(hive,view)) using(RegistryKey k=b.OpenSubKey(path,false)) {
                 if(k==null)return;
                 foreach(string n in k.GetValueNames()) {
@@ -125,6 +126,7 @@ static class SystemTools
         }
         void AddRegTree(RegistryHive hive,RegistryView view,string path,string cat,int depth,bool canDisable)
         {
+            if(!canDisable)return;
             AddReg(hive,view,path,cat,canDisable);
             if(depth<=0)return;
             try { using(RegistryKey b=RegistryKey.OpenBaseKey(hive,view)) using(RegistryKey k=b.OpenSubKey(path,false)) {
@@ -134,6 +136,7 @@ static class SystemTools
         }
         void AddUserHives(RegistryView view,string path,string cat,bool canDisable)
         {
+            if(!canDisable)return;
             try { using(RegistryKey b=RegistryKey.OpenBaseKey(RegistryHive.Users,view)) {
                 foreach(string sid in b.GetSubKeyNames()) {
                     if(!sid.StartsWith("S-1-5-21-",StringComparison.OrdinalIgnoreCase)||sid.EndsWith("_Classes",StringComparison.OrdinalIgnoreCase))continue;
@@ -275,9 +278,7 @@ static class SystemTools
                 }
             }catch{} 
             AddScheduledTasks();
-            AddServices(false);
-            AddServices(true);
-            AddWmiSubscriptions();
+            // Services, drivers and WMI consumers are excluded: this tool does not expose supported edit operations for them.
         }
         void LoadRows(){ScanAll();RenderRows();}
         void RenderRows()
@@ -298,13 +299,13 @@ static class SystemTools
             }
             int visible=grid.Rows.Count;
             status.Text=(query.Length>0||selected!="Everything"?(visible+" of "+items.Count+" entries shown. "):"")+
-                items.Count+" entries scanned across registry views, loaded user hives, Startup folders, scheduled tasks, services, drivers and advanced persistence locations. Advanced system-critical entries are read-only.";
+                items.Count+" modifiable startup entries scanned. Read-only and unsupported system locations are hidden.";
         }
         AutorunItem Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as AutorunItem:null;}
         void Toggle(bool restore)
         {
             AutorunItem it=Selected(); if(it==null)return;
-            if(!it.CanDisable){MessageBox.Show(this,"This entry is displayed for inspection but is read-only in PuppyTool because changing it can break Windows sign-in, networking, printing, security, or boot.","Read-only entry",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
+            if(!it.CanDisable){MessageBox.Show(this,"This entry is not modifiable through CuteTool and is therefore hidden from the actionable inventory.","Read-only entry",MessageBoxButtons.OK,MessageBoxIcon.Information);return;}
             if(restore&&!it.Disabled){status.Text="The selected entry is already enabled.";return;}
             if(!restore&&it.Disabled){status.Text="The selected entry is already disabled.";return;}
             if(it.Kind=="reg") {
