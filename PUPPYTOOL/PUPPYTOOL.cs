@@ -58,13 +58,8 @@ static class Theme
         Bitmap bmp=new Bitmap(size,size,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using(Graphics g=Graphics.FromImage(bmp))
         {
-            g.Clear(Color.Transparent);g.SmoothingMode=SmoothingMode.AntiAlias;
-            float u=size/32f; GraphicsPath star=new GraphicsPath();
-            PointF[] pts=new PointF[]{new PointF(16*u,2*u),new PointF(19*u,12*u),new PointF(29*u,16*u),new PointF(19*u,20*u),new PointF(16*u,30*u),new PointF(13*u,20*u),new PointF(3*u,16*u),new PointF(13*u,12*u)};
-            star.AddPolygon(pts);
-            using(LinearGradientBrush b=new LinearGradientBrush(new Rectangle(0,0,size,size),tint,Color.FromArgb(235,218,225),45f))g.FillPath(b,star);
-            using(SolidBrush dot=new SolidBrush(Color.FromArgb(210,tint)))g.FillEllipse(dot,22*u,23*u,5*u,5*u);
-            star.Dispose();
+            g.Clear(Color.Transparent);
+            Blob(g,new RectangleF(size*.08f,size*.08f,size*.84f,size*.84f),tint,Color.FromArgb(225,210,218),true);
         }
         return bmp;
     }
@@ -946,13 +941,13 @@ class Hud : Form
     Label pageTitle, pageSub;
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
-    const int ContentX = 210, ContentW = 720;
+    const int ContentX = 210, ContentW = 860;
 
     public Hud(TrayApp a)
     {
         app = a;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(960, 780); KeyPreview = true;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(1120, 860); MinimumSize = new Size(1120, 860); KeyPreview = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
 
@@ -974,7 +969,7 @@ class Hud : Form
             VButton t = new VButton(); t.Text = names[i]; t.Sub = hints[i]; t.Location = new Point(20, 112 + i * 62); t.Size = new Size(152, 54);
             t.Click += delegate { ShowTab(idx); };
             Controls.Add(t); tabs[i] = t;
-            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 620); p.BackColor = Theme.Bg;
+            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 680); p.BackColor = Theme.Bg;
             p.AutoScroll = true; p.HorizontalScroll.Enabled = false; p.HorizontalScroll.Visible = false; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
             Controls.Add(p); pages[i] = p;
         }
@@ -989,28 +984,28 @@ class Hud : Form
         card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 62); h.Controls.Add(card);
         HeroArt hero = new HeroArt(); hero.Location = new Point(0, 76); hero.Size = new Size(ContentW, 164); h.Controls.Add(hero);
 
-        PCard power = new PCard(h, "POWER MODE", 0, 252, 330, 200);
-        bAuto = Btn(power, "Automatic", "game-aware", 12, 48, 94, 112, delegate { app.SetMode("Auto"); });
-        bLow = Btn(power, "Low latency", "gaming", 114, 48, 94, 112, delegate { app.SetMode("LowLatency"); });
-        bDesk = Btn(power, "Desktop", "everyday", 216, 48, 102, 112, delegate { app.SetMode("Desktop"); });
+        PCard power = new PCard(h, "POWER MODE", 0, 252, 400, 200);
+        bAuto = Btn(power, "Automatic", "game-aware", 12, 48, 112, 112, delegate { app.SetMode("Auto"); });
+        bLow = Btn(power, "Low latency", "gaming", 132, 48, 112, 112, delegate { app.SetMode("LowLatency"); });
+        bDesk = Btn(power, "Desktop", "everyday", 252, 48, 136, 112, delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
 
-        PCard game = new PCard(h, "GAMING AUTOMATION", 344, 252, 376, 210);
-        bBoost = Sw(game, "Thread boost", "game scheduling", 12, 48, 168, delegate { app.ToggleBoost(); });
-        bClose = Sw(game, "Background apps", "close / lower apps", 190, 48, 174, delegate { app.ToggleClose(); });
-        bReport = Sw(game, "Match report", "capture performance", 12, 100, 168, delegate { app.ToggleReport(); });
-        bTimer = Sw(game, "Timer resolution", "game timer", 190, 100, 174, delegate { app.ToggleTimer(); });
-        bEq = Sw(game, "Footstep EQ", "game audio profile", 12, 152, 168, delegate { app.Action("eq"); });
-        bRpcHome = Sw(game, "Discord presence", "CUTEOS RPC", 190, 152, 174, delegate { app.ToggleRpc(); });
+        PCard game = new PCard(h, "GAMING AUTOMATION", 414, 252, 446, 210);
+        bBoost = Sw(game, "Thread boost", "game scheduling", 12, 48, 202, delegate { app.ToggleBoost(); });
+        bClose = Sw(game, "Background apps", "close / lower apps", 224, 48, 208, delegate { app.ToggleClose(); });
+        bReport = Sw(game, "Match report", "capture performance", 12, 100, 202, delegate { app.ToggleReport(); });
+        bTimer = Sw(game, "Timer resolution", "game timer", 224, 100, 208, delegate { app.ToggleTimer(); });
+        bEq = Sw(game, "Footstep EQ", "game audio profile", 12, 152, 202, delegate { app.Action("eq"); });
+        bRpcHome = Sw(game, "Discord presence", "CuteOS Rich Presence", 224, 152, 208, delegate { app.ToggleRpc(); });
 
         PCard quick = new PCard(h, "QUICK ACTIONS", 0, 466, ContentW, 150);
-        Act(quick, "Clean temporary files", "temporary files and caches", "clean", 12, 42, 338);
-        Act(quick, "Flush DNS cache", "network name cache", "dns", 362, 42, 346);
-        Act(quick, "Check PUPPYOS", "verify applied configuration", "check", 12, 96, 338);
-        Act(quick, "Repair PUPPYOS", "re-apply supported settings", "repair", 362, 96, 346);
+        Act(quick, "Clean temporary files", "temporary files and caches", "clean", 12, 42, 410);
+        Act(quick, "Flush DNS cache", "network name cache", "dns", 430, 42, 418);
+        Act(quick, "Check CuteOS", "verify applied configuration", "check", 12, 96, 410);
+        Act(quick, "Repair CuteOS", "re-apply supported settings", "repair", 430, 96, 418);
 
         PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 630, ContentW, 76);
-        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 38, 696, 32, delegate { app.Action("tray"); });
+        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 38, 836, 32, delegate { app.Action("tray"); });
 
         // CONFIGURATION — separate device areas into readable cards.
         Panel c = pages[1];
@@ -1045,8 +1040,8 @@ class Hud : Form
         Tl(apps, "trinity", "PUPPYTRINITY", "art finder and updater", 276, 44, 246);
 
         PCard data = new PCard(t2, "BACKUP & CONFIGURATION", 0, 134, ContentW, 174);
-        Act(data, "PUPPYOS Manual", "open documentation folder", "manual", 14, 44, 246);
-        Act(data, "Logs & data", "open PUPPYOS data folder", "logs", 276, 44, 246);
+        Act(data, "CuteOS Manual", "open documentation folder", "manual", 14, 44, 246);
+        Act(data, "Logs & data", "open CuteOS data folder", "logs", 276, 44, 246);
         Act(data, "Create backup", "BIOS, curves and GPU settings", "backup", 14, 100, 246);
         Act(data, "Restore backup", "restore from last backup", "restore", 276, 100, 246);
 
@@ -1078,7 +1073,7 @@ class Hud : Form
         Note(setup, "Create a Discord application named CUTEOS, copy its Application ID into Customize,\n" +
                     "upload the blob artwork using your configured image key, and enable activity sharing in Discord privacy settings.", 112);
 
-        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(920, 34); footer.Location = new Point(22, 738); footer.BackColor = Color.Transparent;
+        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(1080, 34); footer.Location = new Point(22, 818); footer.BackColor = Color.Transparent;
         Controls.Add(footer);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
