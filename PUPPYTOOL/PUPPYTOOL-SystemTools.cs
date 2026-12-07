@@ -82,7 +82,7 @@ static class SystemTools
         DataGridView grid; List<AutorunItem> items=new List<AutorunItem>(); ComboBox category; TextBox search; Label status;
         static readonly string[] Categories=new string[]{"Everything","Logon","Scheduled Tasks","Image Hijacks","Startup folders"};
         const string DisabledSuffix=" [PUPPYTOOL disabled]";
-        public AutorunsForm():base("CuteTool Autoruns","Only startup entries that CuteTool can enable or disable are listed.",1040,700,true)
+        public AutorunsForm():base("CuteTool Autoruns","Find and manage apps that start with Windows. Changes can be restored.",1120,760,true)
         {
             Label(this,"CATEGORY",20,78,100,20,Theme.Muted).Visible=false;
             category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,100); category.Size=new Size(230,30);
@@ -94,19 +94,19 @@ static class SystemTools
                 nav.Click+=delegate { category.SelectedIndex=index; foreach(Control c in Controls) { VButton v=c as VButton; if(v!=null && v.Tag is int) { v.Selected=(int)v.Tag==index; v.Invalidate(); } } };
                 Controls.Add(nav);
             }
-            ArtSidebar rail=new ArtSidebar(); rail.SetBounds(20,370,150,205); Controls.Add(rail);
+            ArtSidebar rail=new ArtSidebar(); rail.SetBounds(20,370,150,245); Controls.Add(rail);
             Label(this,"SEARCH ENTRIES",190,78,180,20,Theme.Muted);
-            search=new TextBox(); search.Location=new Point(190,100); search.Size=new Size(610,30); search.BorderStyle=BorderStyle.FixedSingle;
+            search=new TextBox(); search.Location=new Point(190,104); search.Size=new Size(890,34); search.BorderStyle=BorderStyle.FixedSingle;
             search.BackColor=Theme.Panel; search.ForeColor=Theme.Text; search.Font=new Font("Segoe UI",10f); Controls.Add(search);
             search.TextChanged+=delegate{RenderRows();};
-            Label(this,"Search name, command, path or registry location",810,104,210,24,Theme.Muted);
-            grid=Grid(this,190,140,830,430); AddCol(grid,"category","Category",90); AddCol(grid,"name","Entry",105); AddCol(grid,"command","Image path / command",220); AddCol(grid,"source","Location",170); AddCol(grid,"state","State",65); AddCol(grid,"action","Action",65);
-            status=Label(this,"Scanning common and advanced Windows auto-start locations...",190,580,830,34,Theme.Muted);
-            Ui.Button(this,"Refresh",190,630,110,36,false,delegate{LoadRows();});
-            Ui.Button(this,"Disable selected",310,630,150,36,true,delegate{Toggle(false);});
-            Ui.Button(this,"Restore selected",470,630,150,36,false,delegate{Toggle(true);});
-            Ui.Button(this,"Open location",630,630,130,36,false,delegate{OpenLocation();});
-            Ui.Button(this,"Done",916,630,104,36,true,delegate{Close();});
+            Label(this,"Search by app name, command, file path or registry location",190,142,890,22,Theme.Muted);
+            grid=Grid(this,190,170,890,400); AddCol(grid,"category","Type",85); AddCol(grid,"name","Startup item",155); AddCol(grid,"command","Command / file",260); AddCol(grid,"source","Source location",175); AddCol(grid,"state","Status",75);
+            status=Label(this,"Scanning Windows startup locations...",190,580,890,34,Theme.Muted);
+            Ui.Button(this,"Refresh list",190,642,120,40,false,delegate{LoadRows();});
+            Ui.Button(this,"Disable item",320,642,140,40,true,delegate{Toggle(false);});
+            Ui.Button(this,"Enable / restore",470,642,160,40,false,delegate{Toggle(true);});
+            Ui.Button(this,"Open source",640,642,140,40,false,delegate{OpenLocation();});
+            Ui.Button(this,"Done",976,642,104,40,true,delegate{Close();});
             LoadRows(); Finish();
         }
         static string HiveName(RegistryHive h){return h==RegistryHive.CurrentUser?"HKCU":h==RegistryHive.LocalMachine?"HKLM":h==RegistryHive.Users?"HKU":h.ToString();}
@@ -305,8 +305,8 @@ static class SystemTools
                 grid.Rows[n].Tag=it;
             }
             int visible=grid.Rows.Count;
-            status.Text=(query.Length>0||selected!="Everything"?(visible+" of "+items.Count+" entries shown. "):"")+
-                items.Count+" modifiable startup entries scanned. Read-only and unsupported system locations are hidden.";
+            status.Text=(query.Length>0||selected!="Everything"?(visible+" of "+items.Count+" items shown. "):"")+
+                items.Count+" manageable startup items found. Windows-critical and unsupported locations are not offered for editing.";
         }
         AutorunItem Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as AutorunItem:null;}
         void Toggle(bool restore)
@@ -408,24 +408,25 @@ static class SystemTools
     sealed class InterruptForm : PWindow
     {
         DataGridView grid; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CheckedListBox cpus; Label info;
-        public InterruptForm():base("Interrupts & device affinity","MSI mode, interrupt processor policy and affinity. Device restart or reboot may be required.",1120,760,true)
+        public InterruptForm():base("Interrupts & device affinity","Review device interrupt settings. Use verified limits; advanced affinity changes are optional.",1120,760,true)
         {
-            grid=Grid(this,20,82,1080,300); AddCol(grid,"device","Device",260); AddCol(grid,"msi","MSI",60); AddCol(grid,"limit","Message limit",90); AddCol(grid,"hwmax","Hardware max",90); AddCol(grid,"policy","Interrupt policy",150); AddCol(grid,"hwstatus","Hardware status",400);
+            Label(this,"Select a device to review its current interrupt configuration. Only verified hardware limits are offered by the safe action.",20,78,1080,30,Theme.Muted);
+            grid=Grid(this,20,112,1080,248); AddCol(grid,"device","Device",230); AddCol(grid,"msi","MSI mode",75); AddCol(grid,"limit","Current limit",90); AddCol(grid,"hwmax","Verified max",90); AddCol(grid,"policy","CPU policy",145); AddCol(grid,"hwstatus","Hardware support",360);
             grid.SelectionChanged+=delegate{LoadSelected();};
-            msi=new CheckBox();msi.Text="MSI enabled";msi.Location=new Point(22,400);msi.ForeColor=Theme.Text;msi.BackColor=Color.Transparent;Controls.Add(msi);
-            Label(this,"MSI message limit",170,398,140,24,Theme.Muted);
-            limit=new NumericUpDown();limit.Location=new Point(310,396);limit.Width=90;limit.Minimum=1;limit.Maximum=2048;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;Controls.Add(limit);
-            Label(this,"Interrupt policy",430,398,120,24,Theme.Muted);
-            policy=new ComboBox();policy.DropDownStyle=ComboBoxStyle.DropDownList;policy.Location=new Point(550,396);policy.Width=250;policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;Controls.Add(policy);
-            Label(this,"CPU affinity (used only with Specified processors)",22,438,500,22,Theme.Muted);
-            cpus=new CheckedListBox();cpus.Location=new Point(20,466);cpus.Size=new Size(1080,155);cpus.CheckOnClick=true;cpus.BackColor=Theme.Card;cpus.ForeColor=Theme.Text;cpus.BorderStyle=BorderStyle.FixedSingle;
+            msi=new CheckBox();msi.Text="Enable MSI (only if supported)";msi.Location=new Point(22,390);msi.ForeColor=Theme.Text;msi.BackColor=Color.Transparent;Controls.Add(msi);
+            Label(this,"Message limit",250,390,110,24,Theme.Muted);
+            limit=new NumericUpDown();limit.Location=new Point(360,388);limit.Width=90;limit.Minimum=1;limit.Maximum=2048;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;Controls.Add(limit);
+            Label(this,"Processor policy",470,390,130,24,Theme.Muted);
+            policy=new ComboBox();policy.DropDownStyle=ComboBoxStyle.DropDownList;policy.Location=new Point(600,388);policy.Width=300;policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;Controls.Add(policy);
+            Label(this,"Advanced: choose CPUs only when using Specified processors",22,432,600,22,Theme.Muted);
+            cpus=new CheckedListBox();cpus.Location=new Point(20,460);cpus.Size=new Size(1080,110);cpus.CheckOnClick=true;cpus.BackColor=Theme.Card;cpus.ForeColor=Theme.Text;cpus.BorderStyle=BorderStyle.FixedSingle;
             for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add("CPU "+i);Controls.Add(cpus);
-            info=Label(this,"MSI and affinity values are read from the device's PnP registry key. Do not force MSI on for devices whose driver does not support it.",20,630,1080,32,Theme.Muted);
-            Ui.Button(this,"Rescan",20,682,110,36,false,delegate{Scan();});
-            Ui.Button(this,"Max Limit",140,682,130,36,true,delegate{SetVerifiedMaximums();});
-            Ui.Button(this,"Apply selected",280,682,150,36,false,delegate{Apply();});
-            Ui.Button(this,"Restore previous",440,682,150,36,false,delegate{Restore();});
-            Ui.Button(this,"Done",996,682,104,36,true,delegate{Close();});
+            info=Label(this,"Safe option: set only a Windows-verified hardware maximum. This does not enable MSI or change CPU affinity. Manual MSI and affinity edits can cause device instability.",20,580,1080,46,Theme.Muted);
+            Ui.Button(this,"Rescan devices",20,650,130,40,false,delegate{Scan();});
+            Ui.Button(this,"Set safe maximum",160,650,170,40,true,delegate{SetVerifiedMaximums();});
+            Ui.Button(this,"Apply advanced",340,650,160,40,false,delegate{Apply();});
+            Ui.Button(this,"Restore backup",510,650,150,40,false,delegate{Restore();});
+            Ui.Button(this,"Done",996,650,104,40,true,delegate{Close();});
             Scan();Finish();
         }
         static string PciLocationKey(string location)
@@ -664,7 +665,7 @@ static class SystemTools
                 }catch{failed++;}
             }
             Scan();
-            info.Text="Max Limit finished: "+changed+" updated, "+unchanged+" already at maximum, "+skipped+" skipped, "+failed+" failed. See Hardware status for device-level eligibility. MSI enablement and CPU affinity were not changed. Reboot may be required.";
+            info.Text="Safe maximum complete: "+changed+" updated, "+unchanged+" already correct, "+skipped+" skipped, "+failed+" failed. MSI and CPU affinity were not changed. Restart or reboot may be required.";
         }
         DeviceRow Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as DeviceRow:null;}
         void LoadSelected()
@@ -691,7 +692,7 @@ static class SystemTools
                     if(pol==4){byte[] b=new byte[8];bool any=false;for(int i=0;i<cpus.Items.Count&&i<64;i++)if(cpus.GetItemChecked(i)){b[i/8]|=(byte)(1<<(i%8));any=true;}if(!any)throw new InvalidOperationException("Choose at least one CPU for Specified processors.");k.SetValue("AssignmentSetOverride",b,RegistryValueKind.Binary);}
                     else k.DeleteValue("AssignmentSetOverride",false);
                 }
-                info.Text="Saved for "+d.Name+". Restart the device or reboot Windows to apply driver settings.";
+                info.Text="Saved for "+d.Name+". Restart the device or Windows to apply driver settings. If anything behaves unexpectedly, use Restore backup.";
                 Scan();
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Apply failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }
@@ -702,7 +703,7 @@ static class SystemTools
             try{
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){RestoreValue("MSI-"+Safe(d.Id),k,"MSISupported");RestoreValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");}
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){RestoreValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");RestoreValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");}
-                Scan();info.Text="Previous settings restored. Restart the device or reboot.";
+                Scan();info.Text="Previous settings restored for "+d.Name+". Restart the device or Windows to apply them.";
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Restore failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }
     }
