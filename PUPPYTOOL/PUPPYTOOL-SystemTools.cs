@@ -84,21 +84,28 @@ static class SystemTools
         const string DisabledSuffix=" [PUPPYTOOL disabled]";
         public AutorunsForm():base("CuteTool Autoruns","Only startup entries that CuteTool can enable or disable are listed.",1040,700,true)
         {
-            Label(this,"CATEGORY",20,78,100,20,Theme.Muted);
+            Label(this,"CATEGORY",20,78,100,20,Theme.Muted).Visible=false;
             category=new ComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,100); category.Size=new Size(230,30);
-            category.Items.AddRange(Categories); category.SelectedIndex=0;
+            category.Items.AddRange(Categories); category.SelectedIndex=0; category.Visible=false;
             category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; Controls.Add(category); category.SelectedIndexChanged+=delegate{RenderRows();};
-            Label(this,"SEARCH ENTRIES",275,78,180,20,Theme.Muted);
-            search=new TextBox(); search.Location=new Point(275,100); search.Size=new Size(390,30); search.BorderStyle=BorderStyle.FixedSingle;
+            for(int n=0;n<Categories.Length;n++)
+            {
+                int index=n; VButton nav=new VButton(); nav.Text=Categories[n]; nav.Location=new Point(20,88+n*54); nav.Size=new Size(150,44); nav.Selected=n==0; nav.Tag=index;
+                nav.Click+=delegate { category.SelectedIndex=index; foreach(Control c in Controls) { VButton v=c as VButton; if(v!=null && v.Tag is int) { v.Selected=(int)v.Tag==index; v.Invalidate(); } } };
+                Controls.Add(nav);
+            }
+            ArtSidebar rail=new ArtSidebar(); rail.SetBounds(20,370,150,205); Controls.Add(rail);
+            Label(this,"SEARCH ENTRIES",190,78,180,20,Theme.Muted);
+            search=new TextBox(); search.Location=new Point(190,100); search.Size=new Size(610,30); search.BorderStyle=BorderStyle.FixedSingle;
             search.BackColor=Theme.Panel; search.ForeColor=Theme.Text; search.Font=new Font("Segoe UI",10f); Controls.Add(search);
             search.TextChanged+=delegate{RenderRows();};
-            Label(this,"Search name, command, path or registry location",680,104,340,24,Theme.Muted);
-            grid=Grid(this,20,140,1000,430); AddCol(grid,"category","Category",105); AddCol(grid,"name","Entry",115); AddCol(grid,"command","Image path / command",250); AddCol(grid,"source","Location",190); AddCol(grid,"state","State",65); AddCol(grid,"action","Action",65);
-            status=Label(this,"Scanning common and advanced Windows auto-start locations...",20,580,1000,34,Theme.Muted);
-            Ui.Button(this,"Refresh",20,630,110,36,false,delegate{LoadRows();});
-            Ui.Button(this,"Disable selected",140,630,150,36,true,delegate{Toggle(false);});
-            Ui.Button(this,"Restore selected",300,630,150,36,false,delegate{Toggle(true);});
-            Ui.Button(this,"Open location",460,630,130,36,false,delegate{OpenLocation();});
+            Label(this,"Search name, command, path or registry location",810,104,210,24,Theme.Muted);
+            grid=Grid(this,190,140,830,430); AddCol(grid,"category","Category",90); AddCol(grid,"name","Entry",105); AddCol(grid,"command","Image path / command",220); AddCol(grid,"source","Location",170); AddCol(grid,"state","State",65); AddCol(grid,"action","Action",65);
+            status=Label(this,"Scanning common and advanced Windows auto-start locations...",190,580,830,34,Theme.Muted);
+            Ui.Button(this,"Refresh",190,630,110,36,false,delegate{LoadRows();});
+            Ui.Button(this,"Disable selected",310,630,150,36,true,delegate{Toggle(false);});
+            Ui.Button(this,"Restore selected",470,630,150,36,false,delegate{Toggle(true);});
+            Ui.Button(this,"Open location",630,630,130,36,false,delegate{OpenLocation();});
             Ui.Button(this,"Done",916,630,104,36,true,delegate{Close();});
             LoadRows(); Finish();
         }
@@ -347,23 +354,24 @@ static class SystemTools
     sealed class SchedulerForm : PWindow
     {
         CheckedListBox reserved, small; Label info; string key=@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel";
-        public SchedulerForm():base("CPU scheduler","Reserved CPU sets and Small Processor Mask. These are boot-level settings; reboot required.",900,700,true)
+        public SchedulerForm():base("CPU scheduler","Reserved CPU sets and Small Processor Mask. These are boot-level settings; reboot required.",1040,700,true)
         {
             int n=Math.Min(64,Environment.ProcessorCount);
-            Label(this,"RESERVED CPU SETS",20,82,360,22,Theme.Text);
-            Label(this,"Selected logical processors are reserved from normal scheduling where Windows supports this policy.",20,108,850,28,Theme.Muted);
-            reserved=new CheckedListBox(); reserved.Location=new Point(20,142); reserved.Size=new Size(850,150); reserved.BackColor=Theme.Card; reserved.ForeColor=Theme.Text; reserved.CheckOnClick=true; reserved.BorderStyle=BorderStyle.FixedSingle;
+            ArtSidebar rail=new ArtSidebar(); rail.SetBounds(20,84,150,520); Controls.Add(rail);
+            Label(this,"RESERVED CPU SETS",190,82,360,22,Theme.Text);
+            Label(this,"Selected logical processors are reserved from normal scheduling where Windows supports this policy.",190,108,820,28,Theme.Muted);
+            reserved=new CheckedListBox(); reserved.Location=new Point(190,142); reserved.Size=new Size(820,150); reserved.BackColor=Theme.Card; reserved.ForeColor=Theme.Text; reserved.CheckOnClick=true; reserved.BorderStyle=BorderStyle.FixedSingle;
             for(int i=0;i<n;i++)reserved.Items.Add("CPU "+i,MaskHas(ReadReserved(),i)); Controls.Add(reserved);
-            Label(this,"SMALL PROCESSOR MASK",20,312,360,22,Theme.Text);
-            Label(this,"Choose logical processors Windows should classify through SmallProcessorMask. Topology varies by CPU; verify core mapping before applying.",20,338,850,36,Theme.Muted);
-            small=new CheckedListBox(); small.Location=new Point(20,382); small.Size=new Size(850,150); small.BackColor=Theme.Card; small.ForeColor=Theme.Text; small.CheckOnClick=true; small.BorderStyle=BorderStyle.FixedSingle;
+            Label(this,"SMALL PROCESSOR MASK",190,312,360,22,Theme.Text);
+            Label(this,"Choose logical processors Windows should classify through SmallProcessorMask. Topology varies by CPU; verify core mapping before applying.",190,338,820,36,Theme.Muted);
+            small=new CheckedListBox(); small.Location=new Point(190,382); small.Size=new Size(820,150); small.BackColor=Theme.Card; small.ForeColor=Theme.Text; small.CheckOnClick=true; small.BorderStyle=BorderStyle.FixedSingle;
             uint mask=ReadSmall();
             for(int i=0;i<n&&i<32;i++)small.Items.Add("CPU "+i,((mask>>i)&1)!=0); Controls.Add(small);
-            info=Label(this,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",20,548,850,38,Theme.Muted);
-            Ui.Button(this,"Refresh",20,620,110,36,false,delegate{RefreshValues();});
-            Ui.Button(this,"Apply (reboot)",140,620,160,36,true,delegate{Apply();});
-            Ui.Button(this,"Restore previous",310,620,150,36,false,delegate{Restore();});
-            Ui.Button(this,"Done",766,620,104,36,true,delegate{Close();});
+            info=Label(this,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",190,548,820,38,Theme.Muted);
+            Ui.Button(this,"Refresh",190,620,110,36,false,delegate{RefreshValues();});
+            Ui.Button(this,"Apply (reboot)",310,620,160,36,true,delegate{Apply();});
+            Ui.Button(this,"Restore previous",480,620,150,36,false,delegate{Restore();});
+            Ui.Button(this,"Done",906,620,104,36,true,delegate{Close();});
             Finish();
         }
         static bool MaskHas(ulong m,int i){return i<64 && ((m>>i)&1UL)!=0;}
