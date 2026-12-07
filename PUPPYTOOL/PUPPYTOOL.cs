@@ -376,7 +376,7 @@ class VButton : Control
             {
                 if (Primary && Enabled)
                 {
-                    using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 0, Width + 1, Height), Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
+                    using (SolidBrush primary = new SolidBrush(Theme.Accent2)) g.FillPath(primary, p);
                     if (hoverAmount > 0.01f || down) using (SolidBrush hb = new SolidBrush(Color.FromArgb(down ? 48 : (int)(34f * hoverAmount), 255, 255, 255))) g.FillPath(hb, p);
                 }
                 else
@@ -386,13 +386,13 @@ class VButton : Control
                 }
             }
             sf.Alignment = StringAlignment.Center;
-            using (Font f = new Font("Segoe UI Semibold", 9.5f)) using (SolidBrush tb = new SolidBrush(!Enabled ? Color.FromArgb(140, Theme.Muted) : Primary || hover ? Color.White : Theme.Text))
+            using (Font f = new Font("Segoe UI Semibold", 9.5f)) using (SolidBrush tb = new SolidBrush(!Enabled ? Color.FromArgb(140, Theme.Muted) : Primary || hover ? Color.FromArgb(30, 25, 32) : Theme.Text))
                 g.DrawString(Text, f, tb, new RectangleF(4, 0, Width - 8, Height), sf);
             return;
         }
         if (Tab)
         {
-            if (Selected) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (LinearGradientBrush lb = new LinearGradientBrush(r, Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
+            if (Selected) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (SolidBrush selected = new SolidBrush(Theme.PanelHi)) { g.FillPath(selected, p); using (Pen outline = new Pen(Theme.Line, 1f)) g.DrawPath(outline, p); }
             else if (hoverAmount > 0.01f) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (SolidBrush hb = new SolidBrush(Color.FromArgb((int)(Theme.PanelHi.A * hoverAmount), Theme.PanelHi))) g.FillPath(hb, p);
             sf.Alignment = StringAlignment.Center;
             using (Font f = new Font("Segoe UI Semibold", 9f)) using (SolidBrush tb = new SolidBrush(Selected ? Color.White : (hover ? Theme.Text : Theme.Muted)))
@@ -402,10 +402,10 @@ class VButton : Control
         bool hi = Selected || (Toggle && On);
         using (GraphicsPath p = Theme.Round(r, 10))
         {
-            Color fill = down ? Theme.PanelHi : (hoverAmount > 0.01f ? Color.FromArgb((int)(22 + 24 * hoverAmount), 22, 63) : Theme.Panel);
+            Color fill = down || Selected ? Theme.PanelHi : (hoverAmount > 0.01f ? Color.FromArgb(38, 35, 44) : Theme.Panel);
             if (Selected && !down) fill = Theme.PanelHi;
             using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
-            if (hi) using (LinearGradientBrush lb = new LinearGradientBrush(r, Theme.Low, Theme.Accent, 0f)) using (Pen pen = new Pen(lb, 1.4f)) g.DrawPath(pen, p);
+            if (hi) using (Pen pen = new Pen(Theme.Accent2, 1.2f)) g.DrawPath(pen, p);
             else using (Pen pen = new Pen(hoverAmount > 0.01f ? Color.FromArgb((int)(Theme.Line.A + (150 - Theme.Line.A) * hoverAmount), Theme.Accent) : Theme.Line, 1f + hoverAmount * 0.45f)) g.DrawPath(pen, p);
         }
         float x = 13;
@@ -428,7 +428,7 @@ class VButton : Control
             RectangleF tr = new RectangleF(Width - 44, Height / 2f - 8, 32, 16);
             using (GraphicsPath tp = Theme.Round(tr, 8))
             {
-                if (On) using (LinearGradientBrush lb = new LinearGradientBrush(tr, Theme.Low, Theme.Accent2, 0f)) g.FillPath(lb, tp);
+                if (On) using (SolidBrush active = new SolidBrush(Theme.Accent2)) g.FillPath(active, tp);
                 else using (SolidBrush ob = new SolidBrush(Color.FromArgb(55, 51, 62))) g.FillPath(ob, tp);
             }
             using (SolidBrush kb = new SolidBrush(On ? Color.White : Theme.Muted)) g.FillEllipse(kb, On ? tr.Right - 14 : tr.X + 2, tr.Y + 2, 12, 12);
@@ -659,14 +659,14 @@ class PWindow : Form
         using (GraphicsPath gp = new GraphicsPath())
         {
             gp.AddEllipse(-70 * k, -90 * k, 280 * k, 200 * k);
-            using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(18, Theme.Low); pb.SurroundColors = new Color[] { Color.FromArgb(0, Theme.Low) }; g.FillPath(pb, gp); }
+            using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(7, Theme.Low); pb.SurroundColors = new Color[] { Color.FromArgb(0, Theme.Low) }; g.FillPath(pb, gp); }
         }
-        using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 0, W + 1, 4), Theme.Low, Theme.Accent, 0f)) g.FillRectangle(lb, 0, 0, W, 3 * k);
+        using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, W, Math.Max(1, 1 * k));
         Theme.Paw(g, new RectangleF(20 * k, 19 * k, 34 * k, 34 * k), Theme.Low, Theme.Accent, true);
         using (Font f = Ui.Semi(14f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(title, f, b, 64 * k, 12 * k);
         using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(sub, f, b, 66 * k, 41 * k);
         using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(20 * k, 0, W - 40 * k + 1, 2), Color.FromArgb(70, Theme.Accent), Color.FromArgb(0, Theme.Accent), 0f))
-        using (Pen p = new Pen(lb, 1f)) g.DrawLine(p, 20 * k, (HeadH - 4) * k, W - 20 * k, (HeadH - 4) * k);
+        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 20 * k, (HeadH - 4) * k, W - 20 * k, (HeadH - 4) * k);
         DrawBtn(g, CloseRect, hoverBtn == 1, true);
         if (canMin) DrawBtn(g, MinRect, hoverBtn == 2, false);
         if (!dwmRound) using (Pen p = new Pen(Color.FromArgb(70, Theme.Accent), 1f)) g.DrawRectangle(p, 0, 0, W - 1, H - 1);
