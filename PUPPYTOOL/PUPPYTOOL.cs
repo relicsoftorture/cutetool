@@ -864,13 +864,13 @@ class Hud : Form
     Label pageTitle, pageSub;
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
-    const int ContentX = 190, ContentW = 540;
+    const int ContentX = 210, ContentW = 630;
 
     public Hud(TrayApp a)
     {
         app = a;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(760, 800); KeyPreview = true;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(880, 620); KeyPreview = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
 
@@ -892,35 +892,37 @@ class Hud : Form
             VButton t = new VButton(); t.Text = names[i]; t.Sub = hints[i]; t.Location = new Point(20, 112 + i * 62); t.Size = new Size(152, 54);
             t.Click += delegate { ShowTab(idx); };
             Controls.Add(t); tabs[i] = t;
-            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 626); p.BackColor = Theme.Bg;
+            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 445); p.BackColor = Theme.Bg;
             p.AutoScroll = true; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
             Controls.Add(p); pages[i] = p;
         }
 
-        // HOME — current state first, then the controls people use most often.
+        // HOME — compact dashboard matching the supplied CuteTool reference.
         Panel h = pages[0];
-        card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 70); h.Controls.Add(card);
-        PCard power = new PCard(h, "POWER MODE", 0, 84, ContentW, 124);
-        bAuto = Btn(power, "Automatic", "game-aware switching", 14, 44, 160, 58, delegate { app.SetMode("Auto"); });
-        bLow = Btn(power, "Low latency", "gaming plan", 188, 44, 160, 58, delegate { app.SetMode("LowLatency"); });
-        bDesk = Btn(power, "Desktop", "quiet everyday plan", 362, 44, 160, 58, delegate { app.SetMode("Desktop"); });
+        card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 62); h.Controls.Add(card);
+
+        PCard power = new PCard(h, "POWER MODE", 0, 76, 304, 158);
+        bAuto = Btn(power, "Automatic", "game-aware", 12, 46, 88, 66, delegate { app.SetMode("Auto"); });
+        bLow = Btn(power, "Low latency", "gaming", 108, 46, 88, 66, delegate { app.SetMode("LowLatency"); });
+        bDesk = Btn(power, "Desktop", "everyday", 204, 46, 88, 66, delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
 
-        PCard game = new PCard(h, "GAMING AUTOMATION", 0, 222, ContentW, 220);
-        bBoost = Sw(game, "Thread boost", "game-thread scheduling", 14, 48, 246, delegate { app.ToggleBoost(); });
-        bClose = Sw(game, "Background apps", "close or lower selected apps", 276, 48, 246, delegate { app.ToggleClose(); });
-        bReport = Sw(game, "Match report", "capture match performance", 14, 112, 246, delegate { app.ToggleReport(); });
-        bTimer = Sw(game, "Timer resolution", "test and apply in games", 276, 112, 246, delegate { app.ToggleTimer(); });
-        bEq = Sw(game, "Footstep EQ", "game audio profile", 14, 176, 246, delegate { app.Action("eq"); });
-        bRpcHome = Sw(game, "Discord presence", "show CUTEOS on Discord", 276, 176, 246, delegate { app.ToggleRpc(); });
+        PCard game = new PCard(h, "GAMING AUTOMATION", 318, 76, 312, 158);
+        bBoost = Sw(game, "Thread boost", "game scheduling", 12, 42, 140, delegate { app.ToggleBoost(); });
+        bClose = Sw(game, "Background apps", "close / lower apps", 160, 42, 140, delegate { app.ToggleClose(); });
+        bReport = Sw(game, "Match report", "capture performance", 12, 78, 140, delegate { app.ToggleReport(); });
+        bTimer = Sw(game, "Timer resolution", "game timer", 160, 78, 140, delegate { app.ToggleTimer(); });
+        bEq = Sw(game, "Footstep EQ", "game audio profile", 12, 114, 140, delegate { app.Action("eq"); });
+        bRpcHome = Sw(game, "Discord presence", "CUTEOS RPC", 160, 114, 140, delegate { app.ToggleRpc(); });
 
-        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 456, ContentW, 160);
-        Act(quick, "Clean temporary files", "temporary files and caches", "clean", 14, 46, 246);
-        Act(quick, "Flush DNS cache", "network name cache", "dns", 276, 46, 246);
-        Act(quick, "Check PUPPYOS", "verify applied configuration", "check", 14, 102, 246);
-        Act(quick, "Repair PUPPYOS", "re-apply supported settings", "repair", 276, 102, 246);
-        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 630, ContentW, 88);
-        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 14, 40, 508, 40, delegate { app.Action("tray"); });
+        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 248, ContentW, 132);
+        Act(quick, "Clean temporary files", "temporary files and caches", "clean", 12, 42, 294);
+        Act(quick, "Flush DNS cache", "network name cache", "dns", 324, 42, 294);
+        Act(quick, "Check PUPPYOS", "verify applied configuration", "check", 12, 84, 294);
+        Act(quick, "Repair PUPPYOS", "re-apply supported settings", "repair", 324, 84, 294);
+
+        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 394, ContentW, 86);
+        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 40, 606, 36, delegate { app.Action("tray"); });
 
         // CONFIGURATION — separate device areas into readable cards.
         Panel c = pages[1];
@@ -988,7 +990,7 @@ class Hud : Form
         Note(setup, "Create a Discord application named CUTEOS, copy its Application ID into Customize,\n" +
                     "upload the paw art asset as 'paw', and enable activity sharing in Discord privacy settings.", 112);
 
-        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(710, 38); footer.Location = new Point(22, 750); footer.BackColor = Color.Transparent;
+        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(830, 34); footer.Location = new Point(22, 578); footer.BackColor = Color.Transparent;
         Controls.Add(footer);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
@@ -1053,11 +1055,11 @@ class Hud : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; float k = DeviceDpiScale();
-        using (LinearGradientBrush lb = new LinearGradientBrush(new Rectangle(0, 0, Width, 4), Theme.Low, Theme.Accent, 0f)) g.FillRectangle(lb, 0, 0, Width, (int)(4 * k));
+        using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, Width, Math.Max(1, (int)(1.2f * k)));
         Theme.Paw(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
         using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 98 * k, Width - 18 * k, 98 * k);
-        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 736 * k, Width - 18 * k, 736 * k);
-        using (Pen p = new Pen(Color.FromArgb(75, Theme.Accent), 1.2f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 18 * k)) g.DrawPath(p, gp);
+        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 565 * k, Width - 18 * k, 565 * k);
+        using (Pen p = new Pen(Theme.Line, 1f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 18 * k)) g.DrawPath(p, gp);
     }
     float DeviceDpiScale() { using (Graphics g = CreateGraphics()) return g.DpiX / 96f; }
     static bool core0Checked = false, core0Active = false;
