@@ -1042,7 +1042,8 @@ class Hud : Form
         Panel t2 = pages[2];
         PCard apps = new PCard(t2, "APPLICATIONS", 0, 0, ContentW, 120);
         Tl(apps, "hwinfo", "HWiNFO", "hardware sensors", 14, 44, 246);
-        Tl(apps, "trinity", "PUPPYTRINITY", "art finder and updater", 276, 44, 246);
+        Tl(apps, "trinity", "Trinity", "art finder", 276, 44, 246);
+        Act(apps, "Check Trinity updates", "check and download automatically", "trinity-update", 538, 44, 246);
 
         PCard data = new PCard(t2, "BACKUP & CONFIGURATION", 0, 134, ContentW, 174);
         Act(data, "CuteOS Manual", "open documentation folder", "manual", 14, 44, 246);
@@ -1058,7 +1059,7 @@ class Hud : Form
         Act(diag, "DPC / ISR latency", "per-driver execution and CPU map", "latency", 14, 44, 246);
         Act(diag, "Thread Director log", "thread placement and history", "boostlog", 276, 44, 246);
 
-        PCard tool = new PCard(t2, "PUPPYTOOL & SYSTEM", 0, 590, ContentW, 174);
+        PCard tool = new PCard(t2, "CUTETOOL & SYSTEM", 0, 590, ContentW, 174);
         Act(tool, "GitHub updates", "version, token and update check", "github", 14, 44, 246);
         Act(tool, "More options", "rollback, exit and utilities", "more", 276, 44, 246);
         Act(tool, "Power plan editor", "inspect and edit Windows settings", "powerplans", 14, 100, 246);
@@ -1133,7 +1134,7 @@ class Hud : Form
             foreach (KeyValuePair<string, VButton> kv in toolBtns)
             {
                 string id = kv.Key, v = "";
-                if (id == "trinity") { kv.Value.Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder · auto-update" : "downloads on first click"; kv.Value.Invalidate(); continue; }
+                if (id == "trinity") { kv.Value.Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder · update check available" : "downloads on first click"; kv.Value.Invalidate(); continue; }
                 if (Array.IndexOf(Updatable, id) < 0) continue;
                 try { string f = Path.Combine(Path.Combine(tr, id), "version.txt"); if (File.Exists(f)) v = File.ReadAllText(f).Trim(); } catch { }
                 kv.Value.Sub = v.Length > 0 ? (v.StartsWith("v") ? v : "v" + v) + " · auto-update" : "downloads on first click";
@@ -7780,22 +7781,22 @@ class TrayApp : ApplicationContext
     void OpenTrinity()
     {
         Trinity.Adopt(cfg);
-        Balloon("Starting PUPPYTRINITY... first launch may take a little longer while it prepares its runtime.");
+        Balloon("Starting Trinity... first launch may take a little longer while it prepares its runtime.");
         bool have = File.Exists(Trinity.Exe(cfg));
         if (!GitHub.HasToken)
         {
             if (have) { try { Trinity.Launch(cfg); } catch (Exception ex) { Balloon("PUPPYTRINITY could not start: " + ex.Message); } }
-            else { Balloon("PUPPYTRINITY downloads from your private GitHub repo - save a token first."); new GitHubForm(this).Show(); }
+            else { Balloon("Trinity downloads from your private GitHub repo - save a token first."); new GitHubForm(this).Show(); }
             return;
         }
-        Balloon(have ? "PUPPYTRINITY: checking for an update..." : "Downloading PUPPYTRINITY...");
+        Balloon(have ? "Trinity: checking for an update..." : "Downloading Trinity...");
         SynchronizationContext ui = SynchronizationContext.Current;
         bool gameNow = activeGame.Length > 0;
         ThreadPool.QueueUserWorkItem(delegate
         {
             string msg = "";
-            try { bool ch; string why = Trinity.Update(cfg, gameNow, out ch); if (ch) msg = "PUPPYTRINITY updated."; else if (why.Length > 0) msg = "PUPPYTRINITY update " + why + "."; }
-            catch (Exception ex) { msg = "PUPPYTRINITY update check failed: " + ex.Message; Log.W(msg); }
+            try { bool ch; string why = Trinity.Update(cfg, gameNow, out ch); if (ch) msg = "Trinity updated."; else if (why.Length > 0) msg = "Trinity update " + why + "."; }
+            catch (Exception ex) { msg = "Trinity update check failed: " + ex.Message; Log.W(msg); }
             SendOrPostCallback go = delegate(object o)
             {
                 if (msg.Length > 0) Balloon(msg);
@@ -7805,6 +7806,46 @@ class TrayApp : ApplicationContext
             if (ui != null) ui.Post(go, null); else go(null);
         });
     }
+    // Manual Trinity-only update check. Uses the same SHA-256 verified package path as automatic updates,
+    // but does not launch Trinity afterwards; the user can open it when ready.
+    void CheckTrinityUpdates()
+    {
+        Trinity.Adopt(cfg);
+        if (!GitHub.HasToken)
+        {
+            Balloon("Save a GitHub read-only token first to check for Trinity updates.");
+            new GitHubForm(this).Show();
+            return;
+        }
+        if (updBusy) { Balloon("An update check is already running."); return; }
+        updBusy = true;
+        SynchronizationContext ui = SynchronizationContext.Current;
+        bool gameNow = activeGame.Length > 0;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string msg;
+            try
+            {
+                bool changed;
+                string why = Trinity.Update(cfg, gameNow, out changed);
+                if (changed) msg = "Trinity downloaded and updated. Reopen it to use the new version.";
+                else if (why.Length > 0) msg = "Trinity update deferred: " + why + ".";
+                else msg = "Trinity is already up to date.";
+            }
+            catch (Exception ex)
+            {
+                msg = "Trinity update check failed: " + ex.Message;
+                Log.W(msg);
+            }
+            SendOrPostCallback done = delegate(object o)
+            {
+                updBusy = false;
+                Balloon(msg);
+            };
+            if (ui != null) ui.Post(done, null); else done(null);
+        });
+    }
+
     public void Action(string id)
     {
         string pub = Environment.GetEnvironmentVariable("PUBLIC");
@@ -7823,6 +7864,7 @@ class TrayApp : ApplicationContext
             case "logs": hud.Hide(); try { Process.Start("explorer.exe", "\"" + Config.Root + "\""); } catch { } break;
             case "manual": hud.Hide(); try { Process.Start("explorer.exe", "\"" + manual + "\""); } catch { } break;
             case "github": hud.Hide(); new GitHubForm(this).Show(); break;
+            case "trinity-update": CheckTrinityUpdates(); break;
             case "more": ShowMenu(); break;
             case "eq":
                 if (!EqInstalled || EqDetached()) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); }   // install, or re-attach in the Configurator
