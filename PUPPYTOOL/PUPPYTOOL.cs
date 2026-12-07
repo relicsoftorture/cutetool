@@ -20,19 +20,18 @@ using System.Windows.Forms;
 
 static class Theme
 {
-    // CuteTool "deep sea glass" palette: graphite-blue surfaces, mint controls,
-    // a clear sky-blue desktop state, and high-contrast text across every sub-window.
-    public static readonly Color Bg = Color.FromArgb(10, 17, 23);
-    public static readonly Color Panel = Color.FromArgb(17, 28, 36);
-    public static readonly Color PanelHi = Color.FromArgb(27, 43, 52);
-    public static readonly Color Accent = Color.FromArgb(67, 190, 171);
-    public static readonly Color Accent2 = Color.FromArgb(151, 229, 211);
-    public static readonly Color Text = Color.FromArgb(238, 247, 245);
-    public static readonly Color Muted = Color.FromArgb(145, 169, 167);
-    public static readonly Color Low = Color.FromArgb(57, 178, 158);
-    public static readonly Color Desk = Color.FromArgb(112, 177, 225);
-    public static readonly Color Card = Color.FromArgb(13, 23, 30);
-    public static readonly Color Line = Color.FromArgb(37, 57, 65);
+    // CuteTool visual direction: premium charcoal surfaces with restrained violet and rose accents.
+    public static readonly Color Bg = Color.FromArgb(14, 12, 21);
+    public static readonly Color Panel = Color.FromArgb(24, 20, 34);
+    public static readonly Color PanelHi = Color.FromArgb(39, 32, 54);
+    public static readonly Color Accent = Color.FromArgb(169, 125, 239);
+    public static readonly Color Accent2 = Color.FromArgb(242, 151, 203);
+    public static readonly Color Text = Color.FromArgb(248, 243, 252);
+    public static readonly Color Muted = Color.FromArgb(172, 160, 188);
+    public static readonly Color Low = Color.FromArgb(177, 126, 242);
+    public static readonly Color Desk = Color.FromArgb(239, 145, 194);
+    public static readonly Color Card = Color.FromArgb(19, 16, 28);
+    public static readonly Color Line = Color.FromArgb(57, 45, 75);
     // the PUPPYTOOL paw (tray icon, HUD, Discord picture) - vectors, so it's sharp at any size
     public static void Paw(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
     {
