@@ -897,6 +897,11 @@ class Hud : Form
             Controls.Add(p); pages[i] = p;
         }
 
+        // Direct shortcuts mirror the reference sidebar and open existing, real tools.
+        Btn(this, "Autoruns", "startup entries", 20, 372, 152, 46, delegate { app.Action("autoruns"); });
+        Btn(this, "CPU scheduler", "processor masks", 20, 424, 152, 46, delegate { app.Action("scheduler"); });
+        Btn(this, "Interrupt affinity", "device CPU policy", 20, 476, 152, 46, delegate { app.Action("interrupts"); });
+
         // HOME — compact dashboard matching the supplied CuteTool reference.
         Panel h = pages[0];
         card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 62); h.Controls.Add(card);
