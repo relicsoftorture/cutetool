@@ -2914,7 +2914,8 @@ class MediaWidget : TaskbarWidget
     public override bool Place()
     {
         int tw, th; if (!TaskbarSize(out tw, out th)) return false;
-        int h = Math.Max(24, th - 8), w = Math.Max(240, h * 8);
+        // Use more of the taskbar height so the media title stays readable with StartAllBack.
+        int h = Math.Max(28, th - 4), w = Math.Max(260, h * 8);
         MoveTo((tw - w) / 2, (th - h) / 2, w, h);
         return true;
     }
@@ -2934,7 +2935,7 @@ class MediaWidget : TaskbarWidget
                 using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
                 {
                     sf.Trimming = StringTrimming.EllipsisCharacter; sf.LineAlignment = StringAlignment.Center;
-                    float sizeT = Math.Max(11f, 14.5f * s), sizeA = Math.Max(10f, 12.5f * s);
+                    float sizeT = Math.Max(13f, 17f * s), sizeA = Math.Max(11.5f, 14f * s);
                     float ctrlW = gap * 2 + r0 * 2, textMax = w - ctrlW - 14f * s - pad * 2, textW;
                     using (Font ft = new Font(famT, sizeT, FontStyle.Regular, GraphicsUnit.Pixel))
                     using (Font fa = new Font(famA, sizeA, FontStyle.Regular, GraphicsUnit.Pixel))
