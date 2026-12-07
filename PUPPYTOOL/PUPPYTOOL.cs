@@ -32,31 +32,25 @@ static class Theme
     public static readonly Color Desk = Color.FromArgb(190, 166, 187);
     public static readonly Color Card = Color.FromArgb(17, 16, 22);
     public static readonly Color Line = Color.FromArgb(76, 70, 82);
-    // the PUPPYTOOL paw (tray icon, HUD, Discord picture) - vectors, so it's sharp at any size
-    public static void Paw(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
+    // CuteTool blob mark: one organic silhouette, used consistently in the HUD, windows and tray icon.
+    public static void Blob(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
     {
-        float s = Math.Min(box.Width, box.Height) / 32f; if (s <= 0) return;
-        float ox = box.X + (box.Width - 32 * s) / 2f, oy = box.Y + (box.Height - 32 * s) / 2f;
-        RectangleF[] parts = {
-            new RectangleF(8.5f, 14.5f, 15f, 13.5f),   // main pad
-            new RectangleF(2.5f, 10f, 7f, 8.5f),       // outer toes
-            new RectangleF(22.5f, 10f, 7f, 8.5f),
-            new RectangleF(8f, 3f, 7f, 9f),            // inner toes
-            new RectangleF(17f, 3f, 7f, 9f) };
-        SmoothingMode old = g.SmoothingMode; g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(ox, oy, 32 * s, 32 * s), c1, c2, 60f))
-        using (Pen pen = new Pen(Color.FromArgb(150, 20, 10, 35), 1.2f * s))
-            foreach (RectangleF r in parts)
-            {
-                RectangleF q = new RectangleF(ox + r.X * s, oy + r.Y * s, r.Width * s, r.Height * s);
-                g.FillEllipse(b, q); if (edge) g.DrawEllipse(pen, q);
-            }
-        g.SmoothingMode = old;
+        float w=box.Width,h=box.Height;if(w<=0||h<=0)return;
+        GraphicsPath p=new GraphicsPath();
+        p.AddBezier(box.X+w*.50f,box.Y+h*.035f,box.X+w*.77f,box.Y-h*.015f,box.X+w*1.02f,box.Y+h*.20f,box.X+w*.96f,box.Y+h*.48f);
+        p.AddBezier(box.X+w*.96f,box.Y+h*.48f,box.X+w*1.04f,box.Y+h*.77f,box.X+w*.78f,box.Y+h*1.02f,box.X+w*.52f,box.Y+h*.96f);
+        p.AddBezier(box.X+w*.52f,box.Y+h*.96f,box.X+w*.25f,box.Y+h*1.04f,box.X+w*.015f,box.Y+h*.80f,box.X+w*.06f,box.Y+h*.53f);
+        p.AddBezier(box.X+w*.06f,box.Y+h*.53f,box.X+w*.00f,box.Y+h*.25f,box.X+w*.23f,box.Y+h*.045f,box.X+w*.50f,box.Y+h*.035f);
+        p.CloseFigure();
+        SmoothingMode old=g.SmoothingMode;g.SmoothingMode=SmoothingMode.AntiAlias;
+        using(LinearGradientBrush b=new LinearGradientBrush(box,c1,c2,55f))g.FillPath(b,p);
+        if(edge)using(Pen pen=new Pen(Color.FromArgb(110,20,16,24),Math.Max(1f,w*.018f)))g.DrawPath(pen,p);
+        g.SmoothingMode=old;p.Dispose();
     }
-    public static Bitmap PawBitmap(int size, Color c1, Color c2)
+    public static Bitmap BlobBitmap(int size,Color c1,Color c2)
     {
-        Bitmap bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using (Graphics g = Graphics.FromImage(bmp)) { g.Clear(Color.Transparent); Paw(g, new RectangleF(size * 0.02f, size * 0.02f, size * 0.96f, size * 0.96f), c1, c2, true); }
+        Bitmap bmp=new Bitmap(size,size,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using(Graphics g=Graphics.FromImage(bmp)){g.Clear(Color.Transparent);Blob(g,new RectangleF(size*.06f,size*.06f,size*.88f,size*.88f),c1,c2,true);}
         return bmp;
     }
     public static GraphicsPath Round(RectangleF r, float rad)
@@ -448,7 +442,7 @@ class SectionTitle : Control
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         float u = Height / 18f;
-        Theme.Paw(g, new RectangleF(1, 3 * u, 11 * u, 11 * u), Theme.Low, Theme.Accent, false);
+        Theme.Blob(g, new RectangleF(1, 3 * u, 11 * u, 11 * u), Theme.Low, Theme.Accent, false);
         using (Font f = new Font("Segoe UI Semibold", 7.5f)) using (SolidBrush b = new SolidBrush(Theme.Accent2))
         {
             g.DrawString(Text, f, b, 16 * u, 2 * u);
@@ -478,7 +472,7 @@ class StatusCard : Control
         using (Font f = new Font("Segoe UI Semibold", 12f)) using (SolidBrush tb = new SolidBrush(Theme.Text)) g.DrawString(Title, f, tb, 32 * u, 8 * u);
         StringFormat sf = new StringFormat(); sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
         using (Font f = new Font("Segoe UI", 8.5f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Detail, f, mb, new RectangleF(33 * u, 36 * u, Width - 44 * u, 18 * u), sf);
-        Theme.Paw(g, new RectangleF(Width - 46 * u, 12 * u, 36 * u, 36 * u), Color.FromArgb(70, Theme.Low), Color.FromArgb(70, Theme.Accent), false);
+        Theme.Blob(g, new RectangleF(Width - 46 * u, 12 * u, 36 * u, 36 * u), Color.FromArgb(70, Theme.Low), Color.FromArgb(70, Theme.Accent), false);
     }
 }
 
@@ -501,7 +495,7 @@ class RpcPreview : Control
         using (Font hf = new Font("Segoe UI Semibold", 7.5f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Shown ? head : "NOTHING SHOWN", hf, mb, 14 * u, 10 * u);
         RectangleF img = new RectangleF(14 * u, 32 * u, 76 * u, 76 * u);
         using (GraphicsPath ip = Theme.Round(img, 10 * u)) using (SolidBrush ib = new SolidBrush(Theme.PanelHi)) g.FillPath(ib, ip);
-        Theme.Paw(g, new RectangleF(img.X + 10 * u, img.Y + 10 * u, img.Width - 20 * u, img.Height - 20 * u), Theme.Low, Theme.Accent, true);
+        Theme.Blob(g, new RectangleF(img.X + 10 * u, img.Y + 10 * u, img.Width - 20 * u, img.Height - 20 * u), Theme.Low, Theme.Accent, true);
         float x = 104 * u, w = Width - x - 12 * u;
         StringFormat sf = new StringFormat(); sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
         using (Font tf = new Font("Segoe UI Semibold", 10f)) using (Font f = new Font("Segoe UI", 8.5f))
@@ -639,7 +633,7 @@ class PWindow : Form
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ShowInTaskbar = true; KeyPreview = true;
         BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "CUTETOOL - " + title;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
-        try { Icon = Icon.FromHandle(Theme.PawBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
+        try { Icon = Icon.FromHandle(Theme.BlobBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
     }
     protected override CreateParams CreateParams
     {
@@ -662,7 +656,7 @@ class PWindow : Form
             using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(7, Theme.Low); pb.SurroundColors = new Color[] { Color.FromArgb(0, Theme.Low) }; g.FillPath(pb, gp); }
         }
         using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, W, Math.Max(1, 1 * k));
-        Theme.Paw(g, new RectangleF(20 * k, 19 * k, 34 * k, 34 * k), Theme.Low, Theme.Accent, true);
+        Theme.Blob(g, new RectangleF(20 * k, 19 * k, 34 * k, 34 * k), Theme.Low, Theme.Accent, true);
         using (Font f = Ui.Semi(14f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(title, f, b, 64 * k, 12 * k);
         using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(sub, f, b, 66 * k, 41 * k);
         using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(20 * k, 0, W - 40 * k + 1, 2), Color.FromArgb(70, Theme.Accent), Color.FromArgb(0, Theme.Accent), 0f))
@@ -734,7 +728,7 @@ class PCard : Panel
             using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
         }
         if (Title.Length == 0) return;
-        Theme.Paw(g, new RectangleF(14 * k, 12 * k, 13 * k, 13 * k), Theme.Low, Theme.Accent, false);
+        Theme.Blob(g, new RectangleF(14 * k, 12 * k, 13 * k, 13 * k), Theme.Low, Theme.Accent, false);
         string t = Title.ToUpperInvariant(); float tw;
         using (Font f = Ui.Semi(8f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) { g.DrawString(t, f, b, 31 * k, 10 * k); tw = g.MeasureString(t, f).Width; }
         if (Hint.Length > 0) using (Font f = Ui.Reg(8f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 33 * k + tw, 10 * k);
@@ -864,13 +858,13 @@ class Hud : Form
     Label pageTitle, pageSub;
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
-    const int ContentX = 210, ContentW = 630;
+    const int ContentX = 210, ContentW = 720;
 
     public Hud(TrayApp a)
     {
         app = a;
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(880, 620); KeyPreview = true;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(960, 720); KeyPreview = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
 
@@ -892,7 +886,7 @@ class Hud : Form
             VButton t = new VButton(); t.Text = names[i]; t.Sub = hints[i]; t.Location = new Point(20, 112 + i * 62); t.Size = new Size(152, 54);
             t.Click += delegate { ShowTab(idx); };
             Controls.Add(t); tabs[i] = t;
-            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 445); p.BackColor = Theme.Bg;
+            Panel p = new Panel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 540); p.BackColor = Theme.Bg;
             p.AutoScroll = true; p.Visible = i == 0; p.HandleCreated += delegate { Ui.DarkScroll(p); };
             Controls.Add(p); pages[i] = p;
         }
@@ -906,28 +900,28 @@ class Hud : Form
         Panel h = pages[0];
         card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 62); h.Controls.Add(card);
 
-        PCard power = new PCard(h, "POWER MODE", 0, 76, 304, 158);
-        bAuto = Btn(power, "Automatic", "game-aware", 12, 46, 88, 66, delegate { app.SetMode("Auto"); });
-        bLow = Btn(power, "Low latency", "gaming", 108, 46, 88, 66, delegate { app.SetMode("LowLatency"); });
-        bDesk = Btn(power, "Desktop", "everyday", 204, 46, 88, 66, delegate { app.SetMode("Desktop"); });
+        PCard power = new PCard(h, "POWER MODE", 0, 76, 330, 220);
+        bAuto = Btn(power, "Automatic", "game-aware", 12, 52, 94, 112, delegate { app.SetMode("Auto"); });
+        bLow = Btn(power, "Low latency", "gaming", 114, 52, 94, 112, delegate { app.SetMode("LowLatency"); });
+        bDesk = Btn(power, "Desktop", "everyday", 216, 52, 102, 112, delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
 
-        PCard game = new PCard(h, "GAMING AUTOMATION", 318, 76, 312, 158);
-        bBoost = Sw(game, "Thread boost", "game scheduling", 12, 42, 140, delegate { app.ToggleBoost(); });
-        bClose = Sw(game, "Background apps", "close / lower apps", 160, 42, 140, delegate { app.ToggleClose(); });
+        PCard game = new PCard(h, "GAMING AUTOMATION", 344, 76, 376, 220);
+        bBoost = Sw(game, "Thread boost", "game scheduling", 12, 48, 168, delegate { app.ToggleBoost(); });
+        bClose = Sw(game, "Background apps", "close / lower apps", 190, 48, 174, delegate { app.ToggleClose(); });
         bReport = Sw(game, "Match report", "capture performance", 12, 78, 140, delegate { app.ToggleReport(); });
-        bTimer = Sw(game, "Timer resolution", "game timer", 160, 78, 140, delegate { app.ToggleTimer(); });
-        bEq = Sw(game, "Footstep EQ", "game audio profile", 12, 114, 140, delegate { app.Action("eq"); });
-        bRpcHome = Sw(game, "Discord presence", "CUTEOS RPC", 160, 114, 140, delegate { app.ToggleRpc(); });
+        bTimer = Sw(game, "Timer resolution", "game timer", 190, 104, 174, delegate { app.ToggleTimer(); });
+        bEq = Sw(game, "Footstep EQ", "game audio profile", 12, 160, 168, delegate { app.Action("eq"); });
+        bRpcHome = Sw(game, "Discord presence", "CUTEOS RPC", 190, 160, 174, delegate { app.ToggleRpc(); });
 
-        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 248, ContentW, 132);
-        Act(quick, "Clean temporary files", "temporary files and caches", "clean", 12, 42, 294);
-        Act(quick, "Flush DNS cache", "network name cache", "dns", 324, 42, 294);
-        Act(quick, "Check PUPPYOS", "verify applied configuration", "check", 12, 84, 294);
-        Act(quick, "Repair PUPPYOS", "re-apply supported settings", "repair", 324, 84, 294);
+        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 312, ContentW, 158);
+        Act(quick, "Clean temporary files", "temporary files and caches", "clean", 12, 42, 338);
+        Act(quick, "Flush DNS cache", "network name cache", "dns", 362, 42, 346);
+        Act(quick, "Check PUPPYOS", "verify applied configuration", "check", 12, 98, 338);
+        Act(quick, "Repair PUPPYOS", "re-apply supported settings", "repair", 362, 98, 346);
 
-        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 394, ContentW, 86);
-        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 40, 606, 36, delegate { app.Action("tray"); });
+        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 484, ContentW, 86);
+        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 40, 696, 36, delegate { app.Action("tray"); });
 
         // CONFIGURATION — separate device areas into readable cards.
         Panel c = pages[1];
@@ -990,12 +984,12 @@ class Hud : Form
         PCard prev = new PCard(rp, "LIVE PREVIEW", 0, 160, ContentW, 204);
         preview = new RpcPreview(); preview.Location = new Point(14, 44); preview.Size = new Size(508, 132); prev.Controls.Add(preview);
         PCard setup = new PCard(rp, "ONE-TIME SETUP", 0, 378, ContentW, 170);
-        Btn(setup, "Save paw image", "1024 px image for Discord", 14, 44, 246, 54, delegate { app.ExportPaw(); });
+        Btn(setup, "Save blob artwork", "1024 px Discord image", 14, 44, 246, 54, delegate { app.ExportBlob(); });
         Btn(setup, "Discord developer portal", "create or manage your application", 276, 44, 246, 54, delegate { app.OpenUrl("https://discord.com/developers/applications"); });
         Note(setup, "Create a Discord application named CUTEOS, copy its Application ID into Customize,\n" +
-                    "upload the paw art asset as 'paw', and enable activity sharing in Discord privacy settings.", 112);
+                    "upload the blob artwork using your configured image key, and enable activity sharing in Discord privacy settings.", 112);
 
-        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(830, 34); footer.Location = new Point(22, 578); footer.BackColor = Color.Transparent;
+        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(920, 34); footer.Location = new Point(22, 678); footer.BackColor = Color.Transparent;
         Controls.Add(footer);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
@@ -1061,9 +1055,9 @@ class Hud : Form
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; float k = DeviceDpiScale();
         using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, Width, Math.Max(1, (int)(1.2f * k)));
-        Theme.Paw(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
+        Theme.Blob(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
         using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 98 * k, Width - 18 * k, 98 * k);
-        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 565 * k, Width - 18 * k, 565 * k);
+        using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 18 * k, 662 * k, Width - 18 * k, 662 * k);
         using (Pen p = new Pen(Theme.Line, 1f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 18 * k)) g.DrawPath(p, gp);
     }
     float DeviceDpiScale() { using (Graphics g = CreateGraphics()) return g.DpiX / 96f; }
@@ -1201,7 +1195,7 @@ class PickForm : PWindow
             RectangleF r = new RectangleF(e.Bounds.X + 2, e.Bounds.Y + 2, e.Bounds.Width - 4, e.Bounds.Height - 4);
             if (sel) using (GraphicsPath p = Theme.Round(r, 8)) using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width + 1, r.Height), Theme.Low, Theme.Accent, 0f)) g.FillPath(b, p);
             else if (e.Index == hot) using (GraphicsPath p = Theme.Round(r, 8)) using (SolidBrush b = new SolidBrush(Theme.PanelHi)) g.FillPath(b, p);
-            Theme.Paw(g, new RectangleF(r.X + 8, r.Y + r.Height / 2 - 6, 12, 12), sel ? Color.White : Theme.Low, sel ? Color.White : Theme.Accent, false);
+            Theme.Blob(g, new RectangleF(r.X + 8, r.Y + r.Height / 2 - 6, 12, 12), sel ? Color.White : Theme.Low, sel ? Color.White : Theme.Accent, false);
             StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
             using (SolidBrush tb = new SolidBrush(sel ? Color.White : Theme.Text)) g.DrawString(lb.Items[e.Index].ToString(), lb.Font, tb, new RectangleF(r.X + 28, r.Y, r.Width - 32, r.Height), sf);
         };
@@ -2268,7 +2262,7 @@ class LatencyView : Control
             using (GraphicsPath p = Theme.Round(tr, 6)) using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillPath(b, p);
             RectangleF fr = new RectangleF(0, 4, Math.Max(12, (w - 1) * Progress / 100f), 12);
             using (GraphicsPath p = Theme.Round(fr, 6)) using (LinearGradientBrush lb = new LinearGradientBrush(tr, Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
-            Theme.Paw(g, new RectangleF(fr.Right - 6, 0, 20, 20), Theme.Low, Theme.Accent, true);
+            Theme.Blob(g, new RectangleF(fr.Right - 6, 0, 20, 20), Theme.Low, Theme.Accent, true);
         }
         using (Font f = new Font("Segoe UI", 9f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Status, f, mb, new RectangleF(0, 22, w, 20));
         if (Rep == null) return;
@@ -7042,7 +7036,7 @@ class TrayApp : ApplicationContext
     static Icon MakeIcon(Color c)
     {
         // drawn at 256 px and scaled down: smoother edges than drawing at 32 px
-        using (Bitmap big = Theme.PawBitmap(256, c, Theme.Accent))
+        using (Bitmap big = Theme.BlobBitmap(256, c, Theme.Accent))
         {
             Bitmap bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
             using (Graphics g = Graphics.FromImage(bmp)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(big, new Rectangle(0, 0, 32, 32)); }
@@ -7067,17 +7061,17 @@ class TrayApp : ApplicationContext
             if (f.ShowDialog() == DialogResult.OK) { rpc.Save(); Log.W("discord rpc: settings saved"); Balloon(rpc.On ? "Discord RPC updated - it changes within a few seconds." : "Saved. Turn Discord RPC on in the HUD (RPC tab) to show it."); }
         Tick();
     }
-    public void ExportPaw()
+    public void ExportBlob()
     {
         try
         {
-            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "PUPPYOS-paw.png");
-            using (Bitmap b = Theme.PawBitmap(1024, Theme.Low, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
+            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CuteTool-blob.png");
+            using (Bitmap b = Theme.BlobBitmap(1024, Theme.Low, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
             hud.Hide();
             Process.Start("explorer.exe", "/select,\"" + f + "\"");
-            Balloon("PUPPYOS-paw.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) named paw.");
+            Balloon("CuteTool-blob.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) named paw.");
         }
-        catch (Exception ex) { Balloon("Could not save the paw image: " + ex.Message); }
+        catch (Exception ex) { Balloon("Could not save the blob image: " + ex.Message); }
     }
     // PUPPYTOOL runs elevated: Explorer opens links with your normal rights
     public void OpenUrl(string url) { hud.Hide(); try { Process.Start("explorer.exe", "\"" + url + "\""); } catch { } }
