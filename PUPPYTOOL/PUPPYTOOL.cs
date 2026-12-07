@@ -344,7 +344,7 @@ class VButton : Control
     public bool Primary, Compact;           // 3.34.0: gradient main button / plain centred button
     bool hover, down;
     float hoverAmount;
-    readonly Timer hoverTimer = new Timer();
+    readonly System.Windows.Forms.Timer hoverTimer = new System.Windows.Forms.Timer();
     public VButton()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
