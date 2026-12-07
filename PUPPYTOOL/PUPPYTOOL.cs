@@ -547,6 +547,7 @@ class HeroArt : Control
                 float scale=Width/(float)art.Width;
                 float artHeight=art.Height*scale;
                 float artY=(Height-artHeight)*.43f;
+                g.InterpolationMode=InterpolationMode.HighQualityBicubic; g.PixelOffsetMode=PixelOffsetMode.HighQuality; g.CompositingQuality=CompositingQuality.HighQuality;
                 g.DrawImage(art,new RectangleF(0,artY,Width,artHeight));
                 using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(0,0,Width,Height),Color.FromArgb(238,12,11,16),Color.FromArgb(15,12,11,16),0f))
                     g.FillRectangle(shade,0,0,Width,Height);
@@ -578,11 +579,12 @@ class ArtSidebar : Control
             g.SetClip(p);
             Bitmap art=Theme.Artwork;
             float sourceX=art.Width*.42f,sourceW=art.Width-sourceX;
+            g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=PixelOffsetMode.HighQuality;g.CompositingQuality=CompositingQuality.HighQuality;
             g.DrawImage(art,new Rectangle(0,0,Width,Height),sourceX,0,sourceW,art.Height,GraphicsUnit.Pixel);
             using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(0,0,Width,Height),Color.FromArgb(12,10,14,30),Color.FromArgb(210,10,9,14),90f))g.FillRectangle(shade,0,0,Width,Height);
             Theme.Sparkle(g,new RectangleF(20,Height-92,20,20),Theme.Accent2,Theme.Low,false);
             using(Font f=Ui.Semi(13f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteTool",f,b,48,Height-98);
-            using(Font f=Ui.Reg(8f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute. Optimized.",f,b,48,Height-74);
+            using(Font f=Ui.Reg(7.5f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute.\nOptimized.",f,b,new RectangleF(48,Height-76,Width-56,32));
             g.ResetClip();using(Pen pen=new Pen(Theme.Line,1f))g.DrawPath(pen,p);
         }
     }
@@ -967,6 +969,10 @@ class SmoothScrollPanel : Panel, IMessageFilter
     bool dragging, filterAdded;
     [DllImport("user32.dll")] static extern bool ShowScrollBar(IntPtr hWnd, int wBar, bool show);
     const int WM_MOUSEWHEEL = 0x020A;
+    protected override CreateParams CreateParams
+    {
+        get { CreateParams cp = base.CreateParams; cp.Style |= 0x02000000 | 0x04000000; return cp; }
+    }
     public SmoothScrollPanel()
     {
         AutoScroll = true;
@@ -996,7 +1002,7 @@ class SmoothScrollPanel : Panel, IMessageFilter
         }
         base.Dispose(disposing);
     }
-    void HideNativeBar() { if (IsHandleCreated) ShowScrollBar(Handle, 1, false); }
+    void HideNativeBar() { if (IsHandleCreated) ShowScrollBar(Handle, 3, false); }
     int MaxScroll { get { return Math.Max(0, DisplayRectangle.Height - ClientSize.Height); } }
     void Wheel(int delta)
     {
