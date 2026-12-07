@@ -343,9 +343,24 @@ class VButton : Control
     public bool Tab;                        // tab bar: a pill when selected
     public bool Primary, Compact;           // 3.34.0: gradient main button / plain centred button
     bool hover, down;
-    public VButton() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent; Cursor = Cursors.Hand; }
-    protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+    float hoverAmount;
+    readonly Timer hoverTimer = new Timer();
+    public VButton()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+        BackColor = Color.Transparent; Cursor = Cursors.Hand;
+        hoverTimer.Interval = 15;
+        hoverTimer.Tick += delegate
+        {
+            hoverAmount += hover ? 0.16f : -0.16f;
+            if (hoverAmount >= 1f) { hoverAmount = 1f; hoverTimer.Stop(); }
+            if (hoverAmount <= 0f) { hoverAmount = 0f; hoverTimer.Stop(); }
+            Invalidate();
+        };
+    }
+    protected override void OnMouseEnter(EventArgs e) { hover = true; hoverTimer.Start(); Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; hoverTimer.Start(); Invalidate(); base.OnMouseLeave(e); }
+    protected override void Dispose(bool disposing) { if (disposing) hoverTimer.Dispose(); base.Dispose(disposing); }
     protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
     protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
@@ -362,12 +377,12 @@ class VButton : Control
                 if (Primary && Enabled)
                 {
                     using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(0, 0, Width + 1, Height), Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
-                    if (hover || down) using (SolidBrush hb = new SolidBrush(Color.FromArgb(down ? 44 : 26, 255, 255, 255))) g.FillPath(hb, p);
+                    if (hoverAmount > 0.01f || down) using (SolidBrush hb = new SolidBrush(Color.FromArgb(down ? 48 : (int)(34f * hoverAmount), 255, 255, 255))) g.FillPath(hb, p);
                 }
                 else
                 {
                     using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(26, 15, 43) : down ? Theme.PanelHi : hover ? Color.FromArgb(40, 23, 66) : Theme.Panel)) g.FillPath(b, p);
-                    using (Pen pen = new Pen(Enabled && hover ? Color.FromArgb(150, Theme.Accent) : Theme.Line, 1f)) g.DrawPath(pen, p);
+                    using (Pen pen = new Pen(Enabled && hoverAmount > 0.01f ? Color.FromArgb((int)(90 + 100 * hoverAmount), Theme.Accent) : Theme.Line, 1f + hoverAmount * 0.35f)) g.DrawPath(pen, p);
                 }
             }
             sf.Alignment = StringAlignment.Center;
@@ -378,7 +393,7 @@ class VButton : Control
         if (Tab)
         {
             if (Selected) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (LinearGradientBrush lb = new LinearGradientBrush(r, Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
-            else if (hover) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (SolidBrush hb = new SolidBrush(Theme.PanelHi)) g.FillPath(hb, p);
+            else if (hoverAmount > 0.01f) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (SolidBrush hb = new SolidBrush(Color.FromArgb((int)(Theme.PanelHi.A * hoverAmount), Theme.PanelHi))) g.FillPath(hb, p);
             sf.Alignment = StringAlignment.Center;
             using (Font f = new Font("Segoe UI Semibold", 9f)) using (SolidBrush tb = new SolidBrush(Selected ? Color.White : (hover ? Theme.Text : Theme.Muted)))
                 g.DrawString(Text, f, tb, new RectangleF(0, 0, Width, Height), sf);
@@ -387,11 +402,11 @@ class VButton : Control
         bool hi = Selected || (Toggle && On);
         using (GraphicsPath p = Theme.Round(r, 10))
         {
-            Color fill = down ? Theme.PanelHi : (hover ? Color.FromArgb(38, 22, 63) : Theme.Panel);
+            Color fill = down ? Theme.PanelHi : (hoverAmount > 0.01f ? Color.FromArgb((int)(22 + 24 * hoverAmount), 22, 63) : Theme.Panel);
             if (Selected && !down) fill = Color.FromArgb(56, 30, 96);
             using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
             if (hi) using (LinearGradientBrush lb = new LinearGradientBrush(r, Theme.Low, Theme.Accent, 0f)) using (Pen pen = new Pen(lb, 1.4f)) g.DrawPath(pen, p);
-            else using (Pen pen = new Pen(hover ? Color.FromArgb(110, Theme.Accent) : Theme.Line, 1f)) g.DrawPath(pen, p);
+            else using (Pen pen = new Pen(hoverAmount > 0.01f ? Color.FromArgb((int)(Theme.Line.A + (150 - Theme.Line.A) * hoverAmount), Theme.Accent) : Theme.Line, 1f + hoverAmount * 0.45f)) g.DrawPath(pen, p);
         }
         float x = 13;
         if (Dot != Color.Empty) { using (SolidBrush db = new SolidBrush(Dot)) g.FillEllipse(db, x, Height / 2f - 4, 8, 8); x += 15; }
