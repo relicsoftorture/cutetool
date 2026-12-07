@@ -69,6 +69,23 @@ static class UiTest
             }
         }
         catch (Exception e) { Console.WriteLine("FAIL hidden-scroll test: " + e); fail++; }
+        // HUD layout regression: the tray customization action must have room for its title and subtitle.
+        try
+        {
+            using (Hud hud = new Hud(null))
+            {
+                VButton trayButton = Get<VButton>(hud, "bTray");
+                Console.WriteLine("tray customization layout: button=" + trayButton.Width + "x" + trayButton.Height +
+                                  " card=" + trayButton.Parent.Width + "x" + trayButton.Parent.Height);
+                if (trayButton.Height < 44 || trayButton.Parent.Height < 94)
+                {
+                    Console.WriteLine("FAIL: tray customization button is cramped");
+                    fail++;
+                }
+            }
+        }
+        catch (Exception e) { Console.WriteLine("FAIL tray customization layout: " + e); fail++; }
+
         // 3.34.2: the low-latency plan gets its name back ("PUPPYOS")
         try
         {
