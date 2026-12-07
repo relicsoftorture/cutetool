@@ -8018,33 +8018,64 @@ class TrayApp : ApplicationContext
         bool have = File.Exists(IncaControl.Exe);
         if (!GitHub.HasToken)
         {
-            if (have) { try { IncaControl.Launch(); } catch (Exception ex) { Balloon("INCA Control could not start: " + ex.Message); } }
-            else { Balloon("INCA Control downloads from your private GitHub repo. Add incacontrol to your read-only token."); new GitHubForm(this).Show(); }
+            if (have)
+            {
+                try { IncaControl.Launch(); }
+                catch (Exception ex) { MessageBox.Show(this, "INCA Control could not start:\n" + ex.Message, "INCA Control", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            }
+            else
+            {
+                MessageBox.Show(this, "INCA Control is hosted in your private GitHub repository. Save a token with Contents: Read-only access to relicsoftorture/incacontrol, then click INCA Control again.", "INCA Control setup required", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                new GitHubForm(this).Show();
+            }
             return;
         }
-        if (updBusy) { Balloon("An update check is already running."); return; }
+        if (updBusy)
+        {
+            MessageBox.Show(this, "An INCA Control download or update is already in progress.", "INCA Control", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         updBusy = true;
-        Balloon(have ? "Checking INCA Control for updates..." : "Downloading INCA Control...");
+        Balloon(have ? "Checking INCA Control, then launching..." : "Downloading INCA Control...");
         SynchronizationContext ui = SynchronizationContext.Current;
         bool gameNow = activeGame.Length > 0;
         ThreadPool.QueueUserWorkItem(delegate
         {
-            string msg = "";
+            string failure = "";
+            string wait = "";
             try
             {
                 bool changed;
-                string why = IncaControl.Update(gameNow, out changed);
-                if (changed) msg = "INCA Control updated.";
-                else if (why.Length > 0) msg = "INCA Control update " + why + ".";
-                else msg = "INCA Control is up to date.";
+                wait = IncaControl.Update(gameNow, out changed);
             }
-            catch (Exception ex) { msg = "INCA Control update failed: " + ex.Message; Log.W(msg); }
+            catch (Exception ex)
+            {
+                failure = ex.Message;
+                Log.W("INCA Control download/update failed: " + ex);
+            }
             SendOrPostCallback done = delegate(object o)
             {
                 updBusy = false;
-                Balloon(msg);
-                if (!File.Exists(IncaControl.Exe)) return;
-                try { IncaControl.Launch(); } catch (Exception ex) { Balloon("INCA Control could not start: " + ex.Message); }
+                if (failure.Length > 0)
+                {
+                    MessageBox.Show(this, "INCA Control could not be downloaded or updated.\n\n" + failure, "INCA Control download failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                if (wait.Length > 0)
+                {
+                    MessageBox.Show(this, "INCA Control cannot be updated right now: " + wait + ".\nClose the game or INCA Control and click again.", "INCA Control update deferred", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                try
+                {
+                    IncaControl.Launch();
+                    Balloon("INCA Control launched.");
+                }
+                catch (Exception ex)
+                {
+                    Log.W("INCA Control launch failed: " + ex);
+                    MessageBox.Show(this, "INCA Control was downloaded, but Windows could not start it.\n\n" + ex.Message, "INCA Control launch failed", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
             };
             if (ui != null) ui.Post(done, null); else done(null);
         });
