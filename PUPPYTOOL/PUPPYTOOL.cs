@@ -1061,8 +1061,12 @@ class Hud : Form
     }
     public void ShowNearTray()
     {
-        Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-        Location = new Point(wa.Right - Width - 12, wa.Bottom - Height - 12);
+        // Open on the display where the tray was clicked, but keep the HUD centred
+        // in the usable desktop area instead of anchoring it beside the notification area.
+        Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+        int x = wa.Left + (wa.Width - Width) / 2;
+        int y = wa.Top + (wa.Height - Height) / 2;
+        Location = new Point(x, y);
         Show(); Activate();
     }
     protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; } }
