@@ -1077,6 +1077,7 @@ class Hud : Form
         Controls.Add(footer);
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
+        Paint += delegate(object sender, PaintEventArgs e) { Theme.Blob(e.Graphics, new RectangleF(19, 17, 40, 40), Theme.Accent, Theme.Accent2, true); };
         ShowTab(0);
         float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
         if (k > 1.01f) Scale(new SizeF(k, k));
