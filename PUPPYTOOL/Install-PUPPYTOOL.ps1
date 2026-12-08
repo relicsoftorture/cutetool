@@ -103,10 +103,41 @@ if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU')
 # music EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
 $eqs = Join-Path $PT.Dir 'PUPPYTOOL-MusicEQ.ps1'
 if (Test-Path $eqs) { & $eqs -Register }
-# a desktop plan shipped by the power plan editor lives beside Executables; copy it in so PT-EnsureDesktopPlan uses it
+# CuteTool owns both managed power plans. The Low Latency .pow is bundled as base64 text
+# so the release zip carries the exact profile without relying on CuteOS having imported it first.
+$lowGuid = $PT.LowGuid
+$deskGuid = $PT.DeskGuid
+$hadDesk = PT-PlanExists $deskGuid
+if (-not (PT-PlanExists $lowGuid)) {
+    $b64Path = Join-Path $PSScriptRoot 'CuteOS_Low_Latency.pow.b64'
+    if (-not (Test-Path -LiteralPath $b64Path)) { throw "Bundled Low Latency plan is missing: $b64Path" }
+    $powPath = Join-Path $env:TEMP 'CuteOS_Low_Latency.pow'
+    try {
+        $raw = [Convert]::FromBase64String((Get-Content -LiteralPath $b64Path -Raw).Trim())
+        [IO.File]::WriteAllBytes($powPath, $raw)
+        & powercfg.exe /import $powPath $lowGuid | Out-Null
+        if ($LASTEXITCODE -ne 0 -or -not (PT-PlanExists $lowGuid)) { throw 'CuteTool could not import the bundled Low Latency power plan.' }
+        & powercfg.exe /changename $lowGuid 'CuteOS Low Latency' 'CuteOS gaming plan: latency-focused settings' | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'CuteTool imported the Low Latency plan but could not name it.' }
+        L 'Imported CuteOS Low Latency from CuteTool bundle.'
+    } finally { Remove-Item -LiteralPath $powPath -Force -ErrorAction SilentlyContinue }
+} else {
+    & powercfg.exe /changename $lowGuid 'CuteOS Low Latency' 'CuteOS gaming plan: latency-focused settings' | Out-Null
+    L 'CuteOS Low Latency already exists; preserving its settings.'
+}
+# Create the separate Desktop plan from Low Latency when it is missing, then apply the established
+# quiet profile (99% max CPU, 5% min, idle allowed, EPP 60/80). Existing user-edited plans survive.
 $deskPow = Join-Path (Split-Path $PSScriptRoot -Parent) 'CuteOS_Desktop.pow'
-if (Test-Path $deskPow) { Copy-Item -LiteralPath $deskPow -Destination (Join-Path $PT.Dir 'CuteOS_Desktop.pow') -Force }
-L ('Desktop power plan: {0}' -f (PT-EnsureDesktopPlan))
+if (Test-Path -LiteralPath $deskPow) { Copy-Item -LiteralPath $deskPow -Destination (Join-Path $PT.Dir 'CuteOS_Desktop.pow') -Force }
+$desktopOk = PT-EnsureDesktopPlan
+if (-not $desktopOk -or -not (PT-PlanExists $deskGuid)) { throw 'CuteTool could not create or import CuteOS Desktop.' }
+L 'CuteOS Desktop is installed and ready.'
+# Match the previous fresh-install default only when CuteTool had to create the Desktop plan.
+if (-not $hadDesk) {
+    & powercfg.exe /setactive $deskGuid | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Both plans exist, but CuteTool could not activate CuteOS Desktop.' }
+}
+L ('Power plans: Low Latency={0}; Desktop={1}; active={2}' -f (PT-PlanExists $lowGuid), (PT-PlanExists $deskGuid), ((& powercfg.exe /getactivescheme | Out-String).Trim()))
 foreach ($old in (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\PUPPYTOOL.lnk')) { if (Test-Path $old) { Remove-Item $old -Force } }
 try {
     PT-RegisterPuppytoolTask
