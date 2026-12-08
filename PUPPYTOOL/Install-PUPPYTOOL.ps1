@@ -155,7 +155,7 @@ if (PT-PlanExists $lowGuid) {
         $settingsCmd = Join-Path $PT.Dir 'CuteOS-LowLatency-Settings.cmd'
     }
     if (Test-Path -LiteralPath $settingsCmd) {
-        $applyOutput = & $env:ComSpec /d /c ('"' + $settingsCmd + '"') 2>&1
+        $applyOutput = & $env:ComSpec /d /c ('call "' + $settingsCmd + '" "' + $lowGuid + '"') 2>&1
         $applyExit = $LASTEXITCODE
         if ($applyExit -eq 0) {
             L 'Applied the CuteOS command-based Low Latency profile (AC/DC values; unsupported Windows settings are skipped).'
