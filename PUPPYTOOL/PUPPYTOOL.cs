@@ -7099,8 +7099,8 @@ static class GitHubPlans
             string log = "# CuteOS " + ver + "\r\n\r\n- Power plan: " + (target == "alongside" ? "added the " : "updated the ") + role + " from CuteTool's power plan editor.\r\n";
             if (note.Length > 0) log += "- " + note + "\r\n";
 
-            string[] paths = { path, "playbook.conf", "Documentation/CHANGELOG-" + ver + ".md" };
-            byte[][] blobs = { pow, Encoding.UTF8.GetBytes(newConf), Encoding.UTF8.GetBytes(log) };
+            string[] paths = { path, "playbook.conf", "Executables/PUPPYTOOL/version.txt", "Documentation/CHANGELOG-" + ver + ".md" };
+            byte[][] blobs = { pow, Encoding.UTF8.GetBytes(newConf), Encoding.UTF8.GetBytes(ver + "\n"), Encoding.UTF8.GetBytes(log) };
             string msg = "CuteOS " + ver + ": " + (target == "alongside" ? ("add power plan \"" + title + "\"") : ("update " + role)) + " (CuteTool editor)";
             return GitHub.Commit("cuteos", paths, blobs, msg);
         }
