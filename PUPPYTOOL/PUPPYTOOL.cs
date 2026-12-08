@@ -302,7 +302,7 @@ class Config
     public List<string> NotGames = new List<string>();     // "Never a game": auto-detect skips these
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
     public bool Core0Owned = false;   // PUPPYTOOL set the core-0 reservation (so it may remove it again)
-    public bool FootstepEq = true;    // Equalizer APO footstep preset while a game runs (only if Equalizer APO is installed)   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
+    public bool MusicEq = true;       // Equalizer APO music preset on the desktop (switched off while a game runs); only if Equalizer APO is installed   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
     public string TrinityDir = "";    // PUPPYTRINITY folder when it isn't the default (%LOCALAPPDATA%\Programs\PUPPYTRINITY)
     public bool GhAsked = false;      // GitHub token window shown once after install
     public DateTime Stamp = DateTime.MinValue;
@@ -331,7 +331,7 @@ class Config
             if (d.ContainsKey("highGames") && d["highGames"] is ArrayList) c.HighGames = Names(d["highGames"]);
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
-            c.FootstepEq = Flag(d, "footstepEq", true); c.GhAsked = Flag(d, "ghAsked", false);
+            c.MusicEq = Flag(d, "musicEq", true); c.GhAsked = Flag(d, "ghAsked", false);
             if (d.ContainsKey("trinityDir") && d["trinityDir"] != null) c.TrinityDir = d["trinityDir"].ToString();
             if (d.ContainsKey("timerRes") && d["timerRes"] != null) c.TimerRes = Convert.ToInt32(d["timerRes"]);
         }
@@ -344,7 +344,7 @@ class Config
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
-            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["footstepEq"] = FootstepEq;
+            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
             Stamp = File.GetLastWriteTimeUtc(FilePath);
@@ -1150,7 +1150,7 @@ class Hud : Form, IMessageFilter
         bClose = Sw(game, "Background apps", "close / lower apps", 224, 48, 208, delegate { app.ToggleClose(); });
         bReport = Sw(game, "Match report", "capture performance", 12, 100, 202, delegate { app.ToggleReport(); });
         bTimer = Sw(game, "Timer resolution", "game timer", 224, 100, 208, delegate { app.ToggleTimer(); });
-        bEq = Sw(game, "Footstep EQ", "game audio profile", 12, 152, 202, delegate { app.Action("eq"); });
+        bEq = Sw(game, "Music EQ", "desktop listening profile", 12, 152, 202, delegate { app.Action("eq"); });
         bRpcHome = Sw(game, "Discord presence", "CuteOS Rich Presence", 224, 152, 208, delegate { app.ToggleRpc(); });
 
         PCard quick = new PCard(h, "QUICK ACTIONS", 0, 466, ContentW, 150);
@@ -1181,7 +1181,7 @@ class Hud : Form, IMessageFilter
         Tl(bios, "scewin", "SCEWIN export", "export hidden BIOS settings", 276, 44, 246);
 
         PCard input = new PCard(c, "INPUT & AUDIO", 0, 508, ContentW, 120);
-        Act(input, "Footstep EQ setup", "install or re-attach audio profile", "eqsetup", 14, 44, 246);
+        Act(input, "Music EQ setup", "install or re-attach audio profile", "eqsetup", 14, 44, 246);
         Act(input, "Timer test", "measure timer behaviour", "timertest", 276, 44, 246);
 
         PCard sched = new PCard(c, "CPU & INTERRUPT SCHEDULING", 0, 642, ContentW, 120);
@@ -1345,7 +1345,7 @@ class Hud : Form, IMessageFilter
         bTimer.On = c.TimerOn && c.TimerRes > 0;
         bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "run the timer test first" : c.TimerRes == 0 ? "no measurable gain" : TimerRes.Ms(c.TimerRes) + " ms while gaming";
         if (bTray != null) bTray.Sub = "media bar, sensors · " + TrayHost.Summary();
-        bEq.On = TrayApp.EqReady && c.FootstepEq; bEq.Sub = !TrayApp.EqReady ? "setup required" : (TrayApp.EqNeedsAttach ? "re-attach from Configuration" : "active for games");
+        bEq.On = TrayApp.EqReady && c.MusicEq; bEq.Sub = !TrayApp.EqReady ? "setup required" : (TrayApp.EqNeedsAttach ? "re-attach from Configuration" : "active on the desktop");
         foreach (VButton b in new VButton[] { bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq }) b.Invalidate();
         footer.Text = "• " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "• " + Config.LastMatch : "");
     }
@@ -7408,7 +7408,7 @@ class TrayApp : ApplicationContext
         Ui.StyleMenu(m);
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
-        FootstepEq(false);   // 3.28.3: never left on after a crash / reboot mid-game (a running game switches it back on)
+        MusicEq(false);   // music EQ on at the desktop; a running game switches it off
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
@@ -7641,8 +7641,8 @@ class TrayApp : ApplicationContext
         // 3.29.0: right after a CuteOS install there is no token yet - ask once, so the newest
         // PUPPYTOOL / PUPPYTRINITY come straight from GitHub instead of the copy in the playbook
         if (updMinutes == 1 && !GitHub.HasToken && !cfg.GhAsked) { cfg.GhAsked = true; cfg.Save(); new GitHubForm(this).Show(); }
-        if (updMinutes == 1 && EqInstalled && cfg.FootstepEq && EqDetached())
-            Balloon("Footstep EQ isn't attached to your playback device (new device or driver?) - HUD > Footstep EQ to re-attach.");
+        if (updMinutes == 1 && EqInstalled && cfg.MusicEq && EqDetached())
+            Balloon("Music EQ isn't attached to your playback device (new device or driver?) - HUD > Music EQ to re-attach.");
         if (updMinutes == 2 || updMinutes % 360 == 0) CheckUpdates(false);       // 2 min after start, then every 6 h
     }
     public void CheckUpdates(bool manual)
@@ -7719,21 +7719,21 @@ class TrayApp : ApplicationContext
         catch { }
     }
 
-    // ---- footstep EQ (Equalizer APO)
+    // ---- music EQ (Equalizer APO): on at the desktop, off while a game runs
     static readonly string EqDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"EqualizerAPO\config");
-    static bool EqInstalled { get { return File.Exists(Path.Combine(EqDir, "puppyos-footsteps.txt")); } }
+    static bool EqInstalled { get { return File.Exists(Path.Combine(EqDir, "puppyos-music.txt")); } }
     public static bool EqReady { get { return EqInstalled; } }
     public static bool EqNeedsAttach { get { return EqInstalled && EqDetached(); } }
-    void FootstepEq(bool game)
+    void MusicEq(bool game)
     {
         if (!EqInstalled) return;
-        try { File.WriteAllText(Path.Combine(EqDir, "puppyos-switch.txt"), game && cfg.FootstepEq ? "Include: puppyos-footsteps.txt\r\n" : "# CuteOS: footstep EQ off (desktop)\r\n"); }
-        catch (Exception ex) { Log.W("footstep EQ: " + ex.Message); }
+        try { File.WriteAllText(Path.Combine(EqDir, "puppyos-switch.txt"), !game && cfg.MusicEq ? "# CuteOS: music EQ on (desktop)\r\nInclude: puppyos-music.txt\r\n" : "# CuteOS: music EQ off (game running)\r\n"); }
+        catch (Exception ex) { Log.W("music EQ: " + ex.Message); }
     }
-    // 3.28.3: written at every boot by the SYSTEM task "CuteOS Footstep EQ" (PUPPYTOOL-FootstepEQ.ps1 -Enforce)
+    // written at every boot by the SYSTEM task "CuteOS Music EQ" (PUPPYTOOL-MusicEQ.ps1 -Enforce)
     static bool EqDetached()
     {
-        try { return File.ReadAllText(Path.Combine(Config.Root, "footstep-eq-status.txt")).StartsWith("NOT ATTACHED"); }
+        try { return File.ReadAllText(Path.Combine(Config.Root, "music-eq-status.txt")).StartsWith("NOT ATTACHED"); }
         catch { return false; }
     }
     // ---- settings stamp for the match diary
@@ -7741,7 +7741,7 @@ class TrayApp : ApplicationContext
     {
         return "boost " + (cfg.ThreadBoost ? "on" + (Core0Active() ? "+core0" : "") : "off") +
                " | timer " + (cfg.TimerOn && cfg.TimerRes > 0 ? TimerRes.Ms(cfg.TimerRes) : "off") +
-               " | eq " + (EqInstalled && cfg.FootstepEq ? "on" : "off");
+               " | eq " + (EqInstalled && cfg.MusicEq ? "on" : "off");
     }
     static bool c0Checked = false, c0Active = false;
     static bool Core0Active() { if (!c0Checked) { c0Checked = true; c0Active = Core0.Active(); } return c0Active; }
@@ -7812,7 +7812,7 @@ class TrayApp : ApplicationContext
         if (cfg.MatchReport) StartReport(g);
         if (cfg.ThreadBoost) BoostGame(g, pid);
         if (cfg.TimerOn && cfg.TimerRes > 0) TimerRes.Apply(cfg.TimerRes);
-        FootstepEq(true);
+        MusicEq(true);
     }
     void GameEnded()
     {
@@ -7820,7 +7820,7 @@ class TrayApp : ApplicationContext
         TrayHost.Game(false);
         if (Booster.Active) Booster.Stop();
         TimerRes.Release();
-        FootstepEq(false);
+        MusicEq(false);
         Log.W("game ended: " + g);
         if (pmProc != null || smiProc != null) FinishReport(g);
         if (cfg.ReopenApps && closedPaths.Count > 0)
@@ -8243,10 +8243,10 @@ class TrayApp : ApplicationContext
             
             case "more": ShowMenu(); break;
             case "eq":
-                if (!EqInstalled || EqDetached()) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); }   // install, or re-attach in the Configurator
-                else { cfg.FootstepEq = !cfg.FootstepEq; cfg.Save(); FootstepEq(activeGame.Length > 0); Balloon(cfg.FootstepEq ? "Footstep EQ ON - active while a game runs." : "Footstep EQ OFF."); }
+                if (!EqInstalled || EqDetached()) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", true); }   // install, or re-attach in the Configurator
+                else { cfg.MusicEq = !cfg.MusicEq; cfg.Save(); MusicEq(activeGame.Length > 0); Balloon(cfg.MusicEq ? "Music EQ ON - active on the desktop (off in games)." : "Music EQ OFF."); }
                 break;
-            case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-FootstepEQ.ps1"), "-Install", true); break;
+            case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", true); break;
             case "timertest": hud.Hide(); RunTimerTest(); break;
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;

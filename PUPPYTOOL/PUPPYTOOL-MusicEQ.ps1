@@ -1,62 +1,63 @@
 <#
-    PUPPYTOOL-FootstepEQ.ps1 - CuteOS footstep EQ (Equalizer APO)
+    PUPPYTOOL-MusicEQ.ps1 - CuteOS music EQ (Equalizer APO)
     -Install  downloads Equalizer APO (open source, SourceForge), installs it silently, writes the
               CuteOS presets and opens Equalizer APO's Configurator once so you can tick the output
               your IEMs are plugged into. Reboot afterwards (Equalizer APO needs it once).
-    PUPPYTOOL then switches the preset on while a game runs and off on the desktop
-    (config\puppyos-switch.txt). Toggle: PUPPYTOOL > Footstep EQ.
-    -Enforce  (3.28.3) run as SYSTEM at every boot by the task "CuteOS Footstep EQ": Equalizer APO
-              runs as a Windows sound enhancement, so it re-allows enhancements (Disable_SysFx = 0)
-              on the playback devices Equalizer APO is attached to (CuteOS turns enhancements off
-              at install), resets the switch to off, puts back missing presets / the config.txt
-              include, and writes footstep-eq-status.txt (PUPPYTOOL warns when no active playback
-              device has Equalizer APO attached - new device / driver reinstall).
+    CUTETOOL keeps the music EQ ON while you're on the desktop and switches it OFF while a game
+    runs (config\puppyos-switch.txt), so games get no preamp and stay at full volume and uncoloured.
+    Toggle: CUTETOOL > Music EQ.
+    -Enforce  run as SYSTEM at every boot by the task "CuteOS Music EQ": Equalizer APO runs as a
+              Windows sound enhancement, so it re-allows enhancements (Disable_SysFx = 0) on the
+              playback devices Equalizer APO is attached to (CuteOS turns enhancements off at
+              install), sets the switch to on (desktop), puts back missing presets / the config.txt
+              include, and writes music-eq-status.txt (CUTETOOL warns when no active playback device
+              has Equalizer APO attached - new device / driver reinstall).
     -Register (Install-PUPPYTOOL) creates that task and runs it once, if Equalizer APO is installed.
 
-    Preset for Moondrop Lan (neutral-bright IEM: mild bass shelf, leaner lower mids, a peak around
-    5 kHz). Footsteps live around 150-400 Hz (the thud) and 1.5-4 kHz (the scuff), gunfire and
-    explosions mostly in the sub-bass and above 6 kHz:
-      - sub-bass down (explosions, engine rumble mask steps)
-      - small lift at 280 Hz (step body / distance cue)
-      - lift at 2.2 kHz (step detail, direction)
-      - Lan's 5 kHz peak tamed (fatiguing with gunfire)
-      - a little less 9 kHz+ (gunshot sizzle)
-      - preamp -5 dB so the boosts can't clip
-    Log: C:\ProgramData\PUPPYOS\footstep-eq.log
+    Preset for Moondrop Lan (clear vocals + keep the beat, for loud listening): sub-bass up for the
+    beat you feel, the low-mid "mud" (~220 Hz) that masks vocals cut, vocal presence (3 kHz) pushed
+    forward, a touch of detail and air. Preamp -4 dB so the bass boost can't clip. The preamp only
+    applies on the desktop - in a game the EQ is off, so games are never made quieter.
+    Log: C:\ProgramData\PUPPYOS\music-eq.log
 #>
 param([switch]$Install, [switch]$Enforce, [switch]$Register)
 $ErrorActionPreference = 'Continue'
 $Root = Join-Path $env:ProgramData 'PUPPYOS'
-function L($m) { $l = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m; Write-Host $l; Add-Content -LiteralPath (Join-Path $Root 'footstep-eq.log') -Value $l -ErrorAction SilentlyContinue }
+function L($m) { $l = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m; Write-Host $l; Add-Content -LiteralPath (Join-Path $Root 'music-eq.log') -Value $l -ErrorAction SilentlyContinue }
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 $EqRoot = Join-Path $env:ProgramFiles 'EqualizerAPO'
 $Cfg = Join-Path $EqRoot 'config'
 
 $preset = @'
-# CuteOS footsteps - Moondrop Lan (written by PUPPYTOOL, edit freely)
-Preamp: -5 dB
-Filter: ON LSC Fc 90 Hz Gain -4 dB Q 0.71
-Filter: ON PK Fc 280 Hz Gain 2 dB Q 1.1
-Filter: ON PK Fc 2200 Hz Gain 3.5 dB Q 1.3
-Filter: ON PK Fc 5000 Hz Gain -3 dB Q 3
-Filter: ON HSC Fc 9000 Hz Gain -2 dB Q 0.71
+# CuteOS music EQ - Moondrop Lan (written by PUPPYTOOL, edit freely)
+# Loud music, clear vocals, keep the bass/beat. Only active on the desktop (off in games).
+Preamp: -4 dB
+Filter: ON LSC Fc 80 Hz Gain 4 dB Q 0.7
+Filter: ON PK Fc 220 Hz Gain -3 dB Q 1.0
+Filter: ON PK Fc 1000 Hz Gain 1 dB Q 1.5
+Filter: ON PK Fc 3000 Hz Gain 3 dB Q 1.1
+Filter: ON PK Fc 5500 Hz Gain 1.5 dB Q 3.0
+Filter: ON HSC Fc 12000 Hz Gain 2 dB Q 0.7
 '@
 
 function Write-Presets([switch]$KeepEdits) {
-    $fs = Join-Path $Cfg 'puppyos-footsteps.txt'
-    if (-not $KeepEdits -or -not (Test-Path $fs)) { Set-Content -LiteralPath $fs -Value $preset -Encoding ASCII }
+    $mus = Join-Path $Cfg 'puppyos-music.txt'
+    if (-not $KeepEdits -or -not (Test-Path $mus)) { Set-Content -LiteralPath $mus -Value $preset -Encoding ASCII }
+    # clean up the old footstep preset if a previous CuteOS version left one behind
+    $oldfs = Join-Path $Cfg 'puppyos-footsteps.txt'
+    if (Test-Path $oldfs) { Remove-Item $oldfs -Force -ErrorAction SilentlyContinue }
     $sw = Join-Path $Cfg 'puppyos-switch.txt'
-    # boot / install: no game running, so the switch starts off (PUPPYTOOL turns it on in a game)
-    Set-Content -LiteralPath $sw -Value '# CuteOS: footstep EQ off (desktop)' -Encoding ASCII
+    # boot / install: no game running, so the music EQ starts ON (PUPPYTOOL turns it off in a game)
+    Set-Content -LiteralPath $sw -Value "# CuteOS: music EQ on (desktop)`r`nInclude: puppyos-music.txt" -Encoding ASCII
     $main = Join-Path $Cfg 'config.txt'
-    $want = "# PUPPYOS - the footstep EQ is switched on while a game runs (PUPPYTOOL > Footstep EQ)`r`nInclude: puppyos-switch.txt"
+    $want = "# PUPPYOS - the music EQ is on at the desktop and off while a game runs (PUPPYTOOL > Music EQ)`r`nInclude: puppyos-switch.txt"
     $has = (Test-Path $main) -and ((Get-Content $main -Raw) -match 'Include:\s*puppyos-switch\.txt')
     if (-not $has) {
         if (Test-Path $main) { Copy-Item $main (Join-Path $Cfg ('config.before-puppyos-{0}.txt' -f (Get-Date -Format 'yyyyMMdd-HHmm'))) -Force }
         Set-Content -LiteralPath $main -Value $want -Encoding ASCII
         L 'config.txt include written'
     }
-    L 'presets ok (puppyos-footsteps.txt, puppyos-switch.txt off, config.txt include)'
+    L 'presets ok (puppyos-music.txt, puppyos-switch.txt on, config.txt include)'
 }
 
 # playback devices Equalizer APO is attached to: its "Child APOs" key (one subkey per device GUID)
@@ -82,27 +83,29 @@ function Get-EqDevices {
 }
 
 function Register-EqTask {
-    if (Get-ScheduledTask -TaskName 'PUPPYOS Footstep EQ' -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskName 'PUPPYOS Footstep EQ' -Confirm:$false -ErrorAction SilentlyContinue
-        L 'legacy PUPPYOS Footstep EQ task removed'
+    foreach ($old in 'PUPPYOS Footstep EQ', 'CuteOS Footstep EQ') {
+        if (Get-ScheduledTask -TaskName $old -ErrorAction SilentlyContinue) {
+            Unregister-ScheduledTask -TaskName $old -Confirm:$false -ErrorAction SilentlyContinue
+            L ('legacy task removed: ' + $old)
+        }
     }
     try {
-        $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Enforce' -f (Join-Path $Root 'PUPPYTOOL\PUPPYTOOL-FootstepEQ.ps1'))
+        $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Enforce' -f (Join-Path $Root 'PUPPYTOOL\PUPPYTOOL-MusicEQ.ps1'))
         $trg = New-ScheduledTaskTrigger -AtStartup
         $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
         $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
-        Register-ScheduledTask -TaskName 'CuteOS Footstep EQ' -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
-        L 'task "CuteOS Footstep EQ" registered (SYSTEM, at startup)'
-        Start-ScheduledTask -TaskName 'CuteOS Footstep EQ' -ErrorAction SilentlyContinue
+        Register-ScheduledTask -TaskName 'CuteOS Music EQ' -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
+        L 'task "CuteOS Music EQ" registered (SYSTEM, at startup)'
+        Start-ScheduledTask -TaskName 'CuteOS Music EQ' -ErrorAction SilentlyContinue
     } catch { L ('task registration failed: ' + $_.Exception.Message) }
 }
 
 if ($Register) { if (Test-Path (Join-Path $EqRoot 'Configurator.exe')) { Register-EqTask }; exit 0 }   # Install-PUPPYTOOL
 
 if ($Enforce) {
-    $status = Join-Path $Root 'footstep-eq-status.txt'
+    $status = Join-Path $Root 'music-eq-status.txt'
     if (-not (Test-Path (Join-Path $EqRoot 'Configurator.exe'))) { Set-Content $status 'NOT INSTALLED' -Encoding ASCII; exit 0 }
-    L '===== Footstep EQ enforce ====='
+    L '===== Music EQ enforce ====='
     if (Test-Path $Cfg) { Write-Presets -KeepEdits }
     $devs = @(Get-EqDevices)
     $att = @($devs | Where-Object { $_.Attached })
@@ -132,7 +135,7 @@ if ($Enforce) {
 
 if (-not $Install) { if (Test-Path $Cfg) { Write-Presets -KeepEdits }; exit 0 }
 
-L '===== Footstep EQ install ====='
+L '===== Music EQ install ====='
 if (-not (Test-Path (Join-Path $EqRoot 'Configurator.exe'))) {
     $dl = Join-Path $env:TEMP 'EqualizerAPO-setup.exe'
     try {
@@ -154,11 +157,11 @@ Add-Type -AssemblyName System.Windows.Forms
 [void][System.Windows.Forms.MessageBox]::Show(
     "Equalizer APO is installed. Its Configurator opens next - one step:`r`n`r`n" +
     "Tick the output your Moondrop Lan are plugged into (your DAC / headphone jack / Realtek), click OK, and allow the reboot (or reboot later).`r`n`r`n" +
-    "After that PUPPYTOOL turns the footstep EQ on when a game starts and off on the desktop.",
-    'CuteOS Footstep EQ', 'OK', 'Information')
+    "After that the music EQ is on while you're on the desktop, and PUPPYTOOL switches it off while a game runs so games stay at full volume.",
+    'CuteOS Music EQ', 'OK', 'Information')
 $conf = Join-Path $EqRoot 'Configurator.exe'
 if (Test-Path $conf) { Start-Process $conf -Wait }
 L 'Configurator closed'
 # boot-time keeper: enhancements allowed on the attached device, presets / include checked
 Register-EqTask
-L 'footstep EQ ready (after the reboot Equalizer APO asks for)'
+L 'music EQ ready (after the reboot Equalizer APO asks for)'
