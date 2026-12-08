@@ -5291,6 +5291,8 @@ class GitHubForm : PWindow
     PInput tok; Label st; readonly TrayApp app;
     public GitHubForm(TrayApp a) : base("GitHub updates", "Secure update access for CuteTool and Trinity.", 560, 390, false)
     {
+        // Clear any error left in memory by an older build that still checked INCA Control.
+        GitHub.Status = "";
         app = a; TopMost = true;
         PCard access = new PCard(this, "UPDATE ACCESS", 20, 88, 520, 214);
         Ui.Wrap(access, "CuteTool and Trinity update from private GitHub repositories. Grant access to relicsoftorture/cuteos with Contents: Read and write (power-plan publishing), and relicsoftorture/cutetool and /trinity with Contents: Read-only (updates). The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
