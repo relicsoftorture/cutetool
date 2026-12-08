@@ -1555,6 +1555,13 @@ class RpcSettings
         }
         Dictionary<string, object> art = new Dictionary<string, object>();
         string li = (LargeImage ?? "").Trim(), lt = Clip(fill(LargeText), 128), si = (SmallImage ?? "").Trim(), st = Clip(fill(SmallText), 128);
+        // Image hover labels belong only to Discord's asset tooltips. Never duplicate one
+        // into the visible activity state line if a saved setting happens to match it.
+        if (state.Length > 0 && (String.Equals(state, lt, StringComparison.Ordinal) || String.Equals(state, st, StringComparison.Ordinal)))
+        {
+            state = "";
+            a.Remove("state");
+        }
         if (li.Length > 0) { art["large_image"] = li; if (lt.Length >= 2) art["large_text"] = lt; }
         if (si.Length > 0) { art["small_image"] = si; if (st.Length >= 2) art["small_text"] = st; }
         if (art.Count > 0) a["assets"] = art;
