@@ -124,7 +124,7 @@ static class SystemTools
         DataGridView grid; FormScrollPanel taskViewport; List<AutorunItem> items=new List<AutorunItem>(); NoWheelComboBox category; TextBox search; Label status;
         VButton toggleAction, openAction;
         static readonly string[] Categories=new string[]{"All items","Logon","Scheduled Tasks","Image Hijacks","Startup folders"};
-        const string DisabledSuffix=" [PUPPYTOOL disabled]";
+        const string DisabledSuffix=" [CuteTool disabled]";
         public AutorunsForm():base("Autoruns","Manage apps that start with Windows.",1120,760,true)
         {
             category=new NoWheelComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,84); category.Size=new Size(210,38);
@@ -385,7 +385,7 @@ static class SystemTools
                 try { string dest=it.FilePath+".puppy-disabled"; if(restore){if(File.Exists(dest))File.Move(dest,it.FilePath);} else if(File.Exists(it.FilePath))File.Move(it.FilePath,dest); }
                 catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
             } else if(it.Kind=="task") {
-                try { string action=restore?"/Enable":"/Disable"; ProcessStartInfo psi=new ProcessStartInfo("schtasks.exe","/Change /TN \""+it.TaskName+"\" "+action); psi.UseShellExecute=false;psi.CreateNoWindow=true;Process p=Process.Start(psi);p.WaitForExit();if(p.ExitCode!=0)throw new InvalidOperationException("Task Scheduler rejected the change. Run PuppyTool as administrator."); }
+                try { string action=restore?"/Enable":"/Disable"; ProcessStartInfo psi=new ProcessStartInfo("schtasks.exe","/Change /TN \""+it.TaskName+"\" "+action); psi.UseShellExecute=false;psi.CreateNoWindow=true;Process p=Process.Start(psi);p.WaitForExit();if(p.ExitCode!=0)throw new InvalidOperationException("Task Scheduler rejected the change. Run CuteTool as administrator."); }
                 catch(Exception ex){MessageBox.Show(this,ex.Message,"Autoruns",MessageBoxButtons.OK,MessageBoxIcon.Error);}
             }
             LoadRows();

@@ -4942,7 +4942,7 @@ static class GitHub
     public const string Owner = "relicsoftorture";
     static readonly string TokenFile = Path.Combine(Config.Root, "github-token.bin");
     public static readonly GhApp[] Apps = {
-        new GhApp("puppytool", "CuteTool", "PUPPYTOOL/version.txt", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")) };
+        new GhApp("cutetool", "CuteTool", "PUPPYTOOL/version.txt", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")) };
     // PUPPYTRINITY (relicsoftorture/trinity) ships a prebuilt zip instead - see class Trinity
     public static string Status = "";
     public static bool HasToken { get { return File.Exists(TokenFile); } }

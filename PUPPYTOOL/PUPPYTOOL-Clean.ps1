@@ -1,5 +1,5 @@
 <#
-    PUPPYTOOL-Clean.ps1 - PUPPYOS cleaner
+    CuteTool-Clean.ps1 - CuteOS cleaner
     Runs at every logon (scheduled task "PUPPYTOOL Clean", 90 s after sign-in) and from PUPPYTOOL.
     It can't cause lag: it runs in Windows' background mode (lowest CPU, disk and memory priority),
     stops as soon as a game starts, and skips files that are in use and the caches of apps that are
@@ -20,7 +20,7 @@
     Never touched (clearing them would cause lag or lose data): Prefetch, thumbnail and font caches,
     the Recycle Bin, Downloads, game shader caches between driver updates.
 
-    Log: C:\ProgramData\PUPPYOS\clean.log   Last result: puppytool-clean.json (shown in PUPPYTOOL)
+    Log: C:\ProgramData\PUPPYOS\clean.log   Last result: puppytool-clean.json (shown in CuteTool)
     Switches: -Now (run immediately, no start delay)
 #>
 param([switch]$Now)
