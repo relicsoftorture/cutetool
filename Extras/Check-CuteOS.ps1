@@ -1,6 +1,6 @@
 <#
-    Check-PUPPYOS.ps1 - PUPPYOS
-    Read-only. Shows in plain words which PUPPYOS parts applied. Changes nothing.
+    CuteOS system check
+    Read-only. Shows in plain words which CuteOS components are active. Changes nothing.
     Started by "Check PUPPYOS.bat" on the desktop. Also saved to C:\ProgramData\PUPPYOS\check.txt
 #>
 $ErrorActionPreference = 'SilentlyContinue'
@@ -15,10 +15,10 @@ $PD = Join-Path $env:ProgramData 'PUPPYOS'
 
 # wallpaper
 $wp = Reg 'HKCU:\Control Panel\Desktop' 'Wallpaper'
-Row 'Wallpaper' ($wp -like '*PUPPYOS*') "$wp"
+Row 'Wallpaper' ($wp -like '*CuteOS*') "$wp"
 
 # manual folder
-$man = Join-Path $env:PUBLIC 'Desktop\PUPPYOS Manual'
+$man = Join-Path $env:PUBLIC 'Desktop\CuteOS Manual'
 Row 'Manual folder on desktop' (Test-Path (Join-Path $man 'CRU')) $man
 
 # NIC driver
@@ -46,6 +46,20 @@ $vgk = Get-Service vgk
 Row 'Vanguard (Valorant) installed' $true $(if ($vgk) { 'yes - may also block the IMOD drivers' } else { 'no' })
 
 # misc
+# MMCSS: ThreadBoost asks DWM to participate with DwmEnableMMCSS; games must register their own time-sensitive worker threads.
+$mmcssService = Get-Service -Name 'MMCSS' -ErrorAction SilentlyContinue
+$mmcssStart = Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\MMCSS' 'Start'
+Row 'MMCSS service' ([bool]$mmcssService -and $mmcssService.Status -eq 'Running' -and $mmcssStart -ne 4) $(if ($mmcssService) { "{0}; Start={1}" -f $mmcssService.Status, $mmcssStart } else { 'service not found' })
+$mmcssResponsiveness = Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile' 'SystemResponsiveness'
+$mmcssValid = $null -ne $mmcssResponsiveness -and [int]$mmcssResponsiveness -ge 10 -and [int]$mmcssResponsiveness -lt 100
+Row 'MMCSS low-priority reserve' $mmcssValid $(if ($null -ne $mmcssResponsiveness) { ('{0}% reserved for low-priority work (100 disables MMCSS)' -f $mmcssResponsiveness) } else { 'Windows default / value not set' })
+$mmcssTasks = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile\Tasks'
+$gamesCategory = (Get-ItemProperty -Path (Join-Path $mmcssTasks 'Games') -Name 'Scheduling Category' -ErrorAction SilentlyContinue).'Scheduling Category'
+$wmCategory = (Get-ItemProperty -Path (Join-Path $mmcssTasks 'Window Manager') -Name 'Scheduling Category' -ErrorAction SilentlyContinue).'Scheduling Category'
+Row 'MMCSS task profiles' ($null -ne $gamesCategory -and $null -ne $wmCategory) ("Games={0}; Window Manager={1}" -f $gamesCategory, $wmCategory)
+$dwmm = @(Select-String -Path (Join-Path $PD 'puppytool.log') -Pattern 'DWM MMCSS scheduling|DwmEnableMMCSS' -ErrorAction SilentlyContinue | Select-Object -Last 1)
+Row 'DWM MMCSS (last ThreadBoost event)' $true $(if ($dwmm.Count) { ($dwmm[0].Line -replace '^\S+\s+\S+\s+', '') } else { 'not logged yet - activate ThreadBoost during a game' })
+
 Row 'Auto sign-in' ((Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' 'AutoAdminLogon') -eq '1') 'set up at the first sign-in after the install'
 Row 'UAC off (EnableLUA=0)' ((Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'EnableLUA') -eq 0) ''
 Row 'NUL device present' ((Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\Null' 'Start') -ne 4) 'must be OK, apps break otherwise'
@@ -61,13 +75,13 @@ Row 'Everything search' (Test-Path (Join-Path $env:ProgramFiles 'Everything\Ever
 Row 'Raw Accel' (Test-Path (Join-Path $env:ProgramFiles 'RawAccel\writer.exe')) ''
 $ral = Join-Path $PD 'rawaccel-apply.log'
 $raLast = if (Test-Path $ral) { (Get-Content $ral -Tail 1) } else { '' }
-Row 'Raw Accel applies at logon' ([bool](Get-ScheduledTask -TaskName 'PUPPYOS Raw Accel') -and $raLast -match 'writer exit 0') $(if ($raLast) { ($raLast -replace '^\S+\s+\S+\s+', '') } elseif ((Get-Service rawaccel).Status -eq 'Running') { 'driver running, not applied yet - sign out/in' } else { 'driver NOT running - reboot once' })
+Row 'Raw Accel applies at logon' ([bool](Get-ScheduledTask -TaskName 'CuteOS Raw Accel') -and $raLast -match 'writer exit 0') $(if ($raLast) { ($raLast -replace '^\S+\s+\S+\s+', '') } elseif ((Get-Service rawaccel).Status -eq 'Running') { 'driver running, not applied yet - sign out/in' } else { 'driver NOT running - reboot once' })
 if (Test-Path (Join-Path $env:ProgramFiles 'EqualizerAPO\Configurator.exe')) {
     $eqs = Join-Path $PD 'footstep-eq-status.txt'
     $eqLine = if (Test-Path $eqs) { (Get-Content $eqs -TotalCount 1) } else { '' }
-    Row 'Footstep EQ (Equalizer APO) after boot' ([bool](Get-ScheduledTask -TaskName 'PUPPYOS Footstep EQ' -ErrorAction SilentlyContinue) -and $eqLine -like 'OK*') $(if ($eqLine) { $eqLine } else { 'boot task not run yet - update PUPPYTOOL, then reboot' })
+    Row 'Footstep EQ (Equalizer APO) after boot' ([bool](Get-ScheduledTask -TaskName 'CuteOS Footstep EQ' -ErrorAction SilentlyContinue) -and $eqLine -like 'OK*') $(if ($eqLine) { $eqLine } else { 'boot task not run yet - update CuteTool, then reboot' })
 }
-$abt = Get-ScheduledTask -TaskName 'PUPPYOS Afterburner'
+$abt = Get-ScheduledTask -TaskName 'CuteOS Afterburner'
 Row 'Afterburner at logon (profile 1)' ([bool]$abt) $(if (Test-Path (Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburner.exe')) { 'installed' } else { 'not installed' })
 $ps = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\PriorityControl').Win32PrioritySeparation
 Row 'Win32PrioritySeparation' $true ('0x{0:X}' -f $ps)
@@ -79,7 +93,8 @@ Row 'Device Cleanup' (Test-Path (Join-Path $env:ProgramFiles 'DeviceCleanup')) '
 $ptp = @(Get-Process PUPPYTOOL -ErrorAction SilentlyContinue) + @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match '[\\/]PUPPYTOOL\.ps1' })
 $ptp = @($ptp | Where-Object { $_ })
 Row 'PUPPYTOOL (tray)' ([bool]$ptp.Count) $(if ($ptp.Count) { 'running - right-click the P icon in the tray' } elseif (Get-ScheduledTask -TaskName 'PUPPYTOOL') { 'not running - starts at sign-in, or Start menu > PUPPYTOOL' } else { 'not installed' })
-Row 'PUPPYOS Desktop plan' ([bool]((powercfg /list) -match '77777777-7777-7777-7777-777777777778')) 'used by PUPPYTOOL when no game runs'
+Row 'CuteOS Low Latency plan' ([bool]((powercfg /list) -match '77777777-7777-7777-7777-777777777777')) 'used while a game runs'
+Row 'CuteOS Desktop plan' ([bool]((powercfg /list) -match '77777777-7777-7777-7777-777777777778')) 'default plan outside games'
 $cl = Join-Path $PD 'puppytool-clean.json'
 $clj = $null; try { $clj = Get-Content $cl -Raw | ConvertFrom-Json } catch { }
 Row 'Startup cleaner' ([bool]$clj) $(if ($clj) { "last run $($clj.last), $($clj.freedMB) MB freed" } else { 'not run yet - runs 90 s after sign-in' })
@@ -109,14 +124,14 @@ $ml = Join-Path $PD 'mtu.log'
 $mtuLine = if (Test-Path $ml) { @(Select-String -Path $ml -Pattern '-> MTU \d+|not changed' | Select-Object -Last 1) } else { @() }
 Row 'Auto MTU' ([bool]$mtuLine.Count) $(if ($mtuLine.Count) { ($mtuLine[0].Line -replace '^\S+\s+\S+\s+', '') } else { 'not run yet - runs once at first sign-in' })
 
-$hdr = "PUPPYOS check - {0}`r`n[ OK ] = applied   [ -- ] = not applied`r`n" -f (Get-Date)
+$hdr = "CuteOS check - {0}`r`n[ OK ] = applied   [ -- ] = not applied`r`n" -f (Get-Date)
 $text = $hdr + ($out -join "`r`n")
 Write-Host $text
 # Save and open the result in Notepad, so it never just flashes and closes - whether started from
 # the desktop .bat or by double-clicking this .ps1.
 $file = Join-Path $PD 'check.txt'
 try { Set-Content -LiteralPath $file -Value $text -Encoding UTF8 -ErrorAction Stop }
-catch { $file = Join-Path ([Environment]::GetFolderPath('Desktop')) 'PUPPYOS-check.txt'; Set-Content -LiteralPath $file -Value $text -Encoding UTF8 }
+catch { $file = Join-Path ([Environment]::GetFolderPath('Desktop')) 'CuteOS-check.txt'; Set-Content -LiteralPath $file -Value $text -Encoding UTF8 }
 $opened = $false
 try { Start-Process notepad.exe -ArgumentList ('"' + $file + '"') -ErrorAction Stop; $opened = $true } catch { }
 if (-not $opened) { Write-Host ''; Write-Host "Saved to $file"; Read-Host 'Press Enter to close' | Out-Null }
