@@ -16,12 +16,19 @@ foreach ($e in 'Discord.exe', 'steam.exe', 'steamwebhelper.exe', 'Spotify.exe') 
 }
 L 'background app priorities (BelowNormal) set'
 
-# 2. Raw Accel: PUPPYOS curve back + logon task + apply now
+# Migrate legacy task names once so Task Scheduler shows CuteOS consistently.
+foreach ($legacyTask in 'CuteOS Raw Accel', 'CuteOS Afterburner') {
+    if (Get-ScheduledTask -TaskName $legacyTask -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $legacyTask -Confirm:$false -ErrorAction SilentlyContinue
+        L ("removed legacy scheduled task: " + $legacyTask)
+    }
+}
+# 2. Raw Accel: CuteOS curve back + logon task + apply now
 $ra = Join-Path $env:ProgramFiles 'RawAccel'
 $apply = Join-Path $PT.Root 'Apply-RawAccel.ps1'
 if ((Test-Path (Join-Path $ra 'writer.exe')) -and (Test-Path $apply)) {
-    if (-not (Get-ScheduledTask -TaskName 'PUPPYOS Raw Accel' -ErrorAction SilentlyContinue)) {
-        PT-RegisterLogonTask 'PUPPYOS Raw Accel' 'powershell.exe' ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $apply) $PT.Root 'PT5S'
+    if (-not (Get-ScheduledTask -TaskName 'CuteOS Raw Accel' -ErrorAction SilentlyContinue)) {
+        PT-RegisterLogonTask 'CuteOS Raw Accel' 'powershell.exe' ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}"' -f $apply) $PT.Root 'PT5S'
         L 'Raw Accel logon task re-created'
     }
     & $apply
@@ -31,8 +38,8 @@ if ((Test-Path (Join-Path $ra 'writer.exe')) -and (Test-Path $apply)) {
 # 3. MSI Afterburner logon task (applies profile 1)
 $ab = Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburner.exe'
 if (Test-Path $ab) {
-    if (-not (Get-ScheduledTask -TaskName 'PUPPYOS Afterburner' -ErrorAction SilentlyContinue)) {
-        PT-RegisterLogonTask 'PUPPYOS Afterburner' $ab '-Profile1' (Split-Path $ab)
+    if (-not (Get-ScheduledTask -TaskName 'CuteOS Afterburner' -ErrorAction SilentlyContinue)) {
+        PT-RegisterLogonTask 'CuteOS Afterburner' $ab '-Profile1' (Split-Path $ab)
         L 'Afterburner logon task re-created'
     } else { L 'Afterburner logon task OK' }
 } else { L 'Afterburner not installed - skipped' }
