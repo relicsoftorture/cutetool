@@ -53,7 +53,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
     Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
     L ('previous version kept in {0}' -f $prev)
 }
-foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-FootstepEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest') {
+foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
@@ -100,8 +100,8 @@ if (-not (Test-Path $PT.Config)) { PT-WriteConfig (PT-DefaultConfig) }
 $cruSrc = Join-Path $PSScriptRoot '..\Manual\CRU'
 if (-not (Test-Path $cruSrc)) { $cruSrc = Join-Path $PSScriptRoot '..\CRU' }
 if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU') -Force | Out-Null; Copy-Item (Join-Path $cruSrc '*.bin') (Join-Path $PT.Root 'CRU') -Force }
-# 3.28.3: footstep EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
-$eqs = Join-Path $PT.Dir 'PUPPYTOOL-FootstepEQ.ps1'
+# music EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
+$eqs = Join-Path $PT.Dir 'PUPPYTOOL-MusicEQ.ps1'
 if (Test-Path $eqs) { & $eqs -Register }
 # a desktop plan shipped by the power plan editor lives beside Executables; copy it in so PT-EnsureDesktopPlan uses it
 $deskPow = Join-Path (Split-Path $PSScriptRoot -Parent) 'CuteOS_Desktop.pow'

@@ -77,9 +77,9 @@ $ral = Join-Path $PD 'rawaccel-apply.log'
 $raLast = if (Test-Path $ral) { (Get-Content $ral -Tail 1) } else { '' }
 Row 'Raw Accel applies at logon' ([bool](Get-ScheduledTask -TaskName 'CuteOS Raw Accel') -and $raLast -match 'writer exit 0') $(if ($raLast) { ($raLast -replace '^\S+\s+\S+\s+', '') } elseif ((Get-Service rawaccel).Status -eq 'Running') { 'driver running, not applied yet - sign out/in' } else { 'driver NOT running - reboot once' })
 if (Test-Path (Join-Path $env:ProgramFiles 'EqualizerAPO\Configurator.exe')) {
-    $eqs = Join-Path $PD 'footstep-eq-status.txt'
+    $eqs = Join-Path $PD 'music-eq-status.txt'
     $eqLine = if (Test-Path $eqs) { (Get-Content $eqs -TotalCount 1) } else { '' }
-    Row 'Footstep EQ (Equalizer APO) after boot' ([bool](Get-ScheduledTask -TaskName 'CuteOS Footstep EQ' -ErrorAction SilentlyContinue) -and $eqLine -like 'OK*') $(if ($eqLine) { $eqLine } else { 'boot task not run yet - update CuteTool, then reboot' })
+    Row 'Music EQ (Equalizer APO) after boot' ([bool](Get-ScheduledTask -TaskName 'CuteOS Music EQ' -ErrorAction SilentlyContinue) -and $eqLine -like 'OK*') $(if ($eqLine) { $eqLine } else { 'boot task not run yet - update CuteTool, then reboot' })
 }
 $abt = Get-ScheduledTask -TaskName 'CuteOS Afterburner'
 Row 'Afterburner at logon (profile 1)' ([bool]$abt) $(if (Test-Path (Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburner.exe')) { 'installed' } else { 'not installed' })
