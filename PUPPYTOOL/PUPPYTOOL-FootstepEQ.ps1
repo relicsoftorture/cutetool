@@ -82,6 +82,10 @@ function Get-EqDevices {
 }
 
 function Register-EqTask {
+    if (Get-ScheduledTask -TaskName 'PUPPYOS Footstep EQ' -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName 'PUPPYOS Footstep EQ' -Confirm:$false -ErrorAction SilentlyContinue
+        L 'legacy PUPPYOS Footstep EQ task removed'
+    }
     try {
         $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Enforce' -f (Join-Path $Root 'PUPPYTOOL\PUPPYTOOL-FootstepEQ.ps1'))
         $trg = New-ScheduledTaskTrigger -AtStartup
