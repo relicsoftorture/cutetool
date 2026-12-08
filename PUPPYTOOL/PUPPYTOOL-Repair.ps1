@@ -17,7 +17,7 @@ foreach ($e in 'Discord.exe', 'steam.exe', 'steamwebhelper.exe', 'Spotify.exe') 
 L 'background app priorities (BelowNormal) set'
 
 # Migrate legacy task names once so Task Scheduler shows CuteOS consistently.
-foreach ($legacyTask in 'CuteOS Raw Accel', 'CuteOS Afterburner') {
+foreach ($legacyTask in 'PUPPYOS Raw Accel', 'PUPPYOS Afterburner') {
     if (Get-ScheduledTask -TaskName $legacyTask -ErrorAction SilentlyContinue) {
         Unregister-ScheduledTask -TaskName $legacyTask -Confirm:$false -ErrorAction SilentlyContinue
         L ("removed legacy scheduled task: " + $legacyTask)
