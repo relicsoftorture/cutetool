@@ -3,21 +3,20 @@
     -Install  downloads Equalizer APO (open source, SourceForge), installs it silently, writes the
               CuteOS presets and opens Equalizer APO's Configurator once so you can tick the output
               your IEMs are plugged into. Reboot afterwards (Equalizer APO needs it once).
-    CUTETOOL keeps the music EQ ON while you're on the desktop and switches it OFF while a game
-    runs (config\puppyos-switch.txt), so games get no preamp and stay at full volume and uncoloured.
+    CUTETOOL keeps the music EQ ON at all times (desktop and games), via config\puppyos-switch.txt.
     Toggle: CUTETOOL > Music EQ.
     -Enforce  run as SYSTEM at every boot by the task "CuteOS Music EQ": Equalizer APO runs as a
               Windows sound enhancement, so it re-allows enhancements (Disable_SysFx = 0) on the
               playback devices Equalizer APO is attached to (CuteOS turns enhancements off at
-              install), sets the switch to on (desktop), puts back missing presets / the config.txt
+              install), sets the switch to on, puts back missing presets / the config.txt
               include, and writes music-eq-status.txt (CUTETOOL warns when no active playback device
               has Equalizer APO attached - new device / driver reinstall).
     -Register (Install-PUPPYTOOL) creates that task and runs it once, if Equalizer APO is installed.
 
     Preset for Moondrop Lan (clear vocals + keep the beat, for loud listening): sub-bass up for the
     beat you feel, the low-mid "mud" (~220 Hz) that masks vocals cut, vocal presence (3 kHz) pushed
-    forward, a touch of detail and air. Preamp -4 dB so the bass boost can't clip. The preamp only
-    applies on the desktop - in a game the EQ is off, so games are never made quieter.
+    forward, a touch of detail and air. Preamp -4 dB so the bass boost can't clip (this applies to
+    games too, since the EQ is always on - nudge Windows volume up, or toggle Music EQ off to play flat).
     Log: C:\ProgramData\PUPPYOS\music-eq.log
 #>
 param([switch]$Install, [switch]$Enforce, [switch]$Register)
@@ -30,7 +29,7 @@ $Cfg = Join-Path $EqRoot 'config'
 
 $preset = @'
 # CuteOS music EQ - Moondrop Lan (written by PUPPYTOOL, edit freely)
-# Loud music, clear vocals, keep the bass/beat. Only active on the desktop (off in games).
+# Loud music, clear vocals, keep the bass/beat. Active at all times.
 Preamp: -4 dB
 Filter: ON LSC Fc 80 Hz Gain 4 dB Q 0.7
 Filter: ON PK Fc 220 Hz Gain -3 dB Q 1.0
@@ -47,10 +46,10 @@ function Write-Presets([switch]$KeepEdits) {
     $oldfs = Join-Path $Cfg 'puppyos-footsteps.txt'
     if (Test-Path $oldfs) { Remove-Item $oldfs -Force -ErrorAction SilentlyContinue }
     $sw = Join-Path $Cfg 'puppyos-switch.txt'
-    # boot / install: no game running, so the music EQ starts ON (PUPPYTOOL turns it off in a game)
-    Set-Content -LiteralPath $sw -Value "# CuteOS: music EQ on (desktop)`r`nInclude: puppyos-music.txt" -Encoding ASCII
+    # the music EQ is on by default (PUPPYTOOL toggles it from the HUD)
+    Set-Content -LiteralPath $sw -Value "# CuteOS: music EQ on`r`nInclude: puppyos-music.txt" -Encoding ASCII
     $main = Join-Path $Cfg 'config.txt'
-    $want = "# PUPPYOS - the music EQ is on at the desktop and off while a game runs (PUPPYTOOL > Music EQ)`r`nInclude: puppyos-switch.txt"
+    $want = "# PUPPYOS - the music EQ is always on (PUPPYTOOL > Music EQ)`r`nInclude: puppyos-switch.txt"
     $has = (Test-Path $main) -and ((Get-Content $main -Raw) -match 'Include:\s*puppyos-switch\.txt')
     if (-not $has) {
         if (Test-Path $main) { Copy-Item $main (Join-Path $Cfg ('config.before-puppyos-{0}.txt' -f (Get-Date -Format 'yyyyMMdd-HHmm'))) -Force }
@@ -157,7 +156,7 @@ Add-Type -AssemblyName System.Windows.Forms
 [void][System.Windows.Forms.MessageBox]::Show(
     "Equalizer APO is installed. Its Configurator opens next - one step:`r`n`r`n" +
     "Tick the output your Moondrop Lan are plugged into (your DAC / headphone jack / Realtek), click OK, and allow the reboot (or reboot later).`r`n`r`n" +
-    "After that the music EQ is on while you're on the desktop, and PUPPYTOOL switches it off while a game runs so games stay at full volume.",
+    "After that the music EQ stays on at all times. Toggle it from CUTETOOL > Music EQ.",
     'CuteOS Music EQ', 'OK', 'Information')
 $conf = Join-Path $EqRoot 'Configurator.exe'
 if (Test-Path $conf) { Start-Process $conf -Wait }
