@@ -1586,6 +1586,7 @@ static class DiscordRpc
     static Thread worker; static readonly AutoResetEvent wake = new AutoResetEvent(false);
     static System.IO.Pipes.NamedPipeClientStream pipe;
     static DateTime lastSend = DateTime.MinValue;
+    static DateTime lastRefresh = DateTime.MinValue;
     static bool typeRefused = false;
     public static volatile string Status = "Off";
     static readonly int Pid = Process.GetCurrentProcess().Id;
@@ -1616,7 +1617,9 @@ static class DiscordRpc
                 if (id == badId) continue;
                 if (pipe != null && sentId != id) Close();
                 if (pipe == null) { if (!Connect(id)) continue; sentJson = "\u0001"; typeRefused = false; }
-                if (json == sentJson) continue;
+                // Reassert unchanged presence every 30 s. Discord can drop an external RPC update
+                // when a detected game starts; this helps restore it without flooding the IPC rate limit.
+                if (json == sentJson && (DateTime.Now - lastRefresh).TotalSeconds < 30) continue;
                 double wait = 4500 - (DateTime.Now - lastSend).TotalMilliseconds;    // Discord: 5 updates per 20 s
                 if (wait > 0) Thread.Sleep((int)wait);
                 lock (gate) { json = wantJson; }
@@ -1631,6 +1634,7 @@ static class DiscordRpc
                     if (err.Length == 0) Log.W("discord rpc: Discord refused the activity type - shown as Playing");
                 }
                 sentJson = json;
+                if (err.Length == 0) lastRefresh = DateTime.Now;
                 if (err.Length > 0) { Status = "Discord rejected it: " + err; Log.W("discord rpc: " + err); }
                 else Status = "Connected" + (user.Length > 0 ? " as " + user : "") + (json == null ? " - nothing shown right now" : " - showing on your profile") + (typeRefused ? " (as Playing)" : "");
             }
