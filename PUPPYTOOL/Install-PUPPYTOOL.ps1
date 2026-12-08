@@ -158,9 +158,13 @@ if (-not (PT-PlanExists $lowGuid)) {
 # quiet profile (99% max CPU, 5% min, idle allowed, EPP 60/80). Existing user-edited plans survive.
 $deskPow = Join-Path (Split-Path $PSScriptRoot -Parent) 'CuteOS_Desktop.pow'
 if (Test-Path -LiteralPath $deskPow) { Copy-Item -LiteralPath $deskPow -Destination (Join-Path $PT.Dir 'CuteOS_Desktop.pow') -Force }
-$desktopOk = PT-EnsureDesktopPlan
-if (-not $desktopOk -or -not (PT-PlanExists $deskGuid)) { throw 'CuteTool could not create or import CuteOS Desktop.' }
-L 'CuteOS Desktop is installed and ready.'
+$desktopOk = $false
+if (PT-PlanExists $lowGuid) { $desktopOk = PT-EnsureDesktopPlan }
+if (-not $desktopOk -or -not (PT-PlanExists $deskGuid)) {
+    L 'WARNING: CuteOS Desktop could not be created because Windows power schemes are unavailable. Continuing installation; power-plan switching will remain unavailable until repaired.'
+} else {
+    L 'CuteOS Desktop is installed and ready.'
+}
 # Match the previous fresh-install default only when CuteTool had to create the Desktop plan.
 if (-not $hadDesk) {
     & powercfg.exe /setactive $deskGuid | Out-Null
