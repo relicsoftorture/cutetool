@@ -2118,15 +2118,16 @@ class RpcForm : PWindow
 
         // ---- Status
         Panel p = pages[0];
-        PCard ca = new PCard(p, "Discord application", 0, 0, 520, 104);
+        PCard ca = new PCard(p, "Discord application", 0, 0, 520, 112);
         appId = new PInput(ca, s.AppId, 14, 38, 492, 34, false); appId.Cue = "Application ID (numbers only)";
-        Ui.Wrap(ca, "discord.com/developers \u203a your app \u203a Application ID. Its name is what Discord shows (\u201cPlaying \u2026\u201d).", 14, 78, 492, 20, Theme.Muted, 8f);
-        PCard cd = new PCard(p, "On the desktop", 0, 114, 520, 104);
+        Ui.Text(ca, "Activity type", 14, 82, Theme.Muted, 8f, false);
+        type = new PSeg(ca, new string[] { "Playing", "Listening", "Watching", "Competing" }, s.Type == 2 ? 1 : s.Type == 3 ? 2 : s.Type == 5 ? 3 : 0, 112, 76, 394);
+        PCard cd = new PCard(p, "On the desktop", 0, 122, 520, 104);
         det = Field(cd, "Line 1", s.Details, 14, 240); sta = Field(cd, "Line 2", s.State, 266, 240);
-        PCard cgm = new PCard(p, "While a game runs", 0, 228, 520, 140);
+        PCard cgm = new PCard(p, "While a game runs", 0, 236, 520, 140);
         gdet = Field(cgm, "Line 1", s.GameDetails, 14, 240); gsta = Field(cgm, "Line 2", s.GameState, 266, 240);
         hide = new PSwitch(cgm, "Show nothing while a game runs (only the game's own status)", s.HideInGame, 14, 100, 492);
-        Ui.Wrap(p, "Placeholders: {game} {plan} {version} {lastfps}.  Song: <spotify> (song - artist), <song>, <artist> \u2013 a line with them is left out while nothing plays.", 4, 376, 512, 40, Theme.Muted, 8f);
+        Ui.Wrap(p, "Placeholders: {game} {plan} {version} {lastfps}. Song: <spotify>, <song>, <artist>.", 4, 380, 512, 36, Theme.Muted, 8f);
 
         // ---- Pictures
         p = pages[1];
@@ -2180,11 +2181,9 @@ class RpcForm : PWindow
         pvMode = new PSeg(cv, new string[] { "Desktop", "In a game" }, 0, 14, 40, 272);
         pv = new RpcPreview(); pv.SetBounds(14, 84, 272, 136); cv.Controls.Add(pv);
         PCard cx = new PCard(this, "Activity", 560, 330, 300, 218);
-        Ui.Text(cx, "Shows as", 14, 36, Theme.Muted, 8f, false);
-        type = new PSeg(cx, new string[] { "Playing", "Listening", "Watching", "Competing" }, s.Type == 2 ? 1 : s.Type == 3 ? 2 : s.Type == 5 ? 3 : 0, 14, 54, 272);
-        Ui.Text(cx, "Timer", 14, 96, Theme.Muted, 8f, false);
-        timer = new PSeg(cx, new string[] { "Off", "Since start", "Per game" }, Math.Max(0, Math.Min(2, s.Timer)), 14, 114, 272);
-        Ui.Wrap(cx, "Since start = since CuteTool started. Per game = since the game started (on the desktop: since CuteTool started).", 14, 154, 272, 52, Theme.Muted, 8f);
+        Ui.Text(cx, "Timer", 14, 36, Theme.Muted, 8f, false);
+        timer = new PSeg(cx, new string[] { "Off", "Since start", "Per game" }, Math.Max(0, Math.Min(2, s.Timer)), 14, 54, 272);
+        Ui.Wrap(cx, "Since start = since CuteTool started. Per game = since the game started (on the desktop: since CuteTool started).", 14, 94, 272, 90, Theme.Muted, 8f);
 
         // ---- footer
         err = Ui.Wrap(this, "", 20, 562, 420, 36, Theme.Low, 8.5f);
