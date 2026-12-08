@@ -1495,7 +1495,7 @@ class RpcSettings
     public string GameDetails = "Playing {game}", GameState = "CuteOS \u2022 {plan}";
     public bool HideInGame = false;
     public string LargeImage = "paw", LargeText = "CUTEOS {version}", SmallImage = "", SmallText = "";
-    public int Type = 0;     // 0 Playing, 2 Listening to, 3 Watching, 5 Competing in
+    public int Type = 3;     // 0 Playing, 2 Listening to, 3 Watching, 5 Competing in
     public int Timer = 2;    // 0 off, 1 since CuteTool started, 2 per game (desktop: since CuteTool started)
     public string B1Label = "", B1Url = "", B2Label = "", B2Url = "";
     public string SpotifyClientId = "";
