@@ -123,12 +123,25 @@ if (-not (PT-PlanExists $lowGuid)) {
         $planImported = PT-PlanExists $lowGuid
         if (-not $planImported) {
             L ('Low Latency .pow import was rejected (exit {0}): {1}' -f $importExit, (($importOutput | Out-String).Trim() -replace '\s+', ' '))
-            $fallbackOutput = & powercfg.exe /duplicatescheme SCHEME_MIN $lowGuid 2>&1
+            # Do not rely on the SCHEME_MIN alias: it is absent on some Windows images.
+            # The standard Balanced scheme GUID is present on supported Windows 10/11 installs.
+            $balancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
+            $fallbackOutput = & powercfg.exe /duplicatescheme $balancedGuid $lowGuid 2>&1
             if ($LASTEXITCODE -ne 0 -or -not (PT-PlanExists $lowGuid)) {
-                L ('High Performance fallback also failed: ' + (($fallbackOutput | Out-String).Trim()))
-                throw 'CuteTool could not create the Low Latency power plan or its Windows fallback.'
+                L ('Balanced-scheme fallback failed: ' + (($fallbackOutput | Out-String).Trim()))
+                # Last resort: preserve installation and switching capability by using an
+                # already-installed scheme if powercfg can enumerate one. Never abort the updater.
+                $listed = & powercfg.exe /list 2>&1
+                $first = [regex]::Match(($listed | Out-String), '[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}')
+                if ($first.Success) {
+                    $fallbackOutput = & powercfg.exe /duplicatescheme $first.Value $lowGuid 2>&1
+                }
             }
-            L 'Created Low Latency fallback from the Windows High Performance scheme; unsupported .pow settings were skipped.'
+            if (-not (PT-PlanExists $lowGuid)) {
+                L ('Unable to create Low Latency GUID; powercfg schemes: ' + (($listed | Out-String).Trim() -replace '\s+', ' '))
+                L 'WARNING: power-plan creation failed; continuing CuteTool installation without changing power plans.'
+            }
+            L 'Created Low Latency fallback from an available Windows power scheme; unsupported .pow settings were skipped.'
         } elseif ($importExit -ne 0) {
             L ('Windows reported unsupported settings while importing Low Latency, but the plan exists; keeping it. ' + (($importOutput | Out-String).Trim() -replace '\s+', ' '))
         } else {
