@@ -1,5 +1,5 @@
 <#
-    PUPPYTOOL-Repair.ps1 - re-applies the PUPPYOS parts that Windows updates, driver installs or
+    PUPPYTOOL-Repair.ps1 - re-applies the CuteOS components that Windows updates, driver installs or
     apps can undo. Safe to run any time. Log: C:\ProgramData\PUPPYOS\repair.log
 #>
 $ErrorActionPreference = 'Continue'
@@ -46,7 +46,7 @@ if (-not (Get-ScheduledTask -TaskName 'PUPPYTOOL Clean' -ErrorAction SilentlyCon
     PT-RegisterLogonTask 'PUPPYTOOL Clean' 'wscript.exe' ('"{0}" "{1}"' -f (Join-Path $PT.Dir 'PUPPYTOOL-Hidden.vbs'), (Join-Path $PT.Dir 'PUPPYTOOL-Clean.ps1')) $PT.Dir 'PT5S'
     L 'PUPPYTOOL Clean logon task re-created'
 }
-L ('PUPPYOS Low Latency plan present: {0} | Desktop plan: {1}' -f (PT-PlanExists $PT.LowGuid), (PT-EnsureDesktopPlan))
+L ('CuteOS Low Latency plan present: {0} | Desktop plan: {1}' -f (PT-PlanExists $PT.LowGuid), (PT-EnsureDesktopPlan))
 
 # 5. 3.32.0: the media bar, sensors and batteries live inside PUPPYTOOL (Tray customization).
 #    The old standalone media bar's startup shortcut is removed, and the 3.32.0 OS update runs if it never did.
@@ -68,5 +68,5 @@ New-ItemProperty -Path $wu -Name TargetReleaseVersionInfo -PropertyType String -
 L 'feature-upgrade block (stay on 23H2) set'
 
 L 'done - opening the check report'
-$chk = Join-Path $PT.Root 'Check-PUPPYOS.ps1'
+$chk = Join-Path $PT.Root 'Check-CuteOS.ps1'
 if (Test-Path $chk) { & $chk }

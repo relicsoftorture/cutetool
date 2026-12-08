@@ -1,10 +1,10 @@
 <#
-    PUPPYTOOL.ps1 - PUPPYOS tray tool
+    PUPPYTOOL.ps1 - CuteOS tray tool
     Tray icon (right-click):
       Power plan  - Auto (Low Latency while a game runs, Desktop otherwise) / always Low Latency /
                     always Desktop. Games: C:\ProgramData\PUPPYOS\puppytool.json ("games", process
                     names without .exe). Switch back to Desktop 30 s after the last game closes.
-      Repair PUPPYOS, Backup / Restore settings, Tools (Check, Raw Accel curves, Flush DNS, clean
+      Repair CuteOS, Backup / Restore settings, Tools (Check, Raw Accel curves, Flush DNS, clean
       temp files, restart media bar, Manual folder).
     Icon colour: pink = Low Latency active, blue = Desktop active.
     Started at logon by the scheduled task "PUPPYTOOL". Log: C:\ProgramData\PUPPYOS\puppytool.log
@@ -47,7 +47,7 @@ function New-PTIcon([string]$hex) {
 $icoLow = New-PTIcon '#FF5AA0'; $icoDesk = New-PTIcon '#5B8DEF'
 
 $tray = New-Object System.Windows.Forms.NotifyIcon
-$tray.Icon = $icoLow; $tray.Visible = $true; $tray.Text = 'PUPPYTOOL'
+$tray.Icon = $icoLow; $tray.Visible = $true; $tray.Text = 'CuteTool'
 $menu = New-Object System.Windows.Forms.ContextMenuStrip
 function Add-Item($parent, [string]$text, [scriptblock]$action) {
     $i = New-Object System.Windows.Forms.ToolStripMenuItem $text
@@ -64,46 +64,46 @@ function Run-PS([string]$script, [string]$arguments = '', [switch]$Visible) {
     Start-Process powershell.exe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" {1}' -f $script, $arguments) -WindowStyle $style
 }
 
-$status = Add-Item $menu 'PUPPYTOOL' $null; $status.Enabled = $false
+$status = Add-Item $menu 'CuteTool' $null; $status.Enabled = $false
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $pp = Add-Item $menu 'Power plan' $null
 $mAuto = Add-Sub $pp 'Auto - Low Latency only while a game runs' { Set-Mode 'Auto' }
-$mLow  = Add-Sub $pp 'Always PUPPYOS Low Latency' { Set-Mode 'LowLatency' }
-$mDesk = Add-Sub $pp 'Always PUPPYOS Desktop (quiet, turbo off)' { Set-Mode 'Desktop' }
+$mLow  = Add-Sub $pp 'Always CuteOS Low Latency' { Set-Mode 'LowLatency' }
+$mDesk = Add-Sub $pp 'Always CuteOS Desktop (quiet, turbo off)' { Set-Mode 'Desktop' }
 [void]$pp.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 Add-Sub $pp 'Edit game list...' { Start-Process notepad.exe ('"' + $PT.Config + '"') } | Out-Null
 if (-not $hasDesk) { $mAuto.Enabled = $false; $mDesk.Enabled = $false }
 
-Add-Item $menu 'Repair PUPPYOS' {
-    $tray.ShowBalloonTip(3000, 'PUPPYTOOL', 'Repairing PUPPYOS... the check report opens when done.', 'Info')
+Add-Item $menu 'Repair CuteOS' {
+    $tray.ShowBalloonTip(3000, 'CuteTool', 'Repairing CuteOS... the check report opens when done.', 'Info')
     Run-PS (Join-Path $PSScriptRoot 'PUPPYTOOL-Repair.ps1')
 } | Out-Null
 $bk = Add-Item $menu 'Backup' $null
 Add-Sub $bk 'Back up settings now' { Run-PS (Join-Path $PSScriptRoot 'PUPPYTOOL-Backup.ps1') '-Backup' -Visible } | Out-Null
 Add-Sub $bk 'Restore Raw Accel + Afterburner from last backup' { Run-PS (Join-Path $PSScriptRoot 'PUPPYTOOL-Backup.ps1') '-Restore' -Visible } | Out-Null
-Add-Sub $bk 'Open backup folder' { $d = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'PUPPYOS Backup'; New-Item -ItemType Directory $d -Force | Out-Null; Start-Process explorer.exe ('"' + $d + '"') } | Out-Null
+Add-Sub $bk 'Open backup folder' { $d = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CuteOS Backup'; New-Item -ItemType Directory $d -Force | Out-Null; Start-Process explorer.exe ('"' + $d + '"') } | Out-Null
 Add-Item $menu 'Clean now (temp + caches)' {
-    $tray.ShowBalloonTip(2500, 'PUPPYTOOL', 'Cleaning in the background...', 'Info')
+    $tray.ShowBalloonTip(2500, 'CuteTool', 'Cleaning in the background...', 'Info')
     Run-PS (Join-Path $PSScriptRoot 'PUPPYTOOL-Clean.ps1') '-Now'
 } | Out-Null
 $tl = Add-Item $menu 'Tools' $null
-Add-Sub $tl 'Check PUPPYOS' { Run-PS (Join-Path $PT.Root 'Check-PUPPYOS.ps1') } | Out-Null
+Add-Sub $tl 'Check CuteOS' { Run-PS (Join-Path $PT.Root 'Check-CuteOS.ps1') } | Out-Null
 Add-Sub $tl 'Raw Accel curves (switch)' {
-    $u = Join-Path $env:PUBLIC 'Desktop\PUPPYOS Manual\RawAccel\Alternatives\Use-Curve.ps1'
-    if (Test-Path $u) { Run-PS $u -Visible } else { $tray.ShowBalloonTip(3000, 'PUPPYTOOL', 'Use-Curve.ps1 not found in PUPPYOS Manual\RawAccel\Alternatives', 'Warning') }
+    $u = Join-Path $env:PUBLIC 'Desktop\CuteOS Manual\RawAccel\Alternatives\Use-Curve.ps1'
+    if (Test-Path $u) { Run-PS $u -Visible } else { $tray.ShowBalloonTip(3000, 'CuteTool', 'Use-Curve.ps1 not found in CuteOS Manual\RawAccel\Alternatives', 'Warning') }
 } | Out-Null
-Add-Sub $tl 'Flush DNS' { & ipconfig.exe /flushdns | Out-Null; $tray.ShowBalloonTip(2000, 'PUPPYTOOL', 'DNS cache flushed.', 'Info') } | Out-Null
+Add-Sub $tl 'Flush DNS' { & ipconfig.exe /flushdns | Out-Null; $tray.ShowBalloonTip(2000, 'CuteTool', 'DNS cache flushed.', 'Info') } | Out-Null
 Add-Sub $tl 'Clean temp files' {
     $n = 0
     foreach ($d in $env:TEMP, (Join-Path $env:SystemRoot 'Temp')) {
         Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | ForEach-Object {
             try { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction Stop; $n++ } catch { } }
     }
-    $tray.ShowBalloonTip(2500, 'PUPPYTOOL', ("Removed {0} temp items (files in use were skipped)." -f $n), 'Info')
+    $tray.ShowBalloonTip(2500, 'CuteTool', ("Removed {0} temp items (files in use were skipped)." -f $n), 'Info')
 } | Out-Null
-Add-Sub $tl 'Open PUPPYOS Manual' { Start-Process explorer.exe ('"' + (Join-Path $env:PUBLIC 'Desktop\PUPPYOS Manual') + '"') } | Out-Null
+Add-Sub $tl 'Open CuteOS Manual' { Start-Process explorer.exe ('"' + (Join-Path $env:PUBLIC 'Desktop\CuteOS Manual') + '"') } | Out-Null
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
-Add-Item $menu 'Exit PUPPYTOOL' { $script:quit = $true; $tray.Visible = $false; [System.Windows.Forms.Application]::Exit() } | Out-Null
+Add-Item $menu 'Exit CuteTool' { $script:quit = $true; $tray.Visible = $false; [System.Windows.Forms.Application]::Exit() } | Out-Null
 $tray.ContextMenuStrip = $menu
 
 $script:lastGameSeen = [datetime]::MinValue
@@ -140,8 +140,8 @@ function Tick {
     $tray.Icon = $(if ($isLow) { $icoLow } else { $icoDesk })
     $planName = $(if ($isLow) { 'Low Latency' } elseif ($cur -eq $PT.DeskGuid) { 'Desktop' } else { 'other plan' })
     $why = $(if ($running) { " - $running" } else { '' })
-    $status.Text = "PUPPYTOOL - $planName$why"
-    $t = "PUPPYTOOL: $planName$why"; if ($t.Length -gt 63) { $t = $t.Substring(0, 63) }
+    $status.Text = "CuteTool - $planName$why"
+    $t = "CuteTool: $planName$why"; if ($t.Length -gt 63) { $t = $t.Substring(0, 63) }
     $tray.Text = $t
     $mAuto.Checked = ($script:cfg.mode -eq 'Auto'); $mLow.Checked = ($script:cfg.mode -eq 'LowLatency'); $mDesk.Checked = ($script:cfg.mode -eq 'Desktop')
 }
