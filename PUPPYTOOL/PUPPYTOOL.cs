@@ -302,7 +302,7 @@ class Config
     public List<string> NotGames = new List<string>();     // "Never a game": auto-detect skips these
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
     public bool Core0Owned = false;   // PUPPYTOOL set the core-0 reservation (so it may remove it again)
-    public bool MusicEq = true;       // Equalizer APO music preset on the desktop (switched off while a game runs); only if Equalizer APO is installed   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
+    public bool MusicEq = true;       // Equalizer APO music preset, active at all times (desktop and games); only if Equalizer APO is installed   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
     public string TrinityDir = "";    // PUPPYTRINITY folder when it isn't the default (%LOCALAPPDATA%\Programs\PUPPYTRINITY)
     public bool GhAsked = false;      // GitHub token window shown once after install
     public DateTime Stamp = DateTime.MinValue;
@@ -1345,7 +1345,7 @@ class Hud : Form, IMessageFilter
         bTimer.On = c.TimerOn && c.TimerRes > 0;
         bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "run the timer test first" : c.TimerRes == 0 ? "no measurable gain" : TimerRes.Ms(c.TimerRes) + " ms while gaming";
         if (bTray != null) bTray.Sub = "media bar, sensors · " + TrayHost.Summary();
-        bEq.On = TrayApp.EqReady && c.MusicEq; bEq.Sub = !TrayApp.EqReady ? "setup required" : (TrayApp.EqNeedsAttach ? "re-attach from Configuration" : "active on the desktop");
+        bEq.On = TrayApp.EqReady && c.MusicEq; bEq.Sub = !TrayApp.EqReady ? "setup required" : (TrayApp.EqNeedsAttach ? "re-attach from Configuration" : "active at all times");
         foreach (VButton b in new VButton[] { bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq }) b.Invalidate();
         footer.Text = "• " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "• " + Config.LastMatch : "");
     }
@@ -7414,7 +7414,7 @@ class TrayApp : ApplicationContext
         Ui.StyleMenu(m);
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
-        MusicEq(false);   // music EQ on at the desktop; a running game switches it off
+        MusicEq(false);   // apply the music EQ (on whenever enabled)
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
@@ -7725,7 +7725,7 @@ class TrayApp : ApplicationContext
         catch { }
     }
 
-    // ---- music EQ (Equalizer APO): on at the desktop, off while a game runs
+    // ---- music EQ (Equalizer APO): active at all times
     static readonly string EqDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), @"EqualizerAPO\config");
     static bool EqInstalled { get { return File.Exists(Path.Combine(EqDir, "puppyos-music.txt")); } }
     public static bool EqReady { get { return EqInstalled; } }
@@ -7733,7 +7733,7 @@ class TrayApp : ApplicationContext
     void MusicEq(bool game)
     {
         if (!EqInstalled) return;
-        try { File.WriteAllText(Path.Combine(EqDir, "puppyos-switch.txt"), !game && cfg.MusicEq ? "# CuteOS: music EQ on (desktop)\r\nInclude: puppyos-music.txt\r\n" : "# CuteOS: music EQ off (game running)\r\n"); }
+        try { File.WriteAllText(Path.Combine(EqDir, "puppyos-switch.txt"), cfg.MusicEq ? "# CuteOS: music EQ on\r\nInclude: puppyos-music.txt\r\n" : "# CuteOS: music EQ off\r\n"); }
         catch (Exception ex) { Log.W("music EQ: " + ex.Message); }
     }
     // written at every boot by the SYSTEM task "CuteOS Music EQ" (PUPPYTOOL-MusicEQ.ps1 -Enforce)
@@ -8250,7 +8250,7 @@ class TrayApp : ApplicationContext
             case "more": ShowMenu(); break;
             case "eq":
                 if (!EqInstalled || EqDetached()) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", true); }   // install, or re-attach in the Configurator
-                else { cfg.MusicEq = !cfg.MusicEq; cfg.Save(); MusicEq(activeGame.Length > 0); Balloon(cfg.MusicEq ? "Music EQ ON - active on the desktop (off in games)." : "Music EQ OFF."); }
+                else { cfg.MusicEq = !cfg.MusicEq; cfg.Save(); MusicEq(activeGame.Length > 0); Balloon(cfg.MusicEq ? "Music EQ ON - active at all times." : "Music EQ OFF."); }
                 break;
             case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", true); break;
             case "timertest": hud.Hide(); RunTimerTest(); break;
