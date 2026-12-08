@@ -1,8 +1,9 @@
 @echo off
 rem CuteOS Low Latency settings-only profile. Scheme creation is managed by CuteTool.
 rem Values are kept in sync with CuteOS Executables/CuteOS-PowerPlan.cmd.
+if "%~1"=="" exit /b 2
 setlocal
-set G=77777777-7777-7777-7777-777777777777
+set "G=%~1"
 rem Deep Sleep off (Idle Resiliency)
 powercfg /setacvalueindex %G% 2e601130-5351-4d9d-8e04-252966bad054 d502f7ee-1dc7-4efd-a55d-f04b6f5c0545 0 >nul 2>&1
 powercfg /setdcvalueindex %G% 2e601130-5351-4d9d-8e04-252966bad054 d502f7ee-1dc7-4efd-a55d-f04b6f5c0545 0 >nul 2>&1
