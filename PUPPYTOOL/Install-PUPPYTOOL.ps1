@@ -115,11 +115,27 @@ if (-not (PT-PlanExists $lowGuid)) {
     try {
         $raw = [Convert]::FromBase64String((Get-Content -LiteralPath $b64Path -Raw).Trim())
         [IO.File]::WriteAllBytes($powPath, $raw)
-        & powercfg.exe /import $powPath $lowGuid | Out-Null
-        if ($LASTEXITCODE -ne 0 -or -not (PT-PlanExists $lowGuid)) { throw 'CuteTool could not import the bundled Low Latency power plan.' }
-        & powercfg.exe /changename $lowGuid 'CuteOS Low Latency' 'CuteOS gaming plan: latency-focused settings' | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw 'CuteTool imported the Low Latency plan but could not name it.' }
-        L 'Imported CuteOS Low Latency from CuteTool bundle.'
+        # Some Windows power-setting providers reject one or more settings in exported .pow files.
+        # Do not abort the entire update: keep a successful import, otherwise create a supported
+        # High Performance-based fallback under CuteOS's stable GUID so plan switching still works.
+        $importOutput = & powercfg.exe /import $powPath $lowGuid 2>&1
+        $importExit = $LASTEXITCODE
+        $planImported = PT-PlanExists $lowGuid
+        if (-not $planImported) {
+            L ('Low Latency .pow import was rejected (exit {0}): {1}' -f $importExit, (($importOutput | Out-String).Trim() -replace '\s+', ' '))
+            $fallbackOutput = & powercfg.exe /duplicatescheme SCHEME_MIN $lowGuid 2>&1
+            if ($LASTEXITCODE -ne 0 -or -not (PT-PlanExists $lowGuid)) {
+                L ('High Performance fallback also failed: ' + (($fallbackOutput | Out-String).Trim()))
+                throw 'CuteTool could not create the Low Latency power plan or its Windows fallback.'
+            }
+            L 'Created Low Latency fallback from the Windows High Performance scheme; unsupported .pow settings were skipped.'
+        } elseif ($importExit -ne 0) {
+            L ('Windows reported unsupported settings while importing Low Latency, but the plan exists; keeping it. ' + (($importOutput | Out-String).Trim() -replace '\s+', ' '))
+        } else {
+            L 'Imported CuteOS Low Latency from CuteTool bundle.'
+        }
+        & powercfg.exe /changename $lowGuid 'CuteOS Low Latency' 'CuteOS gaming plan: latency-focused settings' 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { L 'Warning: imported plan exists but Windows did not accept the requested display name.' }
     } finally { Remove-Item -LiteralPath $powPath -Force -ErrorAction SilentlyContinue }
 } else {
     & powercfg.exe /changename $lowGuid 'CuteOS Low Latency' 'CuteOS gaming plan: latency-focused settings' | Out-Null
