@@ -3,8 +3,8 @@ $PT = @{
     Root     = Join-Path $env:ProgramData 'PUPPYOS'
     Dir      = Join-Path $env:ProgramData 'PUPPYOS\PUPPYTOOL'
     Config   = Join-Path $env:ProgramData 'PUPPYOS\puppytool.json'
-    LowGuid  = '77777777-7777-7777-7777-777777777777'   # PUPPYOS Low Latency (imported by the playbook)
-    DeskGuid = '77777777-7777-7777-7777-777777777778'   # PUPPYOS Desktop (created by PUPPYTOOL)
+    LowGuid  = '77777777-7777-7777-7777-777777777777'   # CuteOS Low Latency (imported by the playbook)
+    DeskGuid = '77777777-7777-7777-7777-777777777778'   # CuteOS Desktop (created by PUPPYTOOL)
 }
 function PT-Log([string]$file, [string]$m) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
@@ -44,15 +44,15 @@ function PT-WriteConfig($cfg) {
 function PT-PlanExists([string]$guid) {
     return [bool]((& powercfg.exe /list) -match [regex]::Escape($guid))
 }
-# "PUPPYOS Desktop": a copy of PUPPYOS Low Latency tuned to be quiet for Discord / Spotify / YouTube:
+# "CuteOS Desktop": a copy of CuteOS Low Latency tuned to be quiet for Discord / Spotify / YouTube:
 #   - turbo off (max processor state 99 % -> CPU stays at about 3.4 GHz base, much lower voltage)
 #   - CPU may clock down (min state 5 %) and idle
 #   - EPP 60 (P-cores) / 80 (E-cores): prefer efficiency
 # Everything else (PCIe, USB, core parking off) stays as in Low Latency. Created if missing; the
 # settings are re-applied every time, so updates to this list reach existing installs.
 function PT-EnsureDesktopPlan {
-    # a desktop plan shipped from the power plan editor (PUPPYOS_Desktop.pow) wins over the built-in defaults
-    $shipped = Join-Path $PT.Dir 'PUPPYOS_Desktop.pow'
+    # a desktop plan shipped from the power plan editor (CuteOS_Desktop.pow) wins over the built-in defaults
+    $shipped = Join-Path $PT.Dir 'CuteOS_Desktop.pow'
     $haveShipped = Test-Path $shipped
     if (-not (PT-PlanExists $PT.DeskGuid)) {
         if ($haveShipped) {
@@ -63,7 +63,7 @@ function PT-EnsureDesktopPlan {
         }
         if (-not (PT-PlanExists $PT.DeskGuid)) { return $false }
     }
-    & powercfg.exe -changename $PT.DeskGuid 'PUPPYOS Desktop' 'PUPPYTOOL: quiet plan while no game runs (turbo off, CPU may idle)' | Out-Null
+    & powercfg.exe -changename $PT.DeskGuid 'CuteOS Desktop' 'CuteOS: quiet plan while no game runs (turbo off, CPU may idle)' | Out-Null
     # when a desktop plan was shipped, it already carries the wanted values - don't re-apply the built-in ones
     if (-not $haveShipped) {
     $sub = '54533251-82be-4824-96c1-47b60b740d00'

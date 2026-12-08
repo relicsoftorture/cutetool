@@ -1,7 +1,7 @@
-// PUPPYTOOL.cs - PUPPYOS tray tool + HUD (C# 5, built on your PC by Windows' own .NET compiler)
+// PUPPYTOOL.cs - CuteOS tray tool + HUD (C# 5, built on your PC by Windows' own .NET compiler)
 // Left- or right-click the tray icon: HUD (tabs Home / Config / Tools / RPC). HUD > Tools > More...: quick menu.
-// Power plan: PUPPYOS 14700KF profile (P-core min 100%, E-core min 5%); Auto switches on game state.
-// Games / mode: C:\ProgramData\PUPPYOS\puppytool.json
+// Power plan: CuteOS 14700KF profile (P-core min 100%, E-core min 5%); Auto switches on game state.
+// Games / mode: C:\ProgramData\CuteOS\puppytool.json
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -126,7 +126,7 @@ static class Power
     [DllImport("powrprof.dll")] static extern uint PowerReadDescription(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
     // the name you chose for the low-latency plan (3.25.0). The .pow carries an older name, and on some
     // installs the playbook's rename step didn't stick - PUPPYTOOL puts it back at start.
-    public const string LowName = "CUTEOS", LowDesc = "14700KF Low Latency v2";
+    public const string LowName = "CuteOS Low Latency", LowDesc = "CuteOS gaming plan: latency-focused settings";
     const string LegacyLowDesc = "For all the good boys.";
     public static string Name(string s)
     {
@@ -159,7 +159,7 @@ static class Power
             if (!Exists(LowGuid)) return;
             Guid g = new Guid(LowGuid);
             string cur = Name(LowGuid), desc = Description(LowGuid);
-            // One-time migration of the previous PUPPYOS plan. The description is a version marker;
+            // One-time migration of the previous CuteOS plan. The description is a version marker;
             // after this succeeds, later launches preserve edits made in the power-plan editor.
             if (desc == LegacyLowDesc)
             {
@@ -598,7 +598,7 @@ class RpcPreview : Control
         using (Font tf = new Font("Segoe UI Semibold", 10f)) using (Font f = new Font("Segoe UI", 8.5f))
         using (SolidBrush tb = new SolidBrush(Theme.Text)) using (SolidBrush mb = new SolidBrush(Theme.Muted))
         {
-            g.DrawString("PUPPYOS", tf, tb, new RectangleF(x, 34 * u, w, 20 * u), sf);
+            g.DrawString("CuteOS", tf, tb, new RectangleF(x, 34 * u, w, 20 * u), sf);
             if (!Shown) { g.DrawString(Status, f, mb, new RectangleF(x, 56 * u, w, 50 * u)); return; }
             g.DrawString(Details, f, tb, new RectangleF(x, 56 * u, w, 18 * u), sf);
             g.DrawString(State, f, tb, new RectangleF(x, 74 * u, w, 18 * u), sf);
@@ -1169,7 +1169,7 @@ class Hud : Form, IMessageFilter
         Tl(display, "restart64", "Restart64", "apply display changes", 276, 44, 246);
 
         PCard nvidia = new PCard(c, "NVIDIA & GPU", 0, 134, ContentW, 226);
-        Tl(nvidia, "nvprofile", "NVIDIA profile", "re-import PUPPYOS profile", 14, 44, 246);
+        Tl(nvidia, "nvprofile", "NVIDIA profile", "re-import CuteOS profile", 14, 44, 246);
         Tl(nvidia, "nvpi", "Profile Inspector", "advanced driver profiles", 276, 44, 246);
         Tl(nvidia, "nvtoolkit", "NvToolKit", "driver utilities", 14, 100, 246);
         Tl(nvidia, "nvclean", "NVCleanstall", "custom driver installer", 276, 100, 246);
@@ -1354,7 +1354,7 @@ class Hud : Form, IMessageFilter
         bRpcHome.On = on; bRpcTab.On = on;
         bRpcHome.Sub = on ? (status.StartsWith("Connected") ? "showing on Discord" : "waiting for Discord") : "show CUTEOS on Discord";
         bRpcTab.Sub = on ? status.Split('\n')[0].Trim() : "off";
-        rpcStatus.Text = on ? status : "Off — your Discord profile shows nothing from PUPPYTOOL.";
+        rpcStatus.Text = on ? status : "Off — your Discord profile shows nothing from CuteTool.";
         preview.Shown = on && shown; preview.Status = on ? "Hidden while a game runs (your setting)." : "Turn it on to show this on your profile.";
         if (on && !shown) preview.Shown = false;
         preview.Details = details; preview.State = state; preview.Start = start; preview.Type = type;
@@ -1493,11 +1493,11 @@ class RpcSettings
     public bool On = false;
     public string AppId = "";
     public string Details = "Who's a good boy?", State = "Chilling on CUTEOS";
-    public string GameDetails = "Playing {game}", GameState = "PUPPYOS \u2022 {plan}";
+    public string GameDetails = "Playing {game}", GameState = "CuteOS \u2022 {plan}";
     public bool HideInGame = false;
     public string LargeImage = "paw", LargeText = "CUTEOS {version}", SmallImage = "", SmallText = "";
     public int Type = 0;     // 0 Playing, 2 Listening to, 3 Watching, 5 Competing in
-    public int Timer = 2;    // 0 off, 1 since PUPPYTOOL started, 2 per game (desktop: since PUPPYTOOL started)
+    public int Timer = 2;    // 0 off, 1 since CuteTool started, 2 per game (desktop: since CuteTool started)
     public string B1Label = "", B1Url = "", B2Label = "", B2Url = "";
     public string SpotifyClientId = "";
     static string S(Dictionary<string, object> d, string k, string def) { return d.ContainsKey(k) && d[k] != null ? d[k].ToString() : def; }
@@ -1764,7 +1764,7 @@ static class SpotifyApi
     {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         HttpWebRequest r = (HttpWebRequest)WebRequest.Create("https://accounts.spotify.com/api/token");
-        r.Method = "POST"; r.ContentType = "application/x-www-form-urlencoded"; r.UserAgent = "PUPPYTOOL"; r.Timeout = 20000;
+        r.Method = "POST"; r.ContentType = "application/x-www-form-urlencoded"; r.UserAgent = "CuteTool"; r.Timeout = 20000;
         byte[] b = Encoding.ASCII.GetBytes(form); r.ContentLength = b.Length;
         using (Stream st = r.GetRequestStream()) st.Write(b, 0, b.Length);
         try { using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse()) using (StreamReader sr = new StreamReader(resp.GetResponseStream())) return Json(sr.ReadToEnd()); }
@@ -1859,7 +1859,7 @@ static class SpotifyApi
                                     {
                                         Take(Token("grant_type=authorization_code&code=" + Uri.EscapeDataString(code) + "&redirect_uri=" + Uri.EscapeDataString(Redirect) +
                                                    "&client_id=" + Uri.EscapeDataString(cid) + "&code_verifier=" + verifier));
-                                        title = "PUPPYTOOL is connected to Spotify"; detail = "You can close this tab.";
+                                        title = "CuteTool is connected to Spotify"; detail = "You can close this tab.";
                                     }
                                     catch (Exception tex) { title = "Spotify login didn't work"; detail = tex.Message; fail = tex.Message; }
                                     done2 = true;
@@ -1905,7 +1905,7 @@ static class SpotifyApi
                     lock (gate) tok = access;
                 }
                 HttpWebRequest r = (HttpWebRequest)WebRequest.Create("https://api.spotify.com/v1/me/player/currently-playing?additional_types=episode");
-                r.UserAgent = "PUPPYTOOL"; r.Timeout = 15000; r.Headers["Authorization"] = "Bearer " + tok;
+                r.UserAgent = "CuteTool"; r.Timeout = 15000; r.Headers["Authorization"] = "Bearer " + tok;
                 string so = "", ar = "";
                 using (HttpWebResponse resp = (HttpWebResponse)r.GetResponse())
                 {
@@ -1948,7 +1948,7 @@ static class SpotifyApi
 }
 
 // What Spotify plays, from Windows' media sessions (GlobalSystemMediaTransportControls) - the same
-// source as the volume flyout and the PUPPYOS media bar. Works with Spotify Free / SpotX, no login.
+// source as the volume flyout and the CuteOS media bar. Works with Spotify Free / SpotX, no login.
 // WinRT is reached by reflection (like the media bar's PowerShell does), so nothing extra to compile.
 // Polled every 3 s on its own thread while the RPC uses <spotify>.
 static class MediaSession
@@ -2184,7 +2184,7 @@ class RpcForm : PWindow
         type = new PSeg(cx, new string[] { "Playing", "Listening", "Watching", "Competing" }, s.Type == 2 ? 1 : s.Type == 3 ? 2 : s.Type == 5 ? 3 : 0, 14, 54, 272);
         Ui.Text(cx, "Timer", 14, 96, Theme.Muted, 8f, false);
         timer = new PSeg(cx, new string[] { "Off", "Since start", "Per game" }, Math.Max(0, Math.Min(2, s.Timer)), 14, 114, 272);
-        Ui.Wrap(cx, "Since start = since PUPPYTOOL started. Per game = since the game started (on the desktop: since PUPPYTOOL started).", 14, 154, 272, 52, Theme.Muted, 8f);
+        Ui.Wrap(cx, "Since start = since CuteTool started. Per game = since the game started (on the desktop: since CuteTool started).", 14, 154, 272, 52, Theme.Muted, 8f);
 
         // ---- footer
         err = Ui.Wrap(this, "", 20, 562, 420, 36, Theme.Low, 8.5f);
@@ -2605,7 +2605,7 @@ class LatencyForm : PWindow
         bSave = Btn("Copy report", "to the clipboard", 20, 632, 170); bSave.Click += delegate { if (last != null) { try { Clipboard.SetText(last.Text()); view.Status = "Report copied."; view.Invalidate(); } catch { } } };
         bFolder = Btn("Reports folder", "every check is saved", 198, 632, 170); bFolder.Click += delegate { try { Directory.CreateDirectory(Dir); Process.Start("explorer.exe", "\"" + Dir + "\""); } catch { } };
         VButton bDirector = Btn("Thread Director", "current assignments", 376, 632, 170);
-        bDirector.Click += delegate { MessageBox.Show(Booster.DirectorStatus(), "PUPPYTOOL - Thread Director", MessageBoxButtons.OK, MessageBoxIcon.Information); };
+        bDirector.Click += delegate { MessageBox.Show(Booster.DirectorStatus(), "CuteTool - Thread Director", MessageBoxButtons.OK, MessageBoxIcon.Information); };
         Pick(30);
         Finish();
     }
@@ -2887,7 +2887,7 @@ class TaskbarWidget : Form
     }
 }
 
-// ---------------------------------------------------------------- media bar (was PUPPYOS-MediaBar.ps1)
+// ---------------------------------------------------------------- media bar (was CuteOS-MediaBar.ps1)
 class MediaWidget : TaskbarWidget
 {
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
@@ -3424,7 +3424,7 @@ static class Ts
         {
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
             byte[] bin;
-            using (WebClient wc = new WebClient()) { wc.Headers["User-Agent"] = "PUPPYTOOL"; bin = wc.DownloadData("https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe"); }
+            using (WebClient wc = new WebClient()) { wc.Headers["User-Agent"] = "CuteTool"; bin = wc.DownloadData("https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe"); }
             if (Sha(bin) != "1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032") return "The downloaded PawnIO installer didn't match its known checksum, so it was not run.";
             string exe = Path.Combine(Path.GetTempPath(), "PawnIO_setup.exe"); File.WriteAllBytes(exe, bin);
             ProcessStartInfo si = new ProcessStartInfo(exe, "-install -silent"); si.UseShellExecute = false; si.CreateNoWindow = true;
@@ -3501,7 +3501,7 @@ static class Ts
                 {
                     byte[] buf = new byte[65536];
                     HttpWebRequest r = (HttpWebRequest)WebRequest.Create(up ? "https://speed.cloudflare.com/__up" : "https://speed.cloudflare.com/__down?bytes=60000000");
-                    r.UserAgent = "PUPPYTOOL"; r.Timeout = 15000; r.ReadWriteTimeout = 15000;
+                    r.UserAgent = "CuteTool"; r.Timeout = 15000; r.ReadWriteTimeout = 15000;
                     if (up)
                     {
                         long total = 25000000, doneB = 0;
@@ -4603,12 +4603,12 @@ static class TrayHost
         Ts.PioInit(); Ts.Wake(true);
         switch (Ts.pioState)
         {
-            case 1: MessageBox.Show("CPU temperature is on.", "PUPPYTOOL"); return;
-            case 3: case 5: case 6: MessageBox.Show("CPU temperature isn't supported on this processor (Intel Core or AMD Ryzen / EPYC are supported).", "PUPPYTOOL"); return;
-            case 4: MessageBox.Show("Reading the CPU temperature sensor needs administrator rights - restart PUPPYTOOL as administrator.", "PUPPYTOOL"); return;
+            case 1: MessageBox.Show("CPU temperature is on.", "CuteTool"); return;
+            case 3: case 5: case 6: MessageBox.Show("CPU temperature isn't supported on this processor (Intel Core or AMD Ryzen / EPYC are supported).", "CuteTool"); return;
+            case 4: MessageBox.Show("Reading the CPU temperature sensor needs administrator rights - restart CuteTool as administrator.", "CuteTool"); return;
         }
         if (MessageBox.Show("Show CPU temperature?" + Environment.NewLine + Environment.NewLine +
-            "Windows doesn't let apps read the CPU's temperature sensor on its own, so PUPPYTOOL installs PawnIO: a small, signed, open-source driver (the one LibreHardwareMonitor uses). It's verified before it runs and can be removed any time from Settings > Apps.",
+            "Windows doesn't let apps read the CPU's temperature sensor on its own, so CuteTool installs PawnIO: a small, signed, open-source driver (the one LibreHardwareMonitor uses). It's verified before it runs and can be removed any time from Settings > Apps.",
             "CUTETOOL - CPU temperature", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         Thread th = new Thread(delegate()
         {
@@ -4928,7 +4928,7 @@ static class Diary
 // ---------------------------------------------------------------- GitHub updates
 // PUPPYTOOL (and Trinity) update themselves from their private GitHub repos (relicsoftorture/...).
 // The repos are private, so a read-only GitHub token is needed - saved encrypted for this Windows
-// user (DPAPI) in C:\ProgramData\PUPPYOS\github-token.bin, never in plain text.
+// user (DPAPI) in C:\ProgramData\CuteOS\github-token.bin, never in plain text.
 // A push to the repo's main branch IS the update: PUPPYTOOL reads <repo>/<version file>, and when it
 // is newer than the installed one it downloads the repo (zipball of main) and runs the install script
 // inside it, elevated. Never while a game runs. PUPPYTOOL keeps the previous version for rollback.
@@ -4942,7 +4942,7 @@ static class GitHub
     public const string Owner = "relicsoftorture";
     static readonly string TokenFile = Path.Combine(Config.Root, "github-token.bin");
     public static readonly GhApp[] Apps = {
-        new GhApp("puppytool", "PUPPYTOOL", "PUPPYTOOL/version.txt", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")) };
+        new GhApp("puppytool", "CuteTool", "PUPPYTOOL/version.txt", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")) };
     // PUPPYTRINITY (relicsoftorture/trinity) ships a prebuilt zip instead - see class Trinity
     public static string Status = "";
     public static bool HasToken { get { return File.Exists(TokenFile); } }
@@ -4960,7 +4960,7 @@ static class GitHub
     {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
-        r.UserAgent = "PUPPYTOOL"; r.Accept = accept; r.Timeout = 30000; r.AllowAutoRedirect = redirect;
+        r.UserAgent = "CuteTool"; r.Accept = accept; r.Timeout = 30000; r.AllowAutoRedirect = redirect;
         if (auth) { string t = Token(); if (t == null) throw new Exception("no GitHub token saved"); r.Headers["Authorization"] = "Bearer " + t; r.Headers["X-GitHub-Api-Version"] = "2022-11-28"; }
         try { return (HttpWebResponse)r.GetResponse(); }
         catch (WebException ex) { if (ex.Response != null && !redirect && (int)((HttpWebResponse)ex.Response).StatusCode / 100 == 3) return (HttpWebResponse)ex.Response; throw; }
@@ -5004,7 +5004,7 @@ static class GitHub
     }
     public static string Test()
     {
-        string err = TestRepo("puppytool");
+        string err = TestRepo("cutetool");
         if (err.Length > 0) return err;
         err = TestRepo("trinity");
         if (err.Length > 0) return err;
@@ -5098,7 +5098,7 @@ static class GitHub
     {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
-        r.Method = method; r.UserAgent = "PUPPYTOOL"; r.Accept = "application/vnd.github+json"; r.Timeout = 60000;
+        r.Method = method; r.UserAgent = "CuteTool"; r.Accept = "application/vnd.github+json"; r.Timeout = 60000;
         string t = Token(); if (t == null) throw new Exception("no GitHub token saved");
         r.Headers["Authorization"] = "Bearer " + t; r.Headers["X-GitHub-Api-Version"] = "2022-11-28";
         if (body != null) { r.ContentType = "application/json"; byte[] b = Encoding.UTF8.GetBytes(body); r.ContentLength = b.Length; using (Stream st = r.GetRequestStream()) st.Write(b, 0, b.Length); }
@@ -5362,7 +5362,7 @@ class GitHubForm : PWindow
     {
         app = a; TopMost = true;
         PCard access = new PCard(this, "UPDATE ACCESS", 20, 88, 520, 214);
-        Ui.Wrap(access, "CuteTool, Trinity and INCA Control update from private GitHub repositories. Your fine-grained token must include relicsoftorture/puppytool, relicsoftorture/trinity and relicsoftorture/incacontrol, with Contents: Read-only permission. The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
+        Ui.Wrap(access, "CuteTool, Trinity and INCA Control update from private GitHub repositories. Grant access to relicsoftorture/cuteos with Contents: Read and write (power-plan publishing), and relicsoftorture/cutetool, /trinity and /incacontrol with Contents: Read-only (updates). The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
         Ui.Text(access, "GitHub fine-grained token", 16, 118, Theme.Text, 8.5f, true);
         tok = new PInput(access, "", 16, 142, 486, 38, false); tok.Box.UseSystemPasswordChar = true;
         st = Ui.Wrap(access, (GitHub.HasToken ? "A token is saved. " : "No token saved yet. ") + GitHub.Status, 16, 184, 486, 24, Theme.Muted, 8f);
@@ -6024,7 +6024,7 @@ static class Booster
     // Fewer ETW sessions in game: Windows diagnostic trace sessions that are still running get stopped
     // (each one costs CPU cycles on every event it records). Only this list - never Event Log,
     // Defender, security, anti-cheat or anything unknown. They come back on the next boot if Windows
-    // starts them; PUPPYOS already turns most of them off at boot (WMI Autologger).
+    // starts them; CuteOS already turns most of them off at boot (WMI Autologger).
     static readonly string[] EtwTrim = new string[] { "Circular Kernel Context Logger", "DiagLog", "Diagtrack-Listener", "WdiContextLog", "LwtNetLog", "WiFiSession",
         "NetCore", "RadioMgr", "SQMLogger", "ScreenOnPowerStudyTraceSession", "SleepStudyTraceSession", "UserNotPresentTraceSession", "Cellcore", "CloudExperienceHostOobe",
         "SpoolerLogger", "MSDTC_TRACE_SESSION", "Microsoft-Windows-Rdp-Graphics-RdpIdd-Trace", "WindowsUpdate_trace_log", "PerfDiag Logger", "TileStore", "ReadyBoot" };
@@ -6814,7 +6814,7 @@ static class PowerDocs
         A("12bbebe6-58d6-4636-95bb-3217ef867c1a", 0, "How much the Wi-Fi card saves power. 'Maximum Performance' keeps it fully awake for the lowest latency.", "'Maximum Performance' if you ever game on Wi-Fi.");
 
         // ---- Idle Resiliency
-        A("d502f7ee-1dc7-4efd-a55d-f04b6f5c0545", 1, "A very deep low-power idle state. PUPPYOS turns this off so the system doesn't take a moment to 'wake up'.");
+        A("d502f7ee-1dc7-4efd-a55d-f04b6f5c0545", 1, "A very deep low-power idle state. CuteOS turns this off so the system doesn't take a moment to 'wake up'.");
 
         // ---- Graphics
         A("dd848b2a-6b6e-41bd-a7e4-33cf0b6c8f6c", 1, "Which GPU Windows prefers for apps by default on systems with more than one.");
@@ -6937,8 +6937,8 @@ class PowerForm : PWindow
     void PlanPick()
     {
         int i = planSeg.Selected;
-        if (i == 0) { if (!Power.Exists(Power.LowGuid)) { statusL.Text = "No PUPPYOS gaming plan on this PC."; return; } scheme = new Guid(Power.LowGuid); role = "gaming"; isNew = false; }
-        else if (i == 1) { if (!Power.Exists(Power.DeskGuid)) { statusL.Text = "No PUPPYOS desktop plan on this PC."; return; } scheme = new Guid(Power.DeskGuid); role = "desktop"; isNew = false; }
+        if (i == 0) { if (!Power.Exists(Power.LowGuid)) { statusL.Text = "No CuteOS gaming plan on this PC."; return; } scheme = new Guid(Power.LowGuid); role = "gaming"; isNew = false; }
+        else if (i == 1) { if (!Power.Exists(Power.DeskGuid)) { statusL.Text = "No CuteOS desktop plan on this PC."; return; } scheme = new Guid(Power.DeskGuid); role = "desktop"; isNew = false; }
         else { NewPlan(); return; }
         LoadModel();
     }
@@ -6950,7 +6950,7 @@ class PowerForm : PWindow
                 Guid baseG = Power.Exists(Power.LowGuid) ? new Guid(Power.LowGuid) : scheme;
                 Guid g = PowerCfg.Duplicate(baseG);
                 if (g == Guid.Empty) { statusL.Text = "Couldn't create the plan."; return; }
-                Power.Rename(g, nf.Value, "Made in PUPPYTOOL");
+                Power.Rename(g, nf.Value, "Made in CuteTool");
                 scheme = g; role = "new"; isNew = true; newName = nf.Value; LoadModel();
             }
             else planSeg.Selected = role == "desktop" ? 1 : 0;
@@ -7050,7 +7050,7 @@ class PowerForm : PWindow
             {
                 statusL.Text = "Sending to GitHub\u2026";
                 string err = GitHubPlans.Send(scheme, sf.Target, sf.PlanTitle, sf.Note);
-                statusL.Text = err.Length == 0 ? "Sent - a new PUPPYOS release is building on GitHub." : err;
+                statusL.Text = err.Length == 0 ? "Sent - a new CuteOS release is building on GitHub." : err;
             }
     }
 }
@@ -7068,7 +7068,7 @@ class NameForm : PWindow
     }
 }
 
-// builds the GitHub commit that ships an edited/created plan into PUPPYOS (one commit on main -> the
+// builds the GitHub commit that ships an edited/created plan into CuteOS (one commit on main -> the
 // repo's release workflow then publishes the new version). Can't be exercised in CI (it writes to the
 // real repo), so it's defensive and reports every failure in plain words.
 static class GitHubPlans
@@ -7078,29 +7078,29 @@ static class GitHubPlans
         try
         {
             if (!GitHub.HasToken) return "No GitHub token saved yet - add one in GitHub updates first.";
-            string tmp = Path.Combine(Path.GetTempPath(), "puppyos-send.pow");
+            string tmp = Path.Combine(Path.GetTempPath(), "cuteos-send.pow");
             if (File.Exists(tmp)) File.Delete(tmp);
             if (!PowerCfg.Export(scheme, tmp)) return "Couldn't export the plan to a .pow file.";
             byte[] pow = File.ReadAllBytes(tmp); File.Delete(tmp);
 
-            string conf = GitHub.RawText("puppyos", "playbook.conf");
+            string conf = GitHub.RawText("cuteos", "playbook.conf");
             System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(conf, "<Version>(\\d+)\\.(\\d+)\\.(\\d+)</Version>");
-            if (!m.Success) return "Couldn't read the PUPPYOS version from playbook.conf.";
+            if (!m.Success) return "Couldn't read the CuteOS version from playbook.conf.";
             string ver = m.Groups[1].Value + "." + m.Groups[2].Value + "." + (int.Parse(m.Groups[3].Value) + 1);
             string newConf = conf.Substring(0, m.Index) + "<Version>" + ver + "</Version>" + conf.Substring(m.Index + m.Length);
 
             string path, role;
-            if (target == "gaming") { path = "Executables/PUPPYOS_Low_Latency.pow"; role = "gaming (Low Latency) plan"; }
-            else if (target == "desktop") { path = "Executables/PUPPYOS_Desktop.pow"; role = "desktop (Quiet) plan"; }
+            if (target == "gaming") { path = "Executables/CuteOS_Low_Latency.pow"; role = "gaming (Low Latency) plan"; }
+            else if (target == "desktop") { path = "Executables/CuteOS_Desktop.pow"; role = "desktop (Quiet) plan"; }
             else { path = "Executables/plans/" + Slug(title) + ".pow"; role = "extra plan \"" + title + "\""; }
 
-            string log = "# PUPPYOS " + ver + "\r\n\r\n- Power plan: " + (target == "alongside" ? "added the " : "updated the ") + role + " from PUPPYTOOL's power plan editor.\r\n";
+            string log = "# CuteOS " + ver + "\r\n\r\n- Power plan: " + (target == "alongside" ? "added the " : "updated the ") + role + " from CuteTool's power plan editor.\r\n";
             if (note.Length > 0) log += "- " + note + "\r\n";
 
             string[] paths = { path, "playbook.conf", "Documentation/CHANGELOG-" + ver + ".md" };
             byte[][] blobs = { pow, Encoding.UTF8.GetBytes(newConf), Encoding.UTF8.GetBytes(log) };
-            string msg = "PUPPYOS " + ver + ": " + (target == "alongside" ? ("add power plan \"" + title + "\"") : ("update " + role)) + " (PUPPYTOOL editor)";
-            return GitHub.Commit("puppyos", paths, blobs, msg);
+            string msg = "CuteOS " + ver + ": " + (target == "alongside" ? ("add power plan \"" + title + "\"") : ("update " + role)) + " (CuteTool editor)";
+            return GitHub.Commit("cuteos", paths, blobs, msg);
         }
         catch (Exception ex) { Log.W("send plan: " + ex); return ex.Message; }
     }
@@ -7118,7 +7118,7 @@ class SendForm : PWindow
 {
     readonly string[] map; PSeg seg; PInput tb, nb;
     public string Target = "alongside", PlanTitle = "", Note = "";
-    public SendForm(string role, string defaultTitle) : base("Send to GitHub", "Commits to the puppyos repo (main) and publishes a new PUPPYOS release.", 470, 360, false)
+    public SendForm(string role, string defaultTitle) : base("Send to GitHub", "Commits to the CuteOS repo (main) and publishes a new CuteOS release.", 470, 360, false)
     {
         TopMost = true;
         string[] opts;
@@ -7131,7 +7131,7 @@ class SendForm : PWindow
         tb = new PInput(this, defaultTitle, 24, 168, 422, 34, false);
         Ui.Text(this, "Changelog note (optional)", 24, 210, Theme.Muted, 8f, false);
         nb = new PInput(this, "", 24, 228, 422, 34, false); nb.Cue = "e.g. lowered idle timeouts for less latency";
-        Ui.Wrap(this, "New installs of PUPPYOS will use this plan. A new version is published right after.", 24, 272, 422, 34, Theme.Low, 8.5f);
+        Ui.Wrap(this, "New installs of CuteOS will use this plan. A new version is published right after.", 24, 272, 422, 34, Theme.Low, 8.5f);
         Ui.Button(this, "Cancel", 230, 312, 100, 36, false, delegate { DialogResult = DialogResult.Cancel; });
         Ui.Button(this, "Send & release", 338, 312, 108, 36, true, delegate { Target = map[seg.Selected]; PlanTitle = tb.Text.Trim(); Note = nb.Text.Trim(); DialogResult = DialogResult.OK; });
         Finish();
@@ -7268,7 +7268,7 @@ static class PuppyScreenshot
                 g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
             new SelectForm(shot).Show();
         }
-        catch (Exception ex) { MessageBox.Show("PUPPYTOOL could not capture the screen:\\r\\n" + ex.Message, "CUTETOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (Exception ex) { MessageBox.Show("CuteTool could not capture the screen:\\r\\n" + ex.Message, "CUTETOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
     sealed class SelectForm : Form
@@ -7310,7 +7310,7 @@ static class PuppyScreenshot
                 catch (Exception ex)
                 {
                     Log.W("screenshot clipboard: " + ex.Message);
-                    MessageBox.Show("PUPPYTOOL could not copy the screenshot to the clipboard:\r\n" + ex.Message, "CUTETOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show("CuteTool could not copy the screenshot to the clipboard:\r\n" + ex.Message, "CUTETOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 finally { crop.Dispose(); }
             };
@@ -7388,10 +7388,10 @@ class TrayApp : ApplicationContext
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Open CUTETOOL", delegate { ShowHud(); });
         Item(m, "Screenshot  (Win + Shift + S)", delegate { PuppyScreenshot.Capture(); });
-        Item(m, "Repair PUPPYOS", delegate { Action("repair"); });
+        Item(m, "Repair CuteOS", delegate { Action("repair"); });
         Item(m, "Re-test timer resolution", delegate { RunTimerTest(); });
         Item(m, "GitHub updates...", delegate { new GitHubForm(this).Show(); });
-        Item(m, "Roll back PUPPYTOOL", delegate
+        Item(m, "Roll back CuteTool", delegate
         {
             string prev = Path.Combine(Config.Root, @"PUPPYTOOL.prev\Install-PUPPYTOOL.ps1");
             if (!File.Exists(prev)) { Balloon("No previous version saved yet."); return; }
@@ -7413,7 +7413,7 @@ class TrayApp : ApplicationContext
         timer.Interval = 2000; timer.Tick += delegate { Tick(); }; timer.Start();
         try { screenshotHotkey = new PuppyScreenshot.Hotkey(delegate { PuppyScreenshot.Capture(); }); if (!screenshotHotkey.Registered) Log.W("screenshot: unable to register Win+Shift+S or install keyboard fallback"); else if (screenshotHotkey.UsingKeyboardHook) Log.W("screenshot: using low-level fallback because Windows reserved Win+Shift+S"); } catch (Exception ex) { Log.W("screenshot hotkey: " + ex.Message); }
         try { TrayHost.Start(this); } catch (Exception ex) { Log.W("tray: start: " + ex.Message); }
-        Log.W("PUPPYTOOL (native) started, mode " + cfg.Mode + ", desktop plan " + hasDesk);
+        Log.W("CuteTool (native) started, mode " + cfg.Mode + ", desktop plan " + hasDesk);
         Tick();
     }
     static ToolStripMenuItem Item(ContextMenuStrip m, string text, EventHandler click)
@@ -7636,7 +7636,7 @@ class TrayApp : ApplicationContext
     void UpdateTick()
     {
         updMinutes++;
-        // 3.29.0: right after a PUPPYOS install there is no token yet - ask once, so the newest
+        // 3.29.0: right after a CuteOS install there is no token yet - ask once, so the newest
         // PUPPYTOOL / PUPPYTRINITY come straight from GitHub instead of the copy in the playbook
         if (updMinutes == 1 && !GitHub.HasToken && !cfg.GhAsked) { cfg.GhAsked = true; cfg.Save(); new GitHubForm(this).Show(); }
         if (updMinutes == 1 && EqInstalled && cfg.FootstepEq && EqDetached())
@@ -7711,7 +7711,7 @@ class TrayApp : ApplicationContext
             {
                 string t = File.ReadAllText(f); File.Delete(f);
                 string first = t.Split(new string[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)[0];
-                Balloon(first + " - details: PUPPYOS Manual changelog / GitHub release.");
+                Balloon(first + " - details: CuteOS Manual changelog / GitHub release.");
             }
         }
         catch { }
@@ -7725,10 +7725,10 @@ class TrayApp : ApplicationContext
     void FootstepEq(bool game)
     {
         if (!EqInstalled) return;
-        try { File.WriteAllText(Path.Combine(EqDir, "puppyos-switch.txt"), game && cfg.FootstepEq ? "Include: puppyos-footsteps.txt\r\n" : "# PUPPYOS: footstep EQ off (desktop)\r\n"); }
+        try { File.WriteAllText(Path.Combine(EqDir, "puppyos-switch.txt"), game && cfg.FootstepEq ? "Include: puppyos-footsteps.txt\r\n" : "# CuteOS: footstep EQ off (desktop)\r\n"); }
         catch (Exception ex) { Log.W("footstep EQ: " + ex.Message); }
     }
-    // 3.28.3: written at every boot by the SYSTEM task "PUPPYOS Footstep EQ" (PUPPYTOOL-FootstepEQ.ps1 -Enforce)
+    // 3.28.3: written at every boot by the SYSTEM task "CuteOS Footstep EQ" (PUPPYTOOL-FootstepEQ.ps1 -Enforce)
     static bool EqDetached()
     {
         try { return File.ReadAllText(Path.Combine(Config.Root, "footstep-eq-status.txt")).StartsWith("NOT ATTACHED"); }
@@ -7869,7 +7869,7 @@ class TrayApp : ApplicationContext
     {
         reportSettings = SettingsStamp();
         if (!File.Exists(PmExe)) { Log.W("match report: PresentMon not installed yet"); return; }
-        string dir = Path.Combine(Path.GetTempPath(), "PUPPYTOOL");
+        string dir = Path.Combine(Path.GetTempPath(), "CuteTool");
         try
         {
             Directory.CreateDirectory(dir);
@@ -7904,7 +7904,7 @@ class TrayApp : ApplicationContext
                 if (pm != null) try { string err = pm.StandardError.ReadToEnd().Trim(); if (err.Length > 0) Log.W("PresentMon: " + (err.Length > 400 ? err.Substring(0, 400) : err)); } catch { }
                 Thread.Sleep(500);
                 string report = BuildReport(g, csv, gcsv, start, end, settings);
-                string outDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PUPPYOS Match Reports");
+                string outDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CuteOS Match Reports");
                 Directory.CreateDirectory(outDir);
                 string file = Path.Combine(outDir, start.ToString("yyyy-MM-dd_HHmm") + "_" + g + ".txt");
                 File.WriteAllText(file, report);
@@ -7920,7 +7920,7 @@ class TrayApp : ApplicationContext
     {
         List<double> inLat = new List<double>(), clickLat = new List<double>();
         System.Text.StringBuilder r = new System.Text.StringBuilder();
-        r.AppendLine("PUPPYOS match report - " + g);
+        r.AppendLine("CuteOS match report - " + g);
         r.AppendLine(start.ToString("yyyy-MM-dd HH:mm") + " - " + end.ToString("HH:mm") + "  (" + (int)(end - start).TotalMinutes + " min)");
         r.AppendLine();
         List<double> ft = new List<double>();
@@ -7999,7 +7999,7 @@ class TrayApp : ApplicationContext
     }
 
     // 3.32.0: the OS side of this release (your ticked checklist items, ThreadDpcEnable / PowerThrottlingOff
-    // back to default) on an already-installed PUPPYOS - once, 2 minutes after start, never during a game
+    // back to default) on an already-installed CuteOS - once, 2 minutes after start, never during a game
     int osUpd = 0; DateTime started = DateTime.Now;
     void OsUpdate()
     {
@@ -8008,11 +8008,11 @@ class TrayApp : ApplicationContext
         {
             if (File.Exists(marker) || !File.Exists(script)) { osUpd = 2; return; }
             if (activeGame.Length > 0 || (DateTime.Now - started).TotalSeconds < 120) return;
-            osUpd = 1; Log.W("PUPPYOS 3.32.0 OS update started (os-update.log)");
-            Balloon("Applying the PUPPYOS 3.32.0 changes (your checklist picks) in the background...");
+            osUpd = 1; Log.W("CuteOS 3.32.0 OS update started (os-update.log)");
+            Balloon("Applying the CuteOS 3.32.0 changes (your checklist picks) in the background...");
             Ps(script, "", false);
         }
-        else if (osUpd == 1 && File.Exists(marker)) { osUpd = 2; Balloon("PUPPYOS 3.32.0 changes applied - reboot once to finish (services, boot, VBS, HDCP)."); }
+        else if (osUpd == 1 && File.Exists(marker)) { osUpd = 2; Balloon("CuteOS 3.32.0 changes applied - reboot once to finish (services, boot, VBS, HDCP)."); }
     }
     void Tick()
     {
@@ -8223,14 +8223,14 @@ class TrayApp : ApplicationContext
     public void Action(string id)
     {
         string pub = Environment.GetEnvironmentVariable("PUBLIC");
-        string manual = Path.Combine(pub, @"Desktop\PUPPYOS Manual");
+        string manual = Path.Combine(pub, @"Desktop\CuteOS Manual");
         switch (id)
         {
-            case "repair": hud.Hide(); Balloon("Repairing PUPPYOS... the check report opens when done."); Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "", false); break;
+            case "repair": hud.Hide(); Balloon("Repairing CuteOS... the check report opens when done."); Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "", false); break;
             case "clean": Balloon("Cleaning temp files and caches in the background..."); Ps(Path.Combine(Dir, "PUPPYTOOL-Clean.ps1"), "-Now", false); break;
             case "backup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup", true); break;
             case "restore": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore", true); break;
-            case "check": hud.Hide(); Ps(Path.Combine(Config.Root, "Check-PUPPYOS.ps1"), "", false); break;
+            case "check": hud.Hide(); Ps(Path.Combine(Config.Root, "Check-CuteOS.ps1"), "", false); break;
             case "dns":
                 try { ProcessStartInfo si = new ProcessStartInfo("ipconfig.exe", "/flushdns"); si.CreateNoWindow = true; si.UseShellExecute = false; Process.Start(si).WaitForExit(5000); Balloon("DNS cache flushed."); } catch { }
                 break;
