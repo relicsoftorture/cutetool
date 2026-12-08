@@ -1,7 +1,7 @@
 // PUPPYTOOL.cs - CuteOS tray tool + HUD (C# 5, built on your PC by Windows' own .NET compiler)
 // Left- or right-click the tray icon: HUD (tabs Home / Config / Tools / RPC). HUD > Tools > More...: quick menu.
 // Power plan: CuteOS 14700KF profile (P-core min 100%, E-core min 5%); Auto switches on game state.
-// Games / mode: C:\ProgramData\CuteOS\puppytool.json
+// Games / mode: C:\ProgramData\PUPPYOS\puppytool.json
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -1492,7 +1492,7 @@ class RpcSettings
     public static readonly string FilePath = Path.Combine(Config.Root, "discord-rpc.json");
     public bool On = false;
     public string AppId = "";
-    public string Details = "Who's a good boy?", State = "Chilling on CUTEOS";
+    public string Details = "Enjoying CuteOS", State = "Chilling on CuteOS";
     public string GameDetails = "Playing {game}", GameState = "CuteOS \u2022 {plan}";
     public bool HideInGame = false;
     public string LargeImage = "paw", LargeText = "CUTEOS {version}", SmallImage = "", SmallText = "";
@@ -4928,7 +4928,7 @@ static class Diary
 // ---------------------------------------------------------------- GitHub updates
 // PUPPYTOOL (and Trinity) update themselves from their private GitHub repos (relicsoftorture/...).
 // The repos are private, so a read-only GitHub token is needed - saved encrypted for this Windows
-// user (DPAPI) in C:\ProgramData\CuteOS\github-token.bin, never in plain text.
+// user (DPAPI) in C:\ProgramData\PUPPYOS\github-token.bin, never in plain text.
 // A push to the repo's main branch IS the update: PUPPYTOOL reads <repo>/<version file>, and when it
 // is newer than the installed one it downloads the repo (zipball of main) and runs the install script
 // inside it, elevated. Never while a game runs. PUPPYTOOL keeps the previous version for rollback.
@@ -4979,7 +4979,7 @@ static class GitHub
             HttpWebResponse h = ex.Response as HttpWebResponse;
             if (h != null && (int)h.StatusCode == 401) return "GitHub says the token is wrong or expired.";
             if (h != null && (int)h.StatusCode == 404) return "The token cannot access relicsoftorture/" + repo + ". Edit the fine-grained token and grant it access to this repository.";
-            if (h != null && (int)h.StatusCode == 403) return "GitHub denied access to relicsoftorture/" + repo + ". Check token repository selection and Contents: Read-only permission.";
+            if (h != null && (int)h.StatusCode == 403) return "GitHub denied access to relicsoftorture/" + repo + ". Check token repository selection and the required Contents permission.";
             return ex.Message;
         }
         catch (Exception ex) { return ex.Message; }
@@ -5009,6 +5009,8 @@ static class GitHub
         err = TestRepo("trinity");
         if (err.Length > 0) return err;
         err = TestRepo("incacontrol");
+        if (err.Length > 0) return err;
+        err = TestRepo("cuteos");
         if (err.Length > 0) return err;
         err = TestContent("incacontrol", "download/SHA256.txt");
         if (err.Length > 0) return err;
