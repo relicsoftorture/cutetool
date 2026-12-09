@@ -24,6 +24,7 @@ pub struct Catcher {
     pub shown: bool,
     pub hover: bool,
     logged: bool,
+    state: String,
     mem_dc: HDC, bmp: isize, old: isize, bits: *mut u32, bw: i32, bh: i32,
 }
 
@@ -42,7 +43,7 @@ impl Catcher {
             if f(uia, UIA_AUTOMATIONID, v, &mut cond) != 0 { cond = std::ptr::null_mut(); }
             SysFreeString(b);
         }
-        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, logged: false,
+        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, logged: false, state: String::new(),
                   mem_dc: CreateCompatibleDC(0), bmp: 0, old: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0 }
     }
 
@@ -103,10 +104,13 @@ impl Catcher {
     pub unsafe fn hide(&mut self) { if self.shown { ShowWindow(self.hwnd, 0); self.shown = false; } }
 
     /// Called every couple of seconds (and after Explorer restarts): follow the Start button.
+    fn note(&mut self, st: String) { if st != self.state { log(&format!("Start button catcher: {}", st)); self.state = st; } }
+
     pub unsafe fn update(&mut self, wanted: bool) {
         let tb = taskbar();
-        if !wanted || tb == 0 || IsWindowVisible(tb) == 0 || fullscreen_busy() {
-            if !self.logged { log(&format!("Start button catcher idle: wanted={} taskbar={} visible={} fullscreen={}", wanted, tb != 0, IsWindowVisible(tb) != 0, fullscreen_busy())); }
+        let fs = fullscreen_busy();
+        if !wanted || tb == 0 || IsWindowVisible(tb) == 0 || fs {
+            self.note(format!("idle (wanted={} taskbar={} visible={} fullscreen={})", wanted, tb != 0, tb != 0 && IsWindowVisible(tb) != 0, fs));
             self.hide(); return;
         }
         match self.find() {
@@ -115,10 +119,11 @@ impl Catcher {
                 self.rect = r;
                 if moved || !self.shown { self.render(); }
                 // stay above the taskbar (both are topmost; re-assert order), never take focus
-                SetWindowPos(self.hwnd, -1, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x0010 | 0x0040);   // NOACTIVATE | SHOWWINDOW
+                let ok = SetWindowPos(self.hwnd, -1, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x0010 | 0x0040);   // NOACTIVATE | SHOWWINDOW
                 self.shown = true;
+                self.note(format!("over the Start button {},{} - {},{} (hwnd {} pos {} visible {})", r.left, r.top, r.right, r.bottom, self.hwnd, ok, IsWindowVisible(self.hwnd)));
             }
-            None => self.hide(),
+            None => { self.note("Start button not found".into()); self.hide() }
         }
     }
 
