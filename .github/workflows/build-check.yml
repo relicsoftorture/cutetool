@@ -169,7 +169,8 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $bin = "$PWD\cuteshell\target\release"
           $d = "$env:LOCALAPPDATA\CuteOS"
-          function CS([string[]]$a) { Start-Process "$bin\cuteshell.exe" -ArgumentList $a -Wait -NoNewWindow; Get-Content "$d\cuteshell-last.txt" -ErrorAction SilentlyContinue | ForEach-Object { "  | $_" } }
+          # wait for cuteshell itself only (-Wait would also wait for an Explorer it may restart)
+          function CS([string[]]$a) { $p = Start-Process "$bin\cuteshell.exe" -ArgumentList $a -NoNewWindow -PassThru; if (-not $p.WaitForExit(60000)) { "cuteshell timed out" }; Get-Content "$d\cuteshell-last.txt" -ErrorAction SilentlyContinue | ForEach-Object { "  | $_" } }
           function Shot([string]$name) {
             Add-Type -AssemblyName System.Windows.Forms, System.Drawing
             $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds

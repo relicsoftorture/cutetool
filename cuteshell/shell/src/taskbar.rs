@@ -150,7 +150,7 @@ pub fn restart_explorer() {
     unsafe {
         let h = OpenProcess(0x0001, 0, pid);
         if h != 0 { TerminateProcess(h, 1); CloseHandle(h); }
-        for _ in 0..50 { Sleep(200); if taskbar() != 0 && explorer_pid() != pid { break; } }
+        for _ in 0..75 { Sleep(200); if taskbar() != 0 && explorer_pid() != pid { break; } }   // Windows restarts the shell itself (AutoRestartShell)
         if taskbar() == 0 { let e = wide("explorer.exe"); let op = wide("open"); ShellExecuteW(0, op.as_ptr(), e.as_ptr(), std::ptr::null(), std::ptr::null(), 1); }
     }
 }
