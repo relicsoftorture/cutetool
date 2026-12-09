@@ -1216,7 +1216,7 @@ class Hud : Form, IMessageFilter
         Act(tool, "Autoruns", "review startup entries", "autoruns", 276, 100, 246);
 
         PCard look = new PCard(t2, "CUTEOS LOOK", 0, 778, ContentW, 120);
-        Act(look, "Cute look", "reapply cursors, sounds and accent", "cutelook", 14, 44, 246);
+        Act(look, "Cute look", "wallpaper, cursors, sounds, accent", "cutelook", 14, 44, 246);
         Act(look, "Cute dock", "top edge or Ctrl+Alt+Space - on/off", "dock", 276, 44, 246);
         Act(look, "CuteShell", "taskbar, Start menu, Explorer", "cuteshell", 538, 44, 246);
 
@@ -8216,7 +8216,7 @@ class TrayApp : ApplicationContext
                 else { StopDock(); Balloon("Cute dock OFF."); }
                 break;
             case "cuteshell": hud.Hide(); new CuteShellForm().Show(); break;
-            case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
+            case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (wallpaper, cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
             case "scheduler": hud.Hide(); SystemTools.OpenScheduler(); break;
             case "interrupts": hud.Hide(); SystemTools.OpenInterrupts(); break;
@@ -8300,7 +8300,7 @@ class CuteShellForm : PWindow
         Seg(ex, "Gallery in sidebar", "explorer.gallery", new string[] { "keep", "show", "hide" }, new string[] { "Keep", "Show", "Hide" }, ref y);
 
         PCard ap = new PCard(this, "Appearance & safety", 20, 610, 960, 96);
-        Button2(ap, "CuteOS look", "CuteTool colours, cursors, sounds", 16, delegate { Ps(Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "CuteOS-Look.ps1")); Say("Applying the CuteOS look..."); });
+        Button2(ap, "CuteOS look", "wallpaper, colours, cursors, sounds", 16, delegate { Ps(Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "CuteOS-Look.ps1")); Say("Applying the CuteOS look..."); });
         Button2(ap, "Check support", "what this Windows build can do", 252, delegate { RunAsync("status", null); });
         Button2(ap, "Restart Explorer", "finish menu / sidebar changes", 488, delegate { RunAsync("apply --restart-explorer", null); });
         Button2(ap, "Undo everything", "back to Windows' settings", 724, delegate {
