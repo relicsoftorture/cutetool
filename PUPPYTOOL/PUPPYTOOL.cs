@@ -5073,6 +5073,49 @@ static class GitHub
         string[] sub = Directory.GetDirectories(dir);
         return sub.Length == 1 && Directory.GetFiles(dir).Length == 0 ? sub[0] : dir;
     }
+    // The Rust programs (dock, CuteShell) are built by CI into the release zip only - the source zipball the updater
+    // fetches does not contain them. Downloads release v<ver>, copies them into dest. Returns null on success.
+    public static readonly string[] RustFiles = { "cutedock.exe", "cuteshell.exe", "cuteshell_tap.dll" };
+    public static string FetchRust(string ver, string dest)
+    {
+        string api = "https://api.github.com/repos/" + Owner + "/cutetool";
+        Dictionary<string, object> rel;
+        try { rel = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(Text(api + "/releases/tags/v" + ver, "application/vnd.github+json")); }
+        catch (WebException) { return "release v" + ver + " is not published yet"; }
+        string id = null;
+        foreach (object o in (object[])rel["assets"])
+        {
+            Dictionary<string, object> a = (Dictionary<string, object>)o;
+            if (Convert.ToString(a["name"]).EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) { id = Convert.ToString(a["id"]); break; }
+        }
+        if (id == null) return "release v" + ver + " has no zip yet";
+        string zip = Path.Combine(Path.GetTempPath(), "cutetool-rust-" + ver + ".zip");
+        string url = api + "/releases/assets/" + id;
+        using (HttpWebResponse r = Get(url, "application/octet-stream", true, false))
+        {
+            if ((int)r.StatusCode / 100 == 3) url = r.Headers["Location"];
+            else { Save(r, zip); url = null; }
+        }
+        if (url != null) using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, zip);
+        try
+        {
+            using (System.IO.Compression.ZipArchive za = System.IO.Compression.ZipFile.OpenRead(zip))
+            {
+                foreach (string f in RustFiles) if (za.GetEntry("PUPPYTOOL/" + f) == null) return "release zip has no " + f;
+                foreach (Process p in Process.GetProcessesByName("cutedock")) try { p.Kill(); p.WaitForExit(3000); } catch { }
+                foreach (Process p in Process.GetProcessesByName("cuteshell")) try { p.Kill(); p.WaitForExit(3000); } catch { }
+                foreach (string f in RustFiles)
+                {
+                    string tmp = Path.Combine(dest, f + ".new");
+                    using (Stream s = za.GetEntry("PUPPYTOOL/" + f).Open()) using (FileStream o = File.Create(tmp)) s.CopyTo(o);
+                    File.Copy(tmp, Path.Combine(dest, f), true); File.Delete(tmp);
+                }
+            }
+            File.WriteAllText(Path.Combine(dest, "rust-version.txt"), ver);
+            return null;
+        }
+        finally { try { File.Delete(zip); } catch { } }
+    }
     // one file from main (contents API, raw); big files answer with a redirect that must not get the token
     public static string RawText(string repo, string path)
     {
@@ -7352,6 +7395,7 @@ class TrayApp : ApplicationContext
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         StartDock();
         StartShell();
+        EnsureRust();
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
@@ -7664,6 +7708,32 @@ class TrayApp : ApplicationContext
     // CuteTool runs elevated; the dock and CuteShell must not (apps they open would be elevated too).
     // Explorer starts the program as the normal signed-in user.
     static void StartUnelevated(string exe) { Process.Start("explorer.exe", "\"" + exe + "\""); }
+    // dock + CuteShell binaries matching this CuteTool version (see GitHub.FetchRust); retries while the release builds
+    void EnsureRust()
+    {
+        string want = "";
+        try { want = File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim(); } catch { return; }
+        string stamp = Path.Combine(Dir, "rust-version.txt");
+        bool ok = true;
+        foreach (string f in GitHub.RustFiles) if (!File.Exists(Path.Combine(Dir, f))) ok = false;
+        try { if (ok && File.Exists(stamp) && File.ReadAllText(stamp).Trim() != want) ok = false; } catch { }
+        if (ok || !GitHub.HasToken) return;
+        Thread t = new Thread(delegate()
+        {
+            for (int i = 0; i < 8; i++)
+            {
+                try
+                {
+                    string err = GitHub.FetchRust(want, Dir);
+                    if (err == null) { Log.W("dock + CuteShell " + want + " downloaded from the release"); StartDock(); StartShell(); return; }
+                    Log.W("dock + CuteShell: " + err);
+                }
+                catch (Exception ex) { Log.W("dock + CuteShell download: " + ex.Message); }
+                Thread.Sleep(300000);   // the release zip is built a few minutes after an update
+            }
+        });
+        t.IsBackground = true; t.Start();
+    }
     void StartShell()
     {
         if (!File.Exists(ShellExe)) return;
@@ -8239,7 +8309,7 @@ class CuteShellForm : PWindow
 
         applyBtn = new VButton(); applyBtn.Text = "Apply"; applyBtn.Primary = true; applyBtn.SetBounds(820, 718, 160, 42); Controls.Add(applyBtn);
         applyBtn.Click += delegate { ApplyChanges(); };
-        status = Ui.Wrap(this, File.Exists(Exe) ? "Pick settings, then Apply. Every change can be undone." : "cuteshell.exe is missing - update CuteTool.", 22, 722, 780, 40, Theme.Muted, 8.5f);
+        status = Ui.Wrap(this, File.Exists(Exe) ? "Pick settings, then Apply. Every change can be undone." : "CuteShell is still downloading (CuteTool fetches it from the release after an update - needs the GitHub token). Try again in a few minutes.", 22, 722, 780, 40, Theme.Muted, 8.5f);
         Finish();
     }
 
