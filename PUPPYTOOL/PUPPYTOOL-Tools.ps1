@@ -198,7 +198,7 @@ switch ($Tool) {
         if ($Tool -eq 'nvprofile') {
             # One canonical copy is shared with PUPPYOS setup and its manual importer.
             $nip = Join-Path $Root 'PUPPYOS-Base.nip'
-            if (-not (Test-Path $nip)) { Fail 'PUPPYOS-Base.nip not found in %ProgramData%\PUPPYOS - run the PUPPYTOOL installer to stage the shared profile' }
+            if (-not (Test-Path $nip)) { Fail 'PUPPYOS-Base.nip not found in %ProgramData%\PUPPYOS - run the CuteTool installer to stage the shared profile' }
             L ('Importing NVIDIA profile: ' + $nip)
             & $e.FullName -silentImport $nip
             if ($LASTEXITCODE -ne 0) { Fail ('NVIDIA Profile Inspector import failed with exit code ' + $LASTEXITCODE) }
@@ -284,7 +284,7 @@ switch ($Tool) {
             $rel = Get-GitHubRelease 'RawAccelOfficial/rawaccel' '\.zip$'
             if ($rel -and (Newer $rel.ver $inst)) {
                 L "Raw Accel $($rel.ver) is available. It includes a driver, so it is not updated automatically:" 'Yellow'
-                L 'download it from the page that opens, close Raw Accel, run installer.exe, reboot. Your curve stays (PUPPYOS re-applies it at logon).' 'Yellow'
+                L 'download it from the page that opens, close Raw Accel, run installer.exe, reboot. Your curve stays (CuteOS re-applies it at logon).' 'Yellow'
                 Start-Process $rel.page
             } elseif ($rel) { L "up to date ($($rel.ver))" 'Green' }
         } catch { L ("update check failed: " + $_.Exception.Message) 'Yellow' }

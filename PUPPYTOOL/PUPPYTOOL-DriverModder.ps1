@@ -31,7 +31,7 @@ $ListUrl = 'https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/servi
 # ---------------------------------------------------------------- UI
 $bg = [Drawing.Color]::FromArgb(18, 10, 31); $panel = [Drawing.Color]::FromArgb(32, 20, 52); $fg = [Drawing.Color]::White; $acc = [Drawing.Color]::FromArgb(155, 92, 255)
 $f = New-Object Windows.Forms.Form
-$f.Text = 'PUPPYOS NVIDIA Driver'; $f.ClientSize = New-Object Drawing.Size(760, 650); $f.StartPosition = 'CenterScreen'; $f.BackColor = $bg; $f.ForeColor = $fg
+$f.Text = 'CuteOS NVIDIA Driver'; $f.ClientSize = New-Object Drawing.Size(760, 650); $f.StartPosition = 'CenterScreen'; $f.BackColor = $bg; $f.ForeColor = $fg
 $f.FormBorderStyle = 'FixedSingle'; $f.MaximizeBox = $false; $f.Font = New-Object Drawing.Font('Segoe UI', 9.5)
 $head = New-Object Windows.Forms.Label; $head.Location = '20,14'; $head.Size = '720,48'; $head.Font = New-Object Drawing.Font('Segoe UI Semibold', 10.5); $f.Controls.Add($head)
 $lv = New-Object Windows.Forms.ListView; $lv.Location = '20,72'; $lv.Size = '720,250'; $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.MultiSelect = $false
@@ -120,7 +120,7 @@ if ($lv.Items.Count) { $lv.Items[0].Selected = $true }
 $go.Add_Click({
     if (-not $lv.SelectedItems.Count) { return }
     $x = $lv.SelectedItems[0].Tag
-    $ans = [Windows.Forms.MessageBox]::Show(("Install a barebone {0} driver now?`r`n`r`nThe screen goes black a few times during the install. Close your games first. A reboot is needed at the end." -f $x.Version), 'PUPPYOS Driver modder', 'YesNo', 'Question')
+    $ans = [Windows.Forms.MessageBox]::Show(("Install a barebone {0} driver now?`r`n`r`nThe screen goes black a few times during the install. Close your games first. A reboot is needed at the end." -f $x.Version), 'CuteOS Driver modder', 'YesNo', 'Question')
     if ($ans -ne 'Yes') { return }
     $go.Enabled = $false; $lv.Enabled = $false
     try {
@@ -218,7 +218,7 @@ $go.Add_Click({
         Start-ScheduledTask -TaskName 'PUPPYOS Afterburner' -ErrorAction SilentlyContinue
         Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
         L 'bare driver install verified; reboot now to finish'
-        if ([Windows.Forms.MessageBox]::Show("Barebone driver $($x.Version) installed. Reboot now?", 'PUPPYOS Driver modder', 'YesNo', 'Question') -eq 'Yes') { Restart-Computer -Force }
+        if ([Windows.Forms.MessageBox]::Show("Barebone driver $($x.Version) installed. Reboot now?", 'CuteOS Driver modder', 'YesNo', 'Question') -eq 'Yes') { Restart-Computer -Force }
     } catch { L ('STOPPED: ' + $_.Exception.Message); $bar.Style = 'Blocks'; $bar.Value = 0 }
     finally { $go.Enabled = $true; $lv.Enabled = $true }
 })

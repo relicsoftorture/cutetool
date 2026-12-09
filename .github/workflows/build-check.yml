@@ -86,3 +86,28 @@ jobs:
           if ($p.Contains("Remove-Item (Join-Path `$dir 'NvApp')")) { throw 'NVIDIA installer must not delete NvApp referenced by the installer manifest' }
           if ($p.Contains('Get-ChildItem $dir -Directory | Where-Object')) { throw 'NVIDIA installer must not prune sibling package directories' }
           Write-Host 'NVIDIA package integrity checks passed.'
+      - name: CuteOS look applies for real (Windows PowerShell 5.1, cursors load, schemes + theme written)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\PUPPYTOOL\CuteOS-Look.ps1
+          Add-Type -Namespace T -Name U -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadImage(IntPtr h, string n, uint t, int cx, int cy, uint f); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadCursorFromFile(string n);'
+          $bad = 0
+          foreach ($f in Get-ChildItem (Join-Path $env:SystemRoot 'Cursors\CuteOS')) {
+            if ([T.U]::LoadCursorFromFile($f.FullName) -eq [IntPtr]::Zero) { Write-Host "LOAD FAIL $($f.Name)"; $bad++ }
+            foreach ($n in 32, 48, 64, 96) { if ([T.U]::LoadImage([IntPtr]::Zero, $f.FullName, 2, $n, $n, 0x10) -eq [IntPtr]::Zero) { Write-Host "LOAD FAIL $($f.Name) @ $n"; $bad++ } }
+          }
+          if ((Get-ChildItem (Join-Path $env:SystemRoot 'Cursors\CuteOS')).Count -ne 17) { Write-Host 'expected 17 cursors'; $bad++ }
+          $c = Get-ItemProperty 'HKCU:\Control Panel\Cursors'
+          if ($c.'(default)' -ne 'CuteOS' -or $c.Hand -notlike '*link.cur' -or $c.Wait -notlike '*busy.ani') { Write-Host 'cursor registry wrong'; $bad++ }
+          $s = (Get-ItemProperty 'HKCU:\AppEvents\Schemes\Apps\.Default\Notification.Default\.Current').'(default)'
+          if (-not (Test-Path $s)) { Write-Host "notification sound missing: $s"; $bad++ }
+          foreach ($w in Get-ChildItem (Join-Path $env:SystemRoot 'Media\CuteOS')) { try { (New-Object Media.SoundPlayer $w.FullName).Load() } catch { Write-Host "WAV FAIL $($w.Name)"; $bad++ } }
+          $a = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM').AccentColor
+          if ($a -ne -41829) { Write-Host "accent wrong: $a"; $bad++ }
+          if (-not (Test-Path (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme'))) { Write-Host 'theme missing'; $bad++ }
+          Get-Content (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme')
+          & .\PUPPYTOOL\CuteOS-Look.ps1 -Once
+          if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\cute-look.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
+          if ($bad) { exit 1 }
+          Write-Host 'CuteOS look OK'

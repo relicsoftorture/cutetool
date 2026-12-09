@@ -1214,6 +1214,9 @@ class Hud : Form, IMessageFilter
         Act(tool, "Power plan editor", "inspect and edit Windows settings", "powerplans", 14, 100, 246);
         Act(tool, "Autoruns", "review startup entries", "autoruns", 276, 100, 246);
 
+        PCard look = new PCard(t2, "CUTEOS LOOK", 0, 778, ContentW, 120);
+        Act(look, "Cute look", "reapply cursors, sounds and accent", "cutelook", 14, 44, 246);
+
         // DISCORD RPC — enable, preview and setup in one place.
         Panel rp = pages[3];
         PCard presence = new PCard(rp, "DISCORD RICH PRESENCE", 0, 0, ContentW, 146);
@@ -8110,6 +8113,7 @@ class TrayApp : ApplicationContext
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;
             case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
+            case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
             case "scheduler": hud.Hide(); SystemTools.OpenScheduler(); break;
             case "interrupts": hud.Hide(); SystemTools.OpenInterrupts(); break;

@@ -65,10 +65,10 @@ Row 'UAC off (EnableLUA=0)' ((Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersi
 Row 'NUL device present' ((Reg 'HKLM:\SYSTEM\CurrentControlSet\Services\Null' 'Start') -ne 4) 'must be OK, apps break otherwise'
 $cru = @(Get-PnpDevice -Class Monitor -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'DISPLAY\VSCF638\*' })
 $cruOk = $false; foreach ($m in $cru) { if (Get-ItemProperty -Path ("HKLM:\SYSTEM\CurrentControlSet\Enum\" + $m.InstanceId + '\Device Parameters\EDID_OVERRIDE') -Name '0' -ErrorAction SilentlyContinue) { $cruOk = $true } }
-Row 'CRU fastscan profile (XG270)' $cruOk $(if (-not $cru.Count) { 'XG270 not connected' } elseif ($cruOk) { 'EDID override active' } else { 'not applied - PUPPYTOOL > Tools > CRU' })
+Row 'CRU fastscan profile (XG270)' $cruOk $(if (-not $cru.Count) { 'XG270 not connected' } elseif ($cruOk) { 'EDID override active' } else { 'not applied - CuteTool > Tools > CRU' })
 $pt = Get-Process -Name 'PUPPYTOOL' -ErrorAction SilentlyContinue
-Row 'Taskbar bars (PUPPYTOOL Tray customization)' ([bool]$pt) $(if ($pt) { 'media bar / sensors / batteries run inside PUPPYTOOL' } else { 'PUPPYTOOL is not running' })
-Row 'PawnIO (CPU temperature)' ((Test-Path (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll'))) 'PUPPYTOOL > Tray customization > Sensors > Install PawnIO'
+Row 'Taskbar bars (CuteTool Tray customization)' ([bool]$pt) $(if ($pt) { 'media bar / sensors / batteries run inside CuteTool' } else { 'CuteTool is not running' })
+Row 'PawnIO (CPU temperature)' ((Test-Path (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll'))) 'CuteTool > Tray customization > Sensors > Install PawnIO'
 Row 'Checklist tweaks applied' (Test-Path (Join-Path $PD 'checklist.log')) 'see checklist.log'
 Row 'Memory compression off' (-not (Get-Process -Name 'Memory Compression' -ErrorAction SilentlyContinue)) 'off because Vain disables SysMain'
 Row 'Everything search' (Test-Path (Join-Path $env:ProgramFiles 'Everything\Everything.exe')) ''
@@ -92,7 +92,7 @@ Row 'NVIDIA dynamic P-states off' (@($nv | Where-Object { $_.DisableDynamicPstat
 Row 'Device Cleanup' (Test-Path (Join-Path $env:ProgramFiles 'DeviceCleanup')) ''
 $ptp = @(Get-Process PUPPYTOOL -ErrorAction SilentlyContinue) + @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -match '[\\/]PUPPYTOOL\.ps1' })
 $ptp = @($ptp | Where-Object { $_ })
-Row 'PUPPYTOOL (tray)' ([bool]$ptp.Count) $(if ($ptp.Count) { 'running - right-click the P icon in the tray' } elseif (Get-ScheduledTask -TaskName 'PUPPYTOOL') { 'not running - starts at sign-in, or Start menu > PUPPYTOOL' } else { 'not installed' })
+Row 'CuteTool (tray)' ([bool]$ptp.Count) $(if ($ptp.Count) { 'running - right-click the P icon in the tray' } elseif (Get-ScheduledTask -TaskName 'PUPPYTOOL') { 'not running - starts at sign-in, or Start menu > CuteTool' } else { 'not installed' })
 Row 'CuteOS Low Latency plan' ([bool]((powercfg /list) -match '77777777-7777-7777-7777-777777777777')) 'used while a game runs'
 Row 'CuteOS Desktop plan' ([bool]((powercfg /list) -match '77777777-7777-7777-7777-777777777778')) 'default plan outside games'
 $cl = Join-Path $PD 'puppytool-clean.json'
@@ -101,8 +101,8 @@ Row 'Startup cleaner' ([bool]$clj) $(if ($clj) { "last run $($clj.last), $($clj.
 $ptc = $null; try { $ptc = Get-Content (Join-Path $PD 'puppytool.json') -Raw | ConvertFrom-Json } catch { }
 $tbOn = -not ($ptc -and $ptc.threadBoost -eq $false)
 $tbLast = @(Select-String -Path (Join-Path $PD 'puppytool.log') -Pattern 'thread boost' -ErrorAction SilentlyContinue | Select-Object -Last 1)
-Row 'Thread boost (game mode)' $tbOn $(if (-not $tbOn) { 'off - PUPPYTOOL > Thread boost' } elseif ($tbLast.Count) { ($tbLast[0].Line -replace '^\S+\s+\S+\s+', '') } else { 'on - starts with the next game' })
-Row 'Timer resolution (games)' $true $(if (-not ($ptc -and $ptc.timerTested)) { 'not tested - PUPPYTOOL > Timer res' } elseif ([int]$ptc.timerRes -le 0) { 'tested: no gain over 1 ms, off' } else { '{0} ms, {1}' -f ([int]$ptc.timerRes / 10000).ToString('0.000', [Globalization.CultureInfo]::InvariantCulture), $(if ($ptc.timerOn) { 'on while gaming' } else { 'off' }) })
+Row 'Thread boost (game mode)' $tbOn $(if (-not $tbOn) { 'off - CuteTool > Thread boost' } elseif ($tbLast.Count) { ($tbLast[0].Line -replace '^\S+\s+\S+\s+', '') } else { 'on - starts with the next game' })
+Row 'Timer resolution (games)' $true $(if (-not ($ptc -and $ptc.timerTested)) { 'not tested - CuteTool > Timer res' } elseif ([int]$ptc.timerRes -le 0) { 'tested: no gain over 1 ms, off' } else { '{0} ms, {1}' -f ([int]$ptc.timerRes / 10000).ToString('0.000', [Globalization.CultureInfo]::InvariantCulture), $(if ($ptc.timerOn) { 'on while gaming' } else { 'off' }) })
 $rcs = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' -Name ReservedCpuSets -ErrorAction SilentlyContinue).ReservedCpuSets
 $core0 = $rcs -and $rcs.Length -gt 0 -and ($rcs[0] -band 1)
 $gpuPin = 'not pinned'
@@ -113,7 +113,7 @@ foreach ($d in @(Get-PnpDevice -Class Display -Status OK -ErrorAction SilentlyCo
         $gpuPin = 'CPU ' + (@(0..63 | Where-Object { $m -band ([uint64]1 -shl $_) }) -join ',')
     }
 }
-Row 'Core 0 kept free (Thread boost)' ([bool]$core0) $(if ($core0) { "core 0 reserved - GPU interrupts: $gpuPin (after a reboot)" } else { 'not reserved - turn Thread boost on in PUPPYTOOL, then reboot' })
+Row 'Core 0 kept free (Thread boost)' ([bool]$core0) $(if ($core0) { "core 0 reserved - GPU interrupts: $gpuPin (after a reboot)" } else { 'not reserved - turn Thread boost on in CuteTool, then reboot' })
 Row 'Stay on 23H2 (no forced upgrade)' ((Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' 'TargetReleaseVersionInfo') -eq '23H2') ''
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
 $low = @('Discord.exe','steam.exe','steamwebhelper.exe','Spotify.exe' | Where-Object { (Reg "$ifeo\$_\PerfOptions" 'CpuPriorityClass') -eq 5 })

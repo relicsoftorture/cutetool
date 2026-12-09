@@ -53,7 +53,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
     Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
     L ('previous version kept in {0}' -f $prev)
 }
-foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd') {
+foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS-Look.ps1') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
@@ -65,6 +65,9 @@ foreach ($c in (Join-Path $PSScriptRoot '..\Extras\Check-CuteOS.ps1'), (Join-Pat
 # PawnIO modules (CPU temperature, LGPL-2.1, SHA-256 checked by PUPPYTOOL before use)
 $pio = Join-Path $PSScriptRoot 'pawnio'
 if ((Test-Path $pio) -and ((Resolve-Path $pio).Path -ne (Join-Path $PT.Dir 'pawnio'))) { New-Item -ItemType Directory (Join-Path $PT.Dir 'pawnio') -Force | Out-Null; Copy-Item (Join-Path $pio '*') (Join-Path $PT.Dir 'pawnio') -Force }
+# CuteOS look: cursors + sounds (applied once below, CuteTool > Tools > Cute look reapplies)
+$look = Join-Path $PSScriptRoot 'Look'
+if ((Test-Path $look) -and ((Resolve-Path $look).Path -ne (Join-Path $PT.Dir 'Look'))) { Remove-Item (Join-Path $PT.Dir 'Look') -Recurse -Force -ErrorAction SilentlyContinue; Copy-Item $look (Join-Path $PT.Dir 'Look') -Recurse -Force }
 # OS update files: the checklist script + NVIDIA profile, from the release zip (..\Extras) or the playbook (..\)
 foreach ($f in 'Apply-Checklist.ps1', 'PUPPYOS-Base.nip') {
     foreach ($c in (Join-Path $PSScriptRoot ('..\Extras\' + $f)), (Join-Path $PSScriptRoot ('..\' + $f))) {
@@ -100,6 +103,9 @@ if (-not (Test-Path $PT.Config)) { PT-WriteConfig (PT-DefaultConfig) }
 $cruSrc = Join-Path $PSScriptRoot '..\Manual\CRU'
 if (-not (Test-Path $cruSrc)) { $cruSrc = Join-Path $PSScriptRoot '..\CRU' }
 if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU') -Force | Out-Null; Copy-Item (Join-Path $cruSrc '*.bin') (Join-Path $PT.Root 'CRU') -Force }
+# CuteOS cursors, sounds, violet accent, theme + leftover PUPPYOS labels - once per install (marker), never on rollback
+$lookPs = Join-Path $PT.Dir 'CuteOS-Look.ps1'
+if ((-not $Rollback) -and (Test-Path $lookPs)) { try { & $lookPs -Once } catch { L ('CuteOS look: ' + $_.Exception.Message) } }
 # music EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
 $eqs = Join-Path $PT.Dir 'PUPPYTOOL-MusicEQ.ps1'
 if (Test-Path $eqs) { & $eqs -Register }

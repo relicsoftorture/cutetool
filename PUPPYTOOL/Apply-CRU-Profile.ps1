@@ -24,7 +24,7 @@ function L($m) { $l = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
 $MonId = 'VSCF638'   # ViewSonic XG270 (manufacturer VSC, product F638 - from the EDID in the profile)
 
 function Find-Bin {
-    foreach ($d in (Join-Path $env:PUBLIC 'Desktop\PUPPYOS Manual\CRU'), (Join-Path $Root 'CRU')) {
+    foreach ($d in (Join-Path $env:PUBLIC 'Desktop\CuteOS Manual\CRU'), (Join-Path $env:PUBLIC 'Desktop\PUPPYOS Manual\CRU'), (Join-Path $Root 'CRU')) {
         $f = Join-Path $d "XG270-PUPPYOS-240-$Profile.bin"; if (Test-Path $f) { return $f }
     }
     return $null
@@ -63,7 +63,7 @@ function Write-Override([byte[]]$edid) {
 function Show-KeepDialog {
     Add-Type -AssemblyName System.Windows.Forms, System.Drawing
     $f = New-Object System.Windows.Forms.Form
-    $f.Text = 'PUPPYOS display'; $f.FormBorderStyle = 'FixedDialog'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
+    $f.Text = 'CuteOS display'; $f.FormBorderStyle = 'FixedDialog'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
     $f.ClientSize = New-Object System.Drawing.Size(380, 150); $f.BackColor = [System.Drawing.Color]::FromArgb(18, 10, 31); $f.ForeColor = [System.Drawing.Color]::White
     $f.MaximizeBox = $false; $f.MinimizeBox = $false
     $l = New-Object System.Windows.Forms.Label; $l.Location = New-Object System.Drawing.Point(16, 14); $l.Size = New-Object System.Drawing.Size(350, 60)
@@ -74,7 +74,7 @@ function Show-KeepDialog {
     $script:keep = $false; $script:left = 20
     $k.Add_Click({ $script:keep = $true; $f.Close() }); $r.Add_Click({ $f.Close() })
     $t = New-Object System.Windows.Forms.Timer; $t.Interval = 1000
-    $upd = { $l.Text = "PUPPYOS applied the CRU $Profile profile (240 Hz).`r`nKeep this display mode? Reverting in $($script:left) s." }
+    $upd = { $l.Text = "CuteOS applied the CRU $Profile profile (240 Hz).`r`nKeep this display mode? Reverting in $($script:left) s." }
     & $upd
     $t.Add_Tick({ $script:left--; & $upd; if ($script:left -le 0) { $f.Close() } }); $t.Start()
     [void]$f.ShowDialog(); $t.Stop()
