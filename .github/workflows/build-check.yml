@@ -174,6 +174,19 @@ jobs:
             if ($keep -and ($l -match 'virtual HRESULT|MIDL_INTERFACE|^\s+(unsigned|BSTR|LPCWSTR|InstanceHandle|BOOL|hyper|INT64|int|UINT|VisualElementState|BaseValueSource|SourceInfo|enum|struct)|^\s*(typedef|}|\{)|=|STDMETHOD|/\* \[')) { $l }
             if ($l -match '^\s*};') { $keep = $false }
           }
+      - name: SDK facts for the Start button catcher (UIAutomationClient.h vtable order)
+        shell: pwsh
+        run: |
+          $h = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Recurse -Filter UIAutomationClient.h -ErrorAction SilentlyContinue | Select-Object -First 1
+          $t = Get-Content $h.FullName
+          foreach ($iface in 'IUIAutomationVtbl', 'IUIAutomationElementVtbl') {
+            $in = $false; $i = 0
+            foreach ($l in $t) {
+              if ($l -match "typedef struct $iface\b") { $in = $true; continue }
+              if ($in -and $l -match '^\s*}\s*\w+;') { break }
+              if ($in -and $l -match '\*\s*(\w+)\s*\)\s*\(') { if ($i -le 45) { "$iface[$i] $($Matches[1])" }; $i++ }
+            }
+          }
       - name: Build CuteShell (engine + Explorer module)
         working-directory: cuteshell
         run: cargo build --release

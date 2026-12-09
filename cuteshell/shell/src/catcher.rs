@@ -23,6 +23,7 @@ pub struct Catcher {
     pub rect: RECT,
     pub shown: bool,
     pub hover: bool,
+    logged: bool,
     mem_dc: HDC, bmp: isize, old: isize, bits: *mut u32, bw: i32, bh: i32,
 }
 
@@ -41,7 +42,7 @@ impl Catcher {
             if f(uia, UIA_AUTOMATIONID, v, &mut cond) != 0 { cond = std::ptr::null_mut(); }
             SysFreeString(b);
         }
-        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false,
+        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, logged: false,
                   mem_dc: CreateCompatibleDC(0), bmp: 0, old: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0 }
     }
 
@@ -55,17 +56,21 @@ impl Catcher {
             self.root = std::ptr::null_mut();
             // IUIAutomation::ElementFromHandle (slot 6)
             let f: unsafe extern "system" fn(*mut c_void, HWND, *mut *mut c_void) -> i32 = slot(self.uia, 6);
-            if f(self.uia, tb, &mut self.root) != 0 { self.root = std::ptr::null_mut(); return None; }
+            let hr = f(self.uia, tb, &mut self.root);
+            if hr != 0 || self.root.is_null() { log(&format!("Start button: ElementFromHandle 0x{:08X}", hr as u32)); self.root = std::ptr::null_mut(); return None; }
             self.root_for = tb;
         }
         let mut el: *mut c_void = std::ptr::null_mut();
         // IUIAutomationElement::FindFirst (slot 5), TreeScope_Descendants = 4
         let ff: unsafe extern "system" fn(*mut c_void, i32, *mut c_void, *mut *mut c_void) -> i32 = slot(self.root, 5);
-        if ff(self.root, 4, self.cond, &mut el) != 0 || el.is_null() { self.root_for = 0; return None; }
+        let hr = ff(self.root, 4, self.cond, &mut el);
+        if hr != 0 || el.is_null() { if !self.logged { log(&format!("Start button: not found (FindFirst 0x{:08X})", hr as u32)); self.logged = true; } self.root_for = 0; return None; }
         let mut r = RECT::default();
         // IUIAutomationElement::get_CurrentBoundingRectangle (slot 43)
         let gb: unsafe extern "system" fn(*mut c_void, *mut RECT) -> i32 = slot(el, 43);
-        let ok = gb(el, &mut r) == 0;
+        let hr = gb(el, &mut r);
+        let ok = hr == 0;
+        if !self.logged { log(&format!("Start button at {},{} - {},{} (0x{:08X})", r.left, r.top, r.right, r.bottom, hr as u32)); self.logged = true; }
         release(el);
         if ok && r.right > r.left && r.bottom > r.top { Some(r) } else { None }
     }
@@ -100,7 +105,10 @@ impl Catcher {
     /// Called every couple of seconds (and after Explorer restarts): follow the Start button.
     pub unsafe fn update(&mut self, wanted: bool) {
         let tb = taskbar();
-        if !wanted || tb == 0 || IsWindowVisible(tb) == 0 || fullscreen_busy() { self.hide(); return; }
+        if !wanted || tb == 0 || IsWindowVisible(tb) == 0 || fullscreen_busy() {
+            if !self.logged { log(&format!("Start button catcher idle: wanted={} taskbar={} visible={} fullscreen={}", wanted, tb != 0, IsWindowVisible(tb) != 0, fullscreen_busy())); }
+            self.hide(); return;
+        }
         match self.find() {
             Some(r) => {
                 let moved = r.left != self.rect.left || r.top != self.rect.top || r.right != self.rect.right || r.bottom != self.rect.bottom;
