@@ -303,6 +303,7 @@ class Config
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
     public bool Core0Owned = false;   // PUPPYTOOL set the core-0 reservation (so it may remove it again)
     public bool MusicEq = true;       // Equalizer APO music preset, active at all times (desktop and games); only if Equalizer APO is installed   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
+    public bool Dock = true;          // CuteOS dock (cutedock.exe, Rust): drops down from the top edge / Ctrl+Alt+Space
     public string TrinityDir = "";    // PUPPYTRINITY folder when it isn't the default (%LOCALAPPDATA%\Programs\PUPPYTRINITY)
     public bool GhAsked = false;      // GitHub token window shown once after install
     public DateTime Stamp = DateTime.MinValue;
@@ -331,7 +332,7 @@ class Config
             if (d.ContainsKey("highGames") && d["highGames"] is ArrayList) c.HighGames = Names(d["highGames"]);
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
-            c.MusicEq = Flag(d, "musicEq", true); c.GhAsked = Flag(d, "ghAsked", false);
+            c.MusicEq = Flag(d, "musicEq", true); c.Dock = Flag(d, "dock", true); c.GhAsked = Flag(d, "ghAsked", false);
             if (d.ContainsKey("trinityDir") && d["trinityDir"] != null) c.TrinityDir = d["trinityDir"].ToString();
             if (d.ContainsKey("timerRes") && d["timerRes"] != null) c.TimerRes = Convert.ToInt32(d["timerRes"]);
         }
@@ -344,7 +345,7 @@ class Config
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
-            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
+            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq; d["dock"] = Dock;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
             Stamp = File.GetLastWriteTimeUtc(FilePath);
@@ -1216,6 +1217,7 @@ class Hud : Form, IMessageFilter
 
         PCard look = new PCard(t2, "CUTEOS LOOK", 0, 778, ContentW, 120);
         Act(look, "Cute look", "reapply cursors, sounds and accent", "cutelook", 14, 44, 246);
+        Act(look, "Cute dock", "top edge or Ctrl+Alt+Space - on/off", "dock", 276, 44, 246);
 
         // DISCORD RPC — enable, preview and setup in one place.
         Panel rp = pages[3];
@@ -7347,6 +7349,7 @@ class TrayApp : ApplicationContext
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
+        StartDock();
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
@@ -7654,6 +7657,17 @@ class TrayApp : ApplicationContext
     static bool EqInstalled { get { return File.Exists(Path.Combine(EqDir, "puppyos-music.txt")); } }
     public static bool EqReady { get { return EqInstalled; } }
     public static bool EqNeedsAttach { get { return EqInstalled && EqDetached(); } }
+    string DockExe { get { return Path.Combine(Dir, "cutedock.exe"); } }
+    void StartDock()
+    {
+        if (!cfg.Dock || !File.Exists(DockExe)) return;
+        try { if (Process.GetProcessesByName("cutedock").Length > 0) return; Process.Start(DockExe); }
+        catch (Exception ex) { Log.W("dock: " + ex.Message); }
+    }
+    void StopDock()
+    {
+        try { if (File.Exists(DockExe)) Process.Start(DockExe, "--quit"); } catch (Exception ex) { Log.W("dock: " + ex.Message); }
+    }
     void MusicEq(bool game)
     {
         if (!EqInstalled) return;
@@ -8113,6 +8127,12 @@ class TrayApp : ApplicationContext
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;
             case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
+            case "dock":
+                if (!File.Exists(DockExe)) { Balloon("The cute dock is missing - update CuteTool."); break; }
+                cfg.Dock = !cfg.Dock; cfg.Save();
+                if (cfg.Dock) { StartDock(); Balloon("Cute dock ON - rest the mouse on the top edge (middle) or press Ctrl+Alt+Space."); }
+                else { StopDock(); Balloon("Cute dock OFF."); }
+                break;
             case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
             case "scheduler": hud.Hide(); SystemTools.OpenScheduler(); break;
