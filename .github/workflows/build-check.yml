@@ -111,6 +111,18 @@ jobs:
           if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\cute-look.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
           if ($bad) { exit 1 }
           Write-Host 'CuteOS look OK'
+  release-zip:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The published release zip really contains the Rust programs (what CuteTool downloads)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(gh api repos/${{ github.repository }}/releases/latest --jq .tag_name)
+          ID=$(gh api repos/${{ github.repository }}/releases/tags/$V --jq '.assets[] | select(.name | endswith(".zip")) | .id' | head -1)
+          curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "https://api.github.com/repos/${{ github.repository }}/releases/assets/$ID" -o r.zip
+          unzip -l r.zip | grep -E "PUPPYTOOL/(cutedock.exe|cuteshell.exe|cuteshell_tap.dll)"
+          [ $(unzip -l r.zip | grep -cE "PUPPYTOOL/(cutedock.exe|cuteshell.exe|cuteshell_tap.dll)") -eq 3 ]
   dock:
     runs-on: windows-latest
     steps:

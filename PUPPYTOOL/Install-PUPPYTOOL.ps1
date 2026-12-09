@@ -58,6 +58,8 @@ foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOO
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
+# the Rust programs come with the release zip / playbook; record which version they are (CuteTool fetches them otherwise)
+if (Test-Path (Join-Path $PSScriptRoot 'cuteshell.exe')) { Set-Content -LiteralPath (Join-Path $PT.Dir 'rust-version.txt') -Value ((Get-Content (Join-Path $PSScriptRoot 'version.txt') -Raw).Trim()) -ErrorAction SilentlyContinue }
 # extras from the release zip (..\Extras) or the playbook (..\)
 foreach ($c in (Join-Path $PSScriptRoot '..\Extras\Check-CuteOS.ps1'), (Join-Path $PSScriptRoot '..\Check-CuteOS.ps1')) {
     if (Test-Path $c) { Copy-Item $c (Join-Path $PT.Root 'Check-CuteOS.ps1') -Force; break }
