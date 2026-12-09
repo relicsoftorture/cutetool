@@ -73,7 +73,30 @@ pub fn enumerate() -> Vec<App> {
         }
         release(folder);
     }
+    if out.is_empty() { out = scan_start_menu(); log("app list: shell:AppsFolder gave nothing - read the Start Menu folders instead"); }
     out.sort_by_key(|a| a.name.to_lowercase());
+    out
+}
+
+/// Fallback: the .lnk / .url shortcuts in both Start Menu\Programs folders.
+fn scan_start_menu() -> Vec<App> {
+    let mut out: Vec<App> = Vec::new();
+    let mut stack = vec![
+        std::path::PathBuf::from(expand("%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs")),
+        std::path::PathBuf::from(expand("%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs")),
+    ];
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() { if stack.len() < 400 { stack.push(p); } continue; }
+            let ext = p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if ext != "lnk" && ext != "url" { continue; }
+            let name = p.file_stem().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+            if name.is_empty() || name.to_lowercase().starts_with("uninstall") || out.iter().any(|a| a.name == name) { continue; }
+            out.push(App::new(&name, &p.to_string_lossy(), ""));
+        }
+    }
     out
 }
 

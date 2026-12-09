@@ -5,6 +5,7 @@ use crate::reg::{self, Val};
 use crate::win::*;
 
 const ADV: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+const CLASSIC_CLSID: &str = "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}";
 const CLASSIC_MENU: &str = "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32";
 const GALLERY: &str = "Software\\Classes\\CLSID\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}";
 const HOME: &str = "Software\\Classes\\CLSID\\{f874310e-b6b7-47dc-bc84-b9e6b38f5903}";
@@ -25,8 +26,8 @@ pub fn apply(c: &Cfg, cp: &Compat) -> (Vec<String>, bool) {
     }
     if cp.classic_menu {
         match c.s("explorer.context_menu").as_str() {
-            "classic" => if reg::tweak_key(HKCU, CLASSIC_MENU, true, true) { ch.push("classic right-click menu".into()); restart = true; },
-            "modern" => if reg::tweak_key(HKCU, CLASSIC_MENU, false, true) { ch.push("Windows 11 right-click menu".into()); restart = true; },
+            "classic" => { reg::guard_key(HKCU, CLASSIC_CLSID); if reg::tweak_key(HKCU, CLASSIC_MENU, true, true) { ch.push("classic right-click menu".into()); restart = true; } }
+            "modern" => if reg::tweak_key(HKCU, CLASSIC_CLSID, false, true) { ch.push("Windows 11 right-click menu".into()); restart = true; },
             _ => {}
         }
     }
