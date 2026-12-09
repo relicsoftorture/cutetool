@@ -1,6 +1,6 @@
 """CuteOS cursor set - minimal, premium (original art, drawn here).
 
-Clean white silhouettes with a thin graphite outline (CuteTool Theme.Bg family) and a soft,
+Small (75% of a standard cursor), clean white silhouettes with a thin graphite outline (CuteTool Theme.Bg family) and a soft,
 small shadow, so every cursor reads on dark and light backgrounds. One stroke weight, one
 shadow, one grid for every role. Only the busy/working spinners animate (a thin arc).
 Every cursor ships at 32/48/64/96/128 px (.ani at 32-96) for any cursor size / DPI.
@@ -20,6 +20,8 @@ FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 SIZES = [32, 48, 64, 96, 128]
 ANI_SIZES = [32, 48, 64, 96]
 OUTLINE = 1.05         # units: 1 px at the 32 px size
+SCALE = 0.75           # artwork size vs a standard Windows cursor (shrunk around the hotspot; outline stays 1 px)
+PIVOT = (0.0, 0.0)     # hotspot of the cursor being drawn (master px), set by main()
 
 
 def P(pts):
@@ -46,6 +48,12 @@ def xform(pts, ang, tx, ty, s=1.0):
 
 def render(body, details=()):
     """body: L mask (white). details: L masks painted INK inside the body."""
+    if SCALE != 1.0:   # shrink the shapes around the hotspot so the click point does not move
+        px, py = PIVOT
+        k = 1.0 / SCALE
+        aff = (k, 0, px - px * k, 0, k, py - py * k)
+        body = body.transform(body.size, Image.AFFINE, aff, resample=Image.BICUBIC)
+        details = [d.transform(d.size, Image.AFFINE, aff, resample=Image.BICUBIC) for d in details]
     b = ndimage.gaussian_filter(np.asarray(body, np.float32) / 255.0, 0.35 * U / 8)
     inside = b > 0.5
     dist = ndimage.distance_transform_edt(~inside)
@@ -261,15 +269,20 @@ FRAMES, RATE = 12, 5      # 12 frames x 5 jiffies = 1 s per turn
 
 
 def main(out):
+    global PIVOT
     os.makedirs(out, exist_ok=True)
     previews = {}
     for name, fn in STATIC.items():
+        _, hs = fn()
+        PIVOT = (hs[0] * U, hs[1] * U)
         img, hs = fn()
         open(os.path.join(out, name), 'wb').write(cur_bytes(img, hs, SIZES))
         previews[name] = img
         print('wrote', name)
     for name, fn in (('busy.ani', busy), ('working.ani', working)):
         frames = []
+        _, hs = fn(0)
+        PIVOT = (hs[0] * U, hs[1] * U)
         for i in range(FRAMES):
             img, hs = fn(i * 360 / FRAMES)
             frames.append(cur_bytes(img, hs, ANI_SIZES))
