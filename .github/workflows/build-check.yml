@@ -136,6 +136,8 @@ jobs:
           & $exe --quit; Start-Sleep 2
           if (-not $p.HasExited) { throw 'dock did not close on --quit' }
           "cutedock.exe {0:N0} bytes" -f (Get-Item $exe).Length
+          $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\shots\dock.png"))
+          Write-Host '---DOCKPNG---'; for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Host ('B64:' + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i))) }; Write-Host '---END---'
       - uses: actions/upload-artifact@v4
         with:
           name: dock
