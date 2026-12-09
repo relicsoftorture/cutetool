@@ -126,7 +126,7 @@ unsafe fn chain_info(svc: *mut c_void, h: u64, prop: &str) -> Option<(u32, Strin
     let mut srcs: *mut PropertyChainSource = std::ptr::null_mut();
     let mut props: *mut PropertyChainValue = std::ptr::null_mut();
     if (v.get_property_values_chain)(svc, h, &mut sc, &mut srcs, &mut pc, &mut props) != S_OK { return None; }
-    let mut found = None;
+    let mut found: Option<(u32, String)> = None;
     if !props.is_null() {
         for p in std::slice::from_raw_parts(props, pc as usize) {
             let t = bstr_to_string(p.ValueType);
