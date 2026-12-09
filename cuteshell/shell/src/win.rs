@@ -30,6 +30,8 @@ pub type HKEY = isize;
 #[repr(C)] #[derive(Clone, Copy)] pub struct KEYBDINPUT { pub wVk: u16, pub wScan: u16, pub dwFlags: u32, pub time: u32, pub dwExtraInfo: usize }
 #[repr(C)] #[derive(Clone, Copy)] pub struct INPUT { pub kind: u32, pub ki: KEYBDINPUT, pub _pad: [u8; 8] }
 #[repr(C)] pub struct APPBARDATA { pub cbSize: u32, pub hWnd: HWND, pub uCallbackMessage: u32, pub uEdge: u32, pub rc: RECT, pub lParam: isize }
+#[repr(C)] pub struct TRACKMOUSEEVENT { pub cbSize: u32, pub dwFlags: u32, pub hwndTrack: HWND, pub dwHoverTime: u32 }
+#[repr(C)] #[derive(Clone, Copy)] pub struct VARIANT { pub vt: u16, pub r1: u16, pub r2: u16, pub r3: u16, pub val: usize, pub extra: usize }
 #[repr(C)] pub struct OSVERSIONINFOW { pub size: u32, pub major: u32, pub minor: u32, pub build: u32, pub platform: u32, pub csd: [u16; 128] }
 
 #[link(name = "user32")]
@@ -81,6 +83,9 @@ extern "system" {
     pub fn ExitWindowsEx(flags: u32, reason: u32) -> i32;
     pub fn SetCapture(h: HWND) -> HWND;
     pub fn ReleaseCapture() -> i32;
+    pub fn TrackMouseEvent(t: *mut TRACKMOUSEEVENT) -> i32;
+    pub fn SetWindowPos(h: HWND, after: HWND, x: i32, y: i32, w: i32, hh: i32, flags: u32) -> i32;
+    pub fn IsWindowVisible(h: HWND) -> i32;
 }
 #[link(name = "gdi32")]
 extern "system" {
@@ -114,6 +119,12 @@ extern "system" { pub fn GetDpiForMonitor(m: isize, kind: i32, x: *mut u32, y: *
 extern "system" {
     pub fn CoInitializeEx(r: *mut c_void, flags: u32) -> i32;
     pub fn CoTaskMemFree(p: *mut c_void);
+    pub fn CoCreateInstance(clsid: *const GUID, outer: *mut c_void, ctx: u32, iid: *const GUID, out: *mut *mut c_void) -> i32;
+}
+#[link(name = "oleaut32")]
+extern "system" {
+    pub fn SysAllocString(s: *const u16) -> *const u16;
+    pub fn SysFreeString(s: *const u16);
 }
 #[link(name = "advapi32")]
 extern "system" {
