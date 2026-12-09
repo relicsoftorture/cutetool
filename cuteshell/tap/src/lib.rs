@@ -119,8 +119,8 @@ fn type_for(prop: &str) -> Option<&'static str> {
     }
 }
 
-/// The property's declared value type, from the property chain (for properties not in type_for).
-unsafe fn chain_type(svc: *mut c_void, h: u64, prop: &str) -> Option<String> {
+/// Index and declared value type of `prop` on element `h`, from the property chain.
+unsafe fn chain_info(svc: *mut c_void, h: u64, prop: &str) -> Option<(u32, String)> {
     let v = vt::<TreeServiceVtbl>(svc);
     let (mut sc, mut pc) = (0u32, 0u32);
     let mut srcs: *mut PropertyChainSource = std::ptr::null_mut();
@@ -130,7 +130,10 @@ unsafe fn chain_type(svc: *mut c_void, h: u64, prop: &str) -> Option<String> {
     if !props.is_null() {
         for p in std::slice::from_raw_parts(props, pc as usize) {
             let t = bstr_to_string(p.ValueType);
-            if found.is_none() && bstr_to_string(p.PropertyName) == prop && !t.is_empty() && !t.ends_with("Object") { found = Some(t); }
+            if bstr_to_string(p.PropertyName) == prop {
+                let better = match &found { None => true, Some((_, ft)) => ft.ends_with("Object") && !t.ends_with("Object") };
+                if better { found = Some((p.Index, t)); }
+            }
             for b in [p.Type, p.DeclaringType, p.ValueType, p.ItemType, p.Value, p.PropertyName] { if !b.is_null() { SysFreeString(b); } }
         }
         CoTaskMemFree(props as *mut c_void);
@@ -145,16 +148,12 @@ unsafe fn chain_type(svc: *mut c_void, h: u64, prop: &str) -> Option<String> {
 /// Set `prop` = `value` on element `h`. Returns (property index, original value handle or 0).
 unsafe fn set_prop(svc: *mut c_void, h: u64, prop: &str, value: &str) -> Result<(u32, u64), String> {
     let v = vt::<TreeServiceVtbl>(svc);
-    let pname: Vec<u16> = prop.encode_utf16().chain(std::iter::once(0)).collect();
-    if !HAS_TS2.load(Ordering::SeqCst) { return Err("IVisualTreeService2 not available on this build".into()); }
-    let mut idx = 0u32;
-    let hr = (v.get_property_index)(svc, h, pname.as_ptr(), &mut idx);
-    if hr != S_OK { return Err(format!("no property '{}' (0x{:08X})", prop, hr as u32)); }
+    let (idx, ctype) = chain_info(svc, h, prop).ok_or_else(|| format!("no property '{}'", prop))?;
     let mut orig = 0u64;
-    if (v.get_property)(svc, h, idx, &mut orig) != S_OK { orig = 0; }
+    if !HAS_TS2.load(Ordering::SeqCst) || (v.get_property)(svc, h, idx, &mut orig) != S_OK { orig = 0; }
     let mut types: Vec<String> = Vec::new();
     if let Some(t) = type_for(prop) { types.push(t.to_string()); }
-    if let Some(t) = chain_type(svc, h, prop) { if !types.contains(&t) { types.push(t.clone()); } if !t.contains('.') { types.push(format!("Windows.Foundation.{}", t)); } }
+    if !ctype.is_empty() && !ctype.ends_with("Object") { if !types.contains(&ctype) { types.push(ctype.clone()); } if !ctype.contains('.') { types.push(format!("Windows.Foundation.{}", ctype)); } }
     for t in ["Windows.Foundation.Double", "Double"] { if !types.iter().any(|x| x == t) { types.push(t.to_string()); } }
     let mut last = String::new();
     for t in &types {
@@ -230,7 +229,7 @@ unsafe extern "system" fn set_site(p: *mut c_void, site: *mut c_void) -> i32 {
     let mut svc: *mut c_void = std::ptr::null_mut();
     let mut hr = (vt::<UnkVtbl>(site).qi)(site, &IID_TREESERVICE2, &mut svc);
     HAS_TS2.store(hr == S_OK && !svc.is_null(), Ordering::SeqCst);
-    if hr != S_OK || svc.is_null() { log("IVisualTreeService2 missing - taskbar look unavailable on this build"); hr = (vt::<UnkVtbl>(site).qi)(site, &IID_TREESERVICE, &mut svc); }
+    if hr != S_OK || svc.is_null() { log("IVisualTreeService2 missing - Windows values are cleared instead of restored"); hr = (vt::<UnkVtbl>(site).qi)(site, &IID_TREESERVICE, &mut svc); }
     if hr != S_OK || svc.is_null() { log(&format!("no IVisualTreeService (0x{:08X})", hr as u32)); return E_FAIL; }
     t.svc.set(svc);
     {
