@@ -85,8 +85,8 @@ impl Drop for Bstr { fn drop(&mut self) { unsafe { SysFreeString(self.0) } } }
 
 // ---------------------------------------------------------------- shared state (all module instances)
 struct Rule { ty: String, name: Option<String>, prop: String, value: String }
-struct State { generation: u64, rules: Vec<Rule>, applied: Vec<(u64, u32, u64)>, pending_clear: bool, seen: Vec<String>, ok: u32, fail: u32 }
-static STATE: Mutex<State> = Mutex::new(State { generation: 0, rules: Vec::new(), applied: Vec::new(), pending_clear: false, seen: Vec::new(), ok: 0, fail: 0 });
+struct State { generation: u64, rules: Vec<Rule>, applied: Vec<(u64, u32, u64)>, originals: Vec<(u64, u32, u64)>, pending_clear: bool, seen: Vec<String>, ok: u32, fail: u32 }
+static STATE: Mutex<State> = Mutex::new(State { generation: 0, rules: Vec::new(), applied: Vec::new(), originals: Vec::new(), pending_clear: false, seen: Vec::new(), ok: 0, fail: 0 });
 
 fn dir() -> String { format!("{}\\CuteOS", std::env::var("LOCALAPPDATA").unwrap_or_else(|_| "C:\\ProgramData".into())) }
 
@@ -280,9 +280,11 @@ unsafe extern "system" fn on_change(p: *mut c_void, _rel: ParentChildRelation, e
     if st.pending_clear {
         st.pending_clear = false;
         let old = std::mem::take(&mut st.applied);
-        for (h, idx, orig) in old.into_iter().rev() {
+        for (h, idx, _) in old.into_iter().rev() {
             let v = vt::<TreeServiceVtbl>(svc);
-            if orig != 0 && (v.set_property)(svc, h, orig, idx) == S_OK { continue; }   // Windows' own value back
+            // Windows' own value back: the first original ever seen for this element/property
+            let orig = st.originals.iter().find(|o| o.0 == h && o.1 == idx).map(|o| o.2).unwrap_or(0);
+            if orig != 0 && (v.set_property)(svc, h, orig, idx) == S_OK { continue; }
             (v.clear_property)(svc, h, idx);
         }
     }
@@ -298,7 +300,10 @@ unsafe extern "system" fn on_change(p: *mut c_void, _rel: ParentChildRelation, e
         .map(|r| (r.prop.clone(), r.value.clone())).collect();
     for (prop, value) in todo {
         match set_prop(svc, el.Handle, &prop, &value) {
-            Ok((idx, orig)) => { st.applied.push((el.Handle, idx, orig)); st.ok += 1; if st.ok <= 12 { log(&format!("set {} {} = {} (original {})", key, prop, value, if orig != 0 { "kept" } else { "not available" })); } }
+            Ok((idx, orig)) => {
+                if orig != 0 && !st.originals.iter().any(|o| o.0 == el.Handle && o.1 == idx) { st.originals.push((el.Handle, idx, orig)); }
+                st.applied.push((el.Handle, idx, orig)); st.ok += 1; if st.ok <= 12 { log(&format!("set {} {} = {} (original {})", key, prop, value, if orig != 0 { "kept" } else { "already kept" })); }
+            }
             Err(e) => { st.fail += 1; if st.fail <= 12 { log(&format!("rule {} {} = {} failed: {}", key, prop, value, e)); } }
         }
     }
