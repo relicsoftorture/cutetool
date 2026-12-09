@@ -43,7 +43,7 @@ L ('===== Install-PUPPYTOOL {0}{1}{2} =====' -f $(try { (Get-Content (Join-Path 
 # stop a running PUPPYTOOL (native or script) so the new version starts. 3.24.2: matches only
 # ...\PUPPYTOOL.ps1 and never this script - "Install-PUPPYTOOL.ps1" used to match and kill itself
 Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Get-Process cutedock -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue   # CuteOS dock (CuteTool restarts it)
+Get-Process cutedock, cuteshell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue   # CuteOS dock + CuteShell agent (CuteTool restarts both)
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '[\\/]PUPPYTOOL\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Milliseconds 600
 # keep the running version for rollback (not when this IS the rollback)
@@ -54,7 +54,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
     Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
     L ('previous version kept in {0}' -f $prev)
 }
-foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS-Look.ps1', 'cutedock.exe') {
+foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS-Look.ps1', 'cutedock.exe', 'cuteshell.exe', 'cuteshell_tap.dll') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }

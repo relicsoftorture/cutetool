@@ -127,7 +127,7 @@ jobs:
           if (-not (Test-Path shots\dock.bmp)) { throw 'no snapshot written' }
           Add-Type -AssemblyName System.Drawing
           $img = [Drawing.Image]::FromFile("$PWD\shots\dock.bmp"); "snapshot {0}x{1}" -f $img.Width, $img.Height; $img.Save("$PWD\shots\dock.png", [Drawing.Imaging.ImageFormat]::Png); $img.Dispose()
-          Get-Content "$env:ProgramData\PUPPYOS\dock.txt"
+          Get-Content "$env:LOCALAPPDATA\CuteOS\dock.txt"
           $p = Start-Process $exe -ArgumentList '--show' -PassThru
           Start-Sleep 3
           if ($p.HasExited) { throw "dock exited early: $($p.ExitCode)" }
@@ -148,6 +148,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: SDK facts for the Explorer module (xamlom.h)
+        shell: pwsh
+        run: |
+          $h = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Recurse -Filter xamlom.h -ErrorAction SilentlyContinue | Select-Object -First 1
+          "header: $($h.FullName)"
+          $t = Get-Content $h.FullName
+          $keep = $false
+          foreach ($l in $t) {
+            if ($l -match 'MIDL_INTERFACE\(|typedef struct (VisualElement|SourceInfo|ParentChildRelation|PropertyChainValue|PropertyChainSource|EnumType|CollectionElementValue)\b|^\s*typedef .*(InstanceHandle|VisualMutationType|BaseValueSource|VisualElementState)|enum (VisualMutationType|VisualElementState|BaseValueSource)') { $keep = $true }
+            if ($keep -and ($l -match 'virtual HRESULT|MIDL_INTERFACE|^\s+(unsigned|BSTR|LPCWSTR|InstanceHandle|BOOL|hyper|INT64|int|UINT|VisualElementState|BaseValueSource|SourceInfo|enum|struct)|^\s*(typedef|}|\{)|=|STDMETHOD|/\* \[')) { $l }
+            if ($l -match '^\s*};') { $keep = $false }
+          }
       - name: Build CuteShell (engine + Explorer module)
         working-directory: cuteshell
         run: cargo build --release

@@ -2,7 +2,7 @@
 //
 // * Rest the mouse on the top edge (middle) for a moment, or press Ctrl+Alt+Space.
 // * Click an app to open it; right-click the dock to edit the app list / reload / close.
-// * Apps live in %ProgramData%\PUPPYOS\dock.txt  (Name | program or link | arguments | icon file[,index])
+// * Apps live in %LOCALAPPDATA%\CuteOS\dock.txt  (Name | program or link | arguments | icon file[,index])
 // * Never shows over a fullscreen game or presentation, and never opens, reads or touches another
 //   process - it only asks Windows whether something is fullscreen and launches what you click.
 // * No dependencies: plain Win32 + GDI, per-pixel-alpha layered window, ~0 CPU while hidden.
@@ -350,7 +350,7 @@ struct Dock {
     mem_dc: HDC, bmp: isize, old_bmp: isize, bits: *mut u32, bw: i32, bh: i32,
 }
 
-fn cfg_path() -> String { expand("%ProgramData%\\PUPPYOS\\dock.txt") }
+fn cfg_path() -> String { expand("%LOCALAPPDATA%\\CuteOS\\dock.txt") }   // per-user: the dock runs as the normal user
 
 fn default_cfg() -> String {
     let mut out = String::from(
@@ -391,8 +391,9 @@ fn browser_name(t: &str) -> String {
 fn read_cfg() -> Vec<(String, String, String, String)> {
     let p = cfg_path();
     if !std::path::Path::new(&p).exists() {
-        let _ = std::fs::create_dir_all(expand("%ProgramData%\\PUPPYOS"));
-        let _ = std::fs::write(&p, default_cfg());
+        let _ = std::fs::create_dir_all(expand("%LOCALAPPDATA%\\CuteOS"));
+        let old = expand("%ProgramData%\\PUPPYOS\\dock.txt");   // CuteOS 3.40.40 kept it here
+        if std::fs::copy(&old, &p).is_err() { let _ = std::fs::write(&p, default_cfg()); }
     }
     let text = std::fs::read(&p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     let mut v = Vec::new();
