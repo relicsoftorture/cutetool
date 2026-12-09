@@ -361,7 +361,7 @@ fn default_cfg() -> String {
     );
     let cands: [(&str, &[&str], &str, &str); 11] = [
         ("File Explorer", &["%SystemRoot%\\explorer.exe"], "", ""),
-        ("Settings", &["ms-settings:"], "", "%SystemRoot%\\ImmersiveControlPanel\\SystemSettings.exe"),
+        ("Settings", &["ms-settings:"], "", ""),
         ("Browser", &["%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe", "%ProgramFiles%\\BraveSoftware\\Brave-Browser\\Application\\brave.exe",
                       "%ProgramFiles%\\Mozilla Firefox\\firefox.exe", "%LOCALAPPDATA%\\Programs\\Opera GX\\opera.exe",
                       "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"], "", ""),
