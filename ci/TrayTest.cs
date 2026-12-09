@@ -52,6 +52,29 @@ static class TrayTest
         }
         using (TsTrayIcons ti = new TsTrayIcons()) ti.Refresh(true, true);
 
+        // media bar text: over the CuteShell glass taskbar, a light wallpaper and a mid tone, 2x zoom
+        TraySettings ms = new TraySettings(); ms.MediaArtist = true;
+        using (MediaWidget mw = new MediaWidget(ms))
+        {
+            mw.TestSet("Midnight City (Extended Mix)", "M83", true);
+            using (Bitmap pic = mw.Picture(352, 44))
+            {
+                Color[] backs = { Color.FromArgb(20, 18, 26), Color.FromArgb(214, 206, 222), Color.FromArgb(70, 96, 140) };
+                int Z = 2;
+                using (Bitmap o = new Bitmap(352 * Z, 44 * Z * backs.Length))
+                {
+                    for (int k = 0; k < backs.Length; k++) for (int y = 0; y < 44; y++) for (int x = 0; x < 352; x++)
+                    {
+                        Color c = pic.GetPixel(x, y); float a = c.A / 255f; Color bk = backs[k];
+                        Color m = Color.FromArgb((int)(c.R * a + bk.R * (1 - a)), (int)(c.G * a + bk.G * (1 - a)), (int)(c.B * a + bk.B * (1 - a)));
+                        for (int j = 0; j < Z; j++) for (int i = 0; i < Z; i++) o.SetPixel(x * Z + i, (k * 44 + y) * Z + j, m);
+                    }
+                    Directory.CreateDirectory("shots"); o.Save(Path.Combine("shots", "media-bar.png"));
+                    Console.WriteLine("PNG media-bar.png " + Convert.ToBase64String(File.ReadAllBytes(Path.Combine("shots", "media-bar.png"))));
+                }
+            }
+        }
+
         TraySettings s = new TraySettings(); s.Layout = 2; s.Position = 1; s.Mask = 5; s.Save();
         TraySettings l = TraySettings.Load();
         if (l.Layout != 2 || l.Position != 1 || l.Mask != 5) { Console.WriteLine("FAIL: settings round trip"); fail++; }

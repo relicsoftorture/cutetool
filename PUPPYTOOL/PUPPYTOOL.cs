@@ -1216,7 +1216,7 @@ class Hud : Form, IMessageFilter
         Act(tool, "Autoruns", "review startup entries", "autoruns", 276, 100, 246);
 
         PCard look = new PCard(t2, "CUTEOS LOOK", 0, 778, ContentW, 120);
-        Act(look, "Cute look", "reapply cursors, sounds and accent", "cutelook", 14, 44, 246);
+        Act(look, "Cute look", "wallpaper, cursors, sounds, accent", "cutelook", 14, 44, 246);
         Act(look, "Cute dock", "top edge or Ctrl+Alt+Space - on/off", "dock", 276, 44, 246);
         Act(look, "CuteShell", "taskbar, Start menu, Explorer", "cuteshell", 538, 44, 246);
 
@@ -2937,12 +2937,29 @@ class MediaWidget : TaskbarWidget
     public override void Render()
     {
         int w = BarW, h = BarH; if (w < 20 || h < 10) return;
-        using (Bitmap bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+        using (Bitmap bmp = Picture(w, h)) Push(bmp);
+    }
+    public void TestSet(string ti, string ar, bool pl) { title = ti; artist = ar; playing = pl; has = true; }   // CI
+    // crisp text on a transparent layered bitmap: hinted grayscale anti-aliasing, whole-pixel positions, 1 px shadow
+    static void CrispText(Graphics g, string text, Font f, RectangleF r, StringFormat sf, int alpha)
+    {
+        RectangleF rr = new RectangleF((float)Math.Round(r.X), (float)Math.Round(r.Y), (float)Math.Round(r.Width), (float)Math.Round(r.Height));
+        // 1 px dark rim (readable over light wallpapers with a clear taskbar) + a soft drop, all on whole pixels
+        using (SolidBrush rim = new SolidBrush(Color.FromArgb(105, 0, 0, 0)))
+            foreach (Point o in new Point[] { new Point(-1, 0), new Point(1, 0), new Point(0, -1), new Point(0, 1) })
+                g.DrawString(text, f, rim, new RectangleF(rr.X + o.X, rr.Y + o.Y, rr.Width, rr.Height), sf);
+        using (SolidBrush sh = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.DrawString(text, f, sh, new RectangleF(rr.X + 1, rr.Y + 1, rr.Width, rr.Height), sf);
+        using (SolidBrush fg = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255))) g.DrawString(text, f, fg, rr, sf);
+    }
+    public Bitmap Picture(int w, int h)
+    {
+        Bitmap bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         {
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.FromArgb(1, 0, 0, 0));
                 g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 float s = h / 40f, cy = h / 2f, gap = 30f * s, r0 = 13f * s, pad = 6f * s;
                 string ar = S.MediaArtist ? artist : "";
                 using (FontFamily famT = new FontFamily(FontName("Segoe UI Semibold", "Segoe UI")))
@@ -2950,7 +2967,7 @@ class MediaWidget : TaskbarWidget
                 using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
                 {
                     sf.Trimming = StringTrimming.EllipsisCharacter; sf.LineAlignment = StringAlignment.Center;
-                    float sizeT = Math.Max(13f, 17f * s), sizeA = Math.Max(11.5f, 14f * s);
+                    float sizeT = (float)Math.Round(Math.Max(12f, 14.5f * s)), sizeA = (float)Math.Round(Math.Max(10.5f, 12f * s));   // ~15% smaller, whole pixel sizes
                     float ctrlW = gap * 2 + r0 * 2, textMax = w - ctrlW - 14f * s - pad * 2, textW;
                     using (Font ft = new Font(famT, sizeT, FontStyle.Regular, GraphicsUnit.Pixel))
                     using (Font fa = new Font(famA, sizeA, FontStyle.Regular, GraphicsUnit.Pixel))
@@ -2982,18 +2999,23 @@ class MediaWidget : TaskbarWidget
                         p.AddPolygon(new PointF[] { new PointF(cx[2] - iw / 2, cy - ih / 2), new PointF(cx[2] - iw / 2, cy + ih / 2), new PointF(cx[2] + iw / 2, cy) });
                         p.AddRectangle(new RectangleF(cx[2] + iw / 2, cy - ih / 2, 2f * s, ih));
                         float tx = cx[2] + r0 + 14f * s;
-                        if (ar.Length > 0)
+                        Outlined(g, p, s, Color.White);   // play / skip glyphs keep their outline
+                        using (Font ft = new Font(famT, sizeT, FontStyle.Regular, GraphicsUnit.Pixel))
+                        using (Font fa = new Font(famA, sizeA, FontStyle.Regular, GraphicsUnit.Pixel))
                         {
-                            p.AddString(title, famT, (int)FontStyle.Regular, sizeT, new RectangleF(tx, 0, textW, h * 0.54f), sf);
-                            p.AddString(ar, famA, (int)FontStyle.Regular, sizeA, new RectangleF(tx, h * 0.46f, textW, h * 0.54f), sf);
+                            if (ar.Length > 0)
+                            {
+                                float lt = ft.GetHeight(g), la = fa.GetHeight(g), top = (h - lt - la + 1f) / 2f;
+                                CrispText(g, title, ft, new RectangleF(tx, top, textW, lt), sf, 255);
+                                CrispText(g, ar, fa, new RectangleF(tx, top + lt - 1f, textW, la), sf, 215);
+                            }
+                            else CrispText(g, title, ft, new RectangleF(tx, 0, textW, h), sf, 255);
                         }
-                        else p.AddString(title, famT, (int)FontStyle.Regular, sizeT, new RectangleF(tx, 0, textW, h), sf);
-                        Outlined(g, p, s, Color.White);
                     }
                 }
             }
-            Push(bmp);
         }
+        return bmp;
     }
     int Zone(int x) { if (x >= zPrevL && x < zPrevR) return 1; if (x >= zPrevR && x < zPlayR) return 2; if (x >= zPlayR && x < zNextR) return 3; return 0; }
     protected override void OnMouseMove(MouseEventArgs e) { int z = Zone(e.X); if (z != hover) { hover = z; Render(); } Cursor = z > 0 ? Cursors.Hand : Cursors.Default; base.OnMouseMove(e); }
@@ -8216,7 +8238,7 @@ class TrayApp : ApplicationContext
                 else { StopDock(); Balloon("Cute dock OFF."); }
                 break;
             case "cuteshell": hud.Hide(); new CuteShellForm().Show(); break;
-            case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
+            case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (wallpaper, cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
             case "scheduler": hud.Hide(); SystemTools.OpenScheduler(); break;
             case "interrupts": hud.Hide(); SystemTools.OpenInterrupts(); break;
@@ -8300,7 +8322,7 @@ class CuteShellForm : PWindow
         Seg(ex, "Gallery in sidebar", "explorer.gallery", new string[] { "keep", "show", "hide" }, new string[] { "Keep", "Show", "Hide" }, ref y);
 
         PCard ap = new PCard(this, "Appearance & safety", 20, 610, 960, 96);
-        Button2(ap, "CuteOS look", "CuteTool colours, cursors, sounds", 16, delegate { Ps(Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "CuteOS-Look.ps1")); Say("Applying the CuteOS look..."); });
+        Button2(ap, "CuteOS look", "wallpaper, colours, cursors, sounds", 16, delegate { Ps(Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "CuteOS-Look.ps1")); Say("Applying the CuteOS look..."); });
         Button2(ap, "Check support", "what this Windows build can do", 252, delegate { RunAsync("status", null); });
         Button2(ap, "Restart Explorer", "finish menu / sidebar changes", 488, delegate { RunAsync("apply --restart-explorer", null); });
         Button2(ap, "Undo everything", "back to Windows' settings", 724, delegate {

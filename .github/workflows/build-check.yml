@@ -106,6 +106,8 @@ jobs:
           $a = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM').AccentColor
           if ((([int64]$a + 4294967296) % 4294967296) -ne 4291275198) { Write-Host "accent wrong: $a"; $bad++ }
           if (-not (Test-Path (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme'))) { Write-Host 'theme missing'; $bad++ }
+          $wp = (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper
+          if ($wp -notlike '*\Web\Wallpaper\CuteOS\CuteOS-Wallpaper.png' -or -not (Test-Path $wp)) { Write-Host "wallpaper not applied: $wp"; $bad++ } else { "wallpaper: $wp" }
           Get-Content (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme')
           & .\PUPPYTOOL\CuteOS-Look.ps1 -Once
           if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\cute-look.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }

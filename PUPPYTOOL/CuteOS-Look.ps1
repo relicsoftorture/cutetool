@@ -4,7 +4,8 @@
     Only Windows settings: copies the cursors to C:\Windows\Cursors\CuteOS and the sounds to
     C:\Windows\Media\CuteOS, writes the per-user cursor/sound schemes and accent colour, renames the
     leftover PUPPYOS labels (system info, boot menu) and installs C:\Windows\Resources\Themes\CuteOS.theme
-    so the whole look can be re-picked in Settings > Personalization > Themes.
+    so the whole look can be re-picked in Settings > Personalization > Themes. Without -Once it also sets the
+    CuteOS wallpaper (C:\Windows\Web\Wallpaper\CuteOS\CuteOS-Wallpaper.png).
     -Once     skip if it already ran (CuteTool installer / updates)
     -NoAccent keep the current accent colour
     Run elevated as the signed-in user (HKCU must be theirs). Log: C:\ProgramData\PUPPYOS\cute-look.log
@@ -25,6 +26,7 @@ if (-not (Test-Path $src)) { L ('Look folder missing: ' + $src); exit 1 }
 
 Add-Type -Namespace CuteOS -Name Native -MemberDefinition @'
 [DllImport("user32.dll", SetLastError = true)] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
+[DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] public static extern bool SystemParametersInfoW(uint a, uint b, string c, uint d);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, UIntPtr w, string l, uint f, uint t, out UIntPtr r);
 '@ -ErrorAction SilentlyContinue
 
@@ -124,6 +126,25 @@ try {
     $bcd = (& bcdedit.exe /enum '{current}' 2>$null) -join "`n"
     if ($bcd -match '(?m)^description\s+PUPPYOS\s*$') { & bcdedit.exe /set '{current}' description CuteOS | Out-Null; L 'boot menu entry renamed to CuteOS' }
 } catch { L ('bcdedit: ' + $_.Exception.Message) }
+
+# ---------------------------------------------------------------- wallpaper (Cute look button; not the silent once-after-update run,
+# so an update never replaces a wallpaper you picked yourself). Same file and place as the playbook (Set-Wallpaper.ps1).
+if (-not $Once) {
+    try {
+        $wsrc = Join-Path $src 'CuteOS-Wallpaper.png'
+        $wdir = Join-Path $env:SystemRoot 'Web\Wallpaper\CuteOS'
+        $wdst = Join-Path $wdir 'CuteOS-Wallpaper.png'
+        if (Test-Path $wsrc) {
+            New-Item -ItemType Directory -Path $wdir -Force | Out-Null
+            if (-not (Test-Path $wdst) -or (Get-Item $wdst).Length -ne (Get-Item $wsrc).Length) { Copy-Item $wsrc $wdst -Force }
+            $dk = 'HKCU:\Control Panel\Desktop'
+            Set-ItemProperty -Path $dk -Name WallPaper -Value $wdst
+            Set-ItemProperty -Path $dk -Name WallpaperStyle -Value '10'   # Fill
+            Set-ItemProperty -Path $dk -Name TileWallpaper -Value '0'
+            if ([CuteOS.Native]::SystemParametersInfoW(20, 0, $wdst, 3)) { L ('wallpaper: ' + $wdst) } else { L ('wallpaper: SystemParametersInfo failed ' + [Runtime.InteropServices.Marshal]::GetLastWin32Error()) }
+        } else { L 'wallpaper: Look\CuteOS-Wallpaper.png missing - wallpaper unchanged' }
+    } catch { L ('wallpaper: ' + $_.Exception.Message) }
+}
 
 # ---------------------------------------------------------------- CuteOS.theme
 try {
