@@ -214,6 +214,12 @@ jobs:
           $p = Start-Process "$bin\cuteshell.exe" -PassThru; Start-Sleep 5
           $p2 = Start-Process "$bin\cuteshell.exe" -PassThru; Start-Sleep 2
           "agent alive: $(-not $p.HasExited)  second copy exited: $($p2.HasExited)"
+          CS @('start'); Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $sb = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $sb.Width, $sb.Height
+          $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($sb.X, $sb.Y, 0, 0, $bmp.Size); $g.Dispose(); $bmp.Save("$PWD\start-live.png")
+          Dump "$PWD\start-live.png" 'start-live'
+          CS @('start'); Start-Sleep 1
           CS @('quit'); Start-Sleep 2; "agent stopped: $($p.HasExited)"
           Get-Content "$d\cuteshell.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
           if (-not $ok -or -not $back -or $p.HasExited -eq $false) { exit 1 }
