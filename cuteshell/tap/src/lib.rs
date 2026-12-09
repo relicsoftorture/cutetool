@@ -8,7 +8,9 @@
 
 use std::cell::Cell;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+static HAS_TS2: AtomicBool = AtomicBool::new(false);
 use std::sync::Mutex;
 
 #[repr(C)] #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +23,7 @@ const IID_IOBJECTWITHSITE: GUID = guid(0xFC4801A3, 0x2BA9, 0x11CF, [0xA2, 0x29, 
 const IID_CALLBACK: GUID = guid(0xAA7A8931, 0x80E4, 0x4FEC, [0x8F, 0x3B, 0x55, 0x3F, 0x87, 0xB4, 0x96, 0x6E]);
 const IID_CALLBACK2: GUID = guid(0xBAD9EB88, 0xAE77, 0x4397, [0xB9, 0x48, 0x5F, 0xA2, 0xDB, 0x0A, 0x19, 0xEA]);
 const IID_TREESERVICE: GUID = guid(0xA593B11A, 0xD17F, 0x48BB, [0x8F, 0x66, 0x83, 0x91, 0x07, 0x31, 0xC8, 0xA5]);
+const IID_TREESERVICE2: GUID = guid(0x130F5136, 0xEC43, 0x4F61, [0x89, 0xC7, 0x98, 0x01, 0xA3, 0x6D, 0x2E, 0x95]);
 const CLSID_TAP: GUID = guid(0x6C7A3E2B, 0x9F1D, 0x4C58, [0xA1, 0xE4, 0xC0, 0xFE, 0x5E, 0xA1, 0x1E, 0x01]);
 
 const S_OK: i32 = 0;
@@ -52,6 +55,14 @@ type AR = unsafe extern "system" fn(*mut c_void) -> u32;
     get_property_values_chain: unsafe extern "system" fn(*mut c_void, u64, *mut u32, *mut *mut PropertyChainSource, *mut u32, *mut *mut PropertyChainValue) -> i32,
     set_property: unsafe extern "system" fn(*mut c_void, u64, u64, u32) -> i32,
     clear_property: unsafe extern "system" fn(*mut c_void, u64, u32) -> i32,
+    get_collection_count: unsafe extern "system" fn(*mut c_void, u64, *mut u32) -> i32,
+    get_collection_elements: unsafe extern "system" fn(*mut c_void, u64, u32, *mut u32, *mut *mut c_void) -> i32,
+    add_child: unsafe extern "system" fn(*mut c_void, u64, u64, u32) -> i32,
+    remove_child: unsafe extern "system" fn(*mut c_void, u64, u32) -> i32,
+    clear_children: unsafe extern "system" fn(*mut c_void, u64) -> i32,
+    // IVisualTreeService2
+    get_property_index: unsafe extern "system" fn(*mut c_void, u64, *const u16, *mut u32) -> i32,
+    get_property: unsafe extern "system" fn(*mut c_void, u64, u32, *mut u64) -> i32,
 }
 
 #[link(name = "oleaut32")]
@@ -73,7 +84,7 @@ impl Drop for Bstr { fn drop(&mut self) { unsafe { SysFreeString(self.0) } } }
 
 // ---------------------------------------------------------------- shared state (all module instances)
 struct Rule { ty: String, name: Option<String>, prop: String, value: String }
-struct State { generation: u64, rules: Vec<Rule>, applied: Vec<(u64, u32)>, pending_clear: bool, seen: Vec<String>, ok: u32, fail: u32 }
+struct State { generation: u64, rules: Vec<Rule>, applied: Vec<(u64, u32, u64)>, pending_clear: bool, seen: Vec<String>, ok: u32, fail: u32 }
 static STATE: Mutex<State> = Mutex::new(State { generation: 0, rules: Vec::new(), applied: Vec::new(), pending_clear: false, seen: Vec::new(), ok: 0, fail: 0 });
 
 fn dir() -> String { format!("{}\\CuteOS", std::env::var("LOCALAPPDATA").unwrap_or_else(|_| "C:\\ProgramData".into())) }
@@ -98,18 +109,28 @@ fn load_rules() -> Vec<Rule> {
     }).collect()
 }
 
-/// Find `prop` on element `h`, create `value` with the property's own type, set it. Returns the property index.
-unsafe fn set_prop(svc: *mut c_void, h: u64, prop: &str, value: &str) -> Result<u32, String> {
+fn type_for(prop: &str) -> Option<&'static str> {
+    match prop {
+        "Fill" | "Stroke" | "Background" | "Foreground" | "BorderBrush" => Some("Windows.UI.Xaml.Media.SolidColorBrush"),
+        "Visibility" => Some("Windows.UI.Xaml.Visibility"),
+        "Margin" | "Padding" | "BorderThickness" => Some("Windows.UI.Xaml.Thickness"),
+        "CornerRadius" => Some("Windows.UI.Xaml.CornerRadius"),
+        _ => None,
+    }
+}
+
+/// The property's declared value type, from the property chain (for properties not in type_for).
+unsafe fn chain_type(svc: *mut c_void, h: u64, prop: &str) -> Option<String> {
     let v = vt::<TreeServiceVtbl>(svc);
     let (mut sc, mut pc) = (0u32, 0u32);
     let mut srcs: *mut PropertyChainSource = std::ptr::null_mut();
     let mut props: *mut PropertyChainValue = std::ptr::null_mut();
-    let hr = (v.get_property_values_chain)(svc, h, &mut sc, &mut srcs, &mut pc, &mut props);
-    if hr != S_OK { return Err(format!("GetPropertyValuesChain 0x{:08X}", hr as u32)); }
-    let mut found: Option<(u32, String)> = None;
+    if (v.get_property_values_chain)(svc, h, &mut sc, &mut srcs, &mut pc, &mut props) != S_OK { return None; }
+    let mut found = None;
     if !props.is_null() {
         for p in std::slice::from_raw_parts(props, pc as usize) {
-            if found.is_none() && bstr_to_string(p.PropertyName) == prop { found = Some((p.Index, bstr_to_string(p.ValueType))); }
+            let t = bstr_to_string(p.ValueType);
+            if found.is_none() && bstr_to_string(p.PropertyName) == prop && !t.is_empty() && !t.ends_with("Object") { found = Some(t); }
             for b in [p.Type, p.DeclaringType, p.ValueType, p.ItemType, p.Value, p.PropertyName] { if !b.is_null() { SysFreeString(b); } }
         }
         CoTaskMemFree(props as *mut c_void);
@@ -118,11 +139,23 @@ unsafe fn set_prop(svc: *mut c_void, h: u64, prop: &str, value: &str) -> Result<
         for s in std::slice::from_raw_parts(srcs, sc as usize) { for b in [s.TargetType, s.Name, s.SrcInfo.FileName, s.SrcInfo.Hash] { if !b.is_null() { SysFreeString(b); } } }
         CoTaskMemFree(srcs as *mut c_void);
     }
-    let (idx, vtype) = found.ok_or_else(|| format!("no property '{}'", prop))?;
+    found
+}
+
+/// Set `prop` = `value` on element `h`. Returns (property index, original value handle or 0).
+unsafe fn set_prop(svc: *mut c_void, h: u64, prop: &str, value: &str) -> Result<(u32, u64), String> {
+    let v = vt::<TreeServiceVtbl>(svc);
+    let pname: Vec<u16> = prop.encode_utf16().chain(std::iter::once(0)).collect();
+    if !HAS_TS2.load(Ordering::SeqCst) { return Err("IVisualTreeService2 not available on this build".into()); }
+    let mut idx = 0u32;
+    let hr = (v.get_property_index)(svc, h, pname.as_ptr(), &mut idx);
+    if hr != S_OK { return Err(format!("no property '{}' (0x{:08X})", prop, hr as u32)); }
+    let mut orig = 0u64;
+    if (v.get_property)(svc, h, idx, &mut orig) != S_OK { orig = 0; }
     let mut types: Vec<String> = Vec::new();
-    if vtype.contains("Brush") { types.push("Windows.UI.Xaml.Media.SolidColorBrush".into()); }
-    types.push(vtype.clone());
-    if !vtype.contains('.') { types.push(format!("Windows.Foundation.{}", vtype)); }
+    if let Some(t) = type_for(prop) { types.push(t.to_string()); }
+    if let Some(t) = chain_type(svc, h, prop) { if !types.contains(&t) { types.push(t.clone()); } if !t.contains('.') { types.push(format!("Windows.Foundation.{}", t)); } }
+    for t in ["Windows.Foundation.Double", "Double"] { if !types.iter().any(|x| x == t) { types.push(t.to_string()); } }
     let mut last = String::new();
     for t in &types {
         let (tn, val) = (Bstr::new(t), Bstr::new(value));
@@ -131,7 +164,7 @@ unsafe fn set_prop(svc: *mut c_void, h: u64, prop: &str, value: &str) -> Result<
         if hr == S_OK {
             let hr = (v.set_property)(svc, h, vh, idx);
             if hr != S_OK { return Err(format!("SetProperty {} 0x{:08X}", prop, hr as u32)); }
-            return Ok(idx);
+            return Ok((idx, orig));
         }
         last = format!("CreateInstance {} '{}' 0x{:08X}", t, value, hr as u32);
     }
@@ -195,7 +228,9 @@ unsafe extern "system" fn set_site(p: *mut c_void, site: *mut c_void) -> i32 {
     add_ref(site);
     t.site.set(site);
     let mut svc: *mut c_void = std::ptr::null_mut();
-    let hr = (vt::<UnkVtbl>(site).qi)(site, &IID_TREESERVICE, &mut svc);
+    let mut hr = (vt::<UnkVtbl>(site).qi)(site, &IID_TREESERVICE2, &mut svc);
+    HAS_TS2.store(hr == S_OK && !svc.is_null(), Ordering::SeqCst);
+    if hr != S_OK || svc.is_null() { log("IVisualTreeService2 missing - taskbar look unavailable on this build"); hr = (vt::<UnkVtbl>(site).qi)(site, &IID_TREESERVICE, &mut svc); }
     if hr != S_OK || svc.is_null() { log(&format!("no IVisualTreeService (0x{:08X})", hr as u32)); return E_FAIL; }
     t.svc.set(svc);
     {
@@ -239,7 +274,11 @@ unsafe extern "system" fn on_change(p: *mut c_void, _rel: ParentChildRelation, e
     if st.pending_clear {
         st.pending_clear = false;
         let old = std::mem::take(&mut st.applied);
-        for (h, idx) in old { (vt::<TreeServiceVtbl>(svc).clear_property)(svc, h, idx); }
+        for (h, idx, orig) in old.into_iter().rev() {
+            let v = vt::<TreeServiceVtbl>(svc);
+            if orig != 0 && (v.set_property)(svc, h, orig, idx) == S_OK { continue; }   // Windows' own value back
+            (v.clear_property)(svc, h, idx);
+        }
     }
     let ty = bstr_to_string(el.Type);
     let name = bstr_to_string(el.Name);
@@ -253,7 +292,7 @@ unsafe extern "system" fn on_change(p: *mut c_void, _rel: ParentChildRelation, e
         .map(|r| (r.prop.clone(), r.value.clone())).collect();
     for (prop, value) in todo {
         match set_prop(svc, el.Handle, &prop, &value) {
-            Ok(idx) => { st.applied.push((el.Handle, idx)); st.ok += 1; if st.ok <= 12 { log(&format!("set {} {} = {}", key, prop, value)); } }
+            Ok((idx, orig)) => { st.applied.push((el.Handle, idx, orig)); st.ok += 1; if st.ok <= 12 { log(&format!("set {} {} = {}", key, prop, value)); } }
             Err(e) => { st.fail += 1; if st.fail <= 12 { log(&format!("rule {} {} = {} failed: {}", key, prop, value, e)); } }
         }
     }
