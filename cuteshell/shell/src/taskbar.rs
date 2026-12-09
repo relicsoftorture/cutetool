@@ -138,7 +138,7 @@ pub fn inject() -> Result<String, String> {
         let init = wide(&rules_path());
         let mut last = 0;
         for i in 1..=200 {
-            let conn = wide(&format!("CuteShellTap{}", i));
+            let conn = wide(&format!("VisualDiagConnection{}", i));   // the XAML runtime's own endpoint names
             let hr = ixde(conn.as_ptr(), pid, empty.as_ptr(), path.as_ptr(), TAP_CLSID, init.as_ptr());
             if hr == 0 { log(&format!("module loaded into Explorer pid {} (connection {})", pid, i)); return Ok(format!("connection {}", i)); }
             last = hr;
