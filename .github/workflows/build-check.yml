@@ -86,3 +86,61 @@ jobs:
           if ($p.Contains("Remove-Item (Join-Path `$dir 'NvApp')")) { throw 'NVIDIA installer must not delete NvApp referenced by the installer manifest' }
           if ($p.Contains('Get-ChildItem $dir -Directory | Where-Object')) { throw 'NVIDIA installer must not prune sibling package directories' }
           Write-Host 'NVIDIA package integrity checks passed.'
+      - name: CuteOS look applies for real (Windows PowerShell 5.1, cursors load, schemes + theme written)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & .\PUPPYTOOL\CuteOS-Look.ps1
+          Add-Type -Namespace T -Name U -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadImage(IntPtr h, string n, uint t, int cx, int cy, uint f); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadCursorFromFile(string n);'
+          $bad = 0
+          foreach ($f in Get-ChildItem (Join-Path $env:SystemRoot 'Cursors\CuteOS')) {
+            if ([T.U]::LoadCursorFromFile($f.FullName) -eq [IntPtr]::Zero) { Write-Host "LOAD FAIL $($f.Name)"; $bad++ }
+            foreach ($n in 32, 48, 64, 96) { if ([T.U]::LoadImage([IntPtr]::Zero, $f.FullName, 2, $n, $n, 0x10) -eq [IntPtr]::Zero) { Write-Host "LOAD FAIL $($f.Name) @ $n"; $bad++ } }
+          }
+          if ((Get-ChildItem (Join-Path $env:SystemRoot 'Cursors\CuteOS')).Count -ne 17) { Write-Host 'expected 17 cursors'; $bad++ }
+          $c = Get-ItemProperty 'HKCU:\Control Panel\Cursors'
+          if ($c.'(default)' -ne 'CuteOS' -or $c.Hand -notlike '*link.cur' -or $c.Wait -notlike '*busy.ani') { Write-Host 'cursor registry wrong'; $bad++ }
+          $s = (Get-ItemProperty 'HKCU:\AppEvents\Schemes\Apps\.Default\Notification.Default\.Current').'(default)'
+          if (-not (Test-Path $s)) { Write-Host "notification sound missing: $s"; $bad++ }
+          foreach ($w in Get-ChildItem (Join-Path $env:SystemRoot 'Media\CuteOS')) { try { (New-Object Media.SoundPlayer $w.FullName).Load() } catch { Write-Host "WAV FAIL $($w.Name)"; $bad++ } }
+          $a = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM').AccentColor
+          if ((([int64]$a + 4294967296) % 4294967296) -ne 4294925467) { Write-Host "accent wrong: $a"; $bad++ }
+          if (-not (Test-Path (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme'))) { Write-Host 'theme missing'; $bad++ }
+          Get-Content (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme')
+          & .\PUPPYTOOL\CuteOS-Look.ps1 -Once
+          if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\cute-look.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
+          if ($bad) { exit 1 }
+          Write-Host 'CuteOS look OK'
+  dock:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the CuteOS dock (Rust, no crates)
+        working-directory: dock
+        run: cargo build --release
+      - name: Dock runs, renders, and quits on request
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path dock\target\release\cutedock.exe
+          New-Item -ItemType Directory shots -Force | Out-Null
+          & $exe --snapshot "$PWD\shots\dock.bmp"; Start-Sleep 2
+          if (-not (Test-Path shots\dock.bmp)) { throw 'no snapshot written' }
+          Add-Type -AssemblyName System.Drawing
+          $img = [Drawing.Image]::FromFile("$PWD\shots\dock.bmp"); "snapshot {0}x{1}" -f $img.Width, $img.Height; $img.Save("$PWD\shots\dock.png", [Drawing.Imaging.ImageFormat]::Png); $img.Dispose()
+          Get-Content "$env:ProgramData\PUPPYOS\dock.txt"
+          $p = Start-Process $exe -ArgumentList '--show' -PassThru
+          Start-Sleep 3
+          if ($p.HasExited) { throw "dock exited early: $($p.ExitCode)" }
+          $p2 = Start-Process $exe -PassThru; Start-Sleep 2
+          if (-not $p2.HasExited) { throw 'second copy did not exit (single instance)' }
+          & $exe --quit; Start-Sleep 2
+          if (-not $p.HasExited) { throw 'dock did not close on --quit' }
+          "cutedock.exe {0:N0} bytes" -f (Get-Item $exe).Length
+          $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\shots\dock.png"))
+          Write-Host '---DOCKPNG---'; for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Host ('B64:' + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i))) }; Write-Host '---END---'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dock
+          path: |
+            shots/dock.png
+            dock/target/release/cutedock.exe

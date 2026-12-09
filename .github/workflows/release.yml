@@ -7,10 +7,26 @@ on:
 permissions:
   contents: write
 jobs:
+  dock:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the CuteOS dock (Rust)
+        working-directory: dock
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cutedock
+          path: dock/target/release/cutedock.exe
   release:
+    needs: dock
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cutedock
+          path: PUPPYTOOL
       - name: Build and publish
         env:
           GH_TOKEN: ${{ github.token }}

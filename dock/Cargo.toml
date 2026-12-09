@@ -1,0 +1,15 @@
+[package]
+name = "cutedock"
+version = "1.0.0"
+edition = "2021"
+description = "CuteOS dock - a tiny pastel app launcher that drops down from the top edge"
+
+# No dependencies on purpose: plain Win32 calls, nothing downloaded at build time beyond the toolchain.
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
