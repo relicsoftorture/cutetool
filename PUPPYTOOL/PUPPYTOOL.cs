@@ -2944,7 +2944,11 @@ class MediaWidget : TaskbarWidget
     static void CrispText(Graphics g, string text, Font f, RectangleF r, StringFormat sf, int alpha)
     {
         RectangleF rr = new RectangleF((float)Math.Round(r.X), (float)Math.Round(r.Y), (float)Math.Round(r.Width), (float)Math.Round(r.Height));
-        using (SolidBrush sh = new SolidBrush(Color.FromArgb(150, 0, 0, 0))) g.DrawString(text, f, sh, new RectangleF(rr.X, rr.Y + 1, rr.Width, rr.Height), sf);
+        // 1 px dark rim (readable over light wallpapers with a clear taskbar) + a soft drop, all on whole pixels
+        using (SolidBrush rim = new SolidBrush(Color.FromArgb(105, 0, 0, 0)))
+            foreach (Point o in new Point[] { new Point(-1, 0), new Point(1, 0), new Point(0, -1), new Point(0, 1) })
+                g.DrawString(text, f, rim, new RectangleF(rr.X + o.X, rr.Y + o.Y, rr.Width, rr.Height), sf);
+        using (SolidBrush sh = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.DrawString(text, f, sh, new RectangleF(rr.X + 1, rr.Y + 1, rr.Width, rr.Height), sf);
         using (SolidBrush fg = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255))) g.DrawString(text, f, fg, rr, sf);
     }
     public Bitmap Picture(int w, int h)
