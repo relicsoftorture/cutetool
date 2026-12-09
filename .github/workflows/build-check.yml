@@ -249,17 +249,17 @@ jobs:
           $sr = if ($sb) { $sb.Current.BoundingRectangle } else { $null }
           "Windows Start button: $sr"
           Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); public struct RECT { public int L, T, R, B; }'
-          $cw = [W.U]::FindWindow('CuteShellStartButton', $null); $cr = New-Object W.U+RECT; [void][W.U]::GetWindowRect($cw, [ref]$cr)
+          $cw = [W.U]::FindWindow('CuteShellStartButton', [NullString]::Value); $cr = New-Object W.U+RECT; [void][W.U]::GetWindowRect($cw, [ref]$cr)
           $catchOk = $cw -ne [IntPtr]::Zero -and [W.U]::IsWindowVisible($cw) -and $sr -and [Math]::Abs($cr.L - $sr.Left) -le 1 -and [Math]::Abs($cr.T - $sr.Top) -le 1 -and [Math]::Abs($cr.R - $sr.Right) -le 1
           "catcher window: $($cr.L),$($cr.T)-$($cr.R),$($cr.B) visible=$([W.U]::IsWindowVisible($cw)) matches Start button: $catchOk"
           [System.Windows.Forms.Cursor]::Position = New-Object Drawing.Point([int](($cr.L + $cr.R) / 2), [int](($cr.T + $cr.B) / 2)); Start-Sleep -Milliseconds 300
           [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2
-          $startShown = [W.U]::IsWindowVisible([W.U]::FindWindow('CuteShellStart', $null))
+          $startShown = [W.U]::IsWindowVisible([W.U]::FindWindow('CuteShellStart', [NullString]::Value))
           "CuteShell Start opened by the taskbar button: $startShown"
           $bmp2 = New-Object Drawing.Bitmap ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width), ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
           $g2 = [Drawing.Graphics]::FromImage($bmp2); $g2.CopyFromScreen(0, 0, 0, 0, $bmp2.Size); $g2.Dispose(); $bmp2.Save("$PWD\start-click.png"); Dump "$PWD\start-click.png" 'start-click'
           [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1
-          "closed by a second click: $(-not [W.U]::IsWindowVisible([W.U]::FindWindow('CuteShellStart', $null)))"
+          "closed by a second click: $(-not [W.U]::IsWindowVisible([W.U]::FindWindow('CuteShellStart', [NullString]::Value)))"
           if (-not $catchOk -or -not $startShown) { $script:catchFail = $true }
           CS @('start'); Start-Sleep 2
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
