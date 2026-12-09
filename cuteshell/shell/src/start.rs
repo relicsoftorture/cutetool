@@ -1,0 +1,356 @@
+// CuteShell Start menu - CuteTool's design (graphite panels, lavender accent, four-point sparkle).
+// Pinned apps, every app (shell:AppsFolder), type-to-search, power menu. Per-pixel-alpha layered window.
+use crate::apps::{self, App};
+use crate::cfg::Cfg;
+use crate::gfx::{self, *};
+use crate::win::*;
+
+// CuteTool Theme.*
+pub const BG: u32 = 0x0C0B10;
+pub const PANEL: u32 = 0x18161D;
+pub const PANEL_HI: u32 = 0x27242E;
+pub const ACCENT: u32 = 0xBEA9C7;
+#[allow(dead_code)]
+pub const ACCENT2: u32 = 0xD3AECA;
+pub const TEXT: u32 = 0xF1EDF3;
+pub const MUTED: u32 = 0xABA4B1;
+#[allow(dead_code)]
+pub const LINE: u32 = 0x4C4652;
+
+const COLS: usize = 6;
+const ROWS: usize = 3;
+
+pub struct Start {
+    pub hwnd: HWND,
+    pub pinned: Vec<App>,
+    pub all: Vec<App>,
+    pub all_loaded: bool,
+    pub query: String,
+    pub results: Vec<usize>,
+    pub sel: usize,
+    pub hover: Option<Hit>,
+    pub scroll: i32,
+    pub s: f32,
+    pub w: i32, pub h: i32,
+    pub x: i32, pub y: i32,
+    pub shown: bool,
+    pub t: f32,
+    mem_dc: HDC, bmp: isize, old_bmp: isize, bits: *mut u32, bw: i32, bh: i32,
+    cache: Option<(f32, Vec<u32>)>,
+    labels: std::collections::HashMap<(String, i32, u32), Img>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Hit { Pinned(usize), Result(usize), All(usize), Power, Search }
+
+fn sparkle(dst: &mut [u32], dw: i32, dh: i32, cx: f32, cy: f32, r: f32, c: [f32; 3], a: f32) {
+    // CuteTool emblem: |x|^p + |y|^p <= 1 with concave sides, 3x3 supersampled
+    let p = 0.52f32;
+    for py in ((cy - r) as i32).max(0)..((cy + r) as i32 + 1).min(dh) {
+        for px in ((cx - r) as i32).max(0)..((cx + r) as i32 + 1).min(dw) {
+            let mut cov = 0.0;
+            for sy in 0..3 { for sx in 0..3 {
+                let x = ((px as f32 + (sx as f32 + 0.5) / 3.0) - cx).abs() / r;
+                let y = ((py as f32 + (sy as f32 + 0.5) / 3.0) - cy).abs() / r;
+                if x.powf(p) + y.powf(p) <= 1.0 { cov += 1.0 / 9.0; }
+            } }
+            if cov > 0.0 { let i = (py * dw + px) as usize; dst[i] = over(dst[i], pm(c, a * cov)); }
+        }
+    }
+}
+
+impl Start {
+    pub unsafe fn new(hwnd: HWND, cfg: &Cfg) -> Start {
+        let mut st = Start {
+            hwnd, pinned: Vec::new(), all: Vec::new(), all_loaded: false, query: String::new(), results: Vec::new(), sel: 0, hover: None,
+            scroll: 0, s: 1.0, w: 1, h: 1, x: 0, y: 0, shown: false, t: 0.0,
+            mem_dc: CreateCompatibleDC(0), bmp: 0, old_bmp: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0, cache: None,
+            labels: std::collections::HashMap::new(),
+        };
+        st.load_pinned(cfg);
+        st
+    }
+
+    pub fn load_pinned(&mut self, cfg: &Cfg) {
+        self.pinned = cfg.raw("start.pinned").split(';').filter_map(|e| {
+            let p: Vec<&str> = e.split('|').map(|x| x.trim()).collect();
+            if p.len() >= 2 && !p[0].is_empty() && !p[1].is_empty() { Some(App::new(p[0], p[1], p.get(2).copied().unwrap_or(""))) } else { None }
+        }).take(COLS * ROWS).collect();
+    }
+
+    fn u(&self, v: f32) -> f32 { v * self.s }
+    fn ui(&self, v: f32) -> i32 { (v * self.s).round() as i32 }
+
+    unsafe fn layout(&mut self) {
+        let tb = taskbar();
+        let mon = if tb != 0 { MonitorFromWindow(tb, 1) } else { MonitorFromPoint(POINT::default(), 1) };
+        let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, rcMonitor: RECT::default(), rcWork: RECT::default(), dwFlags: 0 };
+        GetMonitorInfoW(mon, &mut mi);
+        let (mut dx, mut dy) = (96u32, 96u32);
+        if GetDpiForMonitor(mon, 0, &mut dx, &mut dy) != 0 { dx = 96; }
+        let s = dx as f32 / 96.0;
+        if (s - self.s).abs() > 0.01 { self.labels.clear(); for a in self.pinned.iter_mut().chain(self.all.iter_mut()) { a.icon = None; a.icon_tried = false; } }
+        self.s = s;
+        self.w = self.ui(600.0);
+        self.h = self.ui(664.0);
+        let left_aligned = crate::reg::get_dword(HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "TaskbarAl").unwrap_or(1) == 0;
+        let wk = mi.rcWork;
+        let m = self.ui(12.0);
+        self.x = if left_aligned { wk.left + m } else { (wk.left + wk.right) / 2 - self.w / 2 };
+        self.y = wk.bottom - self.h - m;
+        if self.bw != self.w || self.bh != self.h {
+            if self.bmp != 0 { SelectObject(self.mem_dc, self.old_bmp); DeleteObject(self.bmp); }
+            let (bm, bits) = dib(self.mem_dc, self.w, self.h);
+            self.bmp = bm; self.bits = bits; self.old_bmp = SelectObject(self.mem_dc, bm);
+            self.bw = self.w; self.bh = self.h;
+            self.cache = None;
+        }
+    }
+
+    fn label(&mut self, text: &str, px: f32, weight: i32, color: u32) -> Img {
+        let key = (text.to_string(), (px * 10.0) as i32 + weight * 1000, color);
+        if let Some(i) = self.labels.get(&key) { return i.clone(); }
+        let img = tint(&unsafe { text_img(text, self.ui(px), weight) }, rgb(color));
+        if self.labels.len() > 600 { self.labels.clear(); }
+        self.labels.insert(key, img.clone());
+        img
+    }
+
+    fn fit(&mut self, text: &str, px: f32, weight: i32, color: u32, max_w: i32) -> Img {
+        let mut t = text.to_string();
+        let mut img = self.label(&t, px, weight, color);
+        while img.w > max_w && t.chars().count() > 3 {
+            let n = t.chars().count();
+            t = t.chars().take(n - 2).collect::<String>() + "…";
+            img = self.label(&t, px, weight, color);
+        }
+        img
+    }
+
+    fn background(&mut self) -> Vec<u32> {
+        if let Some((s, b)) = &self.cache { if (*s - self.s).abs() < 0.01 { return b.clone(); } }
+        let (w, h) = (self.w, self.h);
+        let s = self.s;
+        let mut f = vec![0u32; (w * h) as usize];
+        let sh = self.u(14.0);
+        let (x0, y0, pw, ph) = (sh, sh * 0.6, w as f32 - 2.0 * sh, h as f32 - sh * 1.6);
+        let r = self.u(14.0);
+        // soft shadow
+        for py in 0..h { for px in 0..w {
+            let d = sd_rrect(px as f32 + 0.5, py as f32 + 0.5 - 3.0 * s, x0 + pw / 2.0, y0 + ph / 2.0, pw / 2.0, ph / 2.0, r);
+            let a = 0.45 * (1.0 - smooth(-2.0 * s, sh, d));
+            if a > 0.0 { f[(py * w + px) as usize] = pm([0.0, 0.0, 0.0], a); }
+        } }
+        fill_rrect(&mut f, w, h, x0, y0, pw, ph, r, rgb(PANEL_HI), 1.0);                       // 1 px border
+        fill_rrect(&mut f, w, h, x0 + s, y0 + s, pw - 2.0 * s, ph - 2.0 * s, r - s, rgb(PANEL), 0.98);
+        // faint emblem sparkle in the corner - restrained
+        sparkle(&mut f, w, h, x0 + pw - self.u(40.0), y0 + self.u(40.0), self.u(9.0), rgb(ACCENT), 0.20);
+        self.cache = Some((self.s, f.clone()));
+        f
+    }
+
+    fn panel_box(&self) -> (f32, f32, f32, f32) { let sh = self.u(14.0); (sh, sh * 0.6, self.w as f32 - 2.0 * sh, self.h as f32 - sh * 1.6) }
+
+    // geometry (window coordinates)
+    fn search_rect(&self) -> (f32, f32, f32, f32) { let (x0, y0, pw, _) = self.panel_box(); (x0 + self.u(22.0), y0 + self.u(22.0), pw - self.u(44.0), self.u(40.0)) }
+    fn pinned_cell(&self, i: usize) -> (f32, f32, f32, f32) {
+        let (x0, y0, pw, _) = self.panel_box();
+        let cw = (pw - self.u(36.0)) / COLS as f32;
+        (x0 + self.u(18.0) + (i % COLS) as f32 * cw, y0 + self.u(110.0) + (i / COLS) as f32 * self.u(86.0), cw, self.u(82.0))
+    }
+    fn list_top(&self) -> f32 { let (_, y0, _, _) = self.panel_box(); y0 + if self.query.is_empty() { self.u(110.0) + ROWS as f32 * self.u(86.0) + self.u(34.0) } else { self.u(84.0) } }
+    fn list_bottom(&self) -> f32 { let (_, y0, _, ph) = self.panel_box(); y0 + ph - self.u(64.0) }
+    fn row_h(&self) -> f32 { if self.query.is_empty() { self.u(38.0) } else { self.u(48.0) } }
+    fn power_rect(&self) -> (f32, f32, f32, f32) { let (x0, y0, pw, ph) = self.panel_box(); (x0 + pw - self.u(60.0), y0 + ph - self.u(52.0), self.u(40.0), self.u(40.0)) }
+
+    pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
+        let (fx, fy) = (x as f32, y as f32);
+        let inside = |r: (f32, f32, f32, f32)| fx >= r.0 && fy >= r.1 && fx < r.0 + r.2 && fy < r.1 + r.3;
+        if inside(self.power_rect()) { return Some(Hit::Power); }
+        if inside(self.search_rect()) { return Some(Hit::Search); }
+        if self.query.is_empty() {
+            for i in 0..self.pinned.len() { if inside(self.pinned_cell(i)) { return Some(Hit::Pinned(i)); } }
+        }
+        let (x0, _, pw, _) = self.panel_box();
+        let (top, bot, rh) = (self.list_top(), self.list_bottom(), self.row_h());
+        if fx >= x0 && fx < x0 + pw && fy >= top && fy < bot {
+            let idx = ((fy - top + self.scroll as f32) / rh) as usize;
+            if self.query.is_empty() { if idx < self.all.len() { return Some(Hit::All(idx)); } }
+            else if idx < self.results.len() { return Some(Hit::Result(idx)); }
+        }
+        None
+    }
+
+    pub fn compose(&mut self) -> Vec<u32> {
+        let (w, h) = (self.w, self.h);
+        let mut f = self.background();
+        let (x0, y0, pw, ph) = self.panel_box();
+        // search box
+        let (sx, sy, sw, shh) = self.search_rect();
+        let focus = matches!(self.hover, Some(Hit::Search)) || !self.query.is_empty();
+        fill_rrect(&mut f, w, h, sx, sy, sw, shh, self.u(10.0), rgb(if focus { ACCENT } else { PANEL_HI }), if focus { 0.55 } else { 1.0 });
+        fill_rrect(&mut f, w, h, sx + self.s, sy + self.s, sw - 2.0 * self.s, shh - 2.0 * self.s, self.u(9.0), rgb(BG), 1.0);
+        sparkle(&mut f, w, h, sx + self.u(20.0), sy + shh / 2.0, self.u(6.5), rgb(ACCENT), 0.95);
+        let q = if self.query.is_empty() { self.label("Search apps", 14.0, 400, MUTED) } else { let t = self.query.clone() + "|"; self.fit(&t, 14.0, 400, TEXT, (sw - self.u(52.0)) as i32) };
+        draw_img(&mut f, w, h, &q, (sx + self.u(38.0)) as i32, (sy + (shh - q.h as f32) / 2.0) as i32, 1.0);
+
+        let icon_px = self.ui(36.0);
+        if self.query.is_empty() {
+            let hd = self.label("Pinned", 12.5, 600, MUTED);
+            draw_img(&mut f, w, h, &hd, (x0 + self.u(26.0)) as i32, (y0 + self.u(80.0)) as i32, 1.0);
+            for i in 0..self.pinned.len() {
+                let (cx, cy, cw, chh) = self.pinned_cell(i);
+                if self.hover == Some(Hit::Pinned(i)) { fill_rrect(&mut f, w, h, cx + self.u(3.0), cy, cw - self.u(6.0), chh, self.u(10.0), rgb(PANEL_HI), 1.0); }
+                self.pinned[i].ensure_icon(icon_px);
+                let ic = self.pinned[i].icon.clone().unwrap_or_else(|| unsafe { letter_icon(&self.pinned[i].name, icon_px) });
+                draw_scaled(&mut f, w, h, &ic, cx + cw / 2.0, cy + self.u(26.0), icon_px as f32);
+                let name = self.pinned[i].name.clone();
+                let lb = self.fit(&name, 12.0, 400, TEXT, (cw - self.u(10.0)) as i32);
+                draw_img(&mut f, w, h, &lb, (cx + (cw - lb.w as f32) / 2.0) as i32, (cy + self.u(52.0)) as i32, 1.0);
+            }
+            let hd = self.label("All apps", 12.5, 600, MUTED);
+            draw_img(&mut f, w, h, &hd, (x0 + self.u(26.0)) as i32, (self.list_top() - self.u(26.0)) as i32, 1.0);
+            if !self.all_loaded { let l = self.label("Loading apps…", 12.5, 400, MUTED); draw_img(&mut f, w, h, &l, (x0 + self.u(26.0)) as i32, self.list_top() as i32 + self.ui(6.0), 1.0); }
+        }
+        // list (all apps or search results), clipped to the list area
+        let (top, bot, rh) = (self.list_top(), self.list_bottom(), self.row_h());
+        let n = if self.query.is_empty() { self.all.len() } else { self.results.len() };
+        let first = (self.scroll as f32 / rh) as usize;
+        let mut clip = vec![0u32; (w * h) as usize];
+        let small = if self.query.is_empty() { self.ui(24.0) } else { self.ui(32.0) };
+        for row in first..n {
+            let ry = top + row as f32 * rh - self.scroll as f32;
+            if ry > bot { break; }
+            let idx = if self.query.is_empty() { row } else { self.results[row] };
+            let hovered = if self.query.is_empty() { self.hover == Some(Hit::All(row)) } else { self.hover == Some(Hit::Result(row)) || (self.hover.is_none() && row == self.sel) || matches!(self.hover, Some(Hit::Search)) && row == self.sel };
+            if hovered {
+                fill_rrect(&mut clip, w, h, x0 + self.u(14.0), ry + self.u(2.0), pw - self.u(28.0), rh - self.u(4.0), self.u(8.0), rgb(PANEL_HI), 1.0);
+                if !self.query.is_empty() { fill_rrect(&mut clip, w, h, x0 + self.u(16.0), ry + rh * 0.3, self.u(3.0), rh * 0.4, self.u(1.5), rgb(ACCENT), 1.0); }
+            }
+            self.all[idx].ensure_icon(small);
+            let ic = self.all[idx].icon.clone().unwrap_or_else(|| unsafe { letter_icon(&self.all[idx].name, small) });
+            draw_scaled(&mut clip, w, h, &ic, x0 + self.u(30.0) + small as f32 / 2.0, ry + rh / 2.0, small as f32);
+            let name = self.all[idx].name.clone();
+            let lb = self.fit(&name, if self.query.is_empty() { 13.0 } else { 14.0 }, 400, TEXT, (pw - self.u(110.0)) as i32);
+            draw_img(&mut clip, w, h, &lb, (x0 + self.u(42.0)) as i32 + small, (ry + (rh - lb.h as f32) / 2.0) as i32, 1.0);
+        }
+        if !self.query.is_empty() && self.results.is_empty() {
+            let l = self.label("No apps match", 13.0, 400, MUTED);
+            draw_img(&mut clip, w, h, &l, (x0 + self.u(30.0)) as i32, top as i32 + self.ui(8.0), 1.0);
+        }
+        for py in (top.max(0.0) as i32)..(bot.min(h as f32) as i32) {
+            // fade the last rows into the panel
+            let fade = ((bot - py as f32) / self.u(18.0)).clamp(0.0, 1.0);
+            for px in 0..w { let i = (py * w + px) as usize; if clip[i] != 0 { f[i] = over(f[i], scale_px(clip[i], fade)); } }
+        }
+        // bottom bar: user + power
+        let by = y0 + ph - self.u(58.0);
+        fill_rrect(&mut f, w, h, x0 + self.u(18.0), by, pw - self.u(36.0), self.s, 0.0, rgb(PANEL_HI), 1.0);
+        let user = std::env::var("USERNAME").unwrap_or_else(|_| "You".into());
+        let av = self.ui(28.0);
+        fill_rrect(&mut f, w, h, x0 + self.u(26.0), by + self.u(15.0), av as f32, av as f32, av as f32 / 2.0, rgb(ACCENT), 1.0);
+        let ch: String = user.chars().next().unwrap_or('?').to_uppercase().collect();
+        let li = self.label(&ch, 13.0, 700, BG);
+        draw_img(&mut f, w, h, &li, (x0 + self.u(26.0) + (av - li.w) as f32 / 2.0) as i32, (by + self.u(15.0) + (av - li.h) as f32 / 2.0) as i32, 1.0);
+        let un = self.fit(&user, 13.0, 600, TEXT, self.ui(300.0));
+        draw_img(&mut f, w, h, &un, (x0 + self.u(64.0)) as i32, (by + self.u(15.0) + (av - un.h) as f32 / 2.0) as i32, 1.0);
+        let (qx, qy, qw, qh) = self.power_rect();
+        if self.hover == Some(Hit::Power) { fill_rrect(&mut f, w, h, qx, qy, qw, qh, self.u(10.0), rgb(PANEL_HI), 1.0); }
+        // power glyph: ring with a gap + bar
+        let (pcx, pcy, pr) = (qx + qw / 2.0, qy + qh / 2.0, self.u(8.0));
+        let thick = self.u(1.8);
+        for py in (pcy - pr - 3.0) as i32..(pcy + pr + 3.0) as i32 { for px in (pcx - pr - 3.0) as i32..(pcx + pr + 3.0) as i32 {
+            if px < 0 || py < 0 || px >= w || py >= h { continue; }
+            let (dx, dy) = (px as f32 + 0.5 - pcx, py as f32 + 0.5 - pcy);
+            let d = (dx * dx + dy * dy).sqrt();
+            let ring = (thick / 2.0 + 0.5 - (d - pr).abs()).clamp(0.0, 1.0) * if dy < 0.0 && dx.abs() < pr * 0.45 { 0.0 } else { 1.0 };
+            let bar = if dx.abs() < thick / 2.0 + 0.5 && dy < -pr * 0.05 && dy > -pr - thick { (thick / 2.0 + 0.5 - dx.abs()).clamp(0.0, 1.0) } else { 0.0 };
+            let a = ring.max(bar);
+            if a > 0.0 { let i = (py * w + px) as usize; f[i] = over(f[i], pm(rgb(TEXT), a * 0.9)); }
+        } }
+        f
+    }
+
+    pub unsafe fn render(&mut self) {
+        if self.bits.is_null() { return; }
+        let f = self.compose();
+        std::ptr::copy_nonoverlapping(f.as_ptr(), self.bits, f.len());
+        let e = 1.0 - (1.0 - self.t).powi(3);
+        let pt = POINT { x: self.x, y: self.y + ((1.0 - e) * self.u(24.0)) as i32 };
+        let (sz, src) = (SIZE { cx: self.w, cy: self.h }, POINT::default());
+        let bf = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: (255.0 * e) as u8, AlphaFormat: 1 };
+        let screen = GetDC(0);
+        UpdateLayeredWindow(self.hwnd, screen, &pt, &sz, self.mem_dc, &src, 0, &bf, 2);
+        ReleaseDC(0, screen);
+    }
+
+    pub unsafe fn show(&mut self) {
+        self.layout();
+        if !self.all_loaded { self.refresh_apps(); }
+        self.query.clear(); self.results.clear(); self.sel = 0; self.scroll = 0; self.hover = None;
+        self.shown = true;
+        self.t = 0.0;
+        self.render();
+        ShowWindow(self.hwnd, 5);
+        SetForegroundWindow(self.hwnd);
+        SetTimer(self.hwnd, 7, 15, std::ptr::null());
+    }
+
+    pub unsafe fn hide(&mut self) {
+        if !self.shown { return; }
+        self.shown = false;
+        KillTimer(self.hwnd, 7);
+        ShowWindow(self.hwnd, 0);
+    }
+
+    pub unsafe fn prepare_snapshot(&mut self) { self.layout(); self.t = 1.0; }
+
+    /// Re-read the app list (agent does this in the background every few minutes while the menu is closed).
+    pub fn refresh_apps(&mut self) { self.all = apps::enumerate(); self.all_loaded = true; }
+
+    pub fn max_scroll(&self) -> i32 {
+        let n = if self.query.is_empty() { self.all.len() } else { self.results.len() };
+        ((n as f32 * self.row_h()) - (self.list_bottom() - self.list_top())).max(0.0) as i32
+    }
+
+    pub fn set_query(&mut self, q: String) {
+        self.query = q;
+        self.results = apps::search(&self.all, &self.query);
+        self.sel = 0; self.scroll = 0;
+    }
+
+    /// Launch what the user picked. Returns true when the menu should close.
+    pub fn activate(&mut self, h: Hit) -> bool {
+        match h {
+            Hit::Pinned(i) => { if let Some(a) = self.pinned.get(i) { a.launch(); } true }
+            Hit::All(i) => { if let Some(a) = self.all.get(i) { a.launch(); } true }
+            Hit::Result(i) => { if let Some(&k) = self.results.get(i) { self.all[k].launch(); } true }
+            _ => false,
+        }
+    }
+}
+
+/// Power menu (native menu; actions are the standard Windows ones).
+pub unsafe fn power_menu(hwnd: HWND) {
+    let m = CreatePopupMenu();
+    for (id, t) in [(1usize, "Lock"), (2, "Sign out"), (3, "Sleep"), (0, ""), (4, "Restart"), (5, "Shut down")] {
+        let w = wide(t);
+        AppendMenuW(m, if id == 0 { 0x800 } else { 0 }, id, if id == 0 { std::ptr::null() } else { w.as_ptr() });
+    }
+    let mut pt = POINT::default();
+    GetCursorPos(&mut pt);
+    let cmd = TrackPopupMenu(m, 0x100 | 0x2 | 0x20, pt.x, pt.y, 0, hwnd, std::ptr::null());   // RETURNCMD | RIGHTBUTTON | BOTTOMALIGN
+    DestroyMenu(m);
+    let run = |args: &str| { let e = wide("shutdown.exe"); let a = wide(args); let op = wide("open"); ShellExecuteW(0, op.as_ptr(), e.as_ptr(), a.as_ptr(), std::ptr::null(), 0); };
+    match cmd {
+        1 => { LockWorkStation(); }
+        2 => { ExitWindowsEx(0, 0); }
+        3 => { SetSuspendState(0, 0, 0); }
+        4 => run("/r /t 0"),
+        5 => run("/s /t 0"),
+        _ => {}
+    }
+}
+
+#[allow(unused)]
+pub fn unused(_: &gfx::Img) {}

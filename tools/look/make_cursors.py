@@ -1,8 +1,9 @@
-"""CuteOS cursor set generator (original art, drawn here).
+"""CuteOS cursor set - minimal, premium (original art, drawn here).
 
-White body, pink -> violet gradient outline, soft shadow. Link cursor is a paw with
-pink beans; busy / working are animated (.ani). Every cursor ships at 32/48/64/96/128 px
-(.ani at 32-96) so it stays sharp at any Windows cursor size / display scaling.
+Clean white silhouettes with a thin graphite outline (CuteTool Theme.Bg family) and a soft,
+small shadow, so every cursor reads on dark and light backgrounds. One stroke weight, one
+shadow, one grid for every role. Only the busy/working spinners animate (a thin arc).
+Every cursor ships at 32/48/64/96/128 px (.ani at 32-96) for any cursor size / DPI.
 Usage: python3 make_cursors.py OUTDIR
 """
 import math, struct, sys, os
@@ -13,16 +14,12 @@ from scipy import ndimage
 U = 16                 # master pixels per design unit
 G = 32                 # design grid (units)
 M = G * U              # master canvas 512 px
-PINK = np.array([255, 90, 160], np.float32)
-VIOLET = np.array([155, 92, 255], np.float32)
 WHITE = np.array([255, 255, 255], np.float32)
-DEEP = np.array([110, 52, 210], np.float32)
+INK = np.array([24, 22, 29], np.float32)        # CuteTool Theme.Panel - outline and details
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 SIZES = [32, 48, 64, 96, 128]
 ANI_SIZES = [32, 48, 64, 96]
-
-YY, XX = np.mgrid[0:M, 0:M].astype(np.float32)
-GRAD = (PINK * (1 - ((XX + YY) / (2 * M))[..., None]) + VIOLET * ((XX + YY) / (2 * M))[..., None])
+OUTLINE = 1.05         # units: 1 px at the 32 px size
 
 
 def P(pts):
@@ -47,138 +44,118 @@ def xform(pts, ang, tx, ty, s=1.0):
     return [(tx + s * (x * c - y * sn), ty + s * (x * sn + y * c)) for x, y in pts]
 
 
-def render(body, accents=(), outline=1.5):
-    """body: L mask (white area). accents: list of (L mask, colour) painted inside, in order.
-    colour = 3-vector or (M,M,3) array."""
-    b = np.asarray(body, np.float32) / 255.0
+def render(body, details=()):
+    """body: L mask (white). details: L masks painted INK inside the body."""
+    b = ndimage.gaussian_filter(np.asarray(body, np.float32) / 255.0, 0.35 * U / 8)
     inside = b > 0.5
     dist = ndimage.distance_transform_edt(~inside)
-    ring = np.clip(outline * U + 0.5 - dist, 0.0, 1.0)
+    ring = np.clip(OUTLINE * U + 0.5 - dist, 0.0, 1.0)
     cover = np.maximum(ring, b)
-    rgb = GRAD * (1 - b[..., None]) + WHITE * b[..., None]
-    for am, col in accents:
+    rgb = INK * (1 - b[..., None]) + WHITE * b[..., None]
+    for am in details:
         a = (np.asarray(am, np.float32) / 255.0) * b
-        col = np.asarray(col, np.float32)
-        rgb = rgb * (1 - a[..., None]) + (col if col.ndim == 3 else col[None, None, :]) * a[..., None]
-    sh = ndimage.gaussian_filter(cover, sigma=1.0 * U)
-    sh = ndimage.shift(sh, (1.0 * U, 0.6 * U), order=1, mode='constant')
-    sha = sh * 0.40
+        rgb = rgb * (1 - a[..., None]) + INK * a[..., None]
+    sh = ndimage.gaussian_filter(cover, sigma=0.75 * U)
+    sh = ndimage.shift(sh, (0.7 * U, 0.35 * U), order=1, mode='constant')
+    sha = sh * 0.28
     oa = cover + sha * (1 - cover)
     orgb = (rgb * cover[..., None]) / np.maximum(oa[..., None], 1e-6)
-    img = np.dstack([orgb, oa * 255]).clip(0, 255).astype(np.uint8)
-    return Image.fromarray(img, 'RGBA')
+    return Image.fromarray(np.dstack([orgb, oa * 255]).clip(0, 255).astype(np.uint8), 'RGBA')
 
 
 def down(img, n):
     return img.convert('RGBa').resize((n, n), Image.LANCZOS).convert('RGBA')
 
 
-# ---------------------------------------------------------------- shapes
-ARROW = [(3, 2), (3, 24), (8.6, 19.2), (12.2, 27.6), (16.0, 26.0), (12.4, 17.8), (19.6, 17.8)]
+# ---------------------------------------------------------------- shapes (one grid, one weight)
+ARROW = [(3, 2), (3, 23.2), (8.1, 18.6), (11.6, 26.6), (14.9, 25.2), (11.5, 17.4), (18.4, 17.4)]
+HS_ARROW = (2.6, 1.4)
 
 
 def arrow_body(scale=1.0):
     m = mask(); d = ImageDraw.Draw(m)
-    pts = [(3 + (x - 3) * scale, 2 + (y - 2) * scale) for x, y in ARROW]
-    d.polygon(P(pts), fill=255)
+    d.polygon(P([(3 + (x - 3) * scale, 2 + (y - 2) * scale) for x, y in ARROW]), fill=255)
     return m, d
 
 
 def arrow():
     m, _ = arrow_body()
-    return render(m), (2.2, 1.2)
+    return render(m), HS_ARROW
+
+
+def badge(d, cx, cy, r):
+    disc(d, cx, cy, r)
 
 
 def help_():
     m, d = arrow_body()
-    disc(d, 23.6, 22.6, 6.8)
-    a1 = mask(); disc(ImageDraw.Draw(a1), 23.6, 22.6, 5.4)
-    a2 = mask(); dd = ImageDraw.Draw(a2)
-    f = ImageFont.truetype(FONT, int(8.6 * U))
-    dd.text((23.6 * U, 22.9 * U), '?', font=f, fill=255, anchor='mm')
-    return render(m, [(a1, PINK), (a2, WHITE)]), (2.2, 1.2)
+    badge(d, 22.6, 22.6, 5.6)
+    a = mask(); da = ImageDraw.Draw(a)
+    disc(da, 22.6, 22.6, 4.5)
+    q = mask(); dq = ImageDraw.Draw(q)
+    dq.text((22.6 * U, 22.9 * U), '?', font=ImageFont.truetype(FONT, int(6.8 * U)), fill=255, anchor='mm')
+    a = Image.fromarray((np.asarray(a, np.float32) * (1 - np.asarray(q, np.float32) / 255)).astype(np.uint8))
+    return render(m, [a]), HS_ARROW
 
 
-def conic(cx, cy, rot):
-    ang = (np.degrees(np.arctan2(YY - cy * U, XX - cx * U)) - rot) % 360 / 360.0
-    return PINK * (1 - ang[..., None]) + VIOLET * ang[..., None]
+def ring_body(d, cx, cy, r_out, r_in):
+    disc(d, cx, cy, r_out); disc(d, cx, cy, r_in, 0)
 
 
-def spinner_accent(cx, cy, r1, r2, rot, span=280):
-    a = mask(); d = ImageDraw.Draw(a)
+def arc_body(d, cx, cy, r1, r2, rot, span=290):
     d.arc([(cx - r2) * U, (cy - r2) * U, (cx + r2) * U, (cy + r2) * U], start=rot, end=rot + span, fill=255, width=int((r2 - r1) * U))
-    # round the two arc ends
+    rr, hw = (r1 + r2) / 2, (r2 - r1) / 2
     for t in (rot, rot + span):
-        rr = (r1 + r2) / 2; hw = (r2 - r1) / 2
         disc(d, cx + rr * math.cos(math.radians(t)), cy + rr * math.sin(math.radians(t)), hw)
-    return a
-
-
-def paw_accent(d, cx, cy, s):
-    disc(d, cx, cy + 1.2 * s, 2.3 * s)
-    for dx, dy in ((-2.6, -1.6), (-0.9, -3.2), (0.9, -3.2), (2.6, -1.6)):
-        disc(d, cx + dx * s, cy + dy * s, 1.05 * s)
 
 
 def working(rot):
     m, d = arrow_body()
-    disc(d, 24.2, 24.2, 6.6)
-    a = spinner_accent(24.2, 24.2, 3.2, 5.3, rot)
-    return render(m, [(a, conic(24.2, 24.2, rot))]), (2.2, 1.2)
+    arc_body(d, 22.8, 22.8, 2.9, 5.0, rot)
+    return render(m), HS_ARROW
 
 
 def busy(rot):
     m = mask(); d = ImageDraw.Draw(m)
-    disc(d, 16, 16, 11.2)
-    a = spinner_accent(16, 16, 7.4, 9.8, rot)
-    p = mask(); paw_accent(ImageDraw.Draw(p), 16, 16.2, 1.25)
-    return render(m, [(a, conic(16, 16, rot)), (p, PINK)]), (16, 16)
+    arc_body(d, 16, 16, 6.0, 8.8, rot)
+    return render(m), (16, 16)
 
 
 def cross():
     m = mask(); d = ImageDraw.Draw(m)
-    for x1, y1, x2, y2 in ((3.5, 15.2, 12.6, 16.8), (19.4, 15.2, 28.5, 16.8), (15.2, 3.5, 16.8, 12.6), (15.2, 19.4, 16.8, 28.5)):
+    for x1, y1, x2, y2 in ((4.5, 15.4, 12.8, 16.6), (19.2, 15.4, 27.5, 16.6), (15.4, 4.5, 16.6, 12.8), (15.4, 19.2, 16.6, 27.5)):
         d.rectangle([x1 * U, y1 * U, x2 * U, y2 * U], fill=255)
-    disc(d, 16, 16, 1.9)
-    a = mask(); disc(ImageDraw.Draw(a), 16, 16, 1.3)
-    return render(m, [(a, PINK)], outline=1.3), (16, 16)
+    return render(m), (16, 16)
 
 
 def ibeam():
     m = mask(); d = ImageDraw.Draw(m)
-    d.rounded_rectangle([15.0 * U, 6.0 * U, 17.0 * U, 26.0 * U], radius=0.6 * U, fill=255)
-    d.rounded_rectangle([11.4 * U, 4.4 * U, 20.6 * U, 6.6 * U], radius=1.1 * U, fill=255)
-    d.rounded_rectangle([11.4 * U, 25.4 * U, 20.6 * U, 27.6 * U], radius=1.1 * U, fill=255)
-    return render(m, outline=1.3), (16, 16)
+    d.rectangle([15.4 * U, 6.4 * U, 16.6 * U, 25.6 * U], fill=255)
+    d.rounded_rectangle([12.4 * U, 5.0 * U, 19.6 * U, 6.8 * U], radius=0.9 * U, fill=255)
+    d.rounded_rectangle([12.4 * U, 25.2 * U, 19.6 * U, 27.0 * U], radius=0.9 * U, fill=255)
+    return render(m), (16, 16)
 
 
 def pen():
     m = mask(); d = ImageDraw.Draw(m)
-    body = [(5, -2.6), (22, -2.6), (22, 2.6), (5, 2.6)]
-    cone = [(0, 0), (5, -2.6), (5, 2.6)]
-    T = lambda pts: P(xform(pts, -45, 4.2, 27.8))
-    d.polygon(T(body), fill=255); d.polygon(T(cone), fill=255)
-    capsule(d, *xform([(22, 0)], -45, 4.2, 27.8)[0], *xform([(25.2, 0)], -45, 4.2, 27.8)[0], 2.6)
-    a1 = mask(); d1 = ImageDraw.Draw(a1); d1.polygon(T([(6.2, -1.6), (19.6, -1.6), (19.6, 1.6), (6.2, 1.6)]), fill=255)
-    a2 = mask(); d2 = ImageDraw.Draw(a2)
-    capsule(d2, *xform([(23.2, 0)], -45, 4.2, 27.8)[0], *xform([(25.2, 0)], -45, 4.2, 27.8)[0], 1.6)
-    a3 = mask(); d3 = ImageDraw.Draw(a3); d3.polygon(T([(0, 0), (1.9, -1.0), (1.9, 1.0)]), fill=255)
-    return render(m, [(a1, PINK), (a2, VIOLET), (a3, DEEP)]), (3.4, 28.6)
+    T = lambda pts: P(xform(pts, -45, 4.0, 28.0))
+    d.polygon(T([(5.2, -2.3), (23.5, -2.3), (23.5, 2.3), (5.2, 2.3)]), fill=255)
+    d.polygon(T([(0, 0), (5.2, -2.3), (5.2, 2.3)]), fill=255)
+    a = mask(); da = ImageDraw.Draw(a)
+    da.polygon(T([(0, 0), (1.9, -0.85), (1.9, 0.85)]), fill=255)              # graphite tip
+    da.polygon(T([(19.6, -2.4), (20.6, -2.4), (20.6, 2.4), (19.6, 2.4)]), fill=255)   # ferrule line
+    return render(m, [a]), (3.3, 28.7)
 
 
 def unavailable():
     m = mask(); d = ImageDraw.Draw(m)
-    disc(d, 16, 16, 11.0); disc(d, 16, 16, 7.0, 0)
-    bar = xform([(-9, -2.0), (9, -2.0), (9, 2.0), (-9, 2.0)], 45, 16, 16)
-    d.polygon(P(bar), fill=255)
-    a = mask(); da = ImageDraw.Draw(a)
-    disc(da, 16, 16, 9.9); disc(da, 16, 16, 8.1, 0)
-    da.polygon(P(xform([(-8.4, -0.9), (8.4, -0.9), (8.4, 0.9), (-8.4, 0.9)], 45, 16, 16)), fill=255)
-    return render(m, [(a, PINK)]), (16, 16)
+    ring_body(d, 16, 16, 9.6, 6.9)
+    d.polygon(P(xform([(-7.2, -1.35), (7.2, -1.35), (7.2, 1.35), (-7.2, 1.35)], 45, 16, 16)), fill=255)
+    return render(m), (16, 16)
 
 
 def dbl_arrow_pts():
-    return [(-12.5, 0), (-6.8, -5.2), (-6.8, -1.5), (6.8, -1.5), (6.8, -5.2), (12.5, 0), (6.8, 5.2), (6.8, 1.5), (-6.8, 1.5), (-6.8, 5.2)]
+    return [(-12, 0), (-6.8, -4.8), (-6.8, -1.25), (6.8, -1.25), (6.8, -4.8), (12, 0), (6.8, 4.8), (6.8, 1.25), (-6.8, 1.25), (-6.8, 4.8)]
 
 
 def resize(ang):
@@ -189,53 +166,49 @@ def resize(ang):
 
 def move():
     m = mask(); d = ImageDraw.Draw(m)
-    one = [(0, -1.3), (8.4, -1.3), (8.4, -4.0), (13.4, 0), (8.4, 4.0), (8.4, 1.3), (0, 1.3)]
+    one = [(0, -1.2), (8.2, -1.2), (8.2, -3.7), (12.8, 0), (8.2, 3.7), (8.2, 1.2), (0, 1.2)]
     for ang in (0, 90, 180, 270):
         d.polygon(P(xform(one, ang, 16, 16)), fill=255)
-    disc(d, 16, 16, 3.0)
-    a = mask(); disc(ImageDraw.Draw(a), 16, 16, 1.7)
-    return render(m, [(a, PINK)]), (16, 16)
+    return render(m), (16, 16)
 
 
 def uparrow():
     m = mask(); d = ImageDraw.Draw(m)
-    d.polygon(P([(16, 2.6), (23.2, 11.6), (18.0, 11.6), (18.0, 28.6), (14.0, 28.6), (14.0, 11.6), (8.8, 11.6)]), fill=255)
-    return render(m), (16, 1.6)
+    d.polygon(P([(16, 3.0), (22.4, 11.2), (17.6, 11.2), (17.6, 28.2), (14.4, 28.2), (14.4, 11.2), (9.6, 11.2)]), fill=255)
+    return render(m), (16, 2.0)
 
 
-def paw_link():
+def hand():
+    """Classic pointing hand, simplified: index finger up, three folded fingers, thumb."""
     m = mask(); d = ImageDraw.Draw(m)
-    d.ellipse([9.0 * U, 16.0 * U, 23.4 * U, 28.4 * U], fill=255)            # palm
-    disc(d, 8.4, 15.2, 2.8)                                                 # outer toe
-    capsule(d, 13.0, 4.4, 13.0, 12.4, 2.8)                                  # pointing toe (hotspot)
-    disc(d, 18.8, 11.0, 2.9)
-    disc(d, 23.6, 15.2, 2.8)
-    a = mask(); da = ImageDraw.Draw(a)
-    da.ellipse([11.6 * U, 19.0 * U, 20.8 * U, 26.6 * U], fill=255)          # palm bean
-    disc(da, 8.4, 15.4, 1.6); disc(da, 13.0, 5.4, 1.6); disc(da, 18.8, 11.2, 1.7); disc(da, 23.6, 15.4, 1.6)
-    return render(m, [(a, PINK)]), (13.0, 1.4)
+    capsule(d, 12.6, 3.2, 12.6, 15.0, 1.9)                     # index finger
+    capsule(d, 16.3, 12.6, 16.3, 16.0, 1.85)                   # folded fingers
+    capsule(d, 19.9, 13.6, 19.9, 16.8, 1.8)
+    capsule(d, 23.2, 15.2, 23.2, 18.2, 1.7)
+    d.rounded_rectangle([10.7 * U, 14.2 * U, 24.9 * U, 27.6 * U], radius=4.2 * U, fill=255)   # palm
+    capsule(d, 10.9, 20.6, 7.6, 16.6, 1.75)                    # thumb
+    a = mask(); da = ImageDraw.Draw(a)                         # hairline knuckle gaps
+    for x in (14.45, 18.1, 21.55):
+        da.line([(x * U, 13.6 * U), (x * U, 17.4 * U)], fill=255, width=int(0.42 * U))
+    return render(m, [a]), (12.6, 1.6)
 
 
 def pin():
     m = mask(); d = ImageDraw.Draw(m)
-    disc(d, 16, 11, 8.0)
-    d.polygon(P([(8.6, 14.0), (23.4, 14.0), (16, 29.4)]), fill=255)
-    a = mask(); da = ImageDraw.Draw(a)
-    disc(da, 16, 11, 6.6); da.polygon(P([(9.9, 13.6), (22.1, 13.6), (16, 26.8)]), fill=255)
-    h = mask(); disc(ImageDraw.Draw(h), 16, 11, 2.8)
-    return render(m, [(a, PINK), (h, WHITE)]), (16, 30.4)
+    disc(d, 16, 11.2, 7.4)
+    d.polygon(P([(9.3, 13.8), (22.7, 13.8), (16, 28.6)]), fill=255)
+    h = mask(); disc(ImageDraw.Draw(h), 16, 11.2, 2.6)
+    return render(m, [h]), (16, 29.6)
 
 
 def person():
-    m, d = arrow_body(0.82)
-    disc(d, 23.4, 16.8, 3.5)
-    d.chord([17.0 * U, 21.0 * U, 29.8 * U, 35.0 * U], start=180, end=360, fill=255)
-    d.rectangle([17.0 * U, 27.6 * U, 29.8 * U, 29.6 * U], fill=255)
+    m, d = arrow_body(0.86)
+    disc(d, 23.0, 17.4, 3.2)
+    d.chord([17.4 * U, 21.8 * U, 28.6 * U, 34.6 * U], start=180, end=360, fill=255)
+    d.rectangle([17.4 * U, 28.0 * U, 28.6 * U, 29.6 * U], fill=255)
     a = mask(); da = ImageDraw.Draw(a)
-    disc(da, 23.4, 16.8, 2.4)
-    da.chord([18.3 * U, 22.3 * U, 28.5 * U, 33.7 * U], start=180, end=360, fill=255)
-    da.rectangle([18.3 * U, 27.6 * U, 28.5 * U, 28.4 * U], fill=255)
-    return render(m, [(a, PINK)]), (2.0, 1.0)
+    da.line([(17.4 * U, 21.5 * U), (28.6 * U, 21.5 * U)], fill=255, width=int(0.5 * U))   # neck gap
+    return render(m, [a]), (2.4, 1.2)
 
 
 # ---------------------------------------------------------------- file writers
@@ -282,7 +255,7 @@ STATIC = {
     'arrow.cur': arrow, 'help.cur': help_, 'cross.cur': cross, 'text.cur': ibeam, 'pen.cur': pen,
     'unavailable.cur': unavailable, 'vert.cur': lambda: resize(90), 'horz.cur': lambda: resize(0),
     'dgn1.cur': lambda: resize(45), 'dgn2.cur': lambda: resize(-45), 'move.cur': move,
-    'alternate.cur': uparrow, 'link.cur': paw_link, 'pin.cur': pin, 'person.cur': person,
+    'alternate.cur': uparrow, 'link.cur': hand, 'pin.cur': pin, 'person.cur': person,
 }
 FRAMES, RATE = 12, 5      # 12 frames x 5 jiffies = 1 s per turn
 

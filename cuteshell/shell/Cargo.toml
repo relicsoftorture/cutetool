@@ -1,0 +1,8 @@
+[package]
+name = "cuteshell"
+version = "1.0.0"
+edition = "2021"
+description = "CuteShell - CuteOS taskbar, Start menu and Explorer customization engine"
+
+# Plain Win32, no crates: builds offline and stays small.
+[dependencies]

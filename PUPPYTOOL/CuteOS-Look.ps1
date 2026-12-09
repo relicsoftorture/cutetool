@@ -1,5 +1,6 @@
 <#
-    CuteOS-Look.ps1 - CuteOS cursors, sound scheme, violet accent and the "CuteOS" theme.
+    CuteOS-Look.ps1 - the CuteTool look for all of Windows: CuteTool palette accent (Theme.Accent #BEA9C7),
+    dark graphite translucent taskbar/Start, minimal cursors, sound scheme and the "CuteOS" theme.
     Only Windows settings: copies the cursors to C:\Windows\Cursors\CuteOS and the sounds to
     C:\Windows\Media\CuteOS, writes the per-user cursor/sound schemes and accent colour, renames the
     leftover PUPPYOS labels (system info, boot menu) and installs C:\Windows\Resources\Themes\CuteOS.theme
@@ -11,7 +12,7 @@
 param([switch]$Once, [switch]$NoAccent)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $env:ProgramData 'PUPPYOS'
-$marker = Join-Path $root 'cute-look-1.done'
+$marker = Join-Path $root 'cute-look-2.done'   # 2 = CuteTool palette + minimal cursors (re-applies once after the update)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 function L($m) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
@@ -78,23 +79,35 @@ Set-Default 'HKCU:\AppEvents\Schemes\Names\CuteOS' 'CuteOS'
 Set-Default 'HKCU:\AppEvents\Schemes' 'CuteOS'
 L 'sounds: CuteOS scheme applied (other events stay silent)'
 
-# ---------------------------------------------------------------- accent (violet #9B5CFF)
+# ---------------------------------------------------------------- accent = CuteTool Theme.Accent #BEA9C7 (+ Accent2 #D3AECA)
 if (-not $NoAccent) {
-    $pal = [byte[]](0xD9,0xC1,0xFF,0, 0xC5,0xA0,0xFF,0, 0xAF,0x7D,0xFF,0, 0x9B,0x5C,0xFF,0, 0x79,0x48,0xC7,0, 0x5A,0x35,0x94,0, 0x3E,0x25,0x66,0, 0x88,0x17,0x98,0)
+    $pal = [byte[]](0xE2,0xD8,0xE6,0, 0xD5,0xC8,0xDB,0, 0xCA,0xB8,0xD1,0, 0xBE,0xA9,0xC7,0, 0x8E,0x7F,0x95,0, 0x69,0x5D,0x6D,0, 0x48,0x40,0x4C,0, 0xD3,0xAE,0xCA,0)
     $ak = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
     if (-not (Test-Path $ak)) { New-Item -Path $ak -Force | Out-Null }
     New-ItemProperty -Path $ak -Name AccentPalette -Value $pal -PropertyType Binary -Force | Out-Null
     function D([string]$k, [string]$n, [uint32]$v) { New-ItemProperty -Path $k -Name $n -Value ([BitConverter]::ToInt32([BitConverter]::GetBytes($v), 0)) -PropertyType DWord -Force | Out-Null }
-    D $ak AccentColorMenu 4294925467          # 0xFFFF5C9B (ABGR; decimal - PS 5.1 reads big hex literals as negative Int32)
-    D $ak StartColorMenu 4291250297           # 0xFFC74879
+    D $ak AccentColorMenu 4291275198          # 0xFFC7A9BE (ABGR; decimal - PS 5.1 reads big hex literals as negative Int32)
+    D $ak StartColorMenu 4287987598           # 0xFF957F8E
     $dk = 'HKCU:\Software\Microsoft\Windows\DWM'
     if (-not (Test-Path $dk)) { New-Item -Path $dk -Force | Out-Null }
-    D $dk AccentColor 4294925467               # 0xFFFF5C9B
-    D $dk ColorizationColor 3298516223         # 0xC49B5CFF (ARGB)
-    D $dk ColorizationAfterglow 3298516223
+    D $dk AccentColor 4291275198               # 0xFFC7A9BE
+    D $dk ColorizationColor 3300829639         # 0xC4BEA9C7 (ARGB)
+    D $dk ColorizationAfterglow 3300829639
     New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AutoColorization -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
-    L 'accent: violet #9B5CFF (Settings > Personalization > Colors to change)'
+    $pk = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    D $pk EnableTransparency 1                 # translucent taskbar / Start (same as playbook 10-explorer.yml)
+    D $pk ColorPrevalence 0                    # neutral graphite taskbar and title bars
+    D $pk SystemUsesLightTheme 0
+    D $pk AppsUseLightTheme 0
+    L 'accent: CuteTool #BEA9C7, dark mode, transparency on (Settings > Personalization > Colors to change)'
 }
+
+# ---------------------------------------------------------------- Themes service (older CuteOS installs had it disabled)
+try {
+    Set-Service -Name Themes -StartupType Automatic -ErrorAction Stop
+    if ((Get-Service Themes).Status -ne 'Running') { Start-Service Themes -ErrorAction Stop }
+    L 'Themes service: automatic + running'
+} catch { L ('Themes service: ' + $_.Exception.Message) }
 
 # ---------------------------------------------------------------- leftover PUPPYOS labels -> CuteOS
 $cv = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -115,10 +128,7 @@ try {
 # ---------------------------------------------------------------- CuteOS.theme
 try {
     $wall = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
-    $pers = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction SilentlyContinue
     $sys = 'Dark'; $app = 'Dark'
-    if ($pers -and $pers.SystemUsesLightTheme -eq 1) { $sys = 'Light' }
-    if ($pers -and $pers.AppsUseLightTheme -eq 1) { $app = 'Light' }
     $t = New-Object System.Collections.Generic.List[string]
     $t.Add('; CuteOS theme - written by CuteTool (CuteOS-Look.ps1)')
     $t.Add('[Theme]'); $t.Add('DisplayName=CuteOS'); $t.Add('')
@@ -127,7 +137,7 @@ try {
     $t.Add('TileWallpaper=0'); $t.Add('WallpaperStyle=10'); $t.Add('')
     $t.Add('[VisualStyles]')
     $t.Add('Path=%SystemRoot%\resources\themes\Aero\Aero.msstyles'); $t.Add('ColorStyle=NormalColor'); $t.Add('Size=NormalSize')
-    $t.Add('AutoColorization=0'); $t.Add('ColorizationColor=0XC49B5CFF')
+    $t.Add('AutoColorization=0'); $t.Add('ColorizationColor=0XC4BEA9C7')
     $t.Add('SystemMode=' + $sys); $t.Add('AppMode=' + $app); $t.Add('')
     $t.Add('[Control Panel\Cursors]')
     foreach ($r in $roles.Keys) { $t.Add($r + '=%SystemRoot%\Cursors\CuteOS\' + $roles[$r]) }
