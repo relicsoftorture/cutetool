@@ -196,7 +196,8 @@ jobs:
           Start-Sleep 4; Shot 'taskbar-clear'
           "== taskbar: glass"; CS @('set', 'taskbar.style', 'glass'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-glass'
           "== taskbar: tint 75"; CS @('set', 'taskbar.style', 'tint'); CS @('set', 'taskbar.tint', '#BEA9C7'); CS @('set', 'taskbar.opacity', '75'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-tint'
-          "== taskbar: back to Windows look"; CS @('set', 'taskbar.style', 'windows'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-windows'
+          "== taskbar: back to Windows look (Explorer restart)"; CS @('set', 'taskbar.style', 'windows'); CS @('apply', '--restart-explorer'); Start-Sleep 8; Shot 'taskbar-windows'
+          "== glass again after the restart"; CS @('set', 'taskbar.style', 'glass'); CS @('apply'); Start-Sleep 5; Shot 'taskbar-glass2'
           "== module log"; Get-Content "$d\cuteshell-tap.log" -ErrorAction SilentlyContinue | Select-Object -First 160
           "== Explorer settings"
           $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
@@ -204,8 +205,8 @@ jobs:
           CS @('set', 'explorer.extensions', 'show'); CS @('set', 'explorer.context_menu', 'classic'); CS @('set', 'taskbar.alignment', 'left'); CS @('apply')
           $ok = ((Get-ItemProperty $adv).HideFileExt -eq 0) -and (Test-Path 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32') -and ((Get-ItemProperty $adv).TaskbarAl -eq 0)
           "applied correctly: $ok"
-          "== restore"; CS @('restore')
-          Start-Sleep 3; Shot 'taskbar-restored'
+          "== restore (hard)"; CS @('restore', '--hard')
+          Start-Sleep 8; Shot 'taskbar-restored'
           $back = ((Get-ItemProperty $adv).HideFileExt -eq $before) -and -not (Test-Path 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}')
           "restored correctly: $back"
           "== agent starts, single instance, quits"

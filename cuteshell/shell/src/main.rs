@@ -264,14 +264,16 @@ fn cmd_apply(restart: bool) -> i32 {
     let c = cfg::Cfg::load();
     let mut l = vec![format!("CuteShell apply on build {}.{}", cp.build, cp.ubr)];
     let tb = taskbar::apply_settings(&c, &cp);
-    let (ex, need_restart) = explorer::apply(&c, &cp);
+    let (ex, mut need_restart) = explorer::apply(&c, &cp);
+    // Explorer owns the taskbar's own brush; once the module changed it, only a restart brings Windows' look back exactly
+    if taskbar::rules(&c).is_empty() && taskbar::tap_loaded() { need_restart = true; l.push("taskbar: back to Windows' own look after Explorer restarts".into()); }
     for x in tb.iter().chain(ex.iter()) { l.push(format!("changed: {}", x)); }
     let ag = agent_window();
     if ag != 0 { unsafe { PostMessageW(ag, WM_APP_RELOAD, 0, 0); } l.push("taskbar look: handed to the running agent".into()); }
     else { match taskbar::apply_look(&c, &cp) { Ok(s) => l.push(format!("taskbar look: {}", s)), Err(e) => l.push(format!("taskbar look: {}", e)) } }
     if need_restart {
         if restart { taskbar::restart_explorer(); l.push("Explorer restarted".into()); }
-        else { l.push("RESTART_EXPLORER_RECOMMENDED (right-click menu / navigation pane change)".into()); }
+        else { l.push("RESTART_EXPLORER_RECOMMENDED".into()); }
     }
     if tb.is_empty() && ex.is_empty() { l.push("Windows settings: nothing to change".into()); }
     log(&l.join(" | "));
@@ -285,7 +287,8 @@ fn cmd_restore(hard: bool) -> i32 {
     let _ = std::fs::write(taskbar::rules_path(), "# CuteShell restore: no rules\r\n");
     let mut l = vec![format!("restored {} Windows setting(s) to their pre-CuteShell values", n)];
     let ag = agent_window();
-    if hard { taskbar::restart_explorer(); l.push("Explorer restarted (module unloaded)".into()); }
+    if hard { taskbar::restart_explorer(); l.push("Explorer restarted (module unloaded, Windows' own taskbar look)".into()); }
+    else if taskbar::tap_loaded() { l.push("RESTART_EXPLORER_RECOMMENDED".into()); }
     else if ag != 0 { unsafe { PostMessageW(ag, WM_APP_RELOAD, 0, 0); } l.push("taskbar look reset by the agent".into()); }
     else if taskbar::explorer_pid() != 0 && std::path::Path::new(&format!("{}\\cuteshell-tap.pid", root())).exists() {
         match taskbar::inject() { Ok(_) => l.push("taskbar look reset".into()), Err(e) => l.push(format!("taskbar look: {}", e)) }

@@ -90,7 +90,7 @@ pub fn apply_look(c: &Cfg, cp: &Compat) -> Result<String, String> {
     inject().map(|n| format!("{} taskbar rule(s) sent to the Explorer module ({})", r.len(), n))
 }
 
-fn tap_loaded() -> bool { std::path::Path::new(&format!("{}\\cuteshell-tap.pid", root())).exists() && {
+pub fn tap_loaded() -> bool { std::path::Path::new(&format!("{}\\cuteshell-tap.pid", root())).exists() && {
     let pid = std::fs::read_to_string(format!("{}\\cuteshell-tap.pid", root())).ok().and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0);
     pid != 0 && pid == explorer_pid()
 } }
