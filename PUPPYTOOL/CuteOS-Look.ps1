@@ -12,7 +12,7 @@
 param([switch]$Once, [switch]$NoAccent)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $env:ProgramData 'PUPPYOS'
-$marker = Join-Path $root 'cute-look-2.done'   # 2 = CuteTool palette + minimal cursors (re-applies once after the update)
+$marker = Join-Path $root 'cute-look-3.done'   # 3 = small (75%) minimal cursors (re-applies once after the update)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 function L($m) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
