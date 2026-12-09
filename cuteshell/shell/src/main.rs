@@ -252,7 +252,7 @@ fn cmd_status() -> i32 {
     l.push(format!("Agent: {}", if agent_window() != 0 { "running" } else { "not running" }));
     let pidf = std::fs::read_to_string(format!("{}\\cuteshell-tap.pid", root())).ok().and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0);
     l.push(format!("Explorer module: {}", if pidf != 0 && pidf == taskbar::explorer_pid() { "loaded" } else { "not loaded" }));
-    l.push(format!("Taskbar style: {} ({}% opacity), icon spacing {} px, icon size {}%", c.s("taskbar.style"), c.n("taskbar.opacity", 0, 100, 35), c.n("taskbar.icon_spacing", 0, 16, 0), c.n("taskbar.icon_scale", 80, 130, 100)));
+    l.push(format!("Taskbar style: {} ({}% opacity), top line {}", c.s("taskbar.style"), c.n("taskbar.opacity", 0, 100, 35), if c.on("taskbar.hide_line") { "hidden" } else { "shown" }));
     l.push(format!("Start menu: {}", if c.on("start.enabled") { "CuteShell Start (Windows key)" } else { "Windows Start" }));
     l.push(format!("Settings file: {}", cfg::path()));
     out(&l);

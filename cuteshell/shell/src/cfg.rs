@@ -13,10 +13,6 @@ tint = #0C0B10
 opacity = 35
 ; hide the thin line along the top of the taskbar (1/0)
 hide_line = 1
-; extra space between taskbar icons in px (0 = Windows default, up to 16)
-icon_spacing = 0
-; taskbar icon size in % (100 = Windows default, 80-130)
-icon_scale = 100
 ; keep | left | center
 alignment = keep
 ; keep | combine | when_full | never   (never = show app names next to icons)

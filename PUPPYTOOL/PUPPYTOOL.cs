@@ -8205,14 +8205,13 @@ class CuteShellForm : PWindow
         int y = 42;
         Seg(tb, "Look", "taskbar.style", new string[] { "windows", "glass", "clear", "tint" }, new string[] { "Windows", "Glass", "Clear", "Tint" }, ref y);
         Seg(tb, "Opacity (glass / tint)", "taskbar.opacity", new string[] { "20", "35", "50", "75" }, new string[] { "20%", "35%", "50%", "75%" }, ref y);
-        Seg(tb, "Icon spacing", "taskbar.icon_spacing", new string[] { "0", "4", "8", "12" }, new string[] { "Default", "+4 px", "+8 px", "+12 px" }, ref y);
-        Seg(tb, "Icon size", "taskbar.icon_scale", new string[] { "90", "100", "115", "125" }, new string[] { "90%", "100%", "115%", "125%" }, ref y);
         Seg(tb, "Alignment", "taskbar.alignment", new string[] { "keep", "left", "center" }, new string[] { "Keep", "Left", "Center" }, ref y);
         Seg(tb, "App names", "taskbar.labels", new string[] { "keep", "combine", "when_full", "never" }, new string[] { "Keep", "Icons only", "When full", "Always" }, ref y);
         Seg(tb, "Auto-hide", "taskbar.autohide", new string[] { "keep", "on", "off" }, new string[] { "Keep", "On", "Off" }, ref y);
         Seg(tb, "Other monitors", "taskbar.multimon", new string[] { "keep", "off", "all", "open" }, new string[] { "Keep", "Off", "All apps", "Where open" }, ref y);
         PSwitch line = new PSwitch(tb, "Hide the thin line on top of the taskbar", On("taskbar.hide_line"), 16, y + 2, 430);
         line.Changed += delegate { Mark("taskbar.hide_line", line.Checked ? "1" : "0"); };
+        Ui.Wrap(tb, "Icon size, icon spacing and moving the taskbar to the top are not offered: Windows 11 lays those out in native code, so they would need Explorer to be patched.", 18, y + 44, 430, 52, Theme.Muted, 8.5f);
 
         PCard st = new PCard(this, "Start menu", 510, 86, 470, 160);
         PSwitch se = new PSwitch(st, "CuteShell Start (Windows key opens it)", On("start.enabled"), 16, 44, 430);
@@ -8235,7 +8234,7 @@ class CuteShellForm : PWindow
         Button2(ap, "Check support", "what this Windows build can do", 252, delegate { RunAsync("status", null); });
         Button2(ap, "Restart Explorer", "finish menu / sidebar changes", 488, delegate { RunAsync("apply --restart-explorer", null); });
         Button2(ap, "Undo everything", "back to Windows' settings", 724, delegate {
-            if (MessageBox.Show(this, "Put every Windows setting CuteShell changed back the way it was, and remove the taskbar look?", "CuteShell", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) RunAsync("restore", null);
+            if (MessageBox.Show(this, "Put every Windows setting CuteShell changed back the way it was and remove the taskbar look? Explorer restarts (open folders close).", "CuteShell", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) RunAsync("restore --hard", null);
         });
 
         applyBtn = new VButton(); applyBtn.Text = "Apply"; applyBtn.Primary = true; applyBtn.SetBounds(820, 718, 160, 42); Controls.Add(applyBtn);

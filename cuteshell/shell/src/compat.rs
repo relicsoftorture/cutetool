@@ -31,13 +31,14 @@ impl Compat {
         let yn = |b: bool| if b { "supported" } else { "NOT supported on this build" };
         vec![
             format!("Windows build {}.{} ({})", self.build, self.ubr, if self.win11 { "Windows 11" } else { "Windows 10 or older" }),
-            format!("Taskbar look (glass / clear / tint, icon size + spacing): {}", if self.xaml_taskbar { "supported (Windows 11 XAML taskbar found)" } else { "NOT available - no Windows 11 XAML taskbar running" }),
+            format!("Taskbar look (glass / clear / tint, top line): {}", if self.xaml_taskbar { "supported (Windows 11 XAML taskbar found)" } else { "NOT available - no Windows 11 XAML taskbar running" }),
             format!("App labels / never combine: {}", yn(self.never_combine)),
             format!("Hide Gallery: {}", yn(self.gallery)),
             format!("Classic right-click menu: {}", yn(self.classic_menu)),
             "Alignment, auto-hide, multi-monitor, search, Task View: supported (Windows settings)".into(),
             "CuteShell Start menu: supported (own window; Windows key)".into(),
             "Taskbar on top / left / right: NOT supported on Windows 11 without patching Explorer - not offered".into(),
+            "Taskbar icon size / spacing: NOT supported (Explorer positions icons natively; tested on 26100) - not offered".into(),
         ]
     }
 }

@@ -29,14 +29,8 @@ pub fn rules(c: &Cfg) -> Vec<String> {
     };
     if let Some(f) = fill { r.push(format!("Windows.UI.Xaml.Shapes.Rectangle#BackgroundFill | Fill | {}", f)); }
     if style != "windows" && c.on("taskbar.hide_line") { r.push("Windows.UI.Xaml.Shapes.Rectangle#BackgroundStroke | Visibility | Collapsed".into()); }
-    let sp = c.n("taskbar.icon_spacing", 0, 16, 0);
-    if sp > 0 { r.push(format!("Taskbar.TaskListButton | Margin | {},0,{},0", sp / 2 + sp % 2, sp / 2)); }
-    let sc = c.n("taskbar.icon_scale", 80, 130, 100);
-    if sc != 100 {
-        let px = (24 * sc + 50) / 100;
-        r.push(format!("Windows.UI.Xaml.Controls.Image#Icon | Width | {}", px));
-        r.push(format!("Windows.UI.Xaml.Controls.Image#Icon | Height | {}", px));
-    }
+    // icon spacing / icon size: tested on 24H2 - Explorer lays the buttons out in native code, so XAML margins
+    // push the Start button off-screen and icon Width/Height are refused. Not offered (would need patching Explorer).
     r
 }
 

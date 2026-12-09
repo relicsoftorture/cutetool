@@ -11,6 +11,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 static HAS_TS2: AtomicBool = AtomicBool::new(false);
+static GP_LOGGED: AtomicBool = AtomicBool::new(false);
 use std::sync::Mutex;
 
 #[repr(C)] #[derive(Clone, Copy, PartialEq, Eq)]
@@ -120,19 +121,22 @@ fn type_for(prop: &str) -> Option<&'static str> {
 }
 
 /// Index and declared value type of `prop` on element `h`, from the property chain.
-unsafe fn chain_info(svc: *mut c_void, h: u64, prop: &str) -> Option<(u32, String)> {
+unsafe fn chain_info(svc: *mut c_void, h: u64, prop: &str) -> Option<(u32, String, u64)> {
     let v = vt::<TreeServiceVtbl>(svc);
     let (mut sc, mut pc) = (0u32, 0u32);
     let mut srcs: *mut PropertyChainSource = std::ptr::null_mut();
     let mut props: *mut PropertyChainValue = std::ptr::null_mut();
     if (v.get_property_values_chain)(svc, h, &mut sc, &mut srcs, &mut pc, &mut props) != S_OK { return None; }
     let mut found: Option<(u32, String)> = None;
+    let mut orig = 0u64;
     if !props.is_null() {
         for p in std::slice::from_raw_parts(props, pc as usize) {
             let t = bstr_to_string(p.ValueType);
             if bstr_to_string(p.PropertyName) == prop {
                 let better = match &found { None => true, Some((_, ft)) => ft.ends_with("Object") && !t.ends_with("Object") };
                 if better { found = Some((p.Index, t)); }
+                // the effective value (not overridden); when it is an object the chain gives its handle
+                if p.Overridden == 0 && orig == 0 && p.MetadataBits & 0x41 != 0 { orig = bstr_to_string(p.Value).trim().parse::<u64>().unwrap_or(0); }
             }
             for b in [p.Type, p.DeclaringType, p.ValueType, p.ItemType, p.Value, p.PropertyName] { if !b.is_null() { SysFreeString(b); } }
         }
@@ -142,15 +146,18 @@ unsafe fn chain_info(svc: *mut c_void, h: u64, prop: &str) -> Option<(u32, Strin
         for s in std::slice::from_raw_parts(srcs, sc as usize) { for b in [s.TargetType, s.Name, s.SrcInfo.FileName, s.SrcInfo.Hash] { if !b.is_null() { SysFreeString(b); } } }
         CoTaskMemFree(srcs as *mut c_void);
     }
-    found
+    found.map(|(i, t)| (i, t, orig))
 }
 
 /// Set `prop` = `value` on element `h`. Returns (property index, original value handle or 0).
 unsafe fn set_prop(svc: *mut c_void, h: u64, prop: &str, value: &str) -> Result<(u32, u64), String> {
     let v = vt::<TreeServiceVtbl>(svc);
-    let (idx, ctype) = chain_info(svc, h, prop).ok_or_else(|| format!("no property '{}'", prop))?;
-    let mut orig = 0u64;
-    if !HAS_TS2.load(Ordering::SeqCst) || (v.get_property)(svc, h, idx, &mut orig) != S_OK { orig = 0; }
+    let (idx, ctype, chain_orig) = chain_info(svc, h, prop).ok_or_else(|| format!("no property '{}'", prop))?;
+    let mut orig = chain_orig;
+    if orig == 0 && HAS_TS2.load(Ordering::SeqCst) {
+        let hr = (v.get_property)(svc, h, idx, &mut orig);
+        if hr != S_OK { orig = 0; if !GP_LOGGED.swap(true, Ordering::SeqCst) { log(&format!("GetProperty {} 0x{:08X} - this value is cleared on undo (restart Explorer for Windows' exact look)", prop, hr as u32)); } }
+    }
     let mut types: Vec<String> = Vec::new();
     if let Some(t) = type_for(prop) { types.push(t.to_string()); }
     if !ctype.is_empty() && !ctype.ends_with("Object") { if !types.contains(&ctype) { types.push(ctype.clone()); } if !ctype.contains('.') { types.push(format!("Windows.Foundation.{}", ctype)); } }
@@ -291,7 +298,7 @@ unsafe extern "system" fn on_change(p: *mut c_void, _rel: ParentChildRelation, e
         .map(|r| (r.prop.clone(), r.value.clone())).collect();
     for (prop, value) in todo {
         match set_prop(svc, el.Handle, &prop, &value) {
-            Ok((idx, orig)) => { st.applied.push((el.Handle, idx, orig)); st.ok += 1; if st.ok <= 12 { log(&format!("set {} {} = {}", key, prop, value)); } }
+            Ok((idx, orig)) => { st.applied.push((el.Handle, idx, orig)); st.ok += 1; if st.ok <= 12 { log(&format!("set {} {} = {} (original {})", key, prop, value, if orig != 0 { "kept" } else { "not available" })); } }
             Err(e) => { st.fail += 1; if st.fail <= 12 { log(&format!("rule {} {} = {} failed: {}", key, prop, value, e)); } }
         }
     }

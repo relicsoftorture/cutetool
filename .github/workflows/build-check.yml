@@ -192,9 +192,9 @@ jobs:
           "== Start menu render"; CS @('snapshot-start', "$PWD\start.bmp")
           Dump "$PWD\start-home.bmp" 'start-home'; Dump "$PWD\start-search.bmp" 'start-search'
           Shot 'taskbar-before'
-          "== taskbar: clear + spacing + bigger icons"; CS @('set', 'taskbar.style', 'clear'); CS @('set', 'taskbar.icon_spacing', '12'); CS @('set', 'taskbar.icon_scale', '125'); CS @('apply')
+          "== taskbar: clear"; CS @('set', 'taskbar.style', 'clear'); CS @('apply')
           Start-Sleep 4; Shot 'taskbar-clear'
-          "== taskbar: glass"; CS @('set', 'taskbar.style', 'glass'); CS @('set', 'taskbar.icon_spacing', '0'); CS @('set', 'taskbar.icon_scale', '100'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-glass'
+          "== taskbar: glass"; CS @('set', 'taskbar.style', 'glass'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-glass'
           "== taskbar: tint 75"; CS @('set', 'taskbar.style', 'tint'); CS @('set', 'taskbar.tint', '#BEA9C7'); CS @('set', 'taskbar.opacity', '75'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-tint'
           "== taskbar: back to Windows look"; CS @('set', 'taskbar.style', 'windows'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-windows'
           "== module log"; Get-Content "$d\cuteshell-tap.log" -ErrorAction SilentlyContinue | Select-Object -First 160
