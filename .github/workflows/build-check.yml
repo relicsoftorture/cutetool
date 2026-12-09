@@ -104,7 +104,7 @@ jobs:
           if (-not (Test-Path $s)) { Write-Host "notification sound missing: $s"; $bad++ }
           foreach ($w in Get-ChildItem (Join-Path $env:SystemRoot 'Media\CuteOS')) { try { (New-Object Media.SoundPlayer $w.FullName).Load() } catch { Write-Host "WAV FAIL $($w.Name)"; $bad++ } }
           $a = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM').AccentColor
-          if ((([int64]$a + 4294967296) % 4294967296) -ne 4294925467) { Write-Host "accent wrong: $a"; $bad++ }
+          if ((([int64]$a + 4294967296) % 4294967296) -ne 4291275198) { Write-Host "accent wrong: $a"; $bad++ }
           if (-not (Test-Path (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme'))) { Write-Host 'theme missing'; $bad++ }
           Get-Content (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme')
           & .\PUPPYTOOL\CuteOS-Look.ps1 -Once
@@ -127,7 +127,7 @@ jobs:
           if (-not (Test-Path shots\dock.bmp)) { throw 'no snapshot written' }
           Add-Type -AssemblyName System.Drawing
           $img = [Drawing.Image]::FromFile("$PWD\shots\dock.bmp"); "snapshot {0}x{1}" -f $img.Width, $img.Height; $img.Save("$PWD\shots\dock.png", [Drawing.Imaging.ImageFormat]::Png); $img.Dispose()
-          Get-Content "$env:ProgramData\PUPPYOS\dock.txt"
+          Get-Content "$env:LOCALAPPDATA\CuteOS\dock.txt"
           $p = Start-Process $exe -ArgumentList '--show' -PassThru
           Start-Sleep 3
           if ($p.HasExited) { throw "dock exited early: $($p.ExitCode)" }
@@ -144,3 +144,82 @@ jobs:
           path: |
             shots/dock.png
             dock/target/release/cutedock.exe
+  cuteshell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDK facts for the Explorer module (xamlom.h)
+        shell: pwsh
+        run: |
+          $h = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Recurse -Filter xamlom.h -ErrorAction SilentlyContinue | Select-Object -First 1
+          "header: $($h.FullName)"
+          $t = Get-Content $h.FullName
+          $keep = $false
+          foreach ($l in $t) {
+            if ($l -match 'MIDL_INTERFACE\(|typedef struct (VisualElement|SourceInfo|ParentChildRelation|PropertyChainValue|PropertyChainSource|EnumType|CollectionElementValue)\b|^\s*typedef .*(InstanceHandle|VisualMutationType|BaseValueSource|VisualElementState)|enum (VisualMutationType|VisualElementState|BaseValueSource)') { $keep = $true }
+            if ($keep -and ($l -match 'virtual HRESULT|MIDL_INTERFACE|^\s+(unsigned|BSTR|LPCWSTR|InstanceHandle|BOOL|hyper|INT64|int|UINT|VisualElementState|BaseValueSource|SourceInfo|enum|struct)|^\s*(typedef|}|\{)|=|STDMETHOD|/\* \[')) { $l }
+            if ($l -match '^\s*};') { $keep = $false }
+          }
+      - name: Build CuteShell (engine + Explorer module)
+        working-directory: cuteshell
+        run: cargo build --release
+      - name: CuteShell for real on this Windows (status, Start menu render, taskbar module, Explorer settings, restore)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $bin = "$PWD\cuteshell\target\release"
+          $d = "$env:LOCALAPPDATA\CuteOS"
+          # wait for cuteshell itself only (-Wait would also wait for an Explorer it may restart)
+          function CS([string[]]$a) { $p = Start-Process "$bin\cuteshell.exe" -ArgumentList $a -NoNewWindow -PassThru; if (-not $p.WaitForExit(60000)) { "cuteshell timed out" }; Get-Content "$d\cuteshell-last.txt" -ErrorAction SilentlyContinue | ForEach-Object { "  | $_" } }
+          function Shot([string]$name) {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object Drawing.Bitmap $b.Width, 120
+            $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.X, $b.Bottom - 120, 0, 0, $bmp.Size); $g.Dispose()
+            $ms = New-Object IO.MemoryStream; $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Png)
+            $b64 = [Convert]::ToBase64String($ms.ToArray()); Write-Host "---IMG $name---"
+            for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Host ('B64:' + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i))) }
+            Write-Host '---END---'
+          }
+          function Dump([string]$file, [string]$name) {
+            Add-Type -AssemblyName System.Drawing
+            $img = [Drawing.Image]::FromFile($file); $ms = New-Object IO.MemoryStream; $img.Save($ms, [Drawing.Imaging.ImageFormat]::Png); $img.Dispose()
+            $b64 = [Convert]::ToBase64String($ms.ToArray()); Write-Host "---IMG $name---"
+            for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Host ('B64:' + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i))) }
+            Write-Host '---END---'
+          }
+          "explorer: " + ((Get-Process explorer -ErrorAction SilentlyContinue | Measure-Object).Count)
+          "== status"; CS @('status')
+          "== Start menu render"; CS @('snapshot-start', "$PWD\start.bmp")
+          Dump "$PWD\start-home.bmp" 'start-home'; Dump "$PWD\start-search.bmp" 'start-search'
+          Shot 'taskbar-before'
+          "== taskbar: clear"; CS @('set', 'taskbar.style', 'clear'); CS @('apply')
+          Start-Sleep 4; Shot 'taskbar-clear'
+          "== taskbar: glass"; CS @('set', 'taskbar.style', 'glass'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-glass'
+          "== taskbar: tint 75"; CS @('set', 'taskbar.style', 'tint'); CS @('set', 'taskbar.tint', '#BEA9C7'); CS @('set', 'taskbar.opacity', '75'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-tint'
+          "== taskbar: back to Windows look (Explorer restart)"; CS @('set', 'taskbar.style', 'windows'); CS @('apply', '--restart-explorer'); Start-Sleep 8; Shot 'taskbar-windows'
+          "== glass again after the restart"; CS @('set', 'taskbar.style', 'glass'); CS @('apply'); Start-Sleep 5; Shot 'taskbar-glass2'
+          "== module log"; Get-Content "$d\cuteshell-tap.log" -ErrorAction SilentlyContinue | Select-Object -First 160
+          "== Explorer settings"
+          $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+          $before = (Get-ItemProperty $adv).HideFileExt
+          CS @('set', 'explorer.extensions', 'show'); CS @('set', 'explorer.context_menu', 'classic'); CS @('set', 'taskbar.alignment', 'left'); CS @('apply')
+          $ok = ((Get-ItemProperty $adv).HideFileExt -eq 0) -and (Test-Path 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32') -and ((Get-ItemProperty $adv).TaskbarAl -eq 0)
+          "applied correctly: $ok"
+          "== restore (hard)"; CS @('restore', '--hard')
+          Start-Sleep 8; Shot 'taskbar-restored'
+          $back = ((Get-ItemProperty $adv).HideFileExt -eq $before) -and -not (Test-Path 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}')
+          "restored correctly: $back"
+          "== agent starts, single instance, quits"
+          $p = Start-Process "$bin\cuteshell.exe" -PassThru; Start-Sleep 5
+          $p2 = Start-Process "$bin\cuteshell.exe" -PassThru; Start-Sleep 2
+          "agent alive: $(-not $p.HasExited)  second copy exited: $($p2.HasExited)"
+          CS @('start'); Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $sb = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $sb.Width, $sb.Height
+          $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($sb.X, $sb.Y, 0, 0, $bmp.Size); $g.Dispose(); $bmp.Save("$PWD\start-live.png")
+          Dump "$PWD\start-live.png" 'start-live'
+          CS @('start'); Start-Sleep 1
+          CS @('quit'); Start-Sleep 2; "agent stopped: $($p.HasExited)"
+          Get-Content "$d\cuteshell.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
+          if (-not $ok -or -not $back -or $p.HasExited -eq $false) { exit 1 }

@@ -1,0 +1,354 @@
+// CuteShell - CuteOS's own taskbar / Start menu / Explorer customization engine (Rust, Win32).
+//
+//   cuteshell.exe                 run the agent (Start menu + keeps the taskbar look after Explorer restarts)
+//   cuteshell.exe status          what this Windows build supports + what is applied
+//   cuteshell.exe apply [--restart-explorer]   apply cuteshell.ini (taskbar, Explorer, look)
+//   cuteshell.exe set taskbar.style clear      change one setting (then run apply)
+//   cuteshell.exe restore [--hard]             undo everything CuteShell changed (--hard: restart Explorer too)
+//   cuteshell.exe start | quit                 open the Start menu / stop the agent
+//   cuteshell.exe snapshot-start FILE.bmp      render the Start menu to a picture (CI)
+//
+// Never patches Windows files, no drivers, nothing in game processes. The taskbar look is applied by
+// cuteshell_tap.dll, which Windows itself loads into Explorer through its XAML diagnostics API.
+#![windows_subsystem = "windows"]
+#![allow(clippy::missing_safety_doc)]
+
+mod apps;
+mod cfg;
+mod compat;
+mod explorer;
+mod gfx;
+mod reg;
+mod start;
+mod taskbar;
+mod win;
+
+use std::cell::RefCell;
+use win::*;
+
+const WM_APP_RELOAD: u32 = 0x8001;
+const WM_APP_TOGGLE: u32 = 0x8002;
+
+struct Agent {
+    hwnd: HWND,
+    start: start::Start,
+    cfg: cfg::Cfg,
+    hook: isize,
+    taskbar_created: u32,
+    ticks: u32,
+    menu_busy: bool,
+}
+
+thread_local! { static AGENT: RefCell<Option<Agent>> = const { RefCell::new(None) }; }
+static mut AGENT_HWND: HWND = 0;
+static mut WIN_DOWN: bool = false;
+static mut WIN_COMBO: bool = false;
+
+fn with<R>(f: impl FnOnce(&mut Agent) -> R) -> Option<R> {
+    AGENT.with(|a| match a.try_borrow_mut() { Ok(mut g) => g.as_mut().map(f), Err(_) => None })
+}
+
+fn out(lines: &[String]) {
+    let text = lines.join("\r\n");
+    println!("{}", text);
+    let _ = std::fs::write(format!("{}\\cuteshell-last.txt", root()), text + "\r\n");
+}
+
+// ---------------------------------------------------------------- Windows key (low-level hook, removed during fullscreen)
+unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
+    if code >= 0 {
+        let k = &*(l as *const KBDLLHOOKSTRUCT);
+        if k.flags & 0x10 == 0 {   // ignore injected input (including our own)
+            let down = w == 0x100 || w == 0x104;
+            let up = w == 0x101 || w == 0x105;
+            if k.vkCode == 0x5B || k.vkCode == 0x5C {
+                if down && !WIN_DOWN { WIN_DOWN = true; WIN_COMBO = false; }
+                if up {
+                    if WIN_DOWN && !WIN_COMBO {
+                        // a harmless unassigned key between Win down/up stops Windows' own Start from opening
+                        let ki = |flags: u32| INPUT { kind: 1, ki: KEYBDINPUT { wVk: 0xE8, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
+                        let ins = [ki(0), ki(2)];
+                        SendInput(2, ins.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+                        PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0);
+                    }
+                    WIN_DOWN = false;
+                }
+            } else if down && WIN_DOWN { WIN_COMBO = true; }
+        }
+    }
+    CallNextHookEx(0, code, w, l)
+}
+
+impl Agent {
+    unsafe fn manage_hook(&mut self) {
+        let want = self.cfg.on("start.enabled") && self.cfg.on("start.win_key") && !fullscreen_busy();
+        if want && self.hook == 0 {
+            self.hook = SetWindowsHookExW(13, kb_hook, GetModuleHandleW(std::ptr::null()), 0);
+        } else if !want && self.hook != 0 {
+            UnhookWindowsHookEx(self.hook);
+            self.hook = 0;
+            WIN_DOWN = false;
+        }
+    }
+    fn reload(&mut self) {
+        self.cfg = cfg::Cfg::load();
+        self.start.load_pinned(&self.cfg);
+    }
+}
+
+unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    match m {
+        0x0113 => {   // WM_TIMER
+            if w == 1 {
+                with(|a| {
+                    a.manage_hook();
+                    a.ticks += 1;
+                    if a.ticks % 600 == 5 && !a.start.shown { a.start.refresh_apps(); }   // app list: at start, then every 10 min
+                });
+            } else if w == 2 {
+                KillTimer(h, 2);
+                if let Some((c, cp)) = with(|_a| (cfg::Cfg::load(), compat::detect())) {
+                    match taskbar::apply_look(&c, &cp) { Ok(s) => log(&format!("agent: {}", s)), Err(e) => log(&format!("agent: {}", e)) }
+                }
+            }
+            0
+        }
+        WM_APP_RELOAD => { with(|a| a.reload()); SetTimer(h, 2, 50, std::ptr::null()); 0 }
+        WM_APP_TOGGLE => {
+            with(|a| {
+                if !a.cfg.on("start.enabled") { return; }
+                if a.start.shown { a.start.hide(); } else if !fullscreen_busy() { a.start.show(); }
+            });
+            0
+        }
+        0x0010 => { win::PostQuitMessage(0); 0 }   // WM_CLOSE
+        _ => {
+            let tc = with(|a| a.taskbar_created).unwrap_or(0);
+            if tc != 0 && m == tc { SetTimer(h, 2, 2500, std::ptr::null()); return 0; }   // Explorer restarted: re-apply the look
+            DefWindowProcW(h, m, w, l)
+        }
+    }
+}
+
+fn lparam_xy(l: isize) -> (i32, i32) { ((l & 0xFFFF) as i16 as i32, ((l >> 16) & 0xFFFF) as i16 as i32) }
+
+unsafe extern "system" fn start_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    match m {
+        0x0006 => {   // WM_ACTIVATE
+            if w & 0xFFFF == 0 { with(|a| if !a.menu_busy { a.start.hide(); }); }
+            0
+        }
+        0x0021 => 1,  // WM_MOUSEACTIVATE: activate
+        0x0113 if w == 7 => {
+            with(|a| {
+                let s = &mut a.start;
+                s.t = (s.t + 15.0 / 140.0).min(1.0);
+                if s.t >= 1.0 { KillTimer(h, 7); }
+                s.render();
+            });
+            0
+        }
+        0x0200 => {   // WM_MOUSEMOVE
+            let (x, y) = lparam_xy(l);
+            with(|a| { let hv = a.start.hit(x, y); if hv != a.start.hover { a.start.hover = hv; a.start.render(); } });
+            0
+        }
+        0x0202 => {   // WM_LBUTTONUP
+            let (x, y) = lparam_xy(l);
+            let hit = with(|a| a.start.hit(x, y)).flatten();
+            match hit {
+                Some(start::Hit::Power) => {
+                    with(|a| a.menu_busy = true);
+                    start::power_menu(h);
+                    with(|a| { a.menu_busy = false; a.start.hide(); });
+                }
+                Some(hv) => { with(|a| if a.start.activate(hv) { a.start.hide(); }); }
+                None => {}
+            }
+            0
+        }
+        0x020A => {   // WM_MOUSEWHEEL
+            let delta = ((w >> 16) & 0xFFFF) as i16 as i32;
+            with(|a| { let s = &mut a.start; s.scroll = (s.scroll - delta * s.s as i32 * 40 / 120).clamp(0, s.max_scroll()); s.render(); });
+            0
+        }
+        0x0100 => {   // WM_KEYDOWN
+            with(|a| {
+                let s = &mut a.start;
+                match w {
+                    0x1B => { if s.query.is_empty() { s.hide(); } else { s.set_query(String::new()); s.render(); } }
+                    0x28 => { if !s.results.is_empty() { s.sel = (s.sel + 1).min(s.results.len() - 1); s.hover = None; s.render(); } }
+                    0x26 => { s.sel = s.sel.saturating_sub(1); s.hover = None; s.render(); }
+                    0x0D => { if !s.results.is_empty() { let i = s.sel; if s.activate(start::Hit::Result(i)) { s.hide(); } } }
+                    _ => {}
+                }
+            });
+            0
+        }
+        0x0102 => {   // WM_CHAR
+            with(|a| {
+                let s = &mut a.start;
+                let mut q = s.query.clone();
+                if w == 8 { q.pop(); } else if w >= 0x20 && w != 0x7F { if let Some(c) = char::from_u32(w as u32) { q.push(c); } } else { return; }
+                s.set_query(q);
+                s.render();
+            });
+            0
+        }
+        _ => DefWindowProcW(h, m, w, l),
+    }
+}
+
+unsafe fn make_class(name: &str, proc_: unsafe extern "system" fn(HWND, u32, usize, isize) -> isize) -> Vec<u16> {
+    let cls = wide(name);
+    let wc = WNDCLASSEXW {
+        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32, style: 0, lpfnWndProc: proc_, cbClsExtra: 0, cbWndExtra: 0,
+        hInstance: GetModuleHandleW(std::ptr::null()), hIcon: 0, hCursor: LoadCursorW(0, 32512 as *const u16), hbrBackground: 0,
+        lpszMenuName: std::ptr::null(), lpszClassName: cls.as_ptr(), hIconSm: 0,
+    };
+    RegisterClassExW(&wc);
+    cls
+}
+
+unsafe fn start_window() -> HWND {
+    let cls = make_class("CuteShellStart", start_proc);
+    let t = wide("CuteShell Start");
+    // WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP
+    CreateWindowExW(0x0008_0000 | 0x80 | 0x8, cls.as_ptr(), t.as_ptr(), 0x8000_0000, 0, 0, 1, 1, 0, 0, GetModuleHandleW(std::ptr::null()), std::ptr::null_mut())
+}
+
+unsafe fn run_agent() {
+    let name = wide("Local\\CuteShellAgent");
+    let mtx = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+    if mtx == 0 || GetLastError() == 183 { return; }
+    SetPriorityClass(GetCurrentProcess(), 0x4000);   // below normal: never competes with a game
+    let cls = make_class("CuteShellAgent", agent_proc);
+    let t = wide("CuteShell");
+    let hwnd = CreateWindowExW(0x80, cls.as_ptr(), t.as_ptr(), 0x8000_0000, 0, 0, 0, 0, 0, 0, GetModuleHandleW(std::ptr::null()), std::ptr::null_mut());
+    if hwnd == 0 { return; }
+    AGENT_HWND = hwnd;
+    let sw = start_window();
+    let c = cfg::Cfg::load();
+    let tcm = wide("TaskbarCreated");
+    let a = Agent { hwnd, start: start::Start::new(sw, &c), cfg: c, hook: 0, taskbar_created: RegisterWindowMessageW(tcm.as_ptr()), ticks: 0, menu_busy: false };
+    let _ = a.hwnd;
+    AGENT.with(|x| *x.borrow_mut() = Some(a));
+    SetTimer(hwnd, 1, 1000, std::ptr::null());
+    SetTimer(hwnd, 2, 3000, std::ptr::null());
+    log("agent started");
+    let mut msg: MSG = std::mem::zeroed();
+    while GetMessageW(&mut msg, 0, 0, 0) > 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    with(|a| if a.hook != 0 { UnhookWindowsHookEx(a.hook); });
+    log("agent stopped");
+}
+
+fn agent_window() -> HWND { let c = wide("CuteShellAgent"); unsafe { FindWindowW(c.as_ptr(), std::ptr::null()) } }
+
+fn cmd_status() -> i32 {
+    let cp = compat::detect();
+    let c = cfg::Cfg::load();
+    let mut l = vec!["CuteShell 1.0".to_string()];
+    l.extend(cp.report());
+    l.push(format!("Agent: {}", if agent_window() != 0 { "running" } else { "not running" }));
+    let pidf = std::fs::read_to_string(format!("{}\\cuteshell-tap.pid", root())).ok().and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0);
+    l.push(format!("Explorer module: {}", if pidf != 0 && pidf == taskbar::explorer_pid() { "loaded" } else { "not loaded" }));
+    l.push(format!("Taskbar style: {} ({}% opacity), top line {}", c.s("taskbar.style"), c.n("taskbar.opacity", 0, 100, 35), if c.on("taskbar.hide_line") { "hidden" } else { "shown" }));
+    l.push(format!("Start menu: {}", if c.on("start.enabled") { "CuteShell Start (Windows key)" } else { "Windows Start" }));
+    l.push(format!("Settings file: {}", cfg::path()));
+    out(&l);
+    0
+}
+
+fn cmd_apply(restart: bool) -> i32 {
+    let cp = compat::detect();
+    let c = cfg::Cfg::load();
+    let mut l = vec![format!("CuteShell apply on build {}.{}", cp.build, cp.ubr)];
+    let tb = taskbar::apply_settings(&c, &cp);
+    let (ex, mut need_restart) = explorer::apply(&c, &cp);
+    // Explorer owns the taskbar's own brush; once the module changed it, only a restart brings Windows' look back exactly
+    if taskbar::rules(&c).is_empty() && taskbar::tap_loaded() { need_restart = true; l.push("taskbar: back to Windows' own look after Explorer restarts".into()); }
+    for x in tb.iter().chain(ex.iter()) { l.push(format!("changed: {}", x)); }
+    let ag = agent_window();
+    if ag != 0 { unsafe { PostMessageW(ag, WM_APP_RELOAD, 0, 0); } l.push("taskbar look: handed to the running agent".into()); }
+    else { match taskbar::apply_look(&c, &cp) { Ok(s) => l.push(format!("taskbar look: {}", s)), Err(e) => l.push(format!("taskbar look: {}", e)) } }
+    if need_restart {
+        if restart { taskbar::restart_explorer(); l.push("Explorer restarted".into()); }
+        else { l.push("RESTART_EXPLORER_RECOMMENDED".into()); }
+    }
+    if tb.is_empty() && ex.is_empty() { l.push("Windows settings: nothing to change".into()); }
+    log(&l.join(" | "));
+    out(&l);
+    0
+}
+
+fn cmd_restore(hard: bool) -> i32 {
+    let n = reg::restore_all();
+    taskbar::restore_autohide();
+    let _ = std::fs::write(taskbar::rules_path(), "# CuteShell restore: no rules\r\n");
+    let mut l = vec![format!("restored {} Windows setting(s) to their pre-CuteShell values", n)];
+    let ag = agent_window();
+    if hard { taskbar::restart_explorer(); l.push("Explorer restarted (module unloaded, Windows' own taskbar look)".into()); }
+    else if taskbar::tap_loaded() { l.push("RESTART_EXPLORER_RECOMMENDED".into()); }
+    else if ag != 0 { unsafe { PostMessageW(ag, WM_APP_RELOAD, 0, 0); } l.push("taskbar look reset by the agent".into()); }
+    else if taskbar::explorer_pid() != 0 && std::path::Path::new(&format!("{}\\cuteshell-tap.pid", root())).exists() {
+        match taskbar::inject() { Ok(_) => l.push("taskbar look reset".into()), Err(e) => l.push(format!("taskbar look: {}", e)) }
+    }
+    broadcast_setting("TraySettings");
+    log(&l.join(" | "));
+    out(&l);
+    0
+}
+
+fn write_bmp(path: &str, w: i32, h: i32, px: &[u32], back: u32) {
+    let stride = ((w * 3 + 3) / 4 * 4) as usize;
+    let size = 54 + stride * h as usize;
+    let mut o = Vec::with_capacity(size);
+    o.extend_from_slice(b"BM"); o.extend_from_slice(&(size as u32).to_le_bytes()); o.extend_from_slice(&[0; 4]); o.extend_from_slice(&54u32.to_le_bytes());
+    o.extend_from_slice(&40u32.to_le_bytes()); o.extend_from_slice(&w.to_le_bytes()); o.extend_from_slice(&h.to_le_bytes());
+    o.extend_from_slice(&1u16.to_le_bytes()); o.extend_from_slice(&24u16.to_le_bytes()); o.extend_from_slice(&[0u8; 24]);
+    for y in (0..h).rev() {
+        for x in 0..w { let p = gfx::over(0xFF00_0000 | back, px[(y * w + x) as usize]); o.extend_from_slice(&[(p & 255) as u8, ((p >> 8) & 255) as u8, ((p >> 16) & 255) as u8]); }
+        for _ in 0..(stride - (w * 3) as usize) { o.push(0); }
+    }
+    let _ = std::fs::write(path, o);
+}
+
+unsafe fn cmd_snapshot(path: &str) -> i32 {
+    let sw = start_window();
+    let c = cfg::Cfg::load();
+    let mut s = start::Start::new(sw, &c);
+    s.refresh_apps();
+    s.prepare_snapshot();
+    let f = s.compose();
+    write_bmp(&path.replace(".bmp", "-home.bmp"), s.w, s.h, &f, 0x2A2530);
+    s.set_query("no".into());
+    let f = s.compose();
+    write_bmp(&path.replace(".bmp", "-search.bmp"), s.w, s.h, &f, 0x2A2530);
+    out(&[format!("{} apps found; {} match \"no\"; snapshots written", s.all.len(), s.results.len())]);
+    0
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = args.first().map(|s| s.to_lowercase()).unwrap_or_default();
+    let flag = |f: &str| args.iter().any(|a| a.eq_ignore_ascii_case(f));
+    unsafe {
+        let _ = std::fs::create_dir_all(root());
+        SetProcessDpiAwarenessContext(-4);
+        CoInitializeEx(std::ptr::null_mut(), 0x2);   // STA (shell COM)
+        if !cmd.is_empty() && cmd != "agent" { AttachConsole(0xFFFF_FFFF); }
+        let code = match cmd.as_str() {
+            "" | "agent" => { run_agent(); 0 }
+            "status" => cmd_status(),
+            "apply" => cmd_apply(flag("--restart-explorer")),
+            "restore" => cmd_restore(flag("--hard")),
+            "set" if args.len() >= 3 => match cfg::set(&args[1], &args[2..].join(" ")) { Ok(_) => { out(&[format!("{} = {}", args[1], args[2..].join(" "))]); 0 } Err(e) => { out(&[format!("error: {}", e)]); 1 } },
+            "start" => { let a = agent_window(); if a != 0 { PostMessageW(a, WM_APP_TOGGLE, 0, 0); 0 } else { out(&["agent not running".into()]); 1 } }
+            "quit" => { let a = agent_window(); if a != 0 { PostMessageW(a, 0x0010, 0, 0); } 0 }
+            "inject" => match taskbar::inject() { Ok(s) => { out(&[s]); 0 } Err(e) => { out(&[e]); 1 } },
+            "snapshot-start" if args.len() >= 2 => cmd_snapshot(&args[1]),
+            _ => { out(&["usage: cuteshell [agent|status|apply [--restart-explorer]|set section.key value|restore [--hard]|start|quit]".into()]); 1 }
+        };
+        std::process::exit(code);
+    }
+}

@@ -14,10 +14,18 @@ jobs:
       - name: Build the CuteOS dock (Rust)
         working-directory: dock
         run: cargo build --release
+      - name: Build CuteShell (Rust)
+        working-directory: cuteshell
+        run: cargo build --release
+      - name: Stage the Rust binaries flat
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory rustbin -Force | Out-Null
+          Copy-Item dock\target\release\cutedock.exe, cuteshell\target\release\cuteshell.exe, cuteshell\target\release\cuteshell_tap.dll rustbin\
       - uses: actions/upload-artifact@v4
         with:
           name: cutedock
-          path: dock/target/release/cutedock.exe
+          path: rustbin/*
   release:
     needs: dock
     runs-on: ubuntu-latest

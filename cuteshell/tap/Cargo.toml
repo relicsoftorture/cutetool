@@ -1,0 +1,11 @@
+[package]
+name = "cuteshell_tap"
+version = "1.0.0"
+edition = "2021"
+description = "CuteShell taskbar module: loaded into Explorer through Windows' XAML diagnostics API (no hooks, no patching)"
+
+[lib]
+crate-type = ["cdylib"]
+
+# No crates: COM interfaces written out from the Windows SDK's xamlOM.h.
+[dependencies]

@@ -19,6 +19,19 @@ Row 'Wallpaper' ($wp -like '*CuteOS*') "$wp"
 
 # manual folder
 $man = Join-Path $env:PUBLIC 'Desktop\CuteOS Manual'
+# CuteOS look (CuteTool palette) + CuteShell
+$curs = Reg 'HKCU:\Control Panel\Cursors' '(default)'
+Row 'Cursors: CuteOS (minimal)' ($curs -eq 'CuteOS') $(if ($curs) { $curs } else { 'Windows default - CuteTool > Tools > Cute look' })
+$acc = Reg 'HKCU:\Software\Microsoft\Windows\DWM' 'AccentColor'
+Row 'Accent: CuteTool #BEA9C7' ($null -ne $acc -and ((([int64]$acc) + 4294967296) % 4294967296) -eq 4291275198) $(if ($null -ne $acc) { '0x{0:X8}' -f ((([int64]$acc) + 4294967296) % 4294967296) } else { 'not set' })
+$tr = Reg 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' 'EnableTransparency'
+Row 'Transparency effects' ($tr -eq 1) $(if ($tr -eq 1) { 'on' } else { 'off - CuteTool > Tools > Cute look' })
+$th = Get-Service Themes -ErrorAction SilentlyContinue
+Row 'Themes service' ([bool]$th -and $th.Status -eq 'Running') $(if ($th) { '{0} / {1}' -f $th.Status, $th.StartType } else { 'not found' })
+$cs = Get-Process cuteshell -ErrorAction SilentlyContinue
+$tapPid = Get-Content (Join-Path $env:LOCALAPPDATA 'CuteOS\cuteshell-tap.pid') -ErrorAction SilentlyContinue
+$exp = (Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1).Id
+Row 'CuteShell (Start menu + taskbar look)' ([bool]$cs) $(if ($cs) { 'running; taskbar module ' + $(if ($tapPid -and [int]$tapPid -eq $exp) { 'loaded' } else { 'not loaded (Look = Windows, or Explorer just restarted)' }) } else { 'not running - starts with CuteTool' })
 Row 'Manual folder on desktop' (Test-Path (Join-Path $man 'CRU')) $man
 
 # NIC driver

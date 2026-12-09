@@ -1218,6 +1218,7 @@ class Hud : Form, IMessageFilter
         PCard look = new PCard(t2, "CUTEOS LOOK", 0, 778, ContentW, 120);
         Act(look, "Cute look", "reapply cursors, sounds and accent", "cutelook", 14, 44, 246);
         Act(look, "Cute dock", "top edge or Ctrl+Alt+Space - on/off", "dock", 276, 44, 246);
+        Act(look, "CuteShell", "taskbar, Start menu, Explorer", "cuteshell", 538, 44, 246);
 
         // DISCORD RPC — enable, preview and setup in one place.
         Panel rp = pages[3];
@@ -7350,6 +7351,7 @@ class TrayApp : ApplicationContext
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         StartDock();
+        StartShell();
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
@@ -7658,10 +7660,20 @@ class TrayApp : ApplicationContext
     public static bool EqReady { get { return EqInstalled; } }
     public static bool EqNeedsAttach { get { return EqInstalled && EqDetached(); } }
     string DockExe { get { return Path.Combine(Dir, "cutedock.exe"); } }
+    string ShellExe { get { return Path.Combine(Dir, "cuteshell.exe"); } }
+    // CuteTool runs elevated; the dock and CuteShell must not (apps they open would be elevated too).
+    // Explorer starts the program as the normal signed-in user.
+    static void StartUnelevated(string exe) { Process.Start("explorer.exe", "\"" + exe + "\""); }
+    void StartShell()
+    {
+        if (!File.Exists(ShellExe)) return;
+        try { if (Process.GetProcessesByName("cuteshell").Length > 0) return; StartUnelevated(ShellExe); }
+        catch (Exception ex) { Log.W("cuteshell: " + ex.Message); }
+    }
     void StartDock()
     {
         if (!cfg.Dock || !File.Exists(DockExe)) return;
-        try { if (Process.GetProcessesByName("cutedock").Length > 0) return; Process.Start(DockExe); }
+        try { if (Process.GetProcessesByName("cutedock").Length > 0) return; StartUnelevated(DockExe); }
         catch (Exception ex) { Log.W("dock: " + ex.Message); }
     }
     void StopDock()
@@ -8133,6 +8145,7 @@ class TrayApp : ApplicationContext
                 if (cfg.Dock) { StartDock(); Balloon("Cute dock ON - rest the mouse on the top edge (middle) or press Ctrl+Alt+Space."); }
                 else { StopDock(); Balloon("Cute dock OFF."); }
                 break;
+            case "cuteshell": hud.Hide(); new CuteShellForm().Show(); break;
             case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
             case "scheduler": hud.Hide(); SystemTools.OpenScheduler(); break;
@@ -8171,5 +8184,148 @@ static class Program
             Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log.W("error: " + e.Exception.Message); };
             Application.Run(new TrayApp());
         }
+    }
+}
+
+// CuteShell settings (taskbar, Start, Explorer, right-click menu). The engine is the separate Rust program
+// cuteshell.exe; this window only edits %LOCALAPPDATA%\CuteOS\cuteshell.ini through its command line.
+class CuteShellForm : PWindow
+{
+    static string Exe { get { return Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "cuteshell.exe"); } }
+    static string Ini { get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CuteOS"), "cuteshell.ini"); } }
+    readonly Dictionary<string, string> cur = new Dictionary<string, string>();
+    readonly Dictionary<string, string> changed = new Dictionary<string, string>();
+    Label status; VButton applyBtn; bool busy;
+
+    public CuteShellForm() : base("CuteShell", "Taskbar, Start menu, Explorer and right-click menu. Keep = leave Windows' own setting alone.", 1000, 772, true)
+    {
+        if (!File.Exists(Ini)) Run("status");
+        LoadIni();
+        PCard tb = new PCard(this, "Taskbar", 20, 86, 470, 512); tb.Hint = "  look needs the Windows 11 taskbar";
+        int y = 42;
+        Seg(tb, "Look", "taskbar.style", new string[] { "windows", "glass", "clear", "tint" }, new string[] { "Windows", "Glass", "Clear", "Tint" }, ref y);
+        Seg(tb, "Opacity (glass / tint)", "taskbar.opacity", new string[] { "20", "35", "50", "75" }, new string[] { "20%", "35%", "50%", "75%" }, ref y);
+        Seg(tb, "Alignment", "taskbar.alignment", new string[] { "keep", "left", "center" }, new string[] { "Keep", "Left", "Center" }, ref y);
+        Seg(tb, "App names", "taskbar.labels", new string[] { "keep", "combine", "when_full", "never" }, new string[] { "Keep", "Icons only", "When full", "Always" }, ref y);
+        Seg(tb, "Auto-hide", "taskbar.autohide", new string[] { "keep", "on", "off" }, new string[] { "Keep", "On", "Off" }, ref y);
+        Seg(tb, "Other monitors", "taskbar.multimon", new string[] { "keep", "off", "all", "open" }, new string[] { "Keep", "Off", "All apps", "Where open" }, ref y);
+        PSwitch line = new PSwitch(tb, "Hide the thin line on top of the taskbar", On("taskbar.hide_line"), 16, y + 2, 430);
+        line.Changed += delegate { Mark("taskbar.hide_line", line.Checked ? "1" : "0"); };
+        Ui.Wrap(tb, "Icon size, icon spacing and moving the taskbar to the top are not offered: Windows 11 lays those out in native code, so they would need Explorer to be patched.", 18, y + 44, 430, 52, Theme.Muted, 8.5f);
+
+        PCard st = new PCard(this, "Start menu", 510, 86, 470, 160);
+        PSwitch se = new PSwitch(st, "CuteShell Start (Windows key opens it)", On("start.enabled"), 16, 44, 430);
+        se.Changed += delegate { Mark("start.enabled", se.Checked ? "1" : "0"); };
+        Ui.Wrap(st, "The key hook pauses while a fullscreen game runs. Windows' own Start stays installed; turn this off to use it again.", 18, 76, 430, 36, Theme.Muted, 8.5f);
+        VButton pin = new VButton(); pin.Text = "Edit pinned apps"; pin.Sub = "opens cuteshell.ini"; pin.SetBounds(16, 112, 220, 40); pin.Compact = true; st.Controls.Add(pin);
+        pin.Click += delegate { try { Process.Start("notepad.exe", "\"" + Ini + "\""); } catch { } };
+
+        PCard ex = new PCard(this, "Explorer & right-click menu", 510, 258, 470, 340);
+        y = 42;
+        Seg(ex, "Right-click menu", "explorer.context_menu", new string[] { "keep", "classic", "modern" }, new string[] { "Keep", "Classic", "Windows 11" }, ref y);
+        Seg(ex, "File extensions", "explorer.extensions", new string[] { "keep", "show", "hide" }, new string[] { "Keep", "Show", "Hide" }, ref y);
+        Seg(ex, "Hidden files", "explorer.hidden_files", new string[] { "keep", "show", "hide" }, new string[] { "Keep", "Show", "Hide" }, ref y);
+        Seg(ex, "Compact view", "explorer.compact", new string[] { "keep", "on", "off" }, new string[] { "Keep", "On", "Off" }, ref y);
+        Seg(ex, "Opens to", "explorer.launch_to", new string[] { "keep", "thispc", "home" }, new string[] { "Keep", "This PC", "Home" }, ref y);
+        Seg(ex, "Gallery in sidebar", "explorer.gallery", new string[] { "keep", "show", "hide" }, new string[] { "Keep", "Show", "Hide" }, ref y);
+
+        PCard ap = new PCard(this, "Appearance & safety", 20, 610, 960, 96);
+        Button2(ap, "CuteOS look", "CuteTool colours, cursors, sounds", 16, delegate { Ps(Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "CuteOS-Look.ps1")); Say("Applying the CuteOS look..."); });
+        Button2(ap, "Check support", "what this Windows build can do", 252, delegate { RunAsync("status", null); });
+        Button2(ap, "Restart Explorer", "finish menu / sidebar changes", 488, delegate { RunAsync("apply --restart-explorer", null); });
+        Button2(ap, "Undo everything", "back to Windows' settings", 724, delegate {
+            if (MessageBox.Show(this, "Put every Windows setting CuteShell changed back the way it was and remove the taskbar look? Explorer restarts (open folders close).", "CuteShell", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) RunAsync("restore --hard", null);
+        });
+
+        applyBtn = new VButton(); applyBtn.Text = "Apply"; applyBtn.Primary = true; applyBtn.SetBounds(820, 718, 160, 42); Controls.Add(applyBtn);
+        applyBtn.Click += delegate { ApplyChanges(); };
+        status = Ui.Wrap(this, File.Exists(Exe) ? "Pick settings, then Apply. Every change can be undone." : "cuteshell.exe is missing - update CuteTool.", 22, 722, 780, 40, Theme.Muted, 8.5f);
+        Finish();
+    }
+
+    void LoadIni()
+    {
+        cur.Clear();
+        try
+        {
+            string sec = "";
+            foreach (string raw in File.ReadAllLines(Ini))
+            {
+                string l = raw.Trim();
+                if (l.Length == 0 || l.StartsWith(";") || l.StartsWith("#")) continue;
+                if (l.StartsWith("[") && l.EndsWith("]")) { sec = l.Substring(1, l.Length - 2).Trim().ToLowerInvariant(); continue; }
+                int eq = l.IndexOf('='); if (eq <= 0) continue;
+                cur[sec + "." + l.Substring(0, eq).Trim().ToLowerInvariant()] = l.Substring(eq + 1).Trim();
+            }
+        }
+        catch { }
+    }
+    string Get(string k, string def) { string v; return cur.TryGetValue(k, out v) ? v.ToLowerInvariant() : def; }
+    bool On(string k) { string v = Get(k, "0"); return v == "1" || v == "on" || v == "true"; }
+    void Mark(string k, string v) { changed[k] = v; Say("Changed - press Apply."); }
+
+    void Seg(Control p, string label, string key, string[] values, string[] names, ref int y)
+    {
+        Ui.Text(p, label, 18, y + 8, Theme.Text, 9f, false);
+        int sel = Array.IndexOf(values, Get(key, values[0])); if (sel < 0) sel = 0;
+        PSeg s = new PSeg(p, names, sel, 186, y, p.Width - 204);
+        s.Changed += delegate { Mark(key, values[s.Selected]); };
+        y += 40;
+    }
+
+    void Button2(Control p, string text, string sub, int x, EventHandler click)
+    {
+        VButton b = new VButton(); b.Text = text; b.Sub = sub; b.SetBounds(x, 40, 220, 46); b.Click += click; p.Controls.Add(b);
+    }
+
+    void Say(string t) { if (status != null) status.Text = t; }
+
+    static void Ps(string script)
+    {
+        try { ProcessStartInfo i = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\""); i.CreateNoWindow = true; i.UseShellExecute = false; Process.Start(i); } catch { }
+    }
+
+    static string Run(string args)
+    {
+        try
+        {
+            if (!File.Exists(Exe)) return "cuteshell.exe is missing";
+            ProcessStartInfo i = new ProcessStartInfo(Exe, args); i.UseShellExecute = false; i.CreateNoWindow = true;
+            using (Process p = Process.Start(i)) { p.WaitForExit(60000); }
+            string last = Path.Combine(Path.GetDirectoryName(Ini), "cuteshell-last.txt");
+            return File.Exists(last) ? File.ReadAllText(last).Trim() : "";
+        }
+        catch (Exception e) { return e.Message; }
+    }
+
+    void RunAsync(string args, Dictionary<string, string> sets)
+    {
+        if (busy) return; busy = true; Say("Working...");
+        Thread t = new Thread(delegate()
+        {
+            if (sets != null) foreach (KeyValuePair<string, string> kv in sets) Run("set " + kv.Key + " " + kv.Value);
+            string r = Run(args);
+            bool restartHint = r.IndexOf("RESTART_EXPLORER_RECOMMENDED", StringComparison.Ordinal) >= 0;
+            string shown = r.Replace("RESTART_EXPLORER_RECOMMENDED", "Restart Explorer to finish").Replace("\r\n", "  -  ");
+            if (shown.Length > 420) shown = shown.Substring(0, 420) + "...";
+            try
+            {
+                BeginInvoke((MethodInvoker)delegate
+                {
+                    busy = false; LoadIni(); Say(shown.Length > 0 ? shown : "Done.");
+                    if (restartHint && MessageBox.Show(this, "The right-click menu / sidebar change finishes after Explorer restarts (your open folders close). Restart Explorer now?", "CuteShell", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                        RunAsync("apply --restart-explorer", null);
+                });
+            }
+            catch { busy = false; }
+        });
+        t.IsBackground = true; t.Start();
+    }
+
+    void ApplyChanges()
+    {
+        Dictionary<string, string> sets = new Dictionary<string, string>(changed);
+        changed.Clear();
+        RunAsync("apply", sets);
     }
 }
