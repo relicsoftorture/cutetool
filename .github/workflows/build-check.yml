@@ -104,7 +104,7 @@ jobs:
           if (-not (Test-Path $s)) { Write-Host "notification sound missing: $s"; $bad++ }
           foreach ($w in Get-ChildItem (Join-Path $env:SystemRoot 'Media\CuteOS')) { try { (New-Object Media.SoundPlayer $w.FullName).Load() } catch { Write-Host "WAV FAIL $($w.Name)"; $bad++ } }
           $a = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM').AccentColor
-          if ($a -ne -41829) { Write-Host "accent wrong: $a"; $bad++ }
+          if ((([int64]$a + 4294967296) % 4294967296) -ne 4294925467) { Write-Host "accent wrong: $a"; $bad++ }
           if (-not (Test-Path (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme'))) { Write-Host 'theme missing'; $bad++ }
           Get-Content (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme')
           & .\PUPPYTOOL\CuteOS-Look.ps1 -Once
