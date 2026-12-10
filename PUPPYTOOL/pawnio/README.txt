@@ -15,3 +15,8 @@ IntelMCHBAR.bin (memory timings) is not shipped here: the Hardware Hub downloads
 official PawnIO.Modules release on GitHub when you ask for memory timings. PawnIO itself refuses
 any module that isn't signed by its author, and that module can only READ memory-controller
 registers (see its source, IntelMCHBAR.p).
+
+SmbusI801.bin is the signed module from PawnIO.Modules 0.2.11 (LibreHardwareMonitor's copy), unmodified.
+The Hardware Hub uses it only to READ the DDR5 modules' temperature sensors (SPD5118 register MR49:MR50,
+SMBus read-word at 0x50-0x57). It never writes to the SMBus.
+  SmbusI801.bin    a0f7d066e7efda28c0e754c1f52dbd8dc280d388ba8575b514a80cb67490530c

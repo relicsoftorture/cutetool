@@ -458,6 +458,7 @@ static class HwBios
     }
     [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
     static TimeSpan Uptime() { return TimeSpan.FromMilliseconds(GetTickCount64()); }
+    public static string RunScewin(string args, out string output) { return Run(args, out output); }
     static string Last(string s) { string[] l = s.Split('\n'); for (int i = l.Length - 1; i >= 0; i--) if (l[i].Trim().Length > 0) return l[i].Trim(); return ""; }
     public static string Export(string file, out HwBiosDump dump)
     {

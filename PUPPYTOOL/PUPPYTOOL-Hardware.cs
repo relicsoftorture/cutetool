@@ -881,7 +881,7 @@ static partial class HwNvml
 // ---------------------------------------------------------------- sections for the UI and the text report
 static class HwSections
 {
-    public static readonly string[] Names = { "Overview", "Health & fixes", "BIOS advisor", "GPU tuning", "Device power", "BIOS settings", "Memory timings", "Sensors", "Network", "History", "CPU", "Memory", "GPU", "Motherboard", "Storage", "PCIe", "USB", "Displays", "Power & Windows" };
+    public static readonly string[] Names = { "Overview", "Health & fixes", "GPU tuning", "RAM tuning", "Device power", "Network", "BIOS advisor", "BIOS settings", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows", "History" };
     static string YesNo(int v) { return v < 0 ? "unknown" : v == 1 ? "yes" : "no"; }
     public static List<HwGroup> Build(HwSnapshot s, string name)
     {
@@ -1070,23 +1070,33 @@ partial class HardwareForm : PWindow
     static readonly Color CGood = Color.FromArgb(150, 205, 170), CWarn = Color.FromArgb(232, 192, 122), CBad = Color.FromArgb(236, 122, 146);
     static Color SevColor(HwSev s) { return s == HwSev.Good ? CGood : s == HwSev.Warn ? CWarn : s == HwSev.Bad ? CBad : Theme.Accent; }
 
-    readonly FormScrollPanel body; readonly Label status; readonly List<VButton> nav = new List<VButton>();
+    readonly FormScrollPanel body; readonly Label status; readonly List<HwNavItem> nav = new List<HwNavItem>();
     string current = "Overview"; volatile bool scanning; HwSnapshot snap; List<HwFinding> findings = new List<HwFinding>();
 
-    public HardwareForm() : base("Hardware Hub", "What's in this PC, how it's set up, and what to fix. Read-only: nothing here changes your hardware.", 1120, 800, true)
+    static readonly string[][] Groups = {
+        new string[] { "START", "Overview", "Health & fixes" },
+        new string[] { "TUNE", "GPU tuning", "RAM tuning", "Device power", "Network" },
+        new string[] { "BIOS", "BIOS advisor", "BIOS settings" },
+        new string[] { "HARDWARE", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows" },
+        new string[] { "LOG", "History" } };
+    public HardwareForm() : base("Hardware Hub", "Check, fix and tune this PC's hardware. Every change is recorded, verified and can be undone.", 1160, 840, true)
     {
-        int y = 86;
-        foreach (string n in HwSections.Names)
+        int y = 82;
+        foreach (string[] grp in Groups)
         {
-            string name = n;
-            VButton b = new VButton(); b.Text = n; b.Tab = true; b.Compact = true; b.Location = new Point(20, y); b.Size = new Size(184, 29);
-            b.Click += delegate { ShowSection(name); }; Controls.Add(b); nav.Add(b); y += 32;
-            if (n == "History") y += 8;
+            Label h = Ui.Text(this, grp[0], 30, y, Theme.Muted, 7.5f, true); y += 20;
+            for (int i = 1; i < grp.Length; i++)
+            {
+                string name = grp[i];
+                HwNavItem b = new HwNavItem(); b.Text = name; b.Location = new Point(18, y); b.Size = new Size(196, 27);
+                b.Click += delegate { ShowSection(name); }; Controls.Add(b); nav.Add(b); y += 28;
+            }
+            y += 6;
         }
-        Ui.Button(this, "Rescan", 20, 712, 88, 32, true, delegate { Scan(); });
-        Ui.Button(this, "Copy report", 114, 712, 90, 32, false, delegate { if (snap != null) try { Clipboard.SetText(HwSections.Report(snap)); status.Text = "Report copied to the clipboard."; } catch { } });
-        status = Ui.Wrap(this, "", 20, 750, 184, 44, Theme.Muted, 8f);
-        body = new FormScrollPanel(); body.Location = new Point(222, 86); body.Size = new Size(878, 700); body.BackColor = Theme.Bg; Controls.Add(body);
+        Ui.Button(this, "Rescan", 18, 756, 94, 32, true, delegate { Scan(); });
+        Ui.Button(this, "Copy report", 118, 756, 96, 32, false, delegate { if (snap != null) try { Clipboard.SetText(HwSections.Report(snap)); status.Text = "Report copied to the clipboard."; } catch { } });
+        status = Ui.Wrap(this, "", 18, 794, 196, 40, Theme.Muted, 8f);
+        body = new FormScrollPanel(); body.Location = new Point(232, 82); body.Size = new Size(910, 746); body.BackColor = Theme.Bg; Controls.Add(body);
         Finish();
         FormClosed += delegate { open = null; };
         Shown += delegate { if (last != null && (DateTime.Now - last.Taken).TotalMinutes < 10) { snap = last; findings = HwAdvisor.Analyze(snap); ShowSection(current); status.Text = "Scanned " + snap.Taken.ToString("HH:mm") + ". Rescan for fresh values."; } else Scan(); };
@@ -1120,26 +1130,51 @@ partial class HardwareForm : PWindow
     void ShowSection(string name)
     {
         current = name;
-        foreach (VButton b in nav) { b.Selected = b.Text == name; b.Invalidate(); }
+        int bad = 0, warn = 0; foreach (HwFinding f0 in findings) { if (f0.Sev == HwSev.Bad) bad++; else if (f0.Sev == HwSev.Warn) warn++; }
+        foreach (HwNavItem b in nav)
+        {
+            b.Selected = b.Text == name;
+            if (b.Text == "Health & fixes") { b.Count = bad + warn > 0 ? (bad + warn).ToString() : ""; b.Badge = bad > 0 ? CBad : warn > 0 ? CWarn : Color.Empty; }
+            if (b.Text == "RAM tuning") { HwRamPlan rp = HwRamPlan.Load(); b.Badge = rp.Active ? Theme.Accent2 : Color.Empty; b.Count = ""; }
+            if (b.Text == "GPU tuning") { HwStore gs = HwStore.Load(); b.Badge = gs.Applied ? (gs.State == "testing" ? CWarn : CGood) : Color.Empty; }
+            b.Invalidate();
+        }
         body.SuspendLayout();
         while (body.Controls.Count > 0) { Control c = body.Controls[0]; body.Controls.RemoveAt(0); c.Dispose(); }
         body.AutoScrollPosition = new Point(0, 0);
-        float k = Dpi; int W = (int)(860 * k), y = 0;
+        float k = Dpi; int W = (int)(890 * k), y = 0;
+        y = Header(name, y, W, k);
         if (snap == null) { Ui.Wrap(body, "Scanning your hardware - this takes a few seconds.", 0, 0, W, (int)(40 * k), Theme.Muted, 9.5f); body.ResumeLayout(); return; }
         if (name == "Health & fixes" || name == "BIOS advisor")
         {
             List<HwFinding> list = name == "BIOS advisor" ? HwAdvisor.Bios(findings) : Sorted(findings);
-            if (name == "BIOS advisor") y = Intro(body, "Changes only the BIOS can make on this PC, in the order to do them. CuteTool doesn't change BIOS settings; it re-checks after you reboot (press Rescan).", y, W, k);
+            if (name == "BIOS advisor") y = Intro(body, "Changes only the BIOS can make, in the order to do them. XMP and Resizable BAR can be applied from here (BIOS settings); the rest is done in the BIOS menu. After restarting, press Rescan to check.", y, W, k);
             foreach (HwFinding f in list) y = FindingCard(f, y, W, k);
         }
         else if (!Custom(name, ref y, W, k))
         {
-            if (name == "Overview") { y = Summary(y, W, k); y = OptimizeCard(y, W, k); }
-            foreach (HwGroup g in HwSections.Build(snap, name)) y = GroupCard(g, y, W, k);
+            if (name == "Overview") { y = Tiles(y, W, k); y = Summary(y, W, k); y = OptimizeCard(y, W, k); }
+            else foreach (HwGroup g in HwSections.Build(snap, name)) y = GroupCard(g, y, W, k);
         }
         Panel pad = new Panel(); pad.Location = new Point(0, y); pad.Size = new Size(10, (int)(12 * k)); pad.BackColor = Theme.Bg; body.Controls.Add(pad);
+        NoMnemonics(body);   // hardware IDs and names contain '&' (VID_046D&PID_...), which labels would otherwise eat
         body.ResumeLayout();
     }
+    static readonly Dictionary<string, string> About = new Dictionary<string, string> {
+        { "Overview", "Your PC at a glance, what needs attention, and one-click optimizations." }, { "Health & fixes", "Everything the Hub checked, worst first." },
+        { "GPU tuning", "Power limit and clock offsets. New settings are tested while you play and undone automatically if they cause a problem." },
+        { "RAM tuning", "The timings your RAM really runs, its temperature, a benchmark, a stress test, and the auto-tuner." },
+        { "Device power", "Keep Windows from powering down your mouse, keyboard and receiver." }, { "Network", "Link, cable errors, adapter settings and latency." },
+        { "BIOS advisor", "Fixes only the BIOS can make, in order." }, { "BIOS settings", "Every BIOS setting read through SCEWIN, and the safe one-click fixes." },
+        { "History", "Every change the Hub made, newest first." } };
+    int Header(string name, int y, int W, float k)
+    {
+        Ui.Text(body, name, 0, y, Theme.Text, 15f, true).UseMnemonic = false;
+        string a; if (!About.TryGetValue(name, out a)) a = "What Windows and the hardware report.";
+        Ui.Wrap(body, a, (int)(2 * k), y + (int)(32 * k), W, (int)(22 * k), Theme.Muted, 9f);
+        return y + (int)(64 * k);
+    }
+    static void NoMnemonics(Control c) { foreach (Control x in c.Controls) { Label l = x as Label; if (l != null) l.UseMnemonic = false; NoMnemonics(x); } }
     static List<HwFinding> Sorted(List<HwFinding> f)
     {
         List<HwFinding> o = new List<HwFinding>(f);
@@ -1151,6 +1186,43 @@ partial class HardwareForm : PWindow
     {
         int h = TextRenderer.MeasureText(text, Ui.Reg(9f), new Size(W, 0), TextFormatFlags.WordBreak).Height + (int)(8 * k);
         Ui.Wrap(p, text, 0, y, W, h, Theme.Muted, 9f); return y + h + (int)(8 * k);
+    }
+    int Tiles(int y, int W, float k)
+    {
+        HwSnapshot s = snap; int gap = (int)(12 * k), tw = (W - 2 * gap) / 3, th = (int)(108 * k);
+        string ram = HwText.Gb(s.RamTotalGB) + (s.Dimms.Count > 0 ? " " + (s.Dimms[0].Type == 34 ? "DDR5" : "DDR4") : "");
+        string[][] t = {
+            new string[] { "CPU", s.CpuName.Replace("Intel(R) Core(TM) ", "").Replace("(R)", "").Replace("(TM)", ""), s.PCores + "P + " + s.ECores + "E, " + s.Logical + " threads", s.Microcode != 0 ? "microcode 0x" + s.Microcode.ToString("X") : "" },
+            new string[] { "GPU", s.GpuName.Replace("NVIDIA GeForce ", ""), (s.GpuBoard.Length > 0 ? s.GpuBoard + ", " : "") + (s.VramMB > 0 ? (s.VramMB / 1024).ToString("0") + " GB" : ""), s.GpuDriver.Length > 0 ? "driver " + s.GpuDriver : "" },
+            new string[] { "Memory", ram, s.Dimms.Count > 0 && s.Dimms[0].ConfiguredMTs > 0 ? s.Dimms.Count + " x " + s.Dimms[0].CapGB.ToString("0") + " GB at " + s.Dimms[0].ConfiguredMTs + " MT/s" : s.Dimms.Count + " module(s)", s.Dimms.Count > 0 ? s.Dimms[0].Part : "" },
+            new string[] { "Motherboard", s.BoardModel, s.BoardMaker.Replace(" Technology Co., Ltd.", ""), "BIOS " + s.BiosVer },
+            new string[] { "Storage", s.Disks.Count > 0 ? s.Disks[0].Name : "-", s.Disks.Count > 0 ? HwText.Gb(s.Disks[0].SizeGB) + " " + s.Disks[0].Bus + (s.Disks[0].SmartOk ? ", " + s.Disks[0].UsedPct + "% worn" : "") : "", s.Disks.Count > 1 ? "+" + (s.Disks.Count - 1) + " more" : "" },
+            new string[] { "Display", s.Displays.Count > 0 ? s.Displays[0].Name : "-", s.Displays.Count > 0 ? s.Displays[0].W + "x" + s.Displays[0].H + " @ " + s.Displays[0].Hz.ToString("0") + " Hz" : "", s.OsName + " " + s.OsVersion } };
+        for (int i = 0; i < t.Length; i++)
+        {
+            PCard c = new PCard(body, t[i][0], (i % 3) * (tw + gap), y + (i / 3) * (th + gap), tw, th);
+            Label big = new Label(); big.Text = t[i][1]; big.Font = Ui.Semi(10.5f); big.ForeColor = Theme.Text; big.BackColor = Color.Transparent; big.AutoEllipsis = true;
+            big.Location = new Point((int)(16 * k), (int)(38 * k)); big.Size = new Size(tw - (int)(28 * k), (int)(24 * k)); c.Controls.Add(big);
+            for (int j = 2; j < 4; j++)
+            {
+                Label l = new Label(); l.Text = t[i][j]; l.Font = Ui.Reg(8.5f); l.ForeColor = Theme.Muted; l.BackColor = Color.Transparent; l.AutoEllipsis = true;
+                l.Location = new Point((int)(16 * k), (int)((62 + (j - 2) * 18) * k)); l.Size = new Size(tw - (int)(28 * k), (int)(18 * k)); c.Controls.Add(l);
+            }
+        }
+        return y + 2 * (th + gap);
+    }
+    // CI: render every section to PNG (the window is shown off to the side, then closed)
+    public void Shots(HwSnapshot s, string dir)
+    {
+        Directory.CreateDirectory(dir); last = s; snap = s; findings = HwAdvisor.Analyze(s);
+        StartPosition = FormStartPosition.Manual; Location = new Point(0, 0); Show(); Application.DoEvents();
+        int i = 0;
+        foreach (string n in HwSections.Names)
+        {
+            ShowSection(n); Application.DoEvents(); Thread.Sleep(50); Application.DoEvents();
+            using (Bitmap b = new Bitmap(Width, Height)) { DrawToBitmap(b, new Rectangle(0, 0, Width, Height)); b.Save(Path.Combine(dir, "hub-" + (i++).ToString("00") + "-" + n.Replace(" ", "").Replace("&", "") + ".png")); }
+        }
+        Close();
     }
     int Summary(int y, int W, float k)
     {
