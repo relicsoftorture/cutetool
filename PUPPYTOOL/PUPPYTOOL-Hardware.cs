@@ -53,7 +53,7 @@ class HwDisplay
 }
 class HwSnapshot
 {
-    public DateTime Taken = DateTime.Now; public bool Admin; public bool Mock;
+    public DateTime Taken = DateTime.Now; public bool Admin; public bool Mock { get; set; }
     // OS
     public string OsName = "", OsVersion = "", Edition = ""; public int Build, Ubr; public int Vbs = -1, Hvci = -1;
     // CPU
@@ -179,7 +179,7 @@ static class HwText
     public static string PioNote(int st)
     {
         return st == 2 ? "PawnIO isn't installed (TraySense installs it when CPU temperature is turned on)" : st == 4 ? "needs CuteTool running as administrator" :
-               st == 3 ? "PawnIO module missing or changed - reinstall CuteTool" : st == 6 ? "not an Intel/AMD CPU" : "PawnIO isn't usable right now";
+               st == 3 ? "PawnIO module missing or changed - reinstall CuteTool" : st == 6 ? "CPU register reads are only implemented for Intel CPUs" : "PawnIO isn't usable right now";
     }
 }
 
@@ -892,8 +892,8 @@ static class HwSections
             case "Overview":
                 g = new HwGroup("This PC"); o.Add(g);
                 g.Add("CPU", s.CpuName.Length > 0 ? s.CpuName + " (" + s.PCores + "P + " + s.ECores + "E, " + s.Logical + " threads)" : "?");
-                g.Add("Memory", HwText.Gb(s.RamTotalGB) + (s.Dimms.Count > 0 ? " - " + s.Dimms.Count + " module(s) at " + s.Dimms[0].ConfiguredMTs + " MT/s" : ""));
-                g.Add("GPU", s.GpuName + (s.GpuBoard.Length > 0 ? " (" + s.GpuBoard + ")" : "") + (s.VramMB > 0 ? ", " + (s.VramMB / 1024).ToString("0") + " GB" : ""));
+                g.Add("Memory", HwText.Gb(s.RamTotalGB) + (s.Dimms.Count > 0 ? " - " + s.Dimms.Count + " module(s)" + (s.Dimms[0].ConfiguredMTs > 0 ? " at " + s.Dimms[0].ConfiguredMTs + " MT/s" : "") : ""));
+                g.Add("GPU", (s.GpuName.Length > 0 ? s.GpuName : "none found") + (s.GpuBoard.Length > 0 ? " (" + s.GpuBoard + ")" : "") + (s.VramMB > 0 ? ", " + (s.VramMB / 1024).ToString("0") + " GB" : ""));
                 g.Add("Motherboard", (s.BoardMaker + " " + s.BoardModel).Trim() + (s.BoardRev.Length > 0 ? " rev " + s.BoardRev : "") + ", BIOS " + s.BiosVer + (s.BiosDate.Length > 0 ? " (" + s.BiosDate + ")" : ""));
                 foreach (HwDisk d in s.Disks) g.Add("Drive " + d.Number, d.Name + " - " + HwText.Gb(d.SizeGB) + " " + d.Bus);
                 foreach (HwDisplay d in s.Displays) g.Add("Display", d.Name + " - " + d.W + "x" + d.H + " @ " + d.Hz.ToString("0.##") + " Hz");
@@ -938,8 +938,8 @@ static class HwSections
                 g = new HwGroup("Installed"); o.Add(g);
                 g.Add("Total", HwText.Gb(s.RamTotalGB));
                 foreach (HwDimm d in s.Dimms)
-                    g.Add(d.Locator, d.Maker + " " + d.Part + " - " + d.CapGB.ToString("0") + " GB " + (d.Type == 34 ? "DDR5" : d.Type == 26 ? "DDR4" : "type " + d.Type) +
-                          ", running " + d.ConfiguredMTs + " MT/s (module reports " + d.RatedMTs + ")" + (d.VoltMv > 0 ? ", " + (d.VoltMv / 1000.0).ToString("0.00#") + " V" : "") + (d.Rank > 0 ? ", " + d.Rank + "R" : ""));
+                    g.Add(d.Locator, d.Maker + " " + d.Part + " - " + d.CapGB.ToString("0") + " GB " + (d.Type == 34 ? "DDR5" : d.Type == 26 ? "DDR4" : "type unknown") +
+                          (d.ConfiguredMTs > 0 ? ", running " + d.ConfiguredMTs + " MT/s (module reports " + d.RatedMTs + ")" : ", speed not reported") + (d.VoltMv > 0 ? ", " + (d.VoltMv / 1000.0).ToString("0.00#") + " V" : "") + (d.Rank > 0 ? ", " + d.Rank + "R" : ""));
                 g = new HwGroup("Timings and tuning"); o.Add(g);
                 g.Na("Active timings", HwState.Unsupported, "need a memory-controller read that CuteTool doesn't do; use the BIOS or a tool like ASRock Timing Configurator / TestMem5 configs");
                 g.Na("Change frequency / timings from Windows", HwState.Unsupported, "Firmware-only on this platform (no runtime memory API for Gigabyte boards)");
@@ -947,7 +947,7 @@ static class HwSections
                 break;
             case "GPU":
                 g = new HwGroup("Graphics card"); o.Add(g);
-                g.Add("Name", s.GpuName); if (s.GpuBoard.Length > 0) g.Add("Board partner", s.GpuBoard);
+                g.Add("Name", s.GpuName.Length > 0 ? s.GpuName : "none found"); if (s.GpuBoard.Length > 0) g.Add("Board partner", s.GpuBoard);
                 if (!s.Nvml) { g.Na("Driver details", HwState.Unavailable, s.NvmlNote); break; }
                 g.Add("Driver", s.GpuDriver); g.Add("VBIOS", s.GpuVbios);
                 g.Add("VRAM", (s.VramMB / 1024).ToString("0.#") + " GB");
@@ -1012,6 +1012,7 @@ static class HwSections
                     int vid = u.Id.IndexOf("VID_", StringComparison.OrdinalIgnoreCase);
                     g.Add(u.Name, (u.Class.Length > 0 ? u.Class : "device") + (vid >= 0 && u.Id.Length >= vid + 17 ? ", " + u.Id.Substring(vid, 17) : "") + (u.Wake.Length > 0 ? ", " + u.Wake : ""));
                 }
+                if (g.Fields.Count == 0) g.Na("Devices", HwState.Unavailable, "no USB devices reported");
                 break;
             case "Displays":
                 foreach (HwDisplay d in s.Displays)
