@@ -67,7 +67,7 @@ Check ((Get-Content $PT.Config -Raw | ConvertFrom-Json).mode -eq 'Mine') 'damage
 # ---- failure mid-restore: settings restored first, hub locked -> everything rolled back
 $b2 = Join-Path $base '2099-01-01_000000'
 Check ((RunB @('-Backup', '-Base', $base, '-Yes', '-Categories', 'settings,hub')) -eq 0) 'second backup'
-Rename-Item (Get-ChildItem $base -Directory | Where-Object { $_.Name -notlike '_*' -and $_.Name -ne $b.Name } | Select-Object -First 1).FullName $b2
+Rename-Item -LiteralPath (Get-ChildItem $base -Directory | Where-Object { $_.Name -notlike '_*' -and $_.Name -ne $b.Name } | Select-Object -First 1).FullName -NewName (Split-Path $b2 -Leaf)
 Set-Content $PT.Config '{"mode":"BeforeFail"}'
 # a file in use: the current state can't be saved first -> nothing is touched
 $lock = [IO.File]::Open((Join-Path $root 'hardware-hub.json'), 'Open', 'ReadWrite', 'None')

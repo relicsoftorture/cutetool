@@ -106,9 +106,11 @@ function New-Backup($dst, [string[]]$cats, [string]$kind) {
             else { Remove-Item $nv -ErrorAction SilentlyContinue; L ('NVRAM export FAILED: ' + ($o.Trim() -replace '\s+', ' ')) }
         } else { L 'SCEWIN not found in CuteOS Manual - hidden BIOS settings not backed up' }
     }
-    Get-ChildItem -LiteralPath $dst -Recurse -File | Where-Object { $_.Name -ne 'manifest.json' } | ForEach-Object {
-        $rel = RelUnder $dst $_.FullName
-        [void]$files.Add([ordered]@{ path = $rel; cat = ($rel -split '\\')[0]; size = $_.Length; sha256 = (Hash $_.FullName) })
+    # .NET enumeration keeps the folder spelling we pass in (Get-ChildItem may expand 8.3 names like RUNNER~1)
+    foreach ($full in [IO.Directory]::GetFiles($dst, '*', 'AllDirectories')) {
+        $rel = RelUnder $dst $full
+        if ($rel -eq 'manifest.json') { continue }
+        [void]$files.Add([ordered]@{ path = $rel; cat = ($rel -split '\\')[0]; size = (Get-Item -LiteralPath $full).Length; sha256 = (Hash $full) })
     }
     $ver = ''; try { $ver = (Get-Content (Join-Path $PSScriptRoot 'version.txt') -Raw).Trim() } catch { }
     $m = [ordered]@{
@@ -162,7 +164,7 @@ function Files-Of($info, [string]$cat) {
     $out = @()
     foreach ($r in $roots[$cat]) {
         $p = Join-Path $info.Dir $r
-        if (Test-Path $p -PathType Container) { $out += Get-ChildItem $p -Recurse -File | ForEach-Object { RelUnder $info.Dir $_.FullName } }
+        if (Test-Path $p -PathType Container) { $out += [IO.Directory]::GetFiles($p, '*', 'AllDirectories') | ForEach-Object { RelUnder $info.Dir $_ } }
         elseif (Test-Path $p) { $out += $r }
     }
     return $out
