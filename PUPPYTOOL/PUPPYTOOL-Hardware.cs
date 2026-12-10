@@ -881,7 +881,7 @@ static partial class HwNvml
 // ---------------------------------------------------------------- sections for the UI and the text report
 static class HwSections
 {
-    public static readonly string[] Names = { "Overview", "Health & fixes", "BIOS advisor", "GPU tuning", "Device power", "BIOS settings", "History", "CPU", "Memory", "GPU", "Motherboard", "Storage", "PCIe", "USB", "Displays", "Power & Windows" };
+    public static readonly string[] Names = { "Overview", "Health & fixes", "BIOS advisor", "GPU tuning", "Device power", "BIOS settings", "Memory timings", "Sensors", "Network", "History", "CPU", "Memory", "GPU", "Motherboard", "Storage", "PCIe", "USB", "Displays", "Power & Windows" };
     static string YesNo(int v) { return v < 0 ? "unknown" : v == 1 ? "yes" : "no"; }
     public static List<HwGroup> Build(HwSnapshot s, string name)
     {
@@ -1079,13 +1079,13 @@ partial class HardwareForm : PWindow
         foreach (string n in HwSections.Names)
         {
             string name = n;
-            VButton b = new VButton(); b.Text = n; b.Tab = true; b.Compact = true; b.Location = new Point(20, y); b.Size = new Size(184, 33);
-            b.Click += delegate { ShowSection(name); }; Controls.Add(b); nav.Add(b); y += 36;
+            VButton b = new VButton(); b.Text = n; b.Tab = true; b.Compact = true; b.Location = new Point(20, y); b.Size = new Size(184, 29);
+            b.Click += delegate { ShowSection(name); }; Controls.Add(b); nav.Add(b); y += 32;
             if (n == "History") y += 8;
         }
-        Ui.Button(this, "Rescan", 20, 700, 88, 34, true, delegate { Scan(); });
-        Ui.Button(this, "Copy report", 114, 700, 90, 34, false, delegate { if (snap != null) try { Clipboard.SetText(HwSections.Report(snap)); status.Text = "Report copied to the clipboard."; } catch { } });
-        status = Ui.Wrap(this, "", 20, 742, 184, 48, Theme.Muted, 8f);
+        Ui.Button(this, "Rescan", 20, 712, 88, 32, true, delegate { Scan(); });
+        Ui.Button(this, "Copy report", 114, 712, 90, 32, false, delegate { if (snap != null) try { Clipboard.SetText(HwSections.Report(snap)); status.Text = "Report copied to the clipboard."; } catch { } });
+        status = Ui.Wrap(this, "", 20, 750, 184, 44, Theme.Muted, 8f);
         body = new FormScrollPanel(); body.Location = new Point(222, 86); body.Size = new Size(878, 700); body.BackColor = Theme.Bg; Controls.Add(body);
         Finish();
         FormClosed += delegate { open = null; };

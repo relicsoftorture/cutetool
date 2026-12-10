@@ -1,7 +1,8 @@
-# Hardware Hub - status (CuteTool 3.40.46)
+# Hardware Hub - status (CuteTool 3.40.47)
 
-Sources: `PUPPYTOOL/PUPPYTOOL-Hardware.cs` (discovery, health checks, BIOS advisor, window) and
-`PUPPYTOOL/PUPPYTOOL-HardwareTune.cs` (changes). Test: `ci/HardwareTest.cs` (build-check CI).
+Sources: `PUPPYTOOL/PUPPYTOOL-Hardware.cs` (discovery, health checks, BIOS advisor, window),
+`PUPPYTOOL/PUPPYTOOL-HardwareTune.cs` (changes) and `PUPPYTOOL/PUPPYTOOL-HardwareLow.cs` (memory timings via PawnIO
+IntelMCHBAR - downloaded from the official release on request; ITE Super I/O sensors via PawnIO LpcIO 0.2.11; network page). Test: `ci/HardwareTest.cs` (build-check CI).
 Opened from HUD > Configuration > Hardware > Hardware Hub.
 
 ## Reads
@@ -27,5 +28,6 @@ SCEWIN export/import on the Z790 EAGLE AX (setting names, partial import), CSM/R
 Intel Default Settings: i9 253/253 W/307 A verified; i7 (253/253/307 A) and i5 (181/181/200 A) from memory.
 
 ## Not done
-Automatic GPU clock search (needs a stress test), RAM timings/SPD and Super I/O fans (need extra PawnIO modules),
-SATA SMART, fan control.
+Automatic GPU clock search (needs a stress test), SPD/XMP table and DIMM temperatures (SmbusI801), tRRD/tFAW (TC_ACT
+bit layout unverified), command rate, SATA SMART. Fan control deliberately left to the BIOS (all fans on one CPU_FAN hub).
+IntelMCHBAR may not be in a signed PawnIO.Modules release yet - the Hub says so if the download finds none.

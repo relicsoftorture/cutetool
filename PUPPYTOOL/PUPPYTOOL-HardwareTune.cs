@@ -502,6 +502,20 @@ static class HwBios
         return "";
     }
 
+    // ---- does the export contain the ordinary menu settings too? (8 that every Z790 BIOS shows)
+    public static string Completeness(HwBiosDump d, out int seen)
+    {
+        string[][] menu = { new string[] { "XMP", "extremememoryprofile", "xmpprofile" }, new string[] { "CSM", "csmsupport" }, new string[] { "Above 4G", "above4gdecoding" },
+            new string[] { "Re-Size BAR", "resizebar" }, new string[] { "Fast Boot", "fastboot" }, new string[] { "Secure Boot", "secureboot" }, new string[] { "C-States", "cstate" }, new string[] { "Hyper-Threading", "hyperthreading" } };
+        seen = 0; List<string> miss = new List<string>();
+        foreach (string[] m in menu)
+        {
+            bool f = false;
+            for (int i = 1; i < m.Length && !f; i++) { string pat = m[i]; f = d.Qs.Exists(delegate(HwBiosQ q) { return N(q.Question).Contains(pat); }); }
+            if (f) seen++; else miss.Add(m[0]);
+        }
+        return string.Join(", ", miss.ToArray());
+    }
     // ---- the allow-listed fixes
     public static readonly string[] FixKeys = { "xmp", "rebar" };
     public static string FixTitle(string key) { return key == "xmp" ? "Turn on XMP (profile 1)" : key == "rebar" ? "Turn on Resizable BAR (Above 4G + Re-Size BAR, CSM off)" : key; }
@@ -635,7 +649,7 @@ partial class HardwareForm
         if (name == "Device power") { y = DevicePage(y, W, k); return true; }
         if (name == "BIOS settings") { y = BiosPage(y, W, k); return true; }
         if (name == "History") { y = HistoryPage(y, W, k); return true; }
-        return false;
+        return CustomLow(name, ref y, W, k);
     }
     int Para(PCard c, string t, int ry, int W, float k, Color col)
     {
@@ -760,6 +774,9 @@ partial class HardwareForm
             HwGroup g = new HwGroup("Current values (read " + bios.Taken.ToString("yyyy-MM-dd HH:mm") + ", " + bios.Qs.Count + " settings)");
             foreach (string[] r in HwBios.Known(bios)) g.Add(r[0], r[2] + "   (\"" + r[1] + "\")");
             if (g.Fields.Count == 0) g.Na("Settings", HwState.Unavailable, "none of the usual settings were recognised in this export");
+            int seen; string miss = HwBios.Completeness(bios, out seen);
+            g.Add("Complete export?", seen >= 6 ? "Yes - " + bios.Qs.Count + " settings, including the normal menu ones (" + seen + " of 8 checked: XMP, CSM, Above 4G, Re-Size BAR, Fast Boot, Secure Boot, C-States, Hyper-Threading). SCEWIN reads menu settings and hidden ones alike." :
+                  "Partial - only " + seen + " of 8 normal menu settings were found (missing: " + miss + "). SCEWIN may not see every settings store on this BIOS; anything missing can only be changed in the BIOS menu.");
             y = GroupCard(g, y, W, k);
             PCard fx = new PCard(body, "One-click BIOS fixes", 0, y, W, 10); ry = (int)(42 * k);
             foreach (string key in HwBios.FixKeys)
