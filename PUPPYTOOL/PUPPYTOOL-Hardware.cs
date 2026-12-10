@@ -1079,7 +1079,7 @@ partial class HardwareForm : PWindow
         new string[] { "BIOS", "BIOS advisor", "BIOS settings" },
         new string[] { "HARDWARE", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows" },
         new string[] { "LOG", "History" } };
-    public HardwareForm() : base("Hardware Hub", "Check, fix and tune this PC's hardware. Every change is recorded, verified and can be undone.", 1160, 860, true)
+    public HardwareForm() : base("Hardware Hub", "Check, fix and tune this PC's hardware. Every change is recorded, verified and can be undone.", 1160, 840, true)
     {
         int y = 82;
         foreach (string[] grp in Groups)
@@ -1093,10 +1093,10 @@ partial class HardwareForm : PWindow
             }
             y += 6;
         }
-        Ui.Button(this, "Rescan", 18, 772, 94, 32, true, delegate { Scan(); });
-        Ui.Button(this, "Copy report", 118, 772, 96, 32, false, delegate { if (snap != null) try { Clipboard.SetText(HwSections.Report(snap)); status.Text = "Report copied to the clipboard."; } catch { } });
-        status = Ui.Wrap(this, "", 18, 810, 196, 44, Theme.Muted, 8f);
-        body = new FormScrollPanel(); body.Location = new Point(232, 82); body.Size = new Size(910, 766); body.BackColor = Theme.Bg; Controls.Add(body);
+        Ui.Button(this, "Rescan", 18, 756, 94, 32, true, delegate { Scan(); });
+        Ui.Button(this, "Copy report", 118, 756, 96, 32, false, delegate { if (snap != null) try { Clipboard.SetText(HwSections.Report(snap)); status.Text = "Report copied to the clipboard."; } catch { } });
+        status = Ui.Wrap(this, "", 18, 794, 196, 40, Theme.Muted, 8f);
+        body = new FormScrollPanel(); body.Location = new Point(232, 82); body.Size = new Size(910, 746); body.BackColor = Theme.Bg; Controls.Add(body);
         Finish();
         FormClosed += delegate { open = null; };
         Shown += delegate { if (last != null && (DateTime.Now - last.Taken).TotalMinutes < 10) { snap = last; findings = HwAdvisor.Analyze(snap); ShowSection(current); status.Text = "Scanned " + snap.Taken.ToString("HH:mm") + ". Rescan for fresh values."; } else Scan(); };
@@ -1157,6 +1157,7 @@ partial class HardwareForm : PWindow
             else foreach (HwGroup g in HwSections.Build(snap, name)) y = GroupCard(g, y, W, k);
         }
         Panel pad = new Panel(); pad.Location = new Point(0, y); pad.Size = new Size(10, (int)(12 * k)); pad.BackColor = Theme.Bg; body.Controls.Add(pad);
+        NoMnemonics(body);   // hardware IDs and names contain '&' (VID_046D&PID_...), which labels would otherwise eat
         body.ResumeLayout();
     }
     static readonly Dictionary<string, string> About = new Dictionary<string, string> {
@@ -1168,11 +1169,12 @@ partial class HardwareForm : PWindow
         { "History", "Every change the Hub made, newest first." } };
     int Header(string name, int y, int W, float k)
     {
-        Ui.Text(body, name, 0, y, Theme.Text, 15f, true);
+        Ui.Text(body, name, 0, y, Theme.Text, 15f, true).UseMnemonic = false;
         string a; if (!About.TryGetValue(name, out a)) a = "What Windows and the hardware report.";
         Ui.Wrap(body, a, (int)(2 * k), y + (int)(32 * k), W, (int)(22 * k), Theme.Muted, 9f);
         return y + (int)(64 * k);
     }
+    static void NoMnemonics(Control c) { foreach (Control x in c.Controls) { Label l = x as Label; if (l != null) l.UseMnemonic = false; NoMnemonics(x); } }
     static List<HwFinding> Sorted(List<HwFinding> f)
     {
         List<HwFinding> o = new List<HwFinding>(f);
