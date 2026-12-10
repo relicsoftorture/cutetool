@@ -14,6 +14,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using System.Web.Script.Serialization;
 
 // ---------------------------------------------------------------- data model
 enum HwState { Ok, Unavailable, Unsupported, Error }
@@ -355,7 +356,32 @@ static class HwDiscovery
         p("Displays"); Try(s, "displays", delegate { Displays(s); });
         p("Power plan"); Try(s, "power", delegate { Power(s); });
         p("Event log"); Try(s, "events", delegate { Events(s); });
+        SaveSummary(s);
         return s;
+    }
+    // 3.40.49: a short identity summary (hardware-summary.json) for other CuteTool parts - the backup manifest
+    // records it so a restore can tell when the backup came from different hardware. Written on every scan.
+    public static string SummaryPath = Path.Combine(Config.Root, "hardware-summary.json");
+    static void SaveSummary(HwSnapshot s)
+    {
+        try
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            d["taken"] = s.Taken.ToUniversalTime().ToString("o");
+            d["os"] = s.OsName; d["osVersion"] = s.OsVersion; d["build"] = s.Build + "." + s.Ubr;
+            d["cpu"] = s.CpuName; d["microcode"] = s.Microcode == 0 ? "" : "0x" + s.Microcode.ToString("X");
+            d["board"] = (s.BoardMaker + " " + s.BoardModel).Trim(); d["bios"] = s.BiosVer; d["biosDate"] = s.BiosDate;
+            d["gpu"] = s.GpuName; d["gpuDriver"] = s.GpuDriver; d["gpuVbios"] = s.GpuVbios;
+            d["ramGB"] = Math.Round(s.RamTotalGB, 1);
+            List<object> dimms = new List<object>();
+            foreach (HwDimm m in s.Dimms) { Dictionary<string, object> x = new Dictionary<string, object>(); x["slot"] = m.Locator; x["maker"] = m.Maker; x["part"] = m.Part; x["gb"] = m.CapGB; x["mts"] = m.ConfiguredMTs; dimms.Add(x); }
+            d["dimms"] = dimms;
+            string tmp = SummaryPath + ".tmp";
+            File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(d));
+            if (File.Exists(SummaryPath)) File.Delete(SummaryPath);
+            File.Move(tmp, SummaryPath);
+        }
+        catch (Exception ex) { s.Errors.Add("summary file: " + ex.Message); }
     }
 
     static ManagementObjectCollection Wmi(string scope, string q)

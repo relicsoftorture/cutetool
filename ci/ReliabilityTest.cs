@@ -1,0 +1,78 @@
+// CI only (3.40.49): config keeps unknown keys / atomic save / falls back to the last good copy; the updater rejects a
+// staged download that isn't the checked version or misses a source file; the Hardware Hub writes its summary file.
+// Compiled with PUPPYTOOL.cs: csc /main:ReliabilityTest ... ci\ReliabilityTest.cs
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Web.Script.Serialization;
+
+static class ReliabilityTest
+{
+    static int fail = 0;
+    static void Check(bool ok, string what) { Console.WriteLine((ok ? "ok   " : "FAIL ") + what); if (!ok) fail++; }
+    static Dictionary<string, object> J(string f) { return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(f).TrimStart('﻿')); }
+    static int Main()
+    {
+        Directory.CreateDirectory(Config.Root);
+        string f = Config.FilePath, bak = f + ".bak";
+        if (File.Exists(f)) File.Delete(f); if (File.Exists(bak)) File.Delete(bak);
+
+        // 1. unknown keys survive a save
+        File.WriteAllText(f, "{\"mode\":\"Desktop\",\"windowsPin\":\"off\",\"futureKey\":{\"a\":1},\"switchBackSeconds\":45}");
+        Config c = Config.Load();
+        Check(c.Mode == "Desktop" && c.SwitchBack == 45, "config: known keys load");
+        c.Mode = "LowLatency"; c.Save();
+        Dictionary<string, object> d = J(f);
+        Check(Convert.ToString(d["mode"]) == "LowLatency", "config: save writes the change");
+        Check(d.ContainsKey("windowsPin") && Convert.ToString(d["windowsPin"]) == "off", "config: script key windowsPin kept");
+        Check(d.ContainsKey("futureKey"), "config: unknown nested key kept");
+        Check(File.Exists(bak) && Convert.ToString(J(bak)["mode"]) == "Desktop", "config: previous file kept as .bak");
+        Check(!File.Exists(f + ".tmp"), "config: no temp file left");
+        Check(Config.Extra("windowsPin") == "off" && Config.Extra("nope") == "", "config: Extra() reads script keys");
+
+        // 2. damaged file -> last good copy
+        File.WriteAllText(f, "{\"mode\":\"Desk");   // truncated write
+        Config c2 = Config.Load();
+        Check(c2.Mode == "Desktop", "config: damaged file falls back to .bak (got " + c2.Mode + ")");
+        File.WriteAllText(bak, "garbage"); File.WriteAllText(f, "also garbage");
+        Check(Config.Load().Mode == "Auto", "config: both damaged -> defaults, no crash");
+        File.Delete(f); File.Delete(bak);
+        new Config().Save();
+        Check(File.Exists(f) && !File.Exists(bak), "config: first save without an existing file");
+
+        // 3. staged update verification
+        GhApp a = GitHub.Apps[0];
+        string root = Path.Combine(Path.GetTempPath(), "rel-test-" + Guid.NewGuid().ToString("N"));
+        string pt = Path.Combine(root, "PUPPYTOOL");
+        Directory.CreateDirectory(pt);
+        File.WriteAllText(Path.Combine(pt, "version.txt"), "3.40.49\n");
+        File.WriteAllText(Path.Combine(pt, "Install-PUPPYTOOL.ps1"), "foreach ($f in 'version.txt', 'PUPPYTOOL.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL.ps1') { }");
+        File.WriteAllText(Path.Combine(pt, "PUPPYTOOL.cs"), "class A {}");
+        File.WriteAllText(Path.Combine(pt, "PUPPYTOOL-Hardware.cs"), "class B {}");
+        Check(GitHub.VerifyStaged(root, a, new Version(3, 40, 49)) == "", "update: complete staged copy accepted");
+        string r = GitHub.VerifyStaged(root, a, new Version(3, 40, 50));
+        Check(r.Contains("3.40.49") && r.Contains("3.40.50"), "update: version mismatch rejected (" + r + ")");
+        File.WriteAllText(Path.Combine(pt, "PUPPYTOOL-Hardware.cs"), "");
+        r = GitHub.VerifyStaged(root, a, new Version(3, 40, 49));
+        Check(r.Contains("PUPPYTOOL-Hardware.cs"), "update: empty source rejected (" + r + ")");
+        File.Delete(Path.Combine(pt, "PUPPYTOOL-Hardware.cs"));
+        Check(GitHub.VerifyStaged(root, a, new Version(3, 40, 49)).Contains("missing"), "update: missing source rejected");
+        File.Delete(Path.Combine(pt, "Install-PUPPYTOOL.ps1"));
+        Check(GitHub.VerifyStaged(root, a, new Version(3, 40, 49)).Contains("Install-PUPPYTOOL.ps1"), "update: missing installer rejected");
+        Directory.Delete(root, true);
+        // the real installer in this repo passes its own check (every compiled source is in its file list)
+        string repo = Path.GetFullPath(".");
+        Version mine = GitHub.Ver(File.ReadAllText(Path.Combine(repo, @"PUPPYTOOL\version.txt")));
+        r = GitHub.VerifyStaged(repo, a, mine);
+        Check(r == "", "update: this checkout verifies as " + mine + (r.Length > 0 ? " (" + r + ")" : ""));
+
+        // 4. Hardware Hub summary file
+        string sum = HwDiscovery.SummaryPath; if (File.Exists(sum)) File.Delete(sum);
+        HwDiscovery.Run(null);
+        Check(File.Exists(sum), "hub: hardware-summary.json written by a scan");
+        if (File.Exists(sum)) { Dictionary<string, object> s = J(sum); Console.WriteLine("     cpu=" + s["cpu"] + " board=" + s["board"] + " gpu=" + s["gpu"]); Check(Convert.ToString(s["cpu"]).Length > 0, "hub: summary has the CPU"); }
+
+        Console.WriteLine(fail == 0 ? "RELIABILITY OK" : fail + " FAILED");
+        return fail == 0 ? 0 : 1;
+    }
+}

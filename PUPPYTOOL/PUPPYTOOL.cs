@@ -323,7 +323,8 @@ class Config
         {
             if (!File.Exists(FilePath)) return c;
             c.Stamp = File.GetLastWriteTimeUtc(FilePath);
-            Dictionary<string, object> d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(FilePath));
+            Dictionary<string, object> d = Read(FilePath);
+            if (d == null) { d = Read(FilePath + ".bak"); if (d != null) Log.W("config: puppytool.json was unreadable - loaded the last good copy (puppytool.json.bak)"); else return c; }
             if (d.ContainsKey("mode") && d["mode"] != null) c.Mode = d["mode"].ToString();
             if (d.ContainsKey("switchBackSeconds") && d["switchBackSeconds"] != null) c.SwitchBack = Convert.ToInt32(d["switchBackSeconds"]);
             if (d.ContainsKey("games") && d["games"] is ArrayList) c.Games = Names(d["games"]);
@@ -339,15 +340,34 @@ class Config
         catch { }
         return c;
     }
+    // a key only the scripts use (e.g. windowsPin); "" when missing
+    public static string Extra(string key)
+    {
+        Dictionary<string, object> d = Read(FilePath);
+        object v; return d != null && d.TryGetValue(key, out v) && v != null ? v.ToString() : "";
+    }
+    static Dictionary<string, object> Read(string f)
+    {
+        try { return File.Exists(f) ? new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(f).TrimStart('\uFEFF')) : null; } catch { return null; }
+    }
+    // 3.40.49: writes CuteTool's keys INTO the existing file (keys written by the scripts or a newer version - e.g.
+    // windowsPin - survive), through a temp file that must parse before it replaces the real one; the previous file
+    // stays as puppytool.json.bak for Load() to fall back on.
     public void Save()
     {
         try
         {
-            Dictionary<string, object> d = new Dictionary<string, object>();
+            Dictionary<string, object> d = Read(FilePath);
+            bool damaged = d == null && File.Exists(FilePath);   // keep the good .bak instead of rotating a damaged file into it
+            if (d == null) d = Read(FilePath + ".bak") ?? new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
             d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq; d["dock"] = Dock;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
-            File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
+            string tmp = FilePath + ".tmp";
+            File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(d));
+            if (Read(tmp) == null) throw new Exception("serialized config doesn't parse");
+            if (damaged) { File.Copy(FilePath, FilePath + ".damaged", true); File.Delete(FilePath); }
+            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, FilePath + ".bak"); else File.Move(tmp, FilePath);
             Stamp = File.GetLastWriteTimeUtc(FilePath);
         }
         catch { }
@@ -1200,8 +1220,8 @@ class Hud : Form, IMessageFilter
         PCard data = new PCard(t2, "BACKUP & CONFIGURATION", 0, 134, ContentW, 174);
         Act(data, "CuteOS Manual", "open documentation folder", "manual", 14, 44, 246);
         Act(data, "Logs & data", "open CuteOS data folder", "logs", 276, 44, 246);
-        Act(data, "Create backup", "BIOS, curves and GPU settings", "backup", 14, 100, 246);
-        Act(data, "Restore backup", "restore from last backup", "restore", 276, 100, 246);
+        Act(data, "Create backup", "settings, Hub, curves, GPU, plans, BIOS", "backup", 14, 100, 246);
+        Act(data, "Restore backup", "checked, pick what to restore", "restore", 276, 100, 246);
 
         PCard records = new PCard(t2, "GAMES & MATCH HISTORY", 0, 322, ContentW, 120);
         Act(records, "Match diary", "compare saved match results", "diary", 14, 44, 246);
@@ -5066,45 +5086,69 @@ static class GitHub
     {
         using (HttpWebResponse r = Get(url, accept, true, true)) using (StreamReader sr = new StreamReader(r.GetResponseStream())) return sr.ReadToEnd();
     }
-    // newest version on main + the last commit message as notes; false when the repo has no version file yet
-    public static bool Latest(GhApp a, out Version ver, out string notes)
+    // newest version on main + the last commit message as notes; false when the repo has no version file yet.
+    // 3.40.49: the commit is resolved FIRST and both the version file and the later download use that exact commit,
+    // so the version that was checked is the code that gets installed (main can move in between).
+    public static bool Latest(GhApp a, out Version ver, out string notes, out string sha)
     {
-        ver = new Version(0, 0); notes = "";
+        ver = new Version(0, 0); notes = ""; sha = "";
         string api = "https://api.github.com/repos/" + Owner + "/" + a.Repo;
-        try { ver = Ver(Text(api + "/contents/" + a.RepoVersion + "?ref=main", "application/vnd.github.raw")); }
+        Dictionary<string, object> c = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(Text(api + "/commits/main", "application/vnd.github+json"));
+        sha = Convert.ToString(c["sha"]);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(sha, "^[0-9a-f]{40}$")) throw new Exception("GitHub returned no valid commit for main");
+        try { notes = Convert.ToString(((Dictionary<string, object>)c["commit"])["message"]); int cut = notes.IndexOf("Co-Authored-By", StringComparison.OrdinalIgnoreCase); if (cut > 0) notes = notes.Substring(0, cut).Trim(); } catch { }
+        try { ver = Ver(Text(api + "/contents/" + a.RepoVersion + "?ref=" + sha, "application/vnd.github.raw")); }
         catch (WebException ex)
         {
             HttpWebResponse h = ex.Response as HttpWebResponse;
             if (h != null && (int)h.StatusCode == 404) return false;   // repo empty / no version file yet
             throw;
         }
-        try
-        {
-            Dictionary<string, object> c = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(Text(api + "/commits/main", "application/vnd.github+json"));
-            notes = Convert.ToString(((Dictionary<string, object>)c["commit"])["message"]);
-            int cut = notes.IndexOf("Co-Authored-By", StringComparison.OrdinalIgnoreCase); if (cut > 0) notes = notes.Substring(0, cut).Trim();
-        }
-        catch { }
         return ver > new Version(0, 0);
     }
-    // downloads main as a zip and unpacks it; returns the repo root folder inside
-    public static string Fetch(GhApp a, Version ver)
+    // downloads the checked commit as a zip, unpacks it into a fresh staging folder and checks it before anything is
+    // installed; returns the repo root inside. A broken or partial download throws (and leaves nothing behind).
+    public static string Fetch(GhApp a, Version ver, string sha)
     {
-        string zip = Path.Combine(Path.GetTempPath(), a.Repo + "-" + ver + ".zip");
-        string dir = Path.Combine(Path.GetTempPath(), a.Repo + "-update-" + ver);
-        string url = "https://api.github.com/repos/" + Owner + "/" + a.Repo + "/zipball/main";
-        // GitHub answers with a redirect to a one-time download link - that one must not get the token
-        using (HttpWebResponse r = Get(url, "application/vnd.github+json", true, false))
+        string zip = Path.Combine(Path.GetTempPath(), a.Repo + "-" + sha.Substring(0, 12) + ".zip");
+        string dir = Path.Combine(Path.GetTempPath(), a.Repo + "-update-" + sha.Substring(0, 12));
+        string url = "https://api.github.com/repos/" + Owner + "/" + a.Repo + "/zipball/" + sha;
+        try
         {
-            if ((int)r.StatusCode / 100 == 3) url = r.Headers["Location"];
-            else { Save(r, zip); url = null; }
+            // GitHub answers with a redirect to a one-time download link - that one must not get the token
+            using (HttpWebResponse r = Get(url, "application/vnd.github+json", true, false))
+            {
+                if ((int)r.StatusCode / 100 == 3) url = r.Headers["Location"];
+                else { Save(r, zip); url = null; }
+            }
+            if (url != null) using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, zip);
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir);   // throws on a corrupt / truncated zip
         }
-        if (url != null) using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, zip);
-        if (Directory.Exists(dir)) Directory.Delete(dir, true);
-        System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir);
-        File.Delete(zip);
+        catch { try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { } throw; }
+        finally { try { File.Delete(zip); } catch { } }
         string[] sub = Directory.GetDirectories(dir);
-        return sub.Length == 1 && Directory.GetFiles(dir).Length == 0 ? sub[0] : dir;
+        string root = sub.Length == 1 && Directory.GetFiles(dir).Length == 0 ? sub[0] : dir;
+        string bad = VerifyStaged(root, a, ver);
+        if (bad.Length > 0) { try { Directory.Delete(dir, true); } catch { } throw new Exception("downloaded update rejected: " + bad); }
+        return root;
+    }
+    // the staged copy must be the version that was checked and contain the installer and every source it compiles
+    public static string VerifyStaged(string root, GhApp a, Version ver)
+    {
+        string vf = Path.Combine(root, a.RepoVersion.Replace('/', '\\'));
+        if (!File.Exists(vf)) return a.RepoVersion + " missing";
+        Version got = Ver(File.ReadAllText(vf));
+        if (got != ver) return "it contains version " + got + ", expected " + ver;
+        string inst = Path.Combine(root, a.Installer);
+        if (!File.Exists(inst)) return a.Installer + " missing";
+        string text = File.ReadAllText(inst);
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, "'(PUPPYTOOL[A-Za-z-]*\\.cs)'"))
+        {
+            string f = Path.Combine(Path.GetDirectoryName(inst), m.Groups[1].Value);
+            if (!File.Exists(f) || new FileInfo(f).Length == 0) return m.Groups[1].Value + " missing or empty";
+        }
+        return "";
     }
     // The Rust programs (dock, CuteShell) are built by CI into the release zip only - the source zipball the updater
     // fetches does not contain them. Downloads release v<ver>, copies them into dest. Returns null on success.
@@ -5230,7 +5274,9 @@ static class GitHub
     }
     static void Save(HttpWebResponse r, string file)
     {
-        using (Stream i = r.GetResponseStream()) using (FileStream o = File.Create(file)) i.CopyTo(o);
+        long n;
+        using (Stream i = r.GetResponseStream()) using (FileStream o = File.Create(file)) { i.CopyTo(o); n = o.Length; }
+        if (r.ContentLength > 0 && n != r.ContentLength) throw new Exception("download interrupted (" + n + " of " + r.ContentLength + " bytes)");
     }
 }
 
@@ -7398,6 +7444,11 @@ class TrayApp : ApplicationContext
         // Hardware Hub: re-apply validated GPU tuning (or undo it after a crash), then watch it while it's being tested
         SynchronizationContext hwUi = SynchronizationContext.Current;
         HwGpu.Startup(delegate(string msg) { if (hwUi != null) hwUi.Post(delegate { Balloon(msg); }, null); }, delegate { return activeGame.Length > 0; });
+        // update health check: the installer waits for this line (version|time) after an update and rolls back without it
+        healthTimer = new System.Threading.Timer(delegate
+        {
+            try { File.WriteAllText(Path.Combine(Config.Root, "health.txt"), File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim() + "|" + DateTime.UtcNow.ToString("o")); } catch (Exception ex) { Log.W("health marker: " + ex.Message); }
+        }, null, 15000, Timeout.Infinite);
         HwRamTuner.Startup(delegate(string msg) { if (hwUi != null) hwUi.Post(delegate { Balloon(msg); }, null); }, delegate { return activeGame.Length > 0; });
         ContextMenuStrip m = new ContextMenuStrip();
         m.ForeColor = Theme.Text; m.ShowImageMargin = false; m.ShowCheckMargin = true;   // the tick shows the current mode
@@ -7421,6 +7472,13 @@ class TrayApp : ApplicationContext
             Ps(prev, "-FromUpdate -Rollback", false);
         });
         Item(m, "Clean now", delegate { Action("clean"); });
+        // Windows feature-update lock (3.40.49): stays on the installed version by default; a lock CuteTool didn't set is never changed
+        ToolStripMenuItem pin = new ToolStripMenuItem("Windows version lock");
+        ToolStripMenuItem pinOn = new ToolStripMenuItem("Stay on the installed version", null, delegate { Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "-FeaturePin installed", false); Balloon("Windows stays on the installed version (log: repair.log)."); });
+        ToolStripMenuItem pinOff = new ToolStripMenuItem("Off - allow feature updates", null, delegate { Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "-FeaturePin off", false); Balloon("Windows version lock removed (only CuteTool's own lock is touched - log: repair.log)."); });
+        pin.DropDownItems.Add(pinOn); pin.DropDownItems.Add(pinOff);
+        pin.DropDownOpening += delegate { string v = Config.Extra("windowsPin"); bool off = v == "off"; pinOff.Checked = off; pinOn.Checked = !off; };
+        m.Items.Add(pin); Ui.StyleMenu(pin.DropDown);
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Exit CUTETOOL", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
         Application.ApplicationExit += delegate { if (screenshotHotkey != null) screenshotHotkey.Dispose(); if (Booster.Active) Booster.Stop(); DiscordRpc.Shutdown(); };
@@ -7669,6 +7727,7 @@ class TrayApp : ApplicationContext
             Balloon("Music EQ isn't attached to your playback device (new device or driver?) - HUD > Music EQ to re-attach.");
         if (updMinutes == 2 || updMinutes % 360 == 0) CheckUpdates(false);       // 2 min after start, then every 6 h
     }
+    System.Threading.Timer healthTimer;
     public void CheckUpdates(bool manual)
     {
         if (updBusy) return;
@@ -7693,13 +7752,17 @@ class TrayApp : ApplicationContext
             {
                 try
                 {
-                    Version latest; string notes;
-                    if (!GitHub.Latest(a, out latest, out notes)) continue;
+                    Version latest; string notes, sha;
+                    if (!GitHub.Latest(a, out latest, out notes, out sha)) continue;
                     Version mine = GitHub.Installed(a);
                     if (latest <= mine) continue;
+                    // a version that already failed its build or health check is skipped until a newer one (or a manual check)
+                    string blocked = ""; try { blocked = File.ReadAllText(Path.Combine(Config.Root, "update-blocked.txt")).Trim(); } catch { }
+                    if (!manual && blocked.Length > 0 && GitHub.Ver(blocked) == latest) { found.Add(a.Name + " " + latest + " skipped (it was rolled back - check for updates by hand to retry)"); continue; }
                     if (gameNow || activeGame.Length > 0) { found.Add(a.Name + " " + latest + " waits until your game closes"); continue; }
                     Log.W("update: " + a.Name + " " + mine + " -> " + latest);
-                    string dir = GitHub.Fetch(a, latest);
+                    string dir = GitHub.Fetch(a, latest, sha);
+                    Log.W("update: " + a.Name + " " + latest + " staged from commit " + sha + " and verified");
                     string inst = Path.Combine(dir, a.Installer);
                     if (!File.Exists(inst)) { Log.W("update: " + a.Installer + " missing in the release zip"); continue; }
                     try { File.WriteAllText(Path.Combine(Config.Root, "update-notes-" + a.Repo + ".txt"), a.Name + " updated to " + latest + "\r\n\r\n" + notes); } catch { }

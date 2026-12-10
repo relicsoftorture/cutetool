@@ -1,10 +1,18 @@
 <#
     PUPPYTOOL-Repair.ps1 - re-applies the CuteOS components that Windows updates, driver installs or
     apps can undo. Safe to run any time. Log: C:\ProgramData\PUPPYOS\repair.log
+    -FeaturePin <installed|off|24H2...>  only sets the Windows version lock setting (windowsPin) and applies it
 #>
+param([string]$FeaturePin = '')
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'PUPPYTOOL-Common.ps1')
 function L($m) { PT-Log 'repair.log' $m }
+if ($FeaturePin) {
+    if ($FeaturePin -notmatch '^(installed|off|\d\dH[12])$') { L ('windowsPin: invalid value ' + $FeaturePin); exit 1 }
+    PT-WriteConfig @{ windowsPin = $FeaturePin.ToLower() -replace 'h', 'H' }
+    PT-FeaturePin { param($m) L $m }
+    exit 0
+}
 L '===== PUPPYTOOL Repair ====='
 
 # 1. below-normal priority for background apps
@@ -66,13 +74,8 @@ if ((Test-Path $upd) -and -not (Test-Path (Join-Path $PT.Root 'os-update-3.32.do
 $gpu = Join-Path $PT.Root 'PUPPYOS-GPU.ps1'
 if (Test-Path $gpu) { & $gpu; L 'NVIDIA P-state script run' }
 
-# 7. keep Windows on this version (no automatic upgrade to 24H2/25H2)
-$wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
-New-Item -Path $wu -Force | Out-Null
-New-ItemProperty -Path $wu -Name TargetReleaseVersion -PropertyType DWord -Value 1 -Force | Out-Null
-New-ItemProperty -Path $wu -Name ProductVersion -PropertyType String -Value 'Windows 11' -Force | Out-Null
-New-ItemProperty -Path $wu -Name TargetReleaseVersionInfo -PropertyType String -Value '23H2' -Force | Out-Null
-L 'feature-upgrade block (stay on 23H2) set'
+# 7. keep Windows on the installed version (setting windowsPin; a lock CuteTool didn't set is left alone)
+try { PT-FeaturePin { param($m) L $m } } catch { L ('feature-update lock: ' + $_.Exception.Message) }
 
 L 'done - opening the check report'
 $chk = Join-Path $PT.Root 'Check-CuteOS.ps1'
