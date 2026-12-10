@@ -13,7 +13,7 @@ jobs:
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $wpf = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
-          & $csc /nologo /target:winexe /optimize+ /platform:x64 /out:PUPPYTOOL.exe $uia /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /win32manifest:PUPPYTOOL\PUPPYTOOL.manifest PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs
+          & $csc /nologo /target:winexe /optimize+ /platform:x64 /out:PUPPYTOOL.exe $uia /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /win32manifest:PUPPYTOOL\PUPPYTOOL.manifest PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Latency check runs for real (kernel ETW trace)
         shell: pwsh
@@ -21,7 +21,7 @@ jobs:
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           & $csc /nologo /target:exe /platform:x64 /main:LatencyTest /out:LatencyTest.exe `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs ci\LatencyTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs ci\LatencyTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\LatencyTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -33,7 +33,7 @@ jobs:
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
           & $csc /nologo /target:exe /platform:x64 /main:TrayTest /out:TrayTest.exe $uia `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs ci\TrayTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs ci\TrayTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\TrayTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -45,7 +45,7 @@ jobs:
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
           & $csc /nologo /target:exe /platform:x64 /main:PlanTest /out:PlanTest.exe $uia `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs ci\PlanTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs ci\PlanTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\PlanTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -57,7 +57,7 @@ jobs:
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
           & $csc /nologo /target:exe /platform:x64 /main:UiTest /out:UiTest.exe $uia `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs ci\UiTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs ci\UiTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\UiTest.exe
           Write-Host "UiTest exit code $LASTEXITCODE"
@@ -70,7 +70,7 @@ jobs:
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
           & $csc /nologo /target:exe /platform:x64 /main:HardwareTest /out:HardwareTest.exe $uia `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs ci\HardwareTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs ci\HardwareTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\HardwareTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }

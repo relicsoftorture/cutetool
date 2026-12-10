@@ -108,6 +108,45 @@ static class HardwareTest
         try { HwAdvisor.Analyze(empty); foreach (string n in HwSections.Names) HwSections.Build(empty, n); HwSections.Report(empty); Check(true, "empty snapshot (everything unavailable) doesn't throw"); }
         catch (Exception ex) { Console.WriteLine(ex); Check(false, "empty snapshot (everything unavailable) doesn't throw"); }
 
+        // ---- 4. tuning: SCEWIN script parsing / planning / partial script, protected settings, state file
+        Console.WriteLine("== BIOS script (SCEWIN format, mock)");
+        string nv = "// Script File Name : nvram.txt\r\n// AMISCE Utility. Ver 5.05\r\nHIICrc32= 1A2B3C4D\r\n\r\n" +
+            "Setup Question\t= Extreme Memory Profile(X.M.P.)\r\nHelp String\t= Memory profile\r\nToken\t=12\t// Do NOT change this line\r\nOffset\t=34\r\nWidth\t=01\r\nBIOS Default\t=[00]Disabled\r\n" +
+            "Options\t=*[00]Disabled\t// Move \"*\" to the desired Option\r\n         [01]Profile1\r\n         [02]Profile2\r\n\r\n" +
+            "Setup Question\t= Above 4G Decoding\r\nToken\t=20\t// Do NOT change this line\r\nOffset\t=40\r\nWidth\t=01\r\nOptions\t=[00]Disabled\t// Move \"*\" to the desired Option\r\n         *[01]Enabled\r\n\r\n" +
+            "Setup Question\t= CPU Thermal Monitor\r\nToken\t=30\t// Do NOT change this line\r\nOffset\t=50\r\nWidth\t=01\r\nOptions\t=*[01]Enabled\t// Move \"*\" to the desired Option\r\n         [00]Disabled\r\n\r\n" +
+            "Setup Question\t= Package Power Limit1 - TDP (Watts)\r\nToken\t=40\t// Do NOT change this line\r\nOffset\t=60\r\nWidth\t=02\r\nValue\t=<253>\r\n";
+        HwBiosDump bd = HwBios.Parse(nv);
+        Check(bd.Qs.Count == 4 && bd.Header.Contains("HIICrc32"), "parsed 4 questions and kept the header (" + bd.Qs.Count + ")");
+        Check(bd.Qs[0].Current == "Disabled" && bd.Qs[0].Opts.Count == 3 && bd.Qs[1].Current == "Enabled" && bd.Qs[3].Current == "253", "current values: XMP Disabled, Above 4G Enabled, PL1 253");
+        string prob; List<HwBiosChange> plan = HwBios.Plan(bd, "xmp", out prob);
+        Check(prob == "" && plan.Count == 1 && plan[0].To.Label == "Profile1", "XMP fix plans Disabled -> Profile1 " + prob);
+        string script = HwBios.Script(bd, plan);
+        Console.WriteLine(script);
+        Check(script.Contains("HIICrc32= 1A2B3C4D") && script.Contains("*[01]Profile1") && !script.Contains("*[00]Disabled") && !script.Contains("Above 4G") && !script.Contains("Thermal"), "partial script: header + only the XMP question, star moved");
+        HwBiosDump re = HwBios.Parse(script);
+        Check(re.Qs.Count == 1 && re.Qs[0].Current == "Profile1", "partial script parses back to Profile1");
+        Check(HwBios.IsProtected("CPU Thermal Monitor") && HwBios.IsProtected("Package Power Limit1 - TDP (Watts)") && HwBios.IsProtected("CPU Vcore Loadline Calibration") && HwBios.IsProtected("Security Device Support") && !HwBios.IsProtected("Extreme Memory Profile(X.M.P.)") && !HwBios.IsProtected("Re-Size BAR Support"), "protected settings are refused, allow-listed ones aren't");
+        HwBiosDump dup = HwBios.Parse(nv + "\r\n" + nv.Substring(nv.IndexOf("Setup Question")));
+        HwBios.Plan(dup, "xmp", out prob);
+        Check(prob.Contains("appears 2 times"), "duplicate question -> no automatic change (" + prob + ")");
+        HwBios.Plan(bd, "rebar", out prob);
+        Check(prob.Length > 0, "ReBAR fix refuses when settings are missing (" + prob + ")");
+        foreach (string[] kn in HwBios.Known(bd)) Console.WriteLine("    known: " + kn[0] + " = " + kn[2]);
+
+        Console.WriteLine("== state file and event checks");
+        HwStore.FilePath = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "hwhub-test.json");
+        try { System.IO.File.Delete(HwStore.FilePath); } catch { }
+        HwStore st = HwStore.Load(); st.OrigSaved = true; st.OrigPowerW = 200; st.Applied = true; st.State = "testing"; st.AppliedUtc = DateTime.UtcNow.AddHours(-1);
+        HwGpuProfile gp = new HwGpuProfile(); gp.Name = "Fortnite"; gp.PowerW = 220; gp.Core = 100; st.Profiles.Add(gp); st.Record("test", "hello"); st.Save();
+        st.Save();   // second save goes through File.Replace
+        HwStore st2 = HwStore.Load();
+        Check(st2.Applied && st2.State == "testing" && st2.Profiles.Count == 1 && st2.Profiles[0].Core == 100 && st2.History.Count == 1 && Math.Abs((st2.AppliedUtc - st.AppliedUtc).TotalSeconds) < 2, "state file round-trips (profiles, history, dates)");
+        string ev; bool any = HwEvents.Since(DateTime.UtcNow.AddMinutes(-1), out ev);
+        Check(!any, "no driver reset / hardware error in the last minute on the runner (" + ev + ")");
+        Check(HwGpu.Stamp().Contains("gpu"), "match-report stamp: " + HwGpu.Stamp());
+        List<HwWakeTune.Dev> ins = HwWakeTune.Inputs(real); Console.WriteLine("  USB input devices with a power setting on the runner: " + ins.Count);
+
         Console.WriteLine(fail == 0 ? "HARDWARE HUB OK" : fail + " FAILED");
         return fail == 0 ? 0 : 1;
     }

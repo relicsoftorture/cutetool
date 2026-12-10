@@ -34,7 +34,7 @@ class HwGroup
 }
 class HwFinding
 {
-    public string Id = "", Area = "", Title = "", Detail = "", Fix = "", Where = "";
+    public string Id = "", Area = "", Title = "", Detail = "", Fix = "", Where = "", BiosFix = "";
     public HwSev Sev; public bool Firmware;
     public HwFinding(string id, HwSev sev, string area, string title, string detail) { Id = id; Sev = sev; Area = area; Title = title; Detail = detail; }
 }
@@ -252,7 +252,7 @@ static class HwAdvisor
             HwDimm d0 = s.Dimms[0];
             bool ddr5 = d0.Type == 34;
             if (ddr5 && d0.ConfiguredMTs > 0 && d0.ConfiguredMTs <= 4800)
-            { HwFinding x = new HwFinding("ram.xmp.off", HwSev.Warn, "Memory", "RAM is running at the JEDEC default speed", "Configured speed is " + d0.ConfiguredMTs + " MT/s, the DDR5 fallback. XMP is probably off (or the BIOS was reset)."); x.Firmware = true; x.Fix = "Enable XMP profile 1, then run a memory test before trusting it."; x.Where = gb + "Tweaker > Extreme Memory Profile (X.M.P.)."; f.Add(x); }
+            { HwFinding x = new HwFinding("ram.xmp.off", HwSev.Warn, "Memory", "RAM is running at the JEDEC default speed", "Configured speed is " + d0.ConfiguredMTs + " MT/s, the DDR5 fallback. XMP is probably off (or the BIOS was reset)."); x.Firmware = true; x.Fix = "Enable XMP profile 1, then run a memory test before trusting it."; x.Where = gb + "Tweaker > Extreme Memory Profile (X.M.P.)."; x.BiosFix = "xmp"; f.Add(x); }
             else if (d0.ConfiguredMTs > 0) f.Add(new HwFinding("ram.speed", HwSev.Good, "Memory", "RAM is running at " + d0.ConfiguredMTs + " MT/s", ddr5 ? "Above the JEDEC default, so XMP (or a manual overclock) is active." : ""));
             Dictionary<string, int> parts = new Dictionary<string, int>();
             foreach (HwDimm d in s.Dimms) { string k = d.Part.Trim().ToUpperInvariant(); parts[k] = parts.ContainsKey(k) ? parts[k] + 1 : 1; }
@@ -267,7 +267,7 @@ static class HwAdvisor
             if (s.Bar1MB > 0 && s.VramMB > 0)
             {
                 if (s.Bar1MB <= 256.5)
-                { HwFinding x = new HwFinding("gpu.rebar.off", HwSev.Info, "GPU", "Resizable BAR is off", "The CPU can map only " + s.Bar1MB.ToString("0") + " MB of VRAM at once. NVIDIA enables ReBAR per game from its own whitelist, so gains are game-dependent (often 0-5%)."); x.Firmware = true; x.Fix = "Enable Above 4G Decoding and Re-Size BAR Support (needs CSM off / UEFI boot)."; x.Where = gb + "Settings > IO Ports > Above 4G Decoding, Re-Size BAR Support; Boot > CSM Support: Disabled."; f.Add(x); }
+                { HwFinding x = new HwFinding("gpu.rebar.off", HwSev.Info, "GPU", "Resizable BAR is off", "The CPU can map only " + s.Bar1MB.ToString("0") + " MB of VRAM at once. NVIDIA enables ReBAR per game from its own whitelist, so gains are game-dependent (often 0-5%)."); x.Firmware = true; x.Fix = "Enable Above 4G Decoding and Re-Size BAR Support (needs CSM off / UEFI boot)."; x.Where = gb + "Settings > IO Ports > Above 4G Decoding, Re-Size BAR Support; Boot > CSM Support: Disabled."; x.BiosFix = "rebar"; f.Add(x); }
                 else if (s.Bar1MB >= s.VramMB * 0.9) f.Add(new HwFinding("gpu.rebar.on", HwSev.Good, "GPU", "Resizable BAR is on", "BAR1 covers " + s.Bar1MB.ToString("0") + " MB."));
             }
             if (s.PcieWidthCur > 0 && s.PcieWidthMax > 0 && s.PcieWidthCur < s.PcieWidthMax)
@@ -797,7 +797,7 @@ static class HwDiscovery
 }
 
 // ---------------------------------------------------------------- NVML reads (no set* calls anywhere)
-static class HwNvml
+static partial class HwNvml
 {
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryExW(string path, IntPtr f, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr mod, string name);
@@ -881,7 +881,7 @@ static class HwNvml
 // ---------------------------------------------------------------- sections for the UI and the text report
 static class HwSections
 {
-    public static readonly string[] Names = { "Overview", "Health & fixes", "BIOS advisor", "CPU", "Memory", "GPU", "Motherboard", "Storage", "PCIe", "USB", "Displays", "Power & Windows" };
+    public static readonly string[] Names = { "Overview", "Health & fixes", "BIOS advisor", "GPU tuning", "Device power", "BIOS settings", "History", "CPU", "Memory", "GPU", "Motherboard", "Storage", "PCIe", "USB", "Displays", "Power & Windows" };
     static string YesNo(int v) { return v < 0 ? "unknown" : v == 1 ? "yes" : "no"; }
     public static List<HwGroup> Build(HwSnapshot s, string name)
     {
@@ -1058,7 +1058,7 @@ static class HwSections
 }
 
 // ---------------------------------------------------------------- the window
-class HardwareForm : PWindow
+partial class HardwareForm : PWindow
 {
     static HardwareForm open;
     static HwSnapshot last;
@@ -1079,9 +1079,9 @@ class HardwareForm : PWindow
         foreach (string n in HwSections.Names)
         {
             string name = n;
-            VButton b = new VButton(); b.Text = n; b.Tab = true; b.Compact = true; b.Location = new Point(20, y); b.Size = new Size(184, 38);
-            b.Click += delegate { ShowSection(name); }; Controls.Add(b); nav.Add(b); y += 42;
-            if (n == "BIOS advisor") y += 10;
+            VButton b = new VButton(); b.Text = n; b.Tab = true; b.Compact = true; b.Location = new Point(20, y); b.Size = new Size(184, 33);
+            b.Click += delegate { ShowSection(name); }; Controls.Add(b); nav.Add(b); y += 36;
+            if (n == "History") y += 8;
         }
         Ui.Button(this, "Rescan", 20, 700, 88, 34, true, delegate { Scan(); });
         Ui.Button(this, "Copy report", 114, 700, 90, 34, false, delegate { if (snap != null) try { Clipboard.SetText(HwSections.Report(snap)); status.Text = "Report copied to the clipboard."; } catch { } });
@@ -1132,9 +1132,9 @@ class HardwareForm : PWindow
             if (name == "BIOS advisor") y = Intro(body, "Changes only the BIOS can make on this PC, in the order to do them. CuteTool doesn't change BIOS settings; it re-checks after you reboot (press Rescan).", y, W, k);
             foreach (HwFinding f in list) y = FindingCard(f, y, W, k);
         }
-        else
+        else if (!Custom(name, ref y, W, k))
         {
-            if (name == "Overview") y = Summary(y, W, k);
+            if (name == "Overview") { y = Summary(y, W, k); y = OptimizeCard(y, W, k); }
             foreach (HwGroup g in HwSections.Build(snap, name)) y = GroupCard(g, y, W, k);
         }
         Panel pad = new Panel(); pad.Location = new Point(0, y); pad.Size = new Size(10, (int)(12 * k)); pad.BackColor = Theme.Bg; body.Controls.Add(pad);
@@ -1196,6 +1196,12 @@ class HardwareForm : PWindow
             if (parts[i].Length == 0) continue;
             int h = TextRenderer.MeasureText(parts[i], Ui.Reg(9f), new Size(w, 0), TextFormatFlags.WordBreak).Height + (int)(2 * k);
             Ui.Wrap(c, parts[i], x, ry, w, h, i == 0 ? Theme.Muted : Theme.Accent2, 9f); ry += h + (int)(4 * k);
+        }
+        if (f.BiosFix.Length > 0 && HwBios.Exe().Length > 0)
+        {
+            string key = f.BiosFix;
+            Ui.Button(c, "Fix it in the BIOS from here", x, ry + (int)(2 * k), (int)(230 * k), (int)(32 * k), false, delegate { BiosFix(key); });
+            ry += (int)(42 * k);
         }
         c.Height = ry + (int)(10 * k);
         return y + c.Height + (int)(10 * k);

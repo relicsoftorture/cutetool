@@ -7395,6 +7395,9 @@ class TrayApp : ApplicationContext
         Power.EnsureLowName();
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
         hud = new Hud(this);
+        // Hardware Hub: re-apply validated GPU tuning (or undo it after a crash), then watch it while it's being tested
+        SynchronizationContext hwUi = SynchronizationContext.Current;
+        HwGpu.Startup(delegate(string msg) { if (hwUi != null) hwUi.Post(delegate { Balloon(msg); }, null); }, delegate { return activeGame.Length > 0; });
         ContextMenuStrip m = new ContextMenuStrip();
         m.ForeColor = Theme.Text; m.ShowImageMargin = false; m.ShowCheckMargin = true;   // the tick shows the current mode
         mStatus = Item(m, "CUTETOOL", null); mStatus.Enabled = false;
@@ -7800,7 +7803,7 @@ class TrayApp : ApplicationContext
     {
         return "boost " + (cfg.ThreadBoost ? "on" + (Core0Active() ? "+core0" : "") : "off") +
                " | timer " + (cfg.TimerOn && cfg.TimerRes > 0 ? TimerRes.Ms(cfg.TimerRes) : "off") +
-               " | eq " + (EqInstalled && cfg.MusicEq ? "on" : "off");
+               " | eq " + (EqInstalled && cfg.MusicEq ? "on" : "off") + HwGpu.Stamp();
     }
     static bool c0Checked = false, c0Active = false;
     static bool Core0Active() { if (!c0Checked) { c0Checked = true; c0Active = Core0.Active(); } return c0Active; }
@@ -8241,7 +8244,7 @@ class TrayApp : ApplicationContext
             case "timertest": hud.Hide(); RunTimerTest(); break;
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;
-            case "hardware": hud.Hide(); HardwareForm.Open(); break;
+            case "hardware": hud.Hide(); HardwareForm.RunTool = delegate(string t) { Tool(t); }; HardwareForm.Open(); break;
             case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
             case "dock":
                 if (!File.Exists(DockExe)) { Balloon("The cute dock is missing - update CuteTool."); break; }
