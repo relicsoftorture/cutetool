@@ -1165,11 +1165,13 @@ class Hud : Form, IMessageFilter
 
         // CONFIGURATION — separate device areas into readable cards.
         Panel c = pages[1];
-        PCard display = new PCard(c, "DISPLAY", 0, 0, ContentW, 120);
+        PCard hw = new PCard(c, "HARDWARE", 0, 0, ContentW, 120);
+        Act(hw, "Hardware Hub", "specs, health checks, BIOS advisor", "hardware", 14, 44, 246);
+        PCard display = new PCard(c, "DISPLAY", 0, 134, ContentW, 120);
         Tl(display, "cru", "CRU", "fast-scan profile", 14, 44, 246);
         Tl(display, "restart64", "Restart64", "apply display changes", 276, 44, 246);
 
-        PCard nvidia = new PCard(c, "NVIDIA & GPU", 0, 134, ContentW, 226);
+        PCard nvidia = new PCard(c, "NVIDIA & GPU", 0, 268, ContentW, 226);
         Tl(nvidia, "nvprofile", "NVIDIA profile", "re-import CuteOS profile", 14, 44, 246);
         Tl(nvidia, "nvpi", "Profile Inspector", "advanced driver profiles", 276, 44, 246);
         Tl(nvidia, "nvtoolkit", "NvToolKit", "driver utilities", 14, 100, 246);
@@ -1177,15 +1179,15 @@ class Hud : Form, IMessageFilter
         Act(nvidia, "Bare driver installer", "lean NVIDIA display driver", "driver", 14, 156, 246);
         Tl(nvidia, "afterburner", "Afterburner", "GPU tuning and fan curves", 276, 156, 246);
 
-        PCard bios = new PCard(c, "BIOS & FIRMWARE", 0, 374, ContentW, 120);
+        PCard bios = new PCard(c, "BIOS & FIRMWARE", 0, 508, ContentW, 120);
         Tl(bios, "biosedit", "BIOS Editor", "firmware settings utility", 14, 44, 246);
         Tl(bios, "scewin", "SCEWIN export", "export hidden BIOS settings", 276, 44, 246);
 
-        PCard input = new PCard(c, "INPUT & AUDIO", 0, 508, ContentW, 120);
+        PCard input = new PCard(c, "INPUT & AUDIO", 0, 642, ContentW, 120);
         Act(input, "Music EQ setup", "install or re-attach audio profile", "eqsetup", 14, 44, 246);
         Act(input, "Timer test", "measure timer behaviour", "timertest", 276, 44, 246);
 
-        PCard sched = new PCard(c, "CPU & INTERRUPT SCHEDULING", 0, 642, ContentW, 120);
+        PCard sched = new PCard(c, "CPU & INTERRUPT SCHEDULING", 0, 776, ContentW, 120);
         Act(sched, "CPU scheduler", "processor sets and masks", "scheduler", 14, 44, 246);
         Act(sched, "Interrupt affinity", "MSI and device CPU policy", "interrupts", 276, 44, 246);
 
@@ -3409,6 +3411,15 @@ static class Ts
         byte[] o = new byte[8]; int got;
         if (!DeviceIoControl(pio, 0xA1B22104, b, 40, o, 8, out got, IntPtr.Zero) || got < 8) return false;
         outp = BitConverter.ToUInt64(o, 0); return true;
+    }
+    // Hardware Hub: read one MSR through the same PawnIO session (reads only - the IntelMSR module is never asked to write)
+    public static int PawnIoState { get { return pioState; } }
+    public static bool ReadMsr(uint msr, out ulong v)
+    {
+        v = 0;
+        if (pioState == 0) { try { PioInit(); } catch (Exception ex) { Log.W("traysense: PawnIO: " + ex.Message); } }
+        if (pioState != 1 || cpuVendor != 1) return false;
+        lock (pioGate) { return pio != null && PioExec("ioctl_read_msr", msr, out v); }
     }
     static bool PioTemp(out double t)
     {
@@ -7384,6 +7395,9 @@ class TrayApp : ApplicationContext
         Power.EnsureLowName();
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
         hud = new Hud(this);
+        // Hardware Hub: re-apply validated GPU tuning (or undo it after a crash), then watch it while it's being tested
+        SynchronizationContext hwUi = SynchronizationContext.Current;
+        HwGpu.Startup(delegate(string msg) { if (hwUi != null) hwUi.Post(delegate { Balloon(msg); }, null); }, delegate { return activeGame.Length > 0; });
         ContextMenuStrip m = new ContextMenuStrip();
         m.ForeColor = Theme.Text; m.ShowImageMargin = false; m.ShowCheckMargin = true;   // the tick shows the current mode
         mStatus = Item(m, "CUTETOOL", null); mStatus.Enabled = false;
@@ -7789,7 +7803,7 @@ class TrayApp : ApplicationContext
     {
         return "boost " + (cfg.ThreadBoost ? "on" + (Core0Active() ? "+core0" : "") : "off") +
                " | timer " + (cfg.TimerOn && cfg.TimerRes > 0 ? TimerRes.Ms(cfg.TimerRes) : "off") +
-               " | eq " + (EqInstalled && cfg.MusicEq ? "on" : "off");
+               " | eq " + (EqInstalled && cfg.MusicEq ? "on" : "off") + HwGpu.Stamp();
     }
     static bool c0Checked = false, c0Active = false;
     static bool Core0Active() { if (!c0Checked) { c0Checked = true; c0Active = Core0.Active(); } return c0Active; }
@@ -8230,6 +8244,7 @@ class TrayApp : ApplicationContext
             case "timertest": hud.Hide(); RunTimerTest(); break;
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;
+            case "hardware": hud.Hide(); HardwareForm.RunTool = delegate(string t) { Tool(t); }; HardwareForm.Open(); break;
             case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
             case "dock":
                 if (!File.Exists(DockExe)) { Balloon("The cute dock is missing - update CuteTool."); break; }
