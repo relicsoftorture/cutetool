@@ -108,7 +108,7 @@ impl Catcher {
 
     pub unsafe fn update(&mut self, wanted: bool) {
         let tb = taskbar();
-        let fs = fullscreen_busy();
+        let fs = taskbar_covered();
         if !wanted || tb == 0 || IsWindowVisible(tb) == 0 || fs {
             self.note(format!("idle (wanted={} taskbar={} visible={} fullscreen={})", wanted, tb != 0, tb != 0 && IsWindowVisible(tb) != 0, fs));
             self.hide(); return;
@@ -125,6 +125,11 @@ impl Catcher {
             }
             None => { self.note("Start button not found".into()); self.hide() }
         }
+    }
+
+    /// Keep the cover above the taskbar (the taskbar re-raises itself when you click it or use it).
+    pub unsafe fn raise(&self) {
+        if self.shown { SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); }   // NOSIZE | NOMOVE | NOACTIVATE
     }
 
     pub unsafe fn set_hover(&mut self, on: bool) {

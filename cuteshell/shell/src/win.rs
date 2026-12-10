@@ -84,6 +84,7 @@ extern "system" {
     pub fn SetCapture(h: HWND) -> HWND;
     pub fn ReleaseCapture() -> i32;
     pub fn TrackMouseEvent(t: *mut TRACKMOUSEEVENT) -> i32;
+    pub fn SetWinEventHook(min: u32, max: u32, module: isize, f: unsafe extern "system" fn(isize, u32, HWND, i32, i32, u32, u32), pid: u32, tid: u32, flags: u32) -> isize;
     pub fn SetWindowPos(h: HWND, after: HWND, x: i32, y: i32, w: i32, hh: i32, flags: u32) -> i32;
     pub fn IsWindowVisible(h: HWND) -> i32;
 }
@@ -207,6 +208,26 @@ pub fn build() -> (u32, u32) {
 }
 
 pub fn taskbar() -> HWND { let c = wide("Shell_TrayWnd"); unsafe { FindWindowW(c.as_ptr(), std::ptr::null()) } }
+
+/// Is the taskbar hidden behind a fullscreen window right now? (geometry only - so the Start button
+/// cover comes back the moment you alt-tab, unlike Windows' "a fullscreen app is running" state)
+pub unsafe fn taskbar_covered() -> bool {
+    let fg = GetForegroundWindow();
+    if fg == 0 { return false; }
+    let mut cls = [0u16; 64];
+    let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
+    let c = String::from_utf16_lossy(&cls[..n]);
+    if c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c.starts_with("CuteShell") { return false; }
+    if GetWindowLongPtrW(fg, -16) & 0x00C0_0000 == 0x00C0_0000 { return false; }
+    let tb = taskbar();
+    if tb == 0 || MonitorFromWindow(fg, 2) != MonitorFromWindow(tb, 2) { return false; }
+    let mut wr = RECT::default();
+    GetWindowRect(fg, &mut wr);
+    let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, rcMonitor: RECT::default(), rcWork: RECT::default(), dwFlags: 0 };
+    GetMonitorInfoW(MonitorFromWindow(fg, 2), &mut mi);
+    let m = mi.rcMonitor;
+    wr.left <= m.left && wr.top <= m.top && wr.right >= m.right && wr.bottom >= m.bottom
+}
 
 /// Fullscreen game / video / presentation in front?
 pub unsafe fn fullscreen_busy() -> bool {

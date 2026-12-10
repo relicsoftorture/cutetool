@@ -44,6 +44,9 @@ struct Agent {
 thread_local! { static AGENT: RefCell<Option<Agent>> = const { RefCell::new(None) }; }
 static mut AGENT_HWND: HWND = 0;
 static mut WIN_DOWN: bool = false;
+// the Windows-key hook lives on its own thread (see hook_thread) and only reads this flag
+static HOOK_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+const WM_APP_FOREGROUND: u32 = 0x8003;
 static mut WIN_COMBO: bool = false;
 
 fn with<R>(f: impl FnOnce(&mut Agent) -> R) -> Option<R> {
@@ -83,14 +86,10 @@ unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
 
 impl Agent {
     unsafe fn manage_hook(&mut self) {
-        let want = self.cfg.on("start.enabled") && self.cfg.on("start.win_key") && !fullscreen_busy();
-        if want && self.hook == 0 {
-            self.hook = SetWindowsHookExW(13, kb_hook, GetModuleHandleW(std::ptr::null()), 0);
-        } else if !want && self.hook != 0 {
-            UnhookWindowsHookEx(self.hook);
-            self.hook = 0;
-            WIN_DOWN = false;
-        }
+        // also during games: if Windows' Start was removed, a Windows key that reaches Windows shows the
+        // "Critical Error" sign-out box. The hook only looks at the Windows key and passes everything on.
+        HOOK_WANTED.store(self.cfg.on("start.enabled") && self.cfg.on("start.win_key"), std::sync::atomic::Ordering::SeqCst);
+        let _ = self.hook;
     }
     fn reload(&mut self) {
         self.cfg = cfg::Cfg::load();
@@ -105,9 +104,12 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
                 with(|a| {
                     a.manage_hook();
                     a.ticks += 1;
-                    if a.ticks % 2 == 0 { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); }
+                    let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button");
+                    a.catcher.update(want);
                     if a.ticks % 600 == 5 && !a.start.shown { a.start.refresh_apps(); }   // app list: at start, then every 10 min
                 });
+            } else if w == 3 {
+                with(|a| a.catcher.raise());   // cheap: keeps the Start button cover above the taskbar
             } else if w == 2 {
                 KillTimer(h, 2);
                 with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); });
@@ -118,10 +120,14 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
             0
         }
         WM_APP_RELOAD => { with(|a| a.reload()); SetTimer(h, 2, 50, std::ptr::null()); 0 }
+        WM_APP_FOREGROUND => {   // another window became active: show/hide/raise the Start button cover right away
+            with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); a.catcher.raise(); });
+            0
+        }
         WM_APP_TOGGLE => {
             with(|a| {
                 if !a.cfg.on("start.enabled") { return; }
-                if a.start.shown { a.start.hide(); } else if !fullscreen_busy() { a.start.show(); }
+                if a.start.shown { a.start.hide(); } else { a.start.show(); }   // like Windows' Start: also from a game
             });
             0
         }
@@ -218,6 +224,35 @@ unsafe extern "system" fn catcher_proc(h: HWND, m: u32, w: usize, l: isize) -> i
     }
 }
 
+// Windows-key hook on its own thread with nothing else to do, so it always answers instantly.
+// (Windows silently removes a low-level hook that is late to answer - that used to happen while the
+// agent thread was busy, and then the key reached Windows' removed Start.) Re-installed every 3 s
+// in case Windows dropped it anyway.
+unsafe extern "system" fn hook_timer(_h: HWND, _m: u32, _id: usize, _t: u32) {
+    static mut HOOK: isize = 0;
+    let want = HOOK_WANTED.load(std::sync::atomic::Ordering::SeqCst);
+    if HOOK != 0 { UnhookWindowsHookEx(HOOK); HOOK = 0; }
+    if want { HOOK = SetWindowsHookExW(13, kb_hook, GetModuleHandleW(std::ptr::null()), 0); }
+    if !want { WIN_DOWN = false; }
+    static mut LAST: i32 = -1;
+    let now = if !want { 0 } else if HOOK != 0 { 1 } else { 2 };
+    if now != LAST { LAST = now; log(match now { 0 => "agent: Windows-key hook off", 1 => "agent: Windows-key hook on (own thread, renewed every 3 s)", _ => "agent: Windows-key hook FAILED to install" }); }
+}
+
+fn hook_thread() {
+    std::thread::spawn(|| unsafe {
+        hook_timer(0, 0, 0, 0);
+        let f: unsafe extern "system" fn(HWND, u32, usize, u32) = hook_timer;
+        SetTimer(0, 0, 3000, f as *const std::ffi::c_void);
+        let mut msg: MSG = std::mem::zeroed();
+        while GetMessageW(&mut msg, 0, 0, 0) > 0 { DispatchMessageW(&msg); }
+    });
+}
+
+unsafe extern "system" fn on_foreground(_h: isize, _ev: u32, _w: HWND, _o: i32, _c: i32, _t: u32, _ms: u32) {
+    PostMessageW(AGENT_HWND, WM_APP_FOREGROUND, 0, 0);
+}
+
 unsafe fn make_class(name: &str, proc_: unsafe extern "system" fn(HWND, u32, usize, isize) -> isize) -> Vec<u16> {
     let cls = wide(name);
     let wc = WNDCLASSEXW {
@@ -256,12 +291,16 @@ unsafe fn run_agent() {
     let a = Agent { hwnd, start: start::Start::new(sw, &c), cfg: c, hook: 0, taskbar_created: RegisterWindowMessageW(tcm.as_ptr()), ticks: 0, menu_busy: false, catcher: catcher::Catcher::new(cw) };
     let _ = a.hwnd;
     AGENT.with(|x| *x.borrow_mut() = Some(a));
+    with(|a| a.manage_hook());
+    hook_thread();
+    SetWinEventHook(3, 3, 0, on_foreground, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context (no code in other processes)
     SetTimer(hwnd, 1, 1000, std::ptr::null());
     SetTimer(hwnd, 2, 3000, std::ptr::null());
+    SetTimer(hwnd, 3, 400, std::ptr::null());
     log("agent started");
     let mut msg: MSG = std::mem::zeroed();
     while GetMessageW(&mut msg, 0, 0, 0) > 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
-    with(|a| if a.hook != 0 { UnhookWindowsHookEx(a.hook); });
+    HOOK_WANTED.store(false, std::sync::atomic::Ordering::SeqCst);
     log("agent stopped");
 }
 
