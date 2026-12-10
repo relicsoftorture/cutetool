@@ -147,6 +147,33 @@ static class HardwareTest
         Check(HwGpu.Stamp().Contains("gpu"), "match-report stamp: " + HwGpu.Stamp());
         List<HwWakeTune.Dev> ins = HwWakeTune.Inputs(real); Console.WriteLine("  USB input devices with a power setting on the runner: " + ins.Count);
 
+        // ---- 5. memory-controller decode, sensors / network on the runner, network advice
+        Console.WriteLine("== memory timings decode (mock registers)");
+        // channel 0 of controller 0: tCL 36, tCWL 34, tRCD 46, tRP 46, tRAS 70, tWRPRE 120, tRDPRE 14, tRFC 590, tREFI 8192, Gear 2
+        Dictionary<int, ulong> regs = new Dictionary<int, ulong>();
+        regs[0xE000] = (46UL << 51) | (70UL << 42) | (120UL << 32) | (14UL << 13) | 46UL;
+        regs[0xE008] = ((ulong)((16 << 24) | (8 << 16) | (8 << 8) | 16)) << 32;
+        regs[0xE070] = (34UL << 24) | (36UL << 16);
+        regs[0xE088] = 1UL << 31;
+        regs[0xE438] = ((ulong)((590 << 18) | 8192)) << 32;
+        List<HwMemChannel> mc = HwMemTimings.Decode(delegate(int off) { ulong v; return regs.TryGetValue(off, out v) ? v : 0; });
+        Check(mc.Count == 1 && mc[0].tCL == 36 && mc[0].tCWL == 34 && mc[0].tRCD == 46 && mc[0].tRP == 46 && mc[0].tRAS == 70 && mc[0].tRFC == 590 && mc[0].tREFI == 8192 && mc[0].Gear == 2 && mc[0].RdRdSg == 16 && mc[0].RdRdDd == 16 && mc[0].Sane,
+              "decode: 36-46-46-70, tRFC 590, tREFI 8192, Gear 2, tRDRD 16/8/8/16 (unpopulated channels skipped)");
+        List<HwFinding> mf = HwMemTimings.Advice(mc, 7400);
+        Check(Has(mf, "ram.trefi") && !Has(mf, "ram.gear4"), "tREFI 8192 gets the refresh advice, Gear 2 doesn't get the Gear 4 note");
+        Console.WriteLine("== sensors and network on the runner (no PawnIO here: expect a clean error, not a crash)");
+        HwSio sio; string se = HwSensors.Read(out sio); Console.WriteLine("  sensors: " + (se.Length > 0 ? se : sio.Chip)); Check(se.Length > 0 || sio.Ok, "sensor read fails cleanly without PawnIO");
+        List<HwMemChannel> rm; string me = HwMemTimings.Read(out rm); Check(me.Length > 0, "memory timings fail cleanly without the module: " + me);
+        List<HwNic> nicList = null; try { nicList = HwNet.Read(); } catch (Exception ex) { Console.WriteLine(ex); }
+        Check(nicList != null, "network adapters read: " + (nicList == null ? "-" : nicList.Count.ToString()));
+        if (nicList != null) foreach (HwNic n0 in nicList) Console.WriteLine("    " + n0.Desc + " link " + n0.LinkMbps + " Mb/s driver " + n0.Driver + " audit " + n0.Audit.Count);
+        HwNic nic = new HwNic(); nic.Name = "Ethernet"; nic.Desc = "Realtek Gaming 2.5GbE Family Controller"; nic.Up = true; nic.LinkMbps = 100; nic.MaxMbps = 2500; nic.FullDuplex = true; nic.RxPk = 100000; nic.RxErr = 500;
+        nic.Audit.Add(new string[] { "*EEE", "1", "0" });
+        List<HwFinding> nf = HwNet.Advice(nic);
+        Check(Has(nf, "nic.slow") && SevOf(nf, "nic.errors") == HwSev.Warn && Has(nf, "nic.audit"), "100 Mb/s link, 0.5% errors and a reset driver setting are all flagged");
+        HwNet.Ping pg = HwNet.Test("127.0.0.1", 5); Check(pg.Lost == 0 && pg.Sent == 5, "latency test runs (loopback avg " + pg.Avg.ToString("0.00") + " ms)");
+        int seen; string miss = HwBios.Completeness(bd, out seen); Check(seen == 2 && miss.Contains("CSM"), "BIOS export completeness check counts menu settings (" + seen + "/8, missing " + miss + ")");
+
         Console.WriteLine(fail == 0 ? "HARDWARE HUB OK" : fail + " FAILED");
         return fail == 0 ? 0 : 1;
     }
