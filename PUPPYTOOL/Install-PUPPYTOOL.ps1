@@ -54,7 +54,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
     Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
     L ('previous version kept in {0}' -f $prev)
 }
-foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS-Look.ps1', 'cutedock.exe', 'cuteshell.exe', 'cuteshell_tap.dll') {
+foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS-Look.ps1', 'CuteOS-Network.ps1', 'cutedock.exe', 'cuteshell.exe', 'cuteshell_tap.dll') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
@@ -120,6 +120,9 @@ if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU')
 # CuteOS cursors, sounds, violet accent, theme + leftover PUPPYOS labels - once per install (marker), never on rollback
 $lookPs = Join-Path $PT.Dir 'CuteOS-Look.ps1'
 if ((-not $Rollback) -and (Test-Path $lookPs)) { try { & $lookPs -Once } catch { L ('CuteOS look: ' + $_.Exception.Message) } }
+# network extras (NIC power saving, name-resolution order, TCP port range) - once, backed up; undo: CuteOS-Network.ps1 -Undo
+$netPs = Join-Path $PT.Dir 'CuteOS-Network.ps1'
+if ((-not $Rollback) -and (Test-Path $netPs)) { try { & $netPs -Once } catch { L ('CuteOS network: ' + $_.Exception.Message) } }
 # music EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
 $eqs = Join-Path $PT.Dir 'PUPPYTOOL-MusicEQ.ps1'
 if (Test-Path $eqs) { & $eqs -Register }

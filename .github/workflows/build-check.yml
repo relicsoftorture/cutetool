@@ -142,6 +142,26 @@ jobs:
           if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\cute-look.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
           if ($bad) { exit 1 }
           Write-Host 'CuteOS look OK'
+      - name: CuteOS network extras apply, skip with -Once, and undo (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tp = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters'
+          $before = (Get-ItemProperty $tp -Name MaxUserPort -ErrorAction SilentlyContinue).MaxUserPort
+          & .\PUPPYTOOL\CuteOS-Network.ps1
+          $bad = 0
+          if ((Get-ItemProperty $tp).MaxUserPort -ne 65534 -or (Get-ItemProperty $tp).TcpTimedWaitDelay -ne 30) { Write-Host 'tcp values wrong'; $bad++ }
+          if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\NDIS\Parameters').DefaultPnPCapabilities -ne 24) { Write-Host 'NDIS wrong'; $bad++ }
+          if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\ServiceProvider').DnsPriority -ne 6) { Write-Host 'ServiceProvider wrong'; $bad++ }
+          if ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\Local').fDisablePowerManagement -ne 1) { Write-Host 'WcmSvc wrong'; $bad++ }
+          & .\PUPPYTOOL\CuteOS-Network.ps1 -Once
+          if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\network-extras.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
+          & .\PUPPYTOOL\CuteOS-Network.ps1 -Undo
+          $after = (Get-ItemProperty $tp -Name MaxUserPort -ErrorAction SilentlyContinue).MaxUserPort
+          if ($after -ne $before) { Write-Host "undo did not restore MaxUserPort ($before -> $after)"; $bad++ }
+          Get-Content (Join-Path $env:ProgramData 'PUPPYOS\network-extras.log')
+          if ($bad) { exit 1 }
+          Write-Host 'Network extras OK'
   release-zip:
     runs-on: ubuntu-latest
     steps:
@@ -290,6 +310,19 @@ jobs:
           [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1
           "closed by a second click: $(-not [W.U]::IsWindowVisible([W.U]::FindWindow('CuteShellStart', [NullString]::Value)))"
           if (-not $catchOk -or -not $startShown) { $script:catchFail = $true }
+          "== Start button cover hides behind a fullscreen window and comes back right away"
+          $fs = New-Object Windows.Forms.Form; $fs.FormBorderStyle = 'None'; $fs.WindowState = 'Maximized'; $fs.BackColor = [Drawing.Color]::Black; $fs.TopMost = $true
+          $fs.Show(); $fs.Activate(); [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300
+          [System.Windows.Forms.Cursor]::Position = New-Object Drawing.Point(400, 300); [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+          [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 900
+          $hidFs = -not [W.U]::IsWindowVisible($cw)
+          $fs.Close(); $fs.Dispose(); [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 900
+          $backFs = [W.U]::IsWindowVisible($cw)
+          "hidden while fullscreen: $hidFs   back within 1 s after: $backFs"
+          if (-not $hidFs -or -not $backFs) { $script:catchFail = $true }
+          $hookLog = Select-String -Path "$d\cuteshell.log" -Pattern 'Windows-key hook on' -Quiet
+          "Windows-key hook running on its own thread: $hookLog"
+          if (-not $hookLog) { $script:catchFail = $true }
           CS @('start'); Start-Sleep 2
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $sb = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $sb.Width, $sb.Height

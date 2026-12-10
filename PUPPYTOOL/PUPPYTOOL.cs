@@ -7824,7 +7824,9 @@ class TrayApp : ApplicationContext
             {
                 try
                 {
-                    string err = GitHub.FetchRust(want, Dir);
+                    rustBusy = true;
+                    string err;
+                    try { err = GitHub.FetchRust(want, Dir); } finally { rustBusy = false; }
                     if (err == null) { Log.W("dock + CuteShell " + want + " downloaded from the release"); StartDock(); StartShell(); return; }
                     Log.W("dock + CuteShell: " + err);
                 }
@@ -8142,9 +8144,17 @@ class TrayApp : ApplicationContext
         }
         else if (osUpd == 1 && File.Exists(marker)) { osUpd = 2; Balloon("CuteOS 3.32.0 changes applied - reboot once to finish (services, boot, VBS, HDCP)."); }
     }
+    DateTime shellCheck = DateTime.Now;
+    volatile bool rustBusy;   // EnsureRust is replacing the programs - the watchdog waits
     void Tick()
     {
         try { OsUpdate(); } catch (Exception ex) { Log.W("os update: " + ex.Message); osUpd = 2; }
+        // watchdog: CuteShell (Start menu, Start button, taskbar look) must always run - restart it if it stopped
+        if ((DateTime.Now - shellCheck).TotalSeconds >= 30)
+        {
+            shellCheck = DateTime.Now;
+            try { if (!rustBusy && File.Exists(ShellExe) && Process.GetProcessesByName("cuteshell").Length == 0) { Log.W("CuteShell was not running - restarted"); StartShell(); } } catch { }
+        }
         try
         {
             if (File.Exists(Config.FilePath) && File.GetLastWriteTimeUtc(Config.FilePath) != cfg.Stamp) cfg = Config.Load();
