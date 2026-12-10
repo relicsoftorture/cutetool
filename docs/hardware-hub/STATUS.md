@@ -31,3 +31,13 @@ Intel Default Settings: i9 253/253 W/307 A verified; i7 (253/253/307 A) and i5 (
 Automatic GPU clock search (needs a stress test), SPD/XMP table and DIMM temperatures (SmbusI801), tRRD/tFAW (TC_ACT
 bit layout unverified), command rate, SATA SMART. Fan control deliberately left to the BIOS (all fans on one CPU_FAN hub).
 IntelMCHBAR may not be in a signed PawnIO.Modules release yet - the Hub says so if the download finds none.
+
+## 3.40.48
+- `PUPPYTOOL/PUPPYTOOL-HardwareRam.cs`: DDR5 module temperatures (PawnIO SmbusI801 0.2.11, SMBus read-word of SPD5118
+  MR49:MR50 only), in-app stress test (4 patterns, ~85% of free RAM, all cores), latency/bandwidth benchmark, and the
+  RAM auto-tuner (one timing per restart through SCEWIN; verifies the BIOS kept it and the memory controller runs it;
+  stress test + WHEA + crash detection; failed step -> back to the last passing value; BIOS reset -> stops; final long
+  test). Never writes voltages or the memory frequency. State: C:\ProgramData\PUPPYOS\ram-tuner.json.
+- New grouped sidebar (HwNavItem), page headers, overview tiles. CI renders every page to shots/hub-*.png.
+- Unverified on real hardware: Gigabyte SCEWIN names of the timing questions (the plan lists what it found and skips the
+  rest), whether IntelMCHBAR is in a signed release, DIMM sensor answers on this board.
