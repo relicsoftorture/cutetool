@@ -14,6 +14,7 @@
 #![allow(clippy::missing_safety_doc)]
 
 mod apps;
+mod catcher;
 mod cfg;
 mod compat;
 mod explorer;
@@ -37,6 +38,7 @@ struct Agent {
     taskbar_created: u32,
     ticks: u32,
     menu_busy: bool,
+    catcher: catcher::Catcher,
 }
 
 thread_local! { static AGENT: RefCell<Option<Agent>> = const { RefCell::new(None) }; }
@@ -103,10 +105,12 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
                 with(|a| {
                     a.manage_hook();
                     a.ticks += 1;
+                    if a.ticks % 2 == 0 { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); }
                     if a.ticks % 600 == 5 && !a.start.shown { a.start.refresh_apps(); }   // app list: at start, then every 10 min
                 });
             } else if w == 2 {
                 KillTimer(h, 2);
+                with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); });
                 if let Some((c, cp)) = with(|_a| (cfg::Cfg::load(), compat::detect())) {
                     match taskbar::apply_look(&c, &cp) { Ok(s) => log(&format!("agent: {}", s)), Err(e) => log(&format!("agent: {}", e)) }
                 }
@@ -157,11 +161,8 @@ unsafe extern "system" fn start_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
             let (x, y) = lparam_xy(l);
             let hit = with(|a| a.start.hit(x, y)).flatten();
             match hit {
-                Some(start::Hit::Power) => {
-                    with(|a| a.menu_busy = true);
-                    start::power_menu(h);
-                    with(|a| { a.menu_busy = false; a.start.hide(); });
-                }
+                Some(start::Hit::Shutdown) => { with(|a| a.start.hide()); start::power(false); }
+                Some(start::Hit::Restart) => { with(|a| a.start.hide()); start::power(true); }
                 Some(hv) => { with(|a| if a.start.activate(hv) { a.start.hide(); }); }
                 None => {}
             }
@@ -199,6 +200,24 @@ unsafe extern "system" fn start_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
     }
 }
 
+// the click-catcher over the taskbar's Start button (see catcher.rs)
+unsafe extern "system" fn catcher_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    match m {
+        0x0021 => 3,   // WM_MOUSEACTIVATE: MA_NOACTIVATE - never steal focus from the Start menu or apps
+        0x0200 => { with(|a| a.catcher.set_hover(true)); 0 }                 // WM_MOUSEMOVE
+        0x02A3 => { with(|a| a.catcher.set_hover(false)); 0 }                // WM_MOUSELEAVE
+        0x0201 | 0x0204 => 0,                                                 // button down: swallowed
+        0x0202 => { PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0); 0 }       // left click: CuteShell Start
+        0x0205 => {                                                           // right click: Windows' Win+X menu, as on the real button
+            let k = |vk: u16, up: bool| INPUT { kind: 1, ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { 2 } else { 0 }, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
+            let ins = [k(0x5B, false), k(0x58, false), k(0x58, true), k(0x5B, true)];
+            SendInput(4, ins.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+            0
+        }
+        _ => DefWindowProcW(h, m, w, l),
+    }
+}
+
 unsafe fn make_class(name: &str, proc_: unsafe extern "system" fn(HWND, u32, usize, isize) -> isize) -> Vec<u16> {
     let cls = wide(name);
     let wc = WNDCLASSEXW {
@@ -228,9 +247,13 @@ unsafe fn run_agent() {
     if hwnd == 0 { return; }
     AGENT_HWND = hwnd;
     let sw = start_window();
+    let ccls = make_class("CuteShellStartButton", catcher_proc);
+    let ct = wide("CuteShell Start button");
+    // WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, WS_POPUP
+    let cw = CreateWindowExW(0x0008_0000 | 0x80 | 0x8 | 0x0800_0000, ccls.as_ptr(), ct.as_ptr(), 0x8000_0000, 0, 0, 1, 1, 0, 0, GetModuleHandleW(std::ptr::null()), std::ptr::null_mut());
     let c = cfg::Cfg::load();
     let tcm = wide("TaskbarCreated");
-    let a = Agent { hwnd, start: start::Start::new(sw, &c), cfg: c, hook: 0, taskbar_created: RegisterWindowMessageW(tcm.as_ptr()), ticks: 0, menu_busy: false };
+    let a = Agent { hwnd, start: start::Start::new(sw, &c), cfg: c, hook: 0, taskbar_created: RegisterWindowMessageW(tcm.as_ptr()), ticks: 0, menu_busy: false, catcher: catcher::Catcher::new(cw) };
     let _ = a.hwnd;
     AGENT.with(|x| *x.borrow_mut() = Some(a));
     SetTimer(hwnd, 1, 1000, std::ptr::null());
@@ -319,7 +342,9 @@ unsafe fn cmd_snapshot(path: &str) -> i32 {
     let mut s = start::Start::new(sw, &c);
     s.refresh_apps();
     s.prepare_snapshot();
+    s.hover = Some(start::Hit::Restart);   // show the hover label on the power buttons
     let f = s.compose();
+    s.hover = None;
     write_bmp(&path.replace(".bmp", "-home.bmp"), s.w, s.h, &f, 0x2A2530);
     s.set_query("no".into());
     let f = s.compose();

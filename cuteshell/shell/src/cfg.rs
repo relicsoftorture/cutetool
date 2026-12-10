@@ -30,6 +30,8 @@ taskview = keep
 ; CuteShell Start menu (1/0). The Windows key opens it; Windows' own Start stays installed.
 enabled = 1
 win_key = 1
+; the taskbar's Start button opens CuteShell Start too (right-click still opens the Win+X menu)
+taskbar_button = 1
 ; apps pinned at the top (Name | program, link, shell:AppsFolder\\id or ms-settings:)
 pinned = File Explorer | %SystemRoot%\\explorer.exe ; Settings | ms-settings: ; Task Manager | %SystemRoot%\\System32\\Taskmgr.exe ; Notepad | %SystemRoot%\\System32\\notepad.exe
 

@@ -41,7 +41,7 @@ pub struct Start {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Hit { Pinned(usize), Result(usize), All(usize), Power, Search }
+pub enum Hit { Pinned(usize), Result(usize), All(usize), Shutdown, Restart, Search }
 
 fn sparkle(dst: &mut [u32], dw: i32, dh: i32, cx: f32, cy: f32, r: f32, c: [f32; 3], a: f32) {
     // CuteTool emblem: |x|^p + |y|^p <= 1 with concave sides, 3x3 supersampled
@@ -161,12 +161,15 @@ impl Start {
     fn list_top(&self) -> f32 { let (_, y0, _, _) = self.panel_box(); y0 + if self.query.is_empty() { self.u(110.0) + ROWS as f32 * self.u(86.0) + self.u(34.0) } else { self.u(84.0) } }
     fn list_bottom(&self) -> f32 { let (_, y0, _, ph) = self.panel_box(); y0 + ph - self.u(64.0) }
     fn row_h(&self) -> f32 { if self.query.is_empty() { self.u(38.0) } else { self.u(48.0) } }
-    fn power_rect(&self) -> (f32, f32, f32, f32) { let (x0, y0, pw, ph) = self.panel_box(); (x0 + pw - self.u(60.0), y0 + ph - self.u(52.0), self.u(40.0), self.u(40.0)) }
+    // two one-click buttons, no menu: Restart (left), Shut down (right)
+    fn shutdown_rect(&self) -> (f32, f32, f32, f32) { let (x0, y0, pw, ph) = self.panel_box(); (x0 + pw - self.u(60.0), y0 + ph - self.u(52.0), self.u(40.0), self.u(40.0)) }
+    fn restart_rect(&self) -> (f32, f32, f32, f32) { let r = self.shutdown_rect(); (r.0 - self.u(46.0), r.1, r.2, r.3) }
 
     pub fn hit(&self, x: i32, y: i32) -> Option<Hit> {
         let (fx, fy) = (x as f32, y as f32);
         let inside = |r: (f32, f32, f32, f32)| fx >= r.0 && fy >= r.1 && fx < r.0 + r.2 && fy < r.1 + r.3;
-        if inside(self.power_rect()) { return Some(Hit::Power); }
+        if inside(self.shutdown_rect()) { return Some(Hit::Shutdown); }
+        if inside(self.restart_rect()) { return Some(Hit::Restart); }
         if inside(self.search_rect()) { return Some(Hit::Search); }
         if self.query.is_empty() {
             for i in 0..self.pinned.len() { if inside(self.pinned_cell(i)) { return Some(Hit::Pinned(i)); } }
@@ -254,20 +257,42 @@ impl Start {
         draw_img(&mut f, w, h, &li, (x0 + self.u(26.0) + (av - li.w) as f32 / 2.0) as i32, (by + self.u(15.0) + (av - li.h) as f32 / 2.0) as i32, 1.0);
         let un = self.fit(&user, 13.0, 600, TEXT, self.ui(300.0));
         draw_img(&mut f, w, h, &un, (x0 + self.u(64.0)) as i32, (by + self.u(15.0) + (av - un.h) as f32 / 2.0) as i32, 1.0);
-        let (qx, qy, qw, qh) = self.power_rect();
-        if self.hover == Some(Hit::Power) { fill_rrect(&mut f, w, h, qx, qy, qw, qh, self.u(10.0), rgb(PANEL_HI), 1.0); }
-        // power glyph: ring with a gap + bar
-        let (pcx, pcy, pr) = (qx + qw / 2.0, qy + qh / 2.0, self.u(8.0));
-        let thick = self.u(1.8);
-        for py in (pcy - pr - 3.0) as i32..(pcy + pr + 3.0) as i32 { for px in (pcx - pr - 3.0) as i32..(pcx + pr + 3.0) as i32 {
-            if px < 0 || py < 0 || px >= w || py >= h { continue; }
-            let (dx, dy) = (px as f32 + 0.5 - pcx, py as f32 + 0.5 - pcy);
-            let d = (dx * dx + dy * dy).sqrt();
-            let ring = (thick / 2.0 + 0.5 - (d - pr).abs()).clamp(0.0, 1.0) * if dy < 0.0 && dx.abs() < pr * 0.45 { 0.0 } else { 1.0 };
-            let bar = if dx.abs() < thick / 2.0 + 0.5 && dy < -pr * 0.05 && dy > -pr - thick { (thick / 2.0 + 0.5 - dx.abs()).clamp(0.0, 1.0) } else { 0.0 };
-            let a = ring.max(bar);
-            if a > 0.0 { let i = (py * w + px) as usize; f[i] = over(f[i], pm(rgb(TEXT), a * 0.9)); }
-        } }
+        for (rect, hit, label) in [(self.restart_rect(), Hit::Restart, "Restart"), (self.shutdown_rect(), Hit::Shutdown, "Shut down")] {
+            let (qx, qy, qw, qh) = rect;
+            let hov = self.hover == Some(hit);
+            if hov {
+                fill_rrect(&mut f, w, h, qx, qy, qw, qh, self.u(10.0), rgb(PANEL_HI), 1.0);
+                let lb = self.label(label, 12.0, 600, MUTED);
+                let lx = self.restart_rect().0 - self.u(10.0) - lb.w as f32;
+                draw_img(&mut f, w, h, &lb, lx as i32, (qy + (qh - lb.h as f32) / 2.0) as i32, 1.0);
+            }
+            let (pcx, pcy, pr) = (qx + qw / 2.0, qy + qh / 2.0, self.u(8.0));
+            let thick = self.u(1.8);
+            let col = if hov { rgb(ACCENT) } else { rgb(TEXT) };
+            for py in (pcy - pr - 4.0) as i32..(pcy + pr + 4.0) as i32 { for px in (pcx - pr - 4.0) as i32..(pcx + pr + 4.0) as i32 {
+                if px < 0 || py < 0 || px >= w || py >= h { continue; }
+                let (dx, dy) = (px as f32 + 0.5 - pcx, py as f32 + 0.5 - pcy);
+                let d = (dx * dx + dy * dy).sqrt();
+                let ring_cov = (thick / 2.0 + 0.5 - (d - pr).abs()).clamp(0.0, 1.0);
+                let a = if hit == Hit::Shutdown {
+                    // power: ring with a gap at the top + a bar
+                    let ring = ring_cov * if dy < 0.0 && dx.abs() < pr * 0.45 { 0.0 } else { 1.0 };
+                    let bar = if dx.abs() < thick / 2.0 + 0.5 && dy < -pr * 0.05 && dy > -pr - thick { (thick / 2.0 + 0.5 - dx.abs()).clamp(0.0, 1.0) } else { 0.0 };
+                    ring.max(bar)
+                } else {
+                    // restart: open ring (gap at the top right) with an arrow head at its end
+                    let ang = dy.atan2(dx).to_degrees();              // -180..180, 0 = right, -90 = top
+                    let ring = if ang > -80.0 && ang < -20.0 { 0.0 } else { ring_cov };
+                    let (ax, ay) = (pcx + pr * (-80f32).to_radians().cos(), pcy + pr * (-80f32).to_radians().sin());
+                    let (hx, hy) = (px as f32 + 0.5 - ax, py as f32 + 0.5 - ay);
+                    // small triangle pointing right (clockwise) at the arc end
+                    let s = self.u(3.6);
+                    let head = if hx > -s * 0.3 && hx < s && hy.abs() < s - hx.max(0.0) * 0.9 { 1.0 } else { 0.0 };
+                    f32::max(ring, head)
+                };
+                if a > 0.0 { let i = (py * w + px) as usize; f[i] = over(f[i], pm(col, a * 0.9)); }
+            } }
+        }
         f
     }
 
@@ -330,26 +355,13 @@ impl Start {
     }
 }
 
-/// Power menu (native menu; actions are the standard Windows ones).
-pub unsafe fn power_menu(hwnd: HWND) {
-    let m = CreatePopupMenu();
-    for (id, t) in [(1usize, "Lock"), (2, "Sign out"), (3, "Sleep"), (0, ""), (4, "Restart"), (5, "Shut down")] {
-        let w = wide(t);
-        AppendMenuW(m, if id == 0 { 0x800 } else { 0 }, id, if id == 0 { std::ptr::null() } else { w.as_ptr() });
-    }
-    let mut pt = POINT::default();
-    GetCursorPos(&mut pt);
-    let cmd = TrackPopupMenu(m, 0x100 | 0x2 | 0x20, pt.x, pt.y, 0, hwnd, std::ptr::null());   // RETURNCMD | RIGHTBUTTON | BOTTOMALIGN
-    DestroyMenu(m);
-    let run = |args: &str| { let e = wide("shutdown.exe"); let a = wide(args); let op = wide("open"); ShellExecuteW(0, op.as_ptr(), e.as_ptr(), a.as_ptr(), std::ptr::null(), 0); };
-    match cmd {
-        1 => { LockWorkStation(); }
-        2 => { ExitWindowsEx(0, 0); }
-        3 => { SetSuspendState(0, 0, 0); }
-        4 => run("/r /t 0"),
-        5 => run("/s /t 0"),
-        _ => {}
-    }
+/// One click, no menu: restart or shut down right away (shutdown.exe, the standard Windows command).
+/// Apps with unsaved work may still ask before closing - Windows does that, nothing is forced.
+pub unsafe fn power(restart: bool) {
+    let e = wide("shutdown.exe");
+    let a = wide(if restart { "/r /t 0" } else { "/s /t 0" });
+    let op = wide("open");
+    ShellExecuteW(0, op.as_ptr(), e.as_ptr(), a.as_ptr(), std::ptr::null(), 0);
 }
 
 #[allow(unused)]
