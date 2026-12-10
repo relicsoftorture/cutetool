@@ -16,6 +16,8 @@ param([switch]$Backup, [switch]$Restore, [string]$Base = '', [string]$Pick = '',
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'PUPPYTOOL-Common.ps1')
 function L($m) { PT-Log 'backup.log' $m }
+# powershell -File passes "a,b" as one string - split it here
+$Categories = @($Categories | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
 if (-not $Base) { $Base = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CuteOS Backup' }
 New-Item -ItemType Directory -Path $Base -Force | Out-Null
 $ra = Join-Path $env:ProgramFiles 'RawAccel'
