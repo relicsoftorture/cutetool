@@ -1,0 +1,132 @@
+// CI only: the Hardware Hub. (1) A real, read-only scan on the Windows runner: every section builds, nothing
+// throws, the report renders. (2) Decoders and health-check rules on mock hardware - including the user's own
+// i7-14700KF / RTX 3060 Ti / Z790 EAGLE AX setup and broken variants of it. Compiled with PUPPYTOOL.cs:
+// csc /main:HardwareTest ... PUPPYTOOL.cs PUPPYTOOL-SystemTools.cs PUPPYTOOL-Hardware.cs ci\HardwareTest.cs
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Windows.Forms;
+
+static class HardwareTest
+{
+    static int fail;
+    static void Check(bool ok, string what) { Console.WriteLine((ok ? "  ok   " : "  FAIL ") + what); if (!ok) fail++; }
+    static bool Has(List<HwFinding> f, string id) { foreach (HwFinding x in f) if (x.Id == id) return true; return false; }
+    static HwSev SevOf(List<HwFinding> f, string id) { foreach (HwFinding x in f) if (x.Id == id) return x.Sev; return (HwSev)(-1); }
+
+    [STAThread]
+    static int Main()
+    {
+        // ---- 1. real scan on this machine (a VM: expect no PawnIO, no NVIDIA, no NVMe SMART - but no crashes)
+        Console.WriteLine("== real scan");
+        Stopwatch sw = Stopwatch.StartNew();
+        HwSnapshot real = HwDiscovery.Run(delegate(string p) { Console.WriteLine("  scanning " + p + " (" + sw.ElapsedMilliseconds + " ms)"); });
+        Console.WriteLine("  took " + sw.ElapsedMilliseconds + " ms; scan problems: " + (real.Errors.Count == 0 ? "none" : string.Join(" | ", real.Errors.ToArray())));
+        Check(sw.ElapsedMilliseconds < 60000, "scan finishes within 60 s");
+        Check(real.CpuName.Length > 0, "CPU name read from the registry: " + real.CpuName);
+        Check(real.Logical == Environment.ProcessorCount, "topology thread count (" + real.Logical + ") matches Environment.ProcessorCount (" + Environment.ProcessorCount + ")");
+        Check(real.RamTotalGB > 0 || real.Errors.Exists(delegate(string e) { return e.StartsWith("memory"); }), "memory modules read (or the failure was recorded): " + real.RamTotalGB.ToString("0.#") + " GB");
+        Check(real.Build >= 17763, "Windows build read: " + real.Build);
+        Console.WriteLine("  PCI devices enumerated through SetupAPI: " + real.Pci.Count + " (a Hyper-V VM may have none)");
+        Check(real.Whea >= 0 && real.Kp41 >= 0 && real.Tdr >= 0, "event log queries ran (WHEA " + real.Whea + ", Kernel-Power 41 " + real.Kp41 + ", TDR " + real.Tdr + ")");
+        foreach (string n in HwSections.Names)
+        {
+            if (n == "Health & fixes" || n == "BIOS advisor") continue;
+            bool ok = true;
+            try { foreach (HwGroup g in HwSections.Build(real, n)) foreach (HwField f in g.Fields) if (f.Name == null || f.Value == null) ok = false; }
+            catch (Exception ex) { ok = false; Console.WriteLine("    " + ex); }
+            Check(ok, "section builds: " + n);
+        }
+        string report = "";
+        try { report = HwSections.Report(real); } catch (Exception ex) { Console.WriteLine(ex); }
+        Check(report.Length > 200, "text report renders (" + report.Length + " chars)");
+        Console.WriteLine(report);
+        // the real window lays out every section without throwing (built off-screen, never shown)
+        try { using (HardwareForm f = new HardwareForm()) f.TestRender(real); Check(true, "window renders all sections"); }
+        catch (Exception ex) { Console.WriteLine(ex); Check(false, "window renders all sections"); }
+
+        // ---- 2. decoders
+        Console.WriteLine("== decoders");
+        double pl1, pl2, tau; bool on1, on2, lk;
+        // units 0xA0E03: power 1/8 W, time 1/1024 s. PL1 253 W enabled, tau Y=10 Z=0 (1 s... x2^10/1024 = 1 s) ; PL2 253 W enabled; locked
+        ulong pl = (1UL << 63) | (1UL << 47) | ((ulong)(253 * 8) << 32) | (10UL << 17) | (1UL << 15) | (ulong)(253 * 8);
+        HwDecode.PowerLimits(0xA0E03, pl, out pl1, out pl2, out tau, out on1, out on2, out lk);
+        Check(Math.Abs(pl1 - 253) < 0.01 && Math.Abs(pl2 - 253) < 0.01 && on1 && on2 && lk && Math.Abs(tau - 1.0) < 0.001, "PL1/PL2/tau/lock decode (" + pl1 + " W, " + pl2 + " W, " + tau + " s)");
+        bool il; double icc = HwDecode.IccMax((1UL << 31) | 307 * 8, out il);
+        Check(Math.Abs(icc - 307) < 0.01 && il, "ICCMax decode (" + icc + " A)");
+        Check(HwDecode.LimitText((1u << 17) | (1u << 26), true) == "Thermal, Package power limit PL1", "limit-reason log decode: " + HwDecode.LimitText((1u << 17) | (1u << 26), true));
+        byte[] smart = new byte[600]; int o = 50;
+        smart[o] = 0; BitConverter.GetBytes((ushort)(273 + 41)).CopyTo(smart, o + 1); smart[o + 3] = 100; smart[o + 4] = 10; smart[o + 5] = 3;
+        BitConverter.GetBytes(20000000UL).CopyTo(smart, o + 48); BitConverter.GetBytes(812UL).CopyTo(smart, o + 112); BitConverter.GetBytes(4321UL).CopyTo(smart, o + 128);
+        BitConverter.GetBytes(17UL).CopyTo(smart, o + 144); BitConverter.GetBytes(0UL).CopyTo(smart, o + 160); BitConverter.GetBytes(5u).CopyTo(smart, o + 192);
+        HwDisk dd = new HwDisk();
+        Check(HwDecode.NvmeSmart(smart, o, dd) && dd.TempC == 41 && dd.UsedPct == 3 && dd.PowerOnHours == 4321 && dd.UnsafeShutdowns == 17 && dd.PowerCycles == 812 && Math.Abs(dd.TBWritten - 10.24) < 0.01 && dd.WarnTempMin == 5,
+              "NVMe SMART log decode (" + dd.TempC + " C, " + dd.UsedPct + "%, " + dd.PowerOnHours + " h, " + dd.TBWritten.ToString("0.00") + " TB)");
+        Check(!HwDecode.NvmeSmart(new byte[100], 0, new HwDisk()), "short SMART buffer is rejected");
+        Check(HwDecode.BoardVendor("1458") == "Gigabyte" && HwDecode.BoardVendor("zzzz") == "", "GPU board partner lookup");
+        Check(HwDecode.GpuThrottle(0x4 | 0x40) == "power limit, hardware thermal limit", "GPU limiter decode");
+        Check(HwSpec.Find("Intel(R) Core(TM) i7-14700KF") != null && HwSpec.Find("Intel(R) Core(TM) i9-14900KS") == null && HwSpec.Find("AMD Ryzen 7 7800X3D") == null, "spec table: 14700KF found, KS and AMD not guessed");
+
+        // ---- 3. rules on mock hardware
+        Console.WriteLine("== health rules (mock hardware)");
+        HwSnapshot good = UserPc();
+        List<HwFinding> f0 = HwAdvisor.Analyze(good);
+        foreach (HwFinding x in f0) Console.WriteLine("    [" + HwText.Sev(x.Sev) + "] " + x.Id + ": " + x.Title);
+        Check(Has(f0, "cpu.microcode.ok") && !Has(f0, "cpu.microcode.old"), "current microcode passes");
+        Check(Has(f0, "cpu.limits.ok"), "Intel Default limits pass");
+        Check(Has(f0, "ram.speed") && !Has(f0, "ram.xmp.off"), "XMP speed recognised");
+        Check(Has(f0, "gpu.rebar.on") && Has(f0, "gpu.pcie.ok"), "ReBAR on and x16 recognised");
+        Check(Has(f0, "events.whea.none") && Has(f0, "disk.ok"), "clean event log and healthy NVMe recognised");
+        Check(Has(f0, "cpu.ratio.allcore"), "5.6 GHz all-core ratio is flagged as an all-core overclock");
+        Check(!Has(f0, "display.refresh"), "240 Hz monitor at 240 Hz passes");
+        int bad0 = 0; foreach (HwFinding x in f0) if (x.Sev == HwSev.Bad) bad0++;
+        Check(bad0 == 0, "no 'Fix' items on the healthy config");
+
+        HwSnapshot b = UserPc(); b.Microcode = 0x129; b.Pl1W = 4095; b.Pl2W = 4095; b.IccMaxA = 511.75;
+        b.Dimms[0].ConfiguredMTs = 4800; b.Dimms[1].ConfiguredMTs = 4800; b.Bar1MB = 256; b.PcieWidthCur = 8;
+        b.Whea = 3; b.WheaMce = 3; b.Displays[0].Hz = 60; b.Disks[0].CritWarn = 4; b.Disks[0].UsedPct = 92; b.LimitBits = 1u << 17;
+        b.TurboRatios = new int[] { 60, 60, 59, 58, 57, 57, 57, 57 };
+        List<HwFinding> f1 = HwAdvisor.Analyze(b);
+        foreach (HwFinding x in f1) Console.WriteLine("    [" + HwText.Sev(x.Sev) + "] " + x.Id + ": " + x.Title);
+        Check(SevOf(f1, "cpu.microcode.old") == HwSev.Bad, "microcode 0x129 -> Fix");
+        Check(SevOf(f1, "cpu.limits.above") == HwSev.Bad, "unlimited power limits -> Fix");
+        Check(Has(f1, "cpu.ratio.oc"), "ratio 60 on a 14700KF -> overclock warning");
+        Check(Has(f1, "ram.xmp.off"), "DDR5-4800 -> XMP off");
+        Check(Has(f1, "gpu.rebar.off") && Has(f1, "gpu.pcie.width"), "256 MB BAR1 -> ReBAR off; x8 -> width warning");
+        Check(SevOf(f1, "events.whea") == HwSev.Bad, "WHEA machine checks -> Fix");
+        Check(Has(f1, "display.refresh"), "60 Hz on a 240 Hz monitor -> warning");
+        Check(SevOf(f1, "disk.critical") == HwSev.Bad && SevOf(f1, "disk.wear") == HwSev.Bad, "NVMe critical warning and 92% wear -> Fix");
+        Check(Has(f1, "cpu.throttle.thermal"), "thermal throttle log -> warning");
+        List<HwFinding> bios = HwAdvisor.Bios(f1);
+        Check(bios.Count >= 6 && bios[0].Id == "bios.save" && bios[bios.Count - 1].Id == "bios.cmos", "BIOS advisor: save profile first, CMOS recovery last (" + bios.Count + " items)");
+        foreach (HwFinding x in bios) Check(x.Sev != HwSev.Good, "BIOS advisor has no 'OK' items: " + x.Id);
+
+        HwSnapshot amd = new HwSnapshot(); amd.Mock = true; amd.CpuName = "AMD Ryzen 7 7800X3D 8-Core Processor"; amd.CpuVendor = "AuthenticAMD"; amd.Family = 25; amd.Model = 0x61;
+        List<HwFinding> f2 = HwAdvisor.Analyze(amd);
+        Check(!Has(f2, "cpu.microcode.old") && !Has(f2, "cpu.limits.above") && !Has(f2, "bios.undervolt"), "AMD CPU gets no Intel-specific advice");
+        HwSnapshot empty = new HwSnapshot(); empty.Mock = true;
+        try { HwAdvisor.Analyze(empty); foreach (string n in HwSections.Names) HwSections.Build(empty, n); HwSections.Report(empty); Check(true, "empty snapshot (everything unavailable) doesn't throw"); }
+        catch (Exception ex) { Console.WriteLine(ex); Check(false, "empty snapshot (everything unavailable) doesn't throw"); }
+
+        Console.WriteLine(fail == 0 ? "HARDWARE HUB OK" : fail + " FAILED");
+        return fail == 0 ? 0 : 1;
+    }
+
+    // the user's PC as it should look when healthy (values from their setup; nothing here is read from hardware)
+    static HwSnapshot UserPc()
+    {
+        HwSnapshot s = new HwSnapshot(); s.Mock = true; s.Admin = true;
+        s.CpuName = "Intel(R) Core(TM) i7-14700KF"; s.CpuVendor = "GenuineIntel"; s.Family = 6; s.Model = 0xB7; s.Stepping = 1; s.Microcode = 0x12F;
+        s.PCores = 8; s.ECores = 12; s.Logical = 20; s.PawnIo = 1;
+        s.MsrPl = true; s.Pl1W = 253; s.Pl2W = 253; s.MsrIcc = true; s.IccMaxA = 307; s.MsrLimits = true; s.LimitBits = 1u << 28;
+        s.MsrRatios = true; s.TurboRatios = new int[] { 56, 56, 56, 56, 56, 56, 56, 56 };
+        s.BoardMaker = "Gigabyte Technology Co., Ltd."; s.BoardModel = "Z790 EAGLE AX";
+        for (int i = 0; i < 2; i++) { HwDimm d = new HwDimm(); d.Part = "F5-7400J3646H16G"; d.CapGB = 16; d.Type = 34; d.ConfiguredMTs = 7400; d.RatedMTs = 4800; d.Locator = "DIMM" + i; s.Dimms.Add(d); s.RamTotalGB += 16; }
+        s.Nvml = true; s.GpuName = "NVIDIA GeForce RTX 3060 Ti"; s.VramMB = 8192; s.Bar1MB = 8192; s.PcieWidthCur = 16; s.PcieWidthMax = 16; s.PowerW = 200; s.PowerDefW = 200; s.PowerMinW = 100; s.PowerMaxW = 200;
+        HwDisk k = new HwDisk(); k.Name = "Samsung SSD 980 PRO 1TB"; k.Nvme = true; k.SmartOk = true; k.UsedPct = 2; k.TempC = 38; s.Disks.Add(k);
+        HwDisplay m = new HwDisplay(); m.Name = "XG270"; m.W = 1920; m.H = 1080; m.Hz = 240; m.MaxHz = 240; s.Displays.Add(m);
+        s.Whea = 0; s.WheaMce = 0; s.Kp41 = 0; s.Tdr = 0; s.Hvci = 0;
+        return s;
+    }
+}
+
