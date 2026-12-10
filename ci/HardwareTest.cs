@@ -174,6 +174,38 @@ static class HardwareTest
         HwNet.Ping pg = HwNet.Test("127.0.0.1", 5); Check(pg.Lost == 0 && pg.Sent == 5, "latency test runs (loopback avg " + pg.Avg.ToString("0.00") + " ms)");
         int seen; string miss = HwBios.Completeness(bd, out seen); Check(seen == 2 && miss.Contains("CSM"), "BIOS export completeness check counts menu settings (" + seen + "/8, missing " + miss + ")");
 
+        // ---- 6. RAM tuner: plan from a mock BIOS + controller, temperature decode, stress test and benchmark on the runner
+        Console.WriteLine("== RAM tuner (mock BIOS)");
+        string rb = "HIICrc32= 1A2B3C4D\r\n\r\n" +
+            "Setup Question\t= Memory Timing Mode\r\nToken\t=50\t// Do NOT change this line\r\nOffset\t=70\r\nWidth\t=01\r\nOptions\t=*[00]Auto\t// Move \"*\" to the desired Option\r\n         [01]Manual\r\n         [02]Advanced Manual\r\n\r\n";
+        foreach (string[] tq in new string[][] { new string[] { "tCL", "0" }, new string[] { "tRCD", "0" }, new string[] { "tREFI", "0" }, new string[] { "tRFC", "0" }, new string[] { "tRRD_L", "12" }, new string[] { "tRRD_S", "8" }, new string[] { "tWR", "0" }, new string[] { "tCWL", "0" } })
+            rb += "Setup Question\t= " + tq[0] + "\r\nToken\t=60\t// Do NOT change this line\r\nOffset\t=80\r\nWidth\t=02\r\nValue\t=<" + tq[1] + ">\r\n\r\n";
+        HwBiosDump rd = HwBios.Parse(rb);
+        HwMemChannel c0 = new HwMemChannel(); c0.tCL = 36; c0.tRCD = 46; c0.tRP = 46; c0.tRAS = 70; c0.tRFC = 590; c0.tREFI = 8192; c0.tWRPRE = 120; c0.tCWL = 34; c0.tRDPRE = 14; c0.Sane = true;
+        HwRamPlan rp; string pe = HwRamTuner.Plan(rd, new List<HwMemChannel> { c0 }, false, out rp);
+        foreach (HwRamTiming t in rp.Timings) Console.WriteLine("    " + t.Name + ": " + t.Start + (t.Up ? " up to " + t.Ceil : " floor " + t.Floor + " step " + t.Step) + (t.FromController ? " (from controller)" : ""));
+        Console.WriteLine("    " + rp.Note);
+        Func<string, HwRamTiming> T = delegate(string nm) { return rp.Timings.Find(delegate(HwRamTiming x) { return x.Name == nm; }); };
+        Check(pe == "" && rp.ModeTo == "Advanced Manual", "plan made, timing mode -> Advanced Manual (" + pe + ")");
+        Check(T("tREFI") != null && T("tREFI").Start == 8192 && T("tREFI").Ceil == 32768 && HwRamTuner.NextValue(T("tREFI")) == 16384, "tREFI: Auto -> 8192 from the controller, capped at 32768 without a RAM sensor, next 16384");
+        Check(T("tRFC") != null && T("tRFC").Floor == 325 && T("tRFC").Step == 41, "tRFC 590: floor 325 (55%), step 41");
+        Check(T("tWR") != null && T("tWR").Start == 78 && T("tWR").Step == 6, "tWR derived from tWRPRE - tCWL - 8 = 78, step 6");
+        Check(T("tCL") != null && T("tCL").Floor == 29 && HwRamTuner.NextValue(T("tCL")) == 34, "tCL 36: floor 29, next 34");
+        Check(T("tRRD_L") != null && T("tRRD_L").Start == 12 && !T("tRRD_L").FromController, "tRRD_L 12 taken from the BIOS value");
+        Check(T("tRRD_S") == null && T("tCWL") == null && rp.Note.Contains("tRRD_S") && rp.Note.Contains("tRP"), "tRRD_S already at its floor and tRP missing are skipped and listed");
+        List<string> order = rp.Timings.ConvertAll<string>(delegate(HwRamTiming x) { return x.Name; });
+        Check(order.IndexOf("tREFI") == 0 && order.IndexOf("tCL") == order.Count - 1, "order: tREFI first, tCL last (" + string.Join(",", order.ToArray()) + ")");
+        HwRamPlan rp2; HwRamTuner.Plan(HwBios.Parse(rb.Replace("Value\t=<0>", "Value\t=<0>")), null, true, out rp2);
+        Check(rp2.Timings.Find(delegate(HwRamTiming x) { return x.Name == "tCL"; }) == null, "without the controller, timings on Auto are skipped (nothing to start from)");
+        Check(Math.Abs(HwDimmTemp.Decode(0x00A8) - 42.0) < 0.01 && Math.Abs(HwDimmTemp.Decode(0x1FFC) - (-0.25)) < 0.01, "DIMM temperature decode (0x00A8 = 42.0 C, 0x1FFC = -0.25 C)");
+        HwMemTest.Result mt = HwMemTest.Run(0.1, null, null, 0);
+        Check(mt.Errors == 0 && mt.GB > 0 && mt.Passes > 0, "stress test runs: " + mt.Passes + " passes over " + mt.GB.ToString("0") + " GB in " + mt.Minutes.ToString("0.0") + " min, " + mt.Errors + " errors");
+        double bl, bbw; HwMemBench.Run(out bl, out bbw);
+        Check(bl > 1 && bl < 1000 && bbw > 0.5, "benchmark: " + bl.ToString("0.0") + " ns, " + bbw.ToString("0.0") + " GB/s");
+        // pictures of every page (uploaded with the bar pictures)
+        try { using (HardwareForm sf = new HardwareForm()) sf.Shots(UserPc(), "shots"); Check(System.IO.Directory.GetFiles("shots", "hub-*.png").Length == HwSections.Names.Length, "screenshots of every page"); }
+        catch (Exception ex) { Console.WriteLine(ex); Check(false, "screenshots of every page"); }
+
         Console.WriteLine(fail == 0 ? "HARDWARE HUB OK" : fail + " FAILED");
         return fail == 0 ? 0 : 1;
     }
