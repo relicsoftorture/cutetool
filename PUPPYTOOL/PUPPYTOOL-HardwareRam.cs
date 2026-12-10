@@ -150,11 +150,11 @@ class HwRamPlan
     public string Phase = "";              // await-reboot | testing | revert-reboot | final | done | stopped
     public int Index; public int Pending; public DateTime PendingUtc; public string ModeQ = "", ModeTo = "", ModeFrom = "";
     public double BaseLat, BaseBw, MaxDimmC = 55; public bool HasDimmTemp;
-    public List<HwRamTiming> Timings = new List<HwRamTiming>(); public List<HwRamLog> Log = new List<HwRamLog>(); public string Note = "";
+    public List<HwRamTiming> Timings = new List<HwRamTiming>(); public List<HwRamLog> Steps = new List<HwRamLog>(); public string Note = "";
     public static string FilePath = Path.Combine(Config.Root, "ram-tuner.json");
     public static HwRamPlan Load()
     {
-        try { if (File.Exists(FilePath)) { HwRamPlan p = new JavaScriptSerializer().Deserialize<HwRamPlan>(File.ReadAllText(FilePath)); if (p != null) { if (p.Timings == null) p.Timings = new List<HwRamTiming>(); if (p.Log == null) p.Log = new List<HwRamLog>(); if (p.Phase == null) p.Phase = ""; if (p.Note == null) p.Note = ""; return p; } } }
+        try { if (File.Exists(FilePath)) { HwRamPlan p = new JavaScriptSerializer().Deserialize<HwRamPlan>(File.ReadAllText(FilePath)); if (p != null) { if (p.Timings == null) p.Timings = new List<HwRamTiming>(); if (p.Steps == null) p.Steps = new List<HwRamLog>(); if (p.Phase == null) p.Phase = ""; if (p.Note == null) p.Note = ""; return p; } } }
         catch (Exception ex) { Log.W("ram tuner: state unreadable: " + ex.Message); }
         return new HwRamPlan();
     }
@@ -289,7 +289,7 @@ static class HwRamTuner
     public static string Begin(HwRamPlan p, bool auto)
     {
         string recent; if (HwEvents.Since(DateTime.UtcNow.AddDays(-1), out recent) && recent.Contains("hardware")) return "there were hardware errors in the last 24 h (" + recent + ") - the RAM isn't stable now, so tuning would give wrong results. Fix that first (run a memory test).";
-        p.Active = true; p.Auto = auto; p.Index = 0; p.Phase = ""; p.Log.Clear();
+        p.Active = true; p.Auto = auto; p.Index = 0; p.Phase = ""; p.Steps.Clear();
         double lat, bw; HwMemBench.Run(out lat, out bw); p.BaseLat = lat; p.BaseBw = bw;
         Record(p, "start", 0, 0, "baseline: " + lat.ToString("0.0") + " ns, " + bw.ToString("0.0") + " GB/s", lat, bw);
         HwStore st = HwStore.Load(); st.Record("RAM tuner", "started (" + p.Timings.Count + " timings, " + p.TestMinutes + " min test per step" + (auto ? ", automatic restarts" : "") + ")"); st.Save();
@@ -309,8 +309,8 @@ static class HwRamTuner
     }
     static void Record(HwRamPlan p, string name, int from, int to, string result, double lat, double bw)
     {
-        HwRamLog l = new HwRamLog(); l.When = DateTime.Now.ToString("MM-dd HH:mm"); l.Name = name; l.From = from; l.To = to; l.Result = result; l.LatNs = lat; l.BwGBs = bw; p.Log.Add(l);
-        while (p.Log.Count > 400) p.Log.RemoveAt(0); p.Save();
+        HwRamLog l = new HwRamLog(); l.When = DateTime.Now.ToString("MM-dd HH:mm"); l.Name = name; l.From = from; l.To = to; l.Result = result; l.LatNs = lat; l.BwGBs = bw; p.Steps.Add(l);
+        while (p.Steps.Count > 400) p.Steps.RemoveAt(0); p.Save();
     }
     [DllImport("kernel32.dll")] static extern ulong GetTickCount64();
     static bool RebootedSince(DateTime utc) { return TimeSpan.FromMilliseconds(GetTickCount64()) < DateTime.UtcNow - utc; }
@@ -576,10 +576,10 @@ partial class HardwareForm
             if (show.HasDimmTemp) g.Add("Temperature guard", "a step fails if the RAM reaches " + show.MaxDimmC.ToString("0") + " C; tREFI up to 65535"); else g.Add("Temperature guard", "no RAM temperature sensor readable - tREFI is capped at 32768");
             y = GroupCard(g, y, W, k);
         }
-        if (p.Log.Count > 0)
+        if (p.Steps.Count > 0)
         {
             HwGroup g = new HwGroup("Tuner log (newest first)");
-            for (int i = p.Log.Count - 1; i >= 0 && i >= p.Log.Count - 40; i--) { HwRamLog l = p.Log[i]; g.Add(l.When + "  " + l.Name, (l.To != 0 ? l.From + " -> " + l.To + ": " : "") + l.Result + (l.LatNs > 0 ? "  (" + l.LatNs.ToString("0.0") + " ns, " + l.BwGBs.ToString("0.0") + " GB/s)" : "")); }
+            for (int i = p.Steps.Count - 1; i >= 0 && i >= p.Steps.Count - 40; i--) { HwRamLog l = p.Steps[i]; g.Add(l.When + "  " + l.Name, (l.To != 0 ? l.From + " -> " + l.To + ": " : "") + l.Result + (l.LatNs > 0 ? "  (" + l.LatNs.ToString("0.0") + " ns, " + l.BwGBs.ToString("0.0") + " GB/s)" : "")); }
             y = GroupCard(g, y, W, k);
         }
         return y;

@@ -197,7 +197,7 @@ static class HardwareTest
         Check(order.IndexOf("tREFI") == 0 && order.IndexOf("tCL") == order.Count - 1, "order: tREFI first, tCL last (" + string.Join(",", order.ToArray()) + ")");
         HwRamPlan rp2; HwRamTuner.Plan(HwBios.Parse(rb.Replace("Value\t=<0>", "Value\t=<0>")), null, true, out rp2);
         Check(rp2.Timings.Find(delegate(HwRamTiming x) { return x.Name == "tCL"; }) == null, "without the controller, timings on Auto are skipped (nothing to start from)");
-        Check(Math.Abs(HwDimmTemp.Decode(0x00A8) - 42.0) < 0.01 && Math.Abs(HwDimmTemp.Decode(0x1FFC) - (-0.25)) < 0.01, "DIMM temperature decode (0x00A8 = 42.0 C, 0x1FFC = -0.25 C)");
+        Check(Math.Abs(HwDimmTemp.Decode(0x02A0) - 42.0) < 0.01 && Math.Abs(HwDimmTemp.Decode(0x1FFC) - (-0.25)) < 0.01, "DIMM temperature decode (0x02A0 = 42.0 C, 0x1FFC = -0.25 C)");
         HwMemTest.Result mt = HwMemTest.Run(0.1, null, null, 0);
         Check(mt.Errors == 0 && mt.GB > 0 && mt.Passes > 0, "stress test runs: " + mt.Passes + " passes over " + mt.GB.ToString("0") + " GB in " + mt.Minutes.ToString("0.0") + " min, " + mt.Errors + " errors");
         double bl, bbw; HwMemBench.Run(out bl, out bbw);
