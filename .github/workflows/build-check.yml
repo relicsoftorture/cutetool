@@ -74,6 +74,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\HardwareTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Reliability (config keeps keys + atomic save, update verification, Hub summary file)
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $wpf = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
+          $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
+          & $csc /nologo /target:exe /platform:x64 /main:ReliabilityTest /out:ReliabilityTest.exe $uia `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs ci\ReliabilityTest.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\ReliabilityTest.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Backup / restore, PowerShell config writer, Windows version lock (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          & .\ci\ReliabilityTest.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Bar pictures
         uses: actions/upload-artifact@v4
         with:

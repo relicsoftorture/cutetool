@@ -95,7 +95,18 @@ if (Test-Path $csc) {
         /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
         ('/win32manifest:' + (Join-Path $PT.Dir 'PUPPYTOOL.manifest')) $uia (Join-Path $PT.Dir 'PUPPYTOOL.cs') (Join-Path $PT.Dir 'PUPPYTOOL-SystemTools.cs') (Join-Path $PT.Dir 'PUPPYTOOL-Hardware.cs') (Join-Path $PT.Dir 'PUPPYTOOL-HardwareTune.cs') (Join-Path $PT.Dir 'PUPPYTOOL-HardwareLow.cs') (Join-Path $PT.Dir 'PUPPYTOOL-HardwareRam.cs') 2>&1
     if ((Test-Path $exe) -and $LASTEXITCODE -eq 0) { L 'native PUPPYTOOL.exe built' }
-    else { L ('native build FAILED - using the PowerShell tray version: ' + (($out | Out-String).Trim() -replace '\s+', ' ')); Remove-Item $exe -Force -ErrorAction SilentlyContinue }
+    else {
+        L ('native build FAILED: ' + (($out | Out-String).Trim() -replace '\s+', ' ')); Remove-Item $exe -Force -ErrorAction SilentlyContinue
+        # an update that doesn't build goes back to the previous version instead of leaving the PowerShell fallback
+        $prevInst = Join-Path $PT.Root 'PUPPYTOOL.prev\Install-PUPPYTOOL.ps1'
+        if ($FromUpdate -and -not $Rollback -and (Test-Path $prevInst)) {
+            L 'update rolled back automatically: the new version did not build'
+            Set-Content -LiteralPath (Join-Path $PT.Root 'update-blocked.txt') -Value (Get-Content (Join-Path $PSScriptRoot 'version.txt') -Raw).Trim() -ErrorAction SilentlyContinue
+            Set-Content -LiteralPath (Join-Path $PT.Root 'update-notes-rollback.txt') -Value ('CuteTool update rolled back: the new version did not build (details: puppytool.log)') -ErrorAction SilentlyContinue
+            & $prevInst -Rollback; exit 1
+        }
+        L 'using the PowerShell tray version'
+    }
 } else { L 'csc.exe not found - using the PowerShell tray version' }
 # Retire the old Raw Accel-based Aim Tuner from existing PUPPYTOOL installs.
 Get-Process 'PUPPYOS-AimTuner' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -218,14 +229,29 @@ if ((Test-Path (Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburn
     & (Join-Path $PT.Dir 'Set-GPUFanCurve.ps1')
     L 'GPU fan curve v2 written to Afterburner'
 }
-$wu = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate'
-New-Item -Path $wu -Force | Out-Null
-New-ItemProperty -Path $wu -Name TargetReleaseVersion -PropertyType DWord -Value 1 -Force | Out-Null
-New-ItemProperty -Path $wu -Name ProductVersion -PropertyType String -Value 'Windows 11' -Force | Out-Null
-New-ItemProperty -Path $wu -Name TargetReleaseVersionInfo -PropertyType String -Value '23H2' -Force | Out-Null
-L 'feature-upgrade block (stay on 23H2) set'
+# Windows feature-update lock: the INSTALLED version by default (setting windowsPin), never someone else's lock
+try { PT-FeaturePin { param($m) L $m } } catch { L ('feature-update lock: ' + $_.Exception.Message) }
 if ($env:USERNAME -notlike '*$') {
+    $startedAt = Get-Date
     if (Test-Path $exe) { Start-Process $exe } else { Start-Process wscript.exe ('"' + (Join-Path $PT.Dir 'PUPPYTOOL.vbs') + '"') }
     L 'started'
+    # health check after an update: the new CuteTool writes health.txt (version|time) once it has run for 15 s.
+    # If that doesn't happen within 2 minutes, the previous version is put back.
+    $prevInst = Join-Path $PT.Root 'PUPPYTOOL.prev\Install-PUPPYTOOL.ps1'
+    if ($FromUpdate -and -not $Rollback -and (Test-Path $exe) -and (Test-Path $prevInst)) {
+        $ver = (Get-Content (Join-Path $PT.Dir 'version.txt') -Raw).Trim(); $hf = Join-Path $PT.Root 'health.txt'; $ok = $false
+        for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            Start-Sleep -Seconds 2
+            if ((Test-Path $hf) -and (Get-Item $hf).LastWriteTime -gt $startedAt -and (Get-Content $hf -Raw).StartsWith($ver + '|')) { $ok = $true }
+        }
+        if ($ok) { L ('health check passed: {0} is running' -f $ver) }
+        else {
+            L ('health check FAILED: {0} did not report running within 2 minutes - rolling back' -f $ver)
+            Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Set-Content -LiteralPath (Join-Path $PT.Root 'update-blocked.txt') -Value $ver -ErrorAction SilentlyContinue
+            Set-Content -LiteralPath (Join-Path $PT.Root 'update-notes-rollback.txt') -Value ('CuteTool ' + $ver + ' did not start correctly and was rolled back (details: puppytool.log)') -ErrorAction SilentlyContinue
+            & $prevInst -Rollback; exit 1
+        }
+    }
 } else { L 'install-time run - starts at the next sign-in' }
 exit 0

@@ -80,7 +80,7 @@ Add-Item $menu 'Repair CuteOS' {
 } | Out-Null
 $bk = Add-Item $menu 'Backup' $null
 Add-Sub $bk 'Back up settings now' { Run-PS (Join-Path $PSScriptRoot 'PUPPYTOOL-Backup.ps1') '-Backup' -Visible } | Out-Null
-Add-Sub $bk 'Restore Raw Accel + Afterburner from last backup' { Run-PS (Join-Path $PSScriptRoot 'PUPPYTOOL-Backup.ps1') '-Restore' -Visible } | Out-Null
+Add-Sub $bk 'Restore from a backup (pick what)' { Run-PS (Join-Path $PSScriptRoot 'PUPPYTOOL-Backup.ps1') '-Restore' -Visible } | Out-Null
 Add-Sub $bk 'Open backup folder' { $d = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CuteOS Backup'; New-Item -ItemType Directory $d -Force | Out-Null; Start-Process explorer.exe ('"' + $d + '"') } | Out-Null
 Add-Item $menu 'Clean now (temp + caches)' {
     $tray.ShowBalloonTip(2500, 'CuteTool', 'Cleaning in the background...', 'Info')
