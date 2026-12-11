@@ -13,7 +13,7 @@
 param([switch]$Once, [switch]$NoAccent)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $env:ProgramData 'PUPPYOS'
-$marker = Join-Path $root 'cute-look-3.done'   # 3 = small (75%) minimal cursors (re-applies once after the update)
+$marker = Join-Path $root 'cute-look-4.done'   # 4 = + Windows Terminal/console colours + winver About (re-applies once after the update)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 function L($m) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
@@ -169,6 +169,66 @@ try {
     [IO.File]::WriteAllLines($tp, $t.ToArray(), (New-Object System.Text.UnicodeEncoding($false, $true)))
     L ('theme written: ' + $tp)
 } catch { L ('theme: ' + $_.Exception.Message) }
+
+# ---------------------------------------------------------------- Windows Terminal + console colours (CuteTool palette)
+try {
+    $pal = [ordered]@{
+        background = '#0C0B10'; foreground = '#F1EDF3'; cursorColor = '#BEA9C7'; selectionBackground = '#4C4652'
+        black = '#18161D'; red = '#E58FA8'; green = '#A8D5BA'; yellow = '#EBD9A8'; blue = '#9DB4E8'; purple = '#D3AECA'; cyan = '#A5D8E0'; white = '#D9D3DE'
+        brightBlack = '#4C4652'; brightRed = '#F2A9BE'; brightGreen = '#C0E6CE'; brightYellow = '#F5E8C4'; brightBlue = '#B8C9F2'; brightPurple = '#E3C6DE'; brightCyan = '#C2E8EE'; brightWhite = '#F1EDF3'
+    }
+    $scheme = [ordered]@{ name = 'CuteOS' }
+    foreach ($k in $pal.Keys) { $scheme[$k] = $pal[$k] }
+    # fragment: CuteOS shows up in Windows Terminal's colour scheme list even before its settings file exists
+    $frag = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\Fragments\CuteOS'
+    New-Item -ItemType Directory -Path $frag -Force | Out-Null
+    [IO.File]::WriteAllText((Join-Path $frag 'cuteos.json'), (ConvertTo-Json @{ schemes = @($scheme) } -Depth 5), (New-Object Text.UTF8Encoding($false)))
+    $sets = @(
+        (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json'),
+        (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe\LocalState\settings.json'),
+        (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows Terminal\settings.json'))
+    foreach ($f in $sets) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        try {
+            if (-not (Test-Path -LiteralPath ($f + '.cuteos-backup'))) { Copy-Item -LiteralPath $f -Destination ($f + '.cuteos-backup') -Force }
+            $raw = Get-Content -LiteralPath $f -Raw
+            # settings.json allows // comments and trailing commas; PowerShell 5.1 does not
+            $txt = (($raw -split "`n") | Where-Object { $_ -notmatch '^\s*//' }) -join "`n"
+            $txt = [regex]::Replace($txt, ',(\s*[}\]])', '$1')
+            $o = $txt | ConvertFrom-Json
+            $others = @(); if ($o.PSObject.Properties['schemes']) { $others = @($o.schemes | Where-Object { $_.name -ne 'CuteOS' }) }
+            $o | Add-Member -NotePropertyName schemes -NotePropertyValue (@($others) + @([pscustomobject]$scheme)) -Force
+            if (-not $o.PSObject.Properties['profiles']) { $o | Add-Member -NotePropertyName profiles -NotePropertyValue ([pscustomobject]@{}) }
+            if (-not $o.profiles.PSObject.Properties['defaults']) { $o.profiles | Add-Member -NotePropertyName defaults -NotePropertyValue ([pscustomobject]@{}) }
+            $o.profiles.defaults | Add-Member -NotePropertyName colorScheme -NotePropertyValue 'CuteOS' -Force
+            [IO.File]::WriteAllText($f, ($o | ConvertTo-Json -Depth 30), (New-Object Text.UTF8Encoding($false)))
+            L ('Windows Terminal scheme applied: ' + $f + ' (original kept as .cuteos-backup)')
+        } catch { L ('Windows Terminal ' + $f + ': ' + $_.Exception.Message + ' - left unchanged') }
+    }
+    # classic console (cmd / PowerShell window defaults): ColorTable is BGR, index order is the console's
+    $order = 'black', 'blue', 'green', 'cyan', 'red', 'purple', 'yellow', 'white', 'brightBlack', 'brightBlue', 'brightGreen', 'brightCyan', 'brightRed', 'brightPurple', 'brightYellow', 'brightWhite'
+    $ck = 'HKCU:\Console'
+    if (-not (Test-Path $ck)) { New-Item -Path $ck -Force | Out-Null }
+    for ($i = 0; $i -lt 16; $i++) {
+        $h = $pal[$order[$i]].TrimStart('#')
+        $bgr = ([Convert]::ToInt32($h.Substring(4, 2), 16) * 65536) + ([Convert]::ToInt32($h.Substring(2, 2), 16) * 256) + [Convert]::ToInt32($h.Substring(0, 2), 16)
+        Set-ItemProperty -Path $ck -Name ('ColorTable{0:D2}' -f $i) -Value $bgr -Type DWord
+    }
+    $bh = $pal['background'].TrimStart('#')
+    Set-ItemProperty -Path $ck -Name 'ColorTable00' -Value (([Convert]::ToInt32($bh.Substring(4, 2), 16) * 65536) + ([Convert]::ToInt32($bh.Substring(2, 2), 16) * 256) + [Convert]::ToInt32($bh.Substring(0, 2), 16)) -Type DWord
+    Set-ItemProperty -Path $ck -Name 'ScreenColors' -Value 7 -Type DWord
+    Set-ItemProperty -Path $ck -Name 'PopupColors' -Value 0xF5 -Type DWord
+    L 'console colours: CuteOS palette (new cmd / PowerShell windows)'
+} catch { L ('terminal colours: ' + $_.Exception.Message) }
+
+# ---------------------------------------------------------------- winver -> CuteOS About window (CuteShell; undo: cuteshell.exe winver off)
+try {
+    $cs = Join-Path $env:ProgramData 'PUPPYOS\PUPPYTOOL\cuteshell.exe'
+    if (Test-Path -LiteralPath $cs) {
+        $p = Start-Process -FilePath $cs -ArgumentList 'winver', 'on' -Wait -PassThru -WindowStyle Hidden
+        L ('winver redirect: exit ' + $p.ExitCode + ' (0 = winver opens the CuteOS About window)')
+    } else { L 'winver: cuteshell.exe not installed yet - skipped' }
+} catch { L ('winver: ' + $_.Exception.Message) }
 
 # ---------------------------------------------------------------- tell Windows
 try {

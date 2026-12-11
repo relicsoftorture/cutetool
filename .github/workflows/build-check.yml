@@ -312,6 +312,8 @@ jobs:
           "== status"; CS @('status')
           "== Start menu render"; CS @('snapshot-start', "$PWD\start.bmp")
           Dump "$PWD\start-home.bmp" 'start-home'; Dump "$PWD\start-search.bmp" 'start-search'
+          "== About + Run box render"; CS @('snapshot-panels', "$PWD\panels.bmp")
+          Dump "$PWD\panels-about.bmp" 'panels-about'; Dump "$PWD\panels-run.bmp" 'panels-run'
           Shot 'taskbar-before'
           "== taskbar: clear"; CS @('set', 'taskbar.style', 'clear'); CS @('apply')
           Start-Sleep 4; Shot 'taskbar-clear'
@@ -367,6 +369,13 @@ jobs:
           $hookLog = Select-String -Path "$d\cuteshell.log" -Pattern 'Windows-key hook on' -Quiet
           "Windows-key hook running on its own thread: $hookLog"
           if (-not $hookLog) { $script:catchFail = $true }
+          "== window colours (title bar + border of every program, set from outside)"
+          # DWM lets a program set the title bar colours of any window but not read them back, so the agent log is the evidence
+          $tf = New-Object Windows.Forms.Form; $tf.Text = 'theme test'; $tf.Show(); [Windows.Forms.Application]::DoEvents(); Start-Sleep 3; [Windows.Forms.Application]::DoEvents()
+          $themeOk = [bool](Select-String -Path "$d\cuteshell.log" -Pattern 'theme: pwsh.exe coloured \(result 0x00000000\)' -Quiet)
+          $tf.Close(); $tf.Dispose()
+          "window colours applied (agent log shows the test window coloured, Windows accepted it): $themeOk"
+          if (-not $themeOk) { $script:catchFail = $true }
           CS @('start'); Start-Sleep 2
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $sb = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $sb.Width, $sb.Height
@@ -374,5 +383,5 @@ jobs:
           Dump "$PWD\start-live.png" 'start-live'
           CS @('start'); Start-Sleep 1
           CS @('quit'); Start-Sleep 2; "agent stopped: $($p.HasExited)"
-          Get-Content "$d\cuteshell.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
+          Get-Content "$d\cuteshell.log" -ErrorAction SilentlyContinue | Select-Object -Last 45
           if (-not $ok -or -not $back -or $p.HasExited -eq $false -or $script:catchFail) { exit 1 }

@@ -32,6 +32,7 @@ pub type HKEY = isize;
 #[repr(C)] pub struct APPBARDATA { pub cbSize: u32, pub hWnd: HWND, pub uCallbackMessage: u32, pub uEdge: u32, pub rc: RECT, pub lParam: isize }
 #[repr(C)] pub struct TRACKMOUSEEVENT { pub cbSize: u32, pub dwFlags: u32, pub hwndTrack: HWND, pub dwHoverTime: u32 }
 #[repr(C)] #[derive(Clone, Copy)] pub struct VARIANT { pub vt: u16, pub r1: u16, pub r2: u16, pub r3: u16, pub val: usize, pub extra: usize }
+#[repr(C)] pub struct PROCESSENTRY32W { pub dwSize: u32, pub cntUsage: u32, pub th32ProcessID: u32, pub th32DefaultHeapID: usize, pub th32ModuleID: u32, pub cntThreads: u32, pub th32ParentProcessID: u32, pub pcPriClassBase: i32, pub dwFlags: u32, pub szExeFile: [u16; 260] }
 #[repr(C)] pub struct OSVERSIONINFOW { pub size: u32, pub major: u32, pub minor: u32, pub build: u32, pub platform: u32, pub csd: [u16; 128] }
 
 #[link(name = "user32")]
@@ -87,6 +88,15 @@ extern "system" {
     pub fn SetWinEventHook(min: u32, max: u32, module: isize, f: unsafe extern "system" fn(isize, u32, HWND, i32, i32, u32, u32), pid: u32, tid: u32, flags: u32) -> isize;
     pub fn SetWindowPos(h: HWND, after: HWND, x: i32, y: i32, w: i32, hh: i32, flags: u32) -> i32;
     pub fn IsWindowVisible(h: HWND) -> i32;
+    pub fn EnumWindows(f: unsafe extern "system" fn(HWND, isize) -> i32, l: isize) -> i32;
+    pub fn OpenClipboard(h: HWND) -> i32;
+    pub fn CloseClipboard() -> i32;
+    pub fn GetClipboardData(fmt: u32) -> isize;
+    pub fn GetSystemMetrics(i: i32) -> i32;
+}
+#[link(name = "dwmapi")]
+extern "system" {
+    pub fn DwmSetWindowAttribute(h: HWND, attr: u32, v: *const c_void, cb: u32) -> i32;
 }
 #[link(name = "gdi32")]
 extern "system" {
@@ -153,6 +163,11 @@ extern "system" {
     pub fn TerminateProcess(p: isize, code: u32) -> i32;
     pub fn CloseHandle(h: isize) -> i32;
     pub fn AttachConsole(pid: u32) -> i32;
+    pub fn GlobalLock(h: isize) -> *mut c_void;
+    pub fn GlobalUnlock(h: isize) -> i32;
+    pub fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> isize;
+    pub fn Process32FirstW(snap: isize, e: *mut PROCESSENTRY32W) -> i32;
+    pub fn Process32NextW(snap: isize, e: *mut PROCESSENTRY32W) -> i32;
 }
 #[link(name = "ntdll")]
 extern "system" { pub fn RtlGetVersion(v: *mut OSVERSIONINFOW) -> i32; }

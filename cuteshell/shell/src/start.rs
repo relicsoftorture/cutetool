@@ -43,7 +43,7 @@ pub struct Start {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit { Pinned(usize), Result(usize), All(usize), Shutdown, Restart, Search }
 
-fn sparkle(dst: &mut [u32], dw: i32, dh: i32, cx: f32, cy: f32, r: f32, c: [f32; 3], a: f32) {
+pub fn sparkle(dst: &mut [u32], dw: i32, dh: i32, cx: f32, cy: f32, r: f32, c: [f32; 3], a: f32) {
     // CuteTool emblem: |x|^p + |y|^p <= 1 with concave sides, 3x3 supersampled
     let p = 0.52f32;
     for py in ((cy - r) as i32).max(0)..((cy + r) as i32 + 1).min(dh) {

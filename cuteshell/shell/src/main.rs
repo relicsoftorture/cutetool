@@ -19,9 +19,11 @@ mod cfg;
 mod compat;
 mod explorer;
 mod gfx;
+mod panels;
 mod reg;
 mod start;
 mod taskbar;
+mod theme;
 mod win;
 
 use std::cell::RefCell;
@@ -29,6 +31,8 @@ use win::*;
 
 const WM_APP_RELOAD: u32 = 0x8001;
 const WM_APP_TOGGLE: u32 = 0x8002;
+const WM_APP_THEME: u32 = 0x8004;   // wParam = a window that just appeared
+const WM_APP_RUN: u32 = 0x8005;
 
 struct Agent {
     hwnd: HWND,
@@ -39,6 +43,7 @@ struct Agent {
     ticks: u32,
     menu_busy: bool,
     catcher: catcher::Catcher,
+    theme: theme::Theme,
 }
 
 thread_local! { static AGENT: RefCell<Option<Agent>> = const { RefCell::new(None) }; }
@@ -48,6 +53,9 @@ static mut WIN_DOWN: bool = false;
 static HOOK_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const WM_APP_FOREGROUND: u32 = 0x8003;
 static mut WIN_COMBO: bool = false;
+static mut RUN_SWALLOWED: bool = false;
+static START_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static RUN_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn with<R>(f: impl FnOnce(&mut Agent) -> R) -> Option<R> {
     AGENT.with(|a| match a.try_borrow_mut() { Ok(mut g) => g.as_mut().map(f), Err(_) => None })
@@ -69,7 +77,7 @@ unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
             if k.vkCode == 0x5B || k.vkCode == 0x5C {
                 if down && !WIN_DOWN { WIN_DOWN = true; WIN_COMBO = false; }
                 if up {
-                    if WIN_DOWN && !WIN_COMBO {
+                    if WIN_DOWN && !WIN_COMBO && START_KEY.load(std::sync::atomic::Ordering::Relaxed) {
                         // a harmless unassigned key between Win down/up stops Windows' own Start from opening
                         let ki = |flags: u32| INPUT { kind: 1, ki: KEYBDINPUT { wVk: 0xE8, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
                         let ins = [ki(0), ki(2)];
@@ -78,6 +86,10 @@ unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
                     }
                     WIN_DOWN = false;
                 }
+            } else if k.vkCode == 0x52 && WIN_DOWN && RUN_KEY.load(std::sync::atomic::Ordering::Relaxed) && (down || (up && RUN_SWALLOWED)) {
+                // Win+R: CuteShell's own Run box (the agent hands the keys back to Windows if a game is in front)
+                if down { WIN_COMBO = true; RUN_SWALLOWED = true; PostMessageW(AGENT_HWND, WM_APP_RUN, 0, 0); } else { RUN_SWALLOWED = false; }
+                return 1;
             } else if down && WIN_DOWN { WIN_COMBO = true; }
         }
     }
@@ -88,12 +100,18 @@ impl Agent {
     unsafe fn manage_hook(&mut self) {
         // also during games: if Windows' Start was removed, a Windows key that reaches Windows shows the
         // "Critical Error" sign-out box. The hook only looks at the Windows key and passes everything on.
-        HOOK_WANTED.store(self.cfg.on("start.enabled") && self.cfg.on("start.win_key"), std::sync::atomic::Ordering::SeqCst);
+        let start_key = self.cfg.on("start.enabled") && self.cfg.on("start.win_key");
+        let run_key = self.cfg.on("system.run_box");
+        START_KEY.store(start_key, std::sync::atomic::Ordering::SeqCst);
+        RUN_KEY.store(run_key, std::sync::atomic::Ordering::SeqCst);
+        HOOK_WANTED.store(start_key || run_key, std::sync::atomic::Ordering::SeqCst);
         let _ = self.hook;
     }
     fn reload(&mut self) {
         self.cfg = cfg::Cfg::load();
         self.start.load_pinned(&self.cfg);
+        let off_now = self.theme.load(&self.cfg, compat::detect().build);
+        unsafe { if off_now { self.theme.reset_all(); } else { self.theme.sweep(); } }
     }
 }
 
@@ -106,7 +124,8 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
                     a.ticks += 1;
                     let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button");
                     a.catcher.update(want);
-                    if a.ticks % 600 == 5 && !a.start.shown { a.start.refresh_apps(); }   // app list: at start, then every 10 min
+                    if a.ticks % 600 == 5 && !a.start.shown { a.start.refresh_apps(); }
+                    if a.ticks % 60 == 7 { a.theme.sweep(); }   // safety net; new windows are coloured as they appear   // app list: at start, then every 10 min
                 });
             } else if w == 3 {
                 with(|a| a.catcher.raise());   // cheap: keeps the Start button cover above the taskbar
@@ -120,7 +139,18 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
             0
         }
         WM_APP_RELOAD => { with(|a| a.reload()); SetTimer(h, 2, 50, std::ptr::null()); 0 }
+        WM_APP_THEME => { with(|a| a.theme.apply(w as HWND)); 0 }
+        WM_APP_RUN => {
+            // a game or fullscreen app in front: give Win+R back to Windows (injected keys pass our hook untouched)
+            if fullscreen_busy() {
+                let k = |vk: u16, up: bool| INPUT { kind: 1, ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { 2 } else { 0 }, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
+                let ins = [k(0x5B, false), k(0x52, false), k(0x52, true), k(0x5B, true)];
+                SendInput(4, ins.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+            } else { panels::show_run(); }
+            0
+        }
         WM_APP_FOREGROUND => {   // another window became active: show/hide/raise the Start button cover right away
+            with(|a| { a.theme.apply(GetForegroundWindow()); });
             with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); a.catcher.raise(); });
             0
         }
@@ -253,6 +283,11 @@ unsafe extern "system" fn on_foreground(_h: isize, _ev: u32, _w: HWND, _o: i32, 
     PostMessageW(AGENT_HWND, WM_APP_FOREGROUND, 0, 0);
 }
 
+// a window appeared: colour it (EVENT_OBJECT_SHOW, window itself only)
+unsafe extern "system" fn on_show(_h: isize, _ev: u32, w: HWND, obj: i32, child: i32, _t: u32, _ms: u32) {
+    if obj == 0 && child == 0 && w != 0 { PostMessageW(AGENT_HWND, WM_APP_THEME, w as usize, 0); }
+}
+
 unsafe fn make_class(name: &str, proc_: unsafe extern "system" fn(HWND, u32, usize, isize) -> isize) -> Vec<u16> {
     let cls = wide(name);
     let wc = WNDCLASSEXW {
@@ -288,15 +323,18 @@ unsafe fn run_agent() {
     let cw = CreateWindowExW(0x0008_0000 | 0x80 | 0x8 | 0x0800_0000, ccls.as_ptr(), ct.as_ptr(), 0x8000_0000, 0, 0, 1, 1, 0, 0, GetModuleHandleW(std::ptr::null()), std::ptr::null_mut());
     let c = cfg::Cfg::load();
     let tcm = wide("TaskbarCreated");
-    let a = Agent { hwnd, start: start::Start::new(sw, &c), cfg: c, hook: 0, taskbar_created: RegisterWindowMessageW(tcm.as_ptr()), ticks: 0, menu_busy: false, catcher: catcher::Catcher::new(cw) };
+    let a = Agent { hwnd, start: start::Start::new(sw, &c), cfg: c, hook: 0, taskbar_created: RegisterWindowMessageW(tcm.as_ptr()), ticks: 0, menu_busy: false, catcher: catcher::Catcher::new(cw), theme: theme::Theme::new() };
     let _ = a.hwnd;
     AGENT.with(|x| *x.borrow_mut() = Some(a));
     with(|a| a.manage_hook());
+    with(|a| { a.theme.load(&a.cfg, compat::detect().build); });
     hook_thread();
-    SetWinEventHook(3, 3, 0, on_foreground, 0, 0, 0);   // EVENT_SYSTEM_FOREGROUND, out of context (no code in other processes)
+    SetWinEventHook(3, 3, 0, on_foreground, 0, 0, 0);
+    SetWinEventHook(0x8002, 0x8002, 0, on_show, 0, 0, 0);   // EVENT_OBJECT_SHOW, also out of context   // EVENT_SYSTEM_FOREGROUND, out of context (no code in other processes)
     SetTimer(hwnd, 1, 1000, std::ptr::null());
     SetTimer(hwnd, 2, 3000, std::ptr::null());
     SetTimer(hwnd, 3, 400, std::ptr::null());
+    with(|a| a.theme.sweep());
     log("agent started");
     let mut msg: MSG = std::mem::zeroed();
     while GetMessageW(&mut msg, 0, 0, 0) > 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
@@ -321,6 +359,26 @@ fn cmd_status() -> i32 {
     0
 }
 
+// Windows starts "<Debugger> <original command line>" instead of winver.exe (Image File Execution Options),
+// so winver opens the CuteOS About window. Needs administrator rights (HKLM). Removing it restores the stock winver.
+const IFEO: &str = "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\winver.exe";
+fn cmd_winver(mode: &str) -> i32 {
+    let exe = {
+        let mut b = vec![0u16; 520];
+        let n = unsafe { GetModuleFileNameW(0, b.as_mut_ptr(), 520) } as usize;
+        String::from_utf16_lossy(&b[..n])
+    };
+    match mode.to_lowercase().as_str() {
+        "on" => {
+            if !std::path::Path::new(&exe).exists() { out(&["cuteshell.exe not found".into()]); return 1; }
+            if reg::set(HKLM, IFEO, "Debugger", &reg::Val::Str(format!("\"{}\" about", exe))) { out(&["winver now opens the CuteOS About window".into()]); 0 }
+            else { out(&["could not write the redirect (run as administrator)".into()]); 1 }
+        }
+        "off" => { reg::delete_value(HKLM, IFEO, "Debugger"); out(&["winver is the stock Windows window again".into()]); 0 }
+        _ => { out(&["usage: cuteshell winver on|off".into()]); 1 }
+    }
+}
+
 fn cmd_apply(restart: bool) -> i32 {
     let cp = compat::detect();
     let c = cfg::Cfg::load();
@@ -343,8 +401,11 @@ fn cmd_apply(restart: bool) -> i32 {
     0
 }
 
+fn cmd_winver_quiet_off() { reg::delete_value(HKLM, IFEO, "Debugger"); }
+
 fn cmd_restore(hard: bool) -> i32 {
     let n = reg::restore_all();
+    cmd_winver_quiet_off();
     taskbar::restore_autohide();
     let _ = std::fs::write(taskbar::rules_path(), "# CuteShell restore: no rules\r\n");
     let mut l = vec![format!("restored {} Windows setting(s) to their pre-CuteShell values", n)];
@@ -410,6 +471,9 @@ fn main() {
             "start" => { let a = agent_window(); if a != 0 { PostMessageW(a, WM_APP_TOGGLE, 0, 0); 0 } else { out(&["agent not running".into()]); 1 } }
             "quit" => { let a = agent_window(); if a != 0 { PostMessageW(a, 0x0010, 0, 0); } 0 }
             "inject" => match taskbar::inject() { Ok(s) => { out(&[s]); 0 } Err(e) => { out(&[e]); 1 } },
+            "about" => panels::run_about(),
+            "winver" if args.len() >= 2 => cmd_winver(&args[1]),
+            "snapshot-panels" if args.len() >= 2 => { panels::snapshot(&args[1]); out(&["panels rendered".into()]); 0 }
             "snapshot-start" if args.len() >= 2 => cmd_snapshot(&args[1]),
             _ => { out(&["usage: cuteshell [agent|status|apply [--restart-explorer]|set section.key value|restore [--hard]|start|quit]".into()]); 1 }
         };
