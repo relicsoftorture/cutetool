@@ -2965,7 +2965,7 @@ class MediaWidget : TaskbarWidget
     // crisp text on a transparent layered bitmap: hinted grayscale anti-aliasing, whole-pixel positions, 1 px shadow
     // 3.40.51: Windows' own hinted text (GDI, like the taskbar) instead of GDI+ grayscale. GDI can't draw onto a
     // see-through bitmap, so the text is drawn white-on-black once, its coverage becomes exact per-pixel alpha,
-    // and it is laid over the bar with one soft 1 px shadow (the old 4-sided dark rim made the edges muddy).
+    // and it is laid over the bar with a thin crisp halo + soft 1 px shadow (the old GDI+ rim made the edges muddy).
     static void CrispText(Bitmap dst, Graphics g, string text, Font f, RectangleF r, StringFormat sf, int alpha)
     {
         if (string.IsNullOrEmpty(text)) return;
@@ -2999,7 +2999,17 @@ class MediaWidget : TaskbarWidget
             for (int x = 0; x < w; x++)
             {
                 int i = y * t.Stride + x * 4;
-                if (y > 0) Over(px, i, 0, cov[(y - 1) * w + x] / 255f * 0.42f);   // soft shadow, 1 px down
+                // thin crisp halo (strongest neighbour, 1 px around) keeps white text readable over light wallpapers;
+                // plus a soft 1 px drop shadow. Both come from the hinted glyph shape, so the edges stay sharp.
+                int halo = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int yy = y + dy, xx = x + dx;
+                        if (yy >= 0 && yy < h && xx >= 0 && xx < w && cov[yy * w + xx] > halo) halo = cov[yy * w + xx];
+                    }
+                int drop = y > 0 ? cov[(y - 1) * w + x] : 0;
+                Over(px, i, 0, Math.Max(halo / 255f * 0.40f, drop / 255f * 0.50f) * ta);
                 Over(px, i, 255, cov[y * w + x] / 255f * ta);
             }
         Marshal.Copy(px, 0, t.Scan0, px.Length); dst.UnlockBits(t);

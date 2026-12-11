@@ -206,6 +206,8 @@ jobs:
           edid-decode CRU/XG270-PUPPYOS-240-hyyote.bin > h.txt
           grep -E "1920x1080 +240\.000+ Hz" h.txt
           ! grep -E "1920x1080 +(60|144)\." h.txt
+          grep -F "Desktop gaming display" h.txt   # never classed as a TV (limited-range colour risk)
+          ! grep -iE "^(Warning|Failure)" h.txt
           edid-decode CRU/XG270-PUPPYOS-240-fastscan-only.bin | grep -E "1920x1080 +240\.000+ Hz"
       - name: The published release zip really contains the Rust programs (what CuteTool downloads)
         env:
