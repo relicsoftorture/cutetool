@@ -142,29 +142,73 @@ jobs:
           if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\cute-look.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
           if ($bad) { exit 1 }
           Write-Host 'CuteOS look OK'
-      - name: CuteOS network extras apply, skip with -Once, and undo (Windows PowerShell 5.1)
+      - name: Both power plans are created, and a missing one comes back (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $ps = '.\PUPPYTOOL\CuteOS-PowerPlans.ps1'
+          & $ps -Force -Activate desktop; $e1 = $LASTEXITCODE
+          $l = powercfg /list | Out-String
+          $both = ($l -match '77777777-7777-7777-7777-777777777777') -and ($l -match '77777777-7777-7777-7777-777777777778')
+          $act = (powercfg /getactivescheme | Out-String) -match '77777777-7777-7777-7777-777777777778'
+          powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e; powercfg /delete 77777777-7777-7777-7777-777777777778
+          & $ps; $e2 = $LASTEXITCODE
+          $back = (powercfg /list | Out-String) -match '77777777-7777-7777-7777-777777777778'
+          & $ps -Force -Activate low; $e3 = $LASTEXITCODE   # re-create while Low Latency is active must work too
+          & $ps -Force; $e4 = $LASTEXITCODE
+          Get-Content (Join-Path $env:ProgramData 'PUPPYOS\powerplans.log')
+          "both: $both  desktop active: $act  missing one recreated: $back  exits: $e1 $e2 $e3 $e4"
+          if (-not $both -or -not $act -or -not $back -or $e1 -or $e2 -or $e3 -or $e4) { exit 1 }
+      - name: Privacy extras apply, skip with -Once, and undo; Copilot removal runs clean (Windows PowerShell 5.1)
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $tp = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters'
-          $before = (Get-ItemProperty $tp -Name MaxUserPort -ErrorAction SilentlyContinue).MaxUserPort
-          & .\PUPPYTOOL\CuteOS-Network.ps1
+          $dc = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection'
+          $before = (Get-ItemProperty $dc -Name AllowCommercialDataPipeline -ErrorAction SilentlyContinue).AllowCommercialDataPipeline
+          & .\PUPPYTOOL\CuteOS-Privacy.ps1
           $bad = 0
-          if ((Get-ItemProperty $tp).MaxUserPort -ne 65534 -or (Get-ItemProperty $tp).TcpTimedWaitDelay -ne 30) { Write-Host 'tcp values wrong'; $bad++ }
-          if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\NDIS\Parameters').DefaultPnPCapabilities -ne 24) { Write-Host 'NDIS wrong'; $bad++ }
-          if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\ServiceProvider').DnsPriority -ne 6) { Write-Host 'ServiceProvider wrong'; $bad++ }
-          if ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WcmSvc\Local').fDisablePowerManagement -ne 1) { Write-Host 'WcmSvc wrong'; $bad++ }
-          & .\PUPPYTOOL\CuteOS-Network.ps1 -Once
-          if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\network-extras.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
-          & .\PUPPYTOOL\CuteOS-Network.ps1 -Undo
-          $after = (Get-ItemProperty $tp -Name MaxUserPort -ErrorAction SilentlyContinue).MaxUserPort
-          if ($after -ne $before) { Write-Host "undo did not restore MaxUserPort ($before -> $after)"; $bad++ }
-          Get-Content (Join-Path $env:ProgramData 'PUPPYOS\network-extras.log')
+          if ((Get-ItemProperty $dc).AllowCommercialDataPipeline -ne 0) { Write-Host 'DataCollection wrong'; $bad++ }
+          if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\StorPort').TelemetryErrorDataEnabled -ne 0) { Write-Host 'StorPort wrong'; $bad++ }
+          if ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\WindowsNotepad').DisableWritingTools -ne 1) { Write-Host 'Notepad wrong'; $bad++ }
+          if ((fsutil behavior query disableencryption | Out-String) -notmatch '=\s*1') { Write-Host 'EFS not off'; $bad++ }
+          & .\PUPPYTOOL\CuteOS-Privacy.ps1 -Once
+          if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\privacy-extras.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
+          & .\PUPPYTOOL\CuteOS-Privacy.ps1 -Undo
+          $after = (Get-ItemProperty $dc -Name AllowCommercialDataPipeline -ErrorAction SilentlyContinue).AllowCommercialDataPipeline
+          if ($after -ne $before) { Write-Host "undo did not restore ($before -> $after)"; $bad++ }
+          & .\PUPPYTOOL\CuteOS-Copilot.ps1
+          if ((Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsCopilot').TurnOffWindowsCopilot -ne 1) { Write-Host 'Copilot policy missing'; $bad++ }
+          if (@(Get-AppxPackage -AllUsers -Name '*Microsoft.Copilot*' -ErrorAction SilentlyContinue).Count) { Write-Host 'Copilot still installed'; $bad++ }
+          Get-Content (Join-Path $env:ProgramData 'PUPPYOS\copilot-removal.log')
           if ($bad) { exit 1 }
-          Write-Host 'Network extras OK'
+          Write-Host 'Privacy + Copilot OK'
+      - name: Merged network script runs (no stack reset), RSS pin mode, then undo (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          & .\PUPPYTOOL\CuteOS-Network.ps1
+          $log = Join-Path $env:ProgramData 'PUPPYOS\network.log'
+          $bad = 0
+          if ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters').MaxUserPort -ne 65534) { Write-Host 'MaxUserPort wrong'; $bad++ }
+          if ((netsh int tcp show global | Out-String) -notmatch 'Receive Window Auto-Tuning Level\s*:\s*normal') { Write-Host 'autotuning not normal'; $bad++ }
+          if ((netsh int tcp show supplemental template=internet | Out-String) -notmatch '(?i)bbr2') { Write-Host 'bbr2 not set'; $bad++ }
+          & .\PUPPYTOOL\CuteOS-Network.ps1 -RssPin
+          & .\PUPPYTOOL\CuteOS-Network.ps1 -Undo
+          Get-Content $log | Select-Object -Last 60
+          if ($bad) { exit 1 }
+          Write-Host 'Network script OK'
   release-zip:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Hyyote CRU profile decodes cleanly with edid-decode (exactly 240.000 Hz, no 60 / 144 Hz)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq edid-decode >/dev/null
+          for f in CRU/XG270-PUPPYOS-240-hyyote.bin CRU/XG270-PUPPYOS-240-fastscan-only.bin; do echo "== $f"; edid-decode "$f" | tee out.txt; done
+          edid-decode CRU/XG270-PUPPYOS-240-hyyote.bin > h.txt
+          grep -E "1920x1080 +240\.000+ Hz" h.txt
+          ! grep -E "1920x1080 +(60|144)\." h.txt
+          grep -F "Desktop gaming display" h.txt   # never classed as a TV (limited-range colour risk)
+          ! grep -iE "^(Warning|Failure)" h.txt
+          edid-decode CRU/XG270-PUPPYOS-240-fastscan-only.bin | grep -E "1920x1080 +240\.000+ Hz"
       - name: The published release zip really contains the Rust programs (what CuteTool downloads)
         env:
           GH_TOKEN: ${{ github.token }}

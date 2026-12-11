@@ -44,9 +44,9 @@ if ($nic) {
 
 # network tweaks
 $nl = Join-Path $PD 'network.log'
-$applied = (Test-Path $nl) -and (Select-String -Path $nl -Pattern 'PUPPYOS-Network.bat exit code' -Quiet)
-$pending = [bool](Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' 'PUPPYOS Network')
-Row 'Network tweaks (your .bat)' $applied $(if ($applied) { 'applied' } elseif ($pending) { 'waiting - runs at next sign-in' } else { 'not applied' })
+$applied = (Test-Path $nl) -and (Select-String -Path $nl -Pattern 'network settings applied' -Quiet)
+$pending = [bool](Reg 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' 'CuteOS Network')
+Row 'Network settings (CuteOS-Network.ps1)' $applied $(if ($applied) { 'applied' } elseif ($pending) { 'waiting - runs at next sign-in' } else { 'not applied' })
 
 # IMOD (xHCIImodDisable.exe, its own log per user)
 $tl = Join-Path $env:LOCALAPPDATA 'xHCI IMOD\Log.txt'

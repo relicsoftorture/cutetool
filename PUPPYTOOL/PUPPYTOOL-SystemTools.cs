@@ -79,6 +79,32 @@ static class SystemTools
         g.AllowUserToAddRows=false; g.AllowUserToDeleteRows=false; g.ReadOnly=true; g.MultiSelect=false; g.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
         g.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill; g.Font=Ui.Reg(8f); p.Controls.Add(g); Ui.DarkScroll(g); return g;
     }
+    // 3.40.51: "CPU 3 · P-core" / "CPU 12 · E-core" (EfficiencyClass from Windows' CPU sets; no hybrid CPU -> just "CPU n")
+    [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetSystemCpuSetInformation(IntPtr info,uint len,out uint ret,IntPtr proc,uint flags);
+    static int[] CpuClasses()
+    {
+        int n=Math.Min(64,Environment.ProcessorCount); int[] cls=new int[n];
+        try {
+            uint len; GetSystemCpuSetInformation(IntPtr.Zero,0,out len,IntPtr.Zero,0); if(len==0)return cls;
+            IntPtr buf=Marshal.AllocHGlobal((int)len);
+            try {
+                if(!GetSystemCpuSetInformation(buf,len,out len,IntPtr.Zero,0))return cls;
+                int off=0;
+                while(off<len){ int size=Marshal.ReadInt32(buf,off); if(size<=0)break;
+                    if(Marshal.ReadInt32(buf,off+4)==0&&Marshal.ReadInt16(buf,off+12)==0){ int lp=Marshal.ReadByte(buf,off+14); if(lp<n)cls[lp]=Marshal.ReadByte(buf,off+18); }
+                    off+=size; }
+            } finally { Marshal.FreeHGlobal(buf); }
+        } catch { }
+        return cls;
+    }
+    static string[] CpuLabels()
+    {
+        int[] c=CpuClasses(); int max=0,min=255; foreach(int v in c){if(v>max)max=v;if(v<min)min=v;}
+        string[] l=new string[c.Length];
+        for(int i=0;i<c.Length;i++) l[i]="CPU "+i+(max==min?"":(c[i]==max?" · P-core":" · E-core"));
+        return l;
+    }
+    static bool[] ECores(){int[] c=CpuClasses();int max=0;foreach(int v in c)if(v>max)max=v;bool[] e=new bool[c.Length];for(int i=0;i<c.Length;i++)e[i]=max>0&&c[i]<max;return e;}
     static void AddCol(DataGridView g,string name,string header,int fill=100) { g.Columns.Add(name,header); g.Columns[name].FillWeight=fill; }
     static void BackupValue(string id, RegistryKey key, string name)
     {
@@ -123,9 +149,9 @@ static class SystemTools
     {
         DataGridView grid; FormScrollPanel taskViewport; List<AutorunItem> items=new List<AutorunItem>(); NoWheelComboBox category; TextBox search; Label status;
         VButton toggleAction, openAction;
-        static readonly string[] Categories=new string[]{"All items","Logon","Scheduled Tasks","Image Hijacks","Startup folders"};
+        static readonly string[] Categories=new string[]{"Apps that start with Windows","Tasks that run at sign-in","Advanced: program redirects","Everything"};
         const string DisabledSuffix=" [CuteTool disabled]";
-        public AutorunsForm():base("Autoruns","Manage apps that start with Windows.",1120,760,true)
+        public AutorunsForm():base("Autoruns","Choose what starts with Windows. Double-click an app to turn it on or off.",1120,760,true)
         {
             category=new NoWheelComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,84); category.Size=new Size(210,38);
             category.Items.AddRange(Categories); category.SelectedIndex=0;
@@ -137,11 +163,12 @@ static class SystemTools
             Controls.Add(search); search.TextChanged+=delegate{RenderRows();};
             taskViewport=new FormScrollPanel(); taskViewport.SetBounds(20,136,1080,448); taskViewport.BackColor=Theme.Bg; Controls.Add(taskViewport);
             grid=Grid(taskViewport,0,0,1080,448); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=26;
-            AddCol(grid,"name","Startup item",220); AddCol(grid,"command","Command",520); AddCol(grid,"category","Type",150); AddCol(grid,"state","Status",90);
+            AddCol(grid,"name","App",300); AddCol(grid,"command","Runs",440); AddCol(grid,"category","Where",150); AddCol(grid,"state","At startup",110);
+            grid.CellDoubleClick+=delegate(object o,DataGridViewCellEventArgs e){ if(e.RowIndex>=0)ToggleSelected(); };
             status=Label(this,"Scanning...",20,594,1080,24,Theme.Muted);
             grid.SelectionChanged+=delegate{UpdateActionButtons();};
             Ui.Button(this,"Refresh",20,646,112,40,false,delegate{LoadRows();});
-            toggleAction=Ui.Button(this,"Disable",144,646,150,40,true,delegate{ToggleSelected();});
+            toggleAction=Ui.Button(this,"Turn off",144,646,150,40,true,delegate{ToggleSelected();});
             openAction=Ui.Button(this,"Open location",306,646,150,40,false,delegate{OpenLocation();});
             Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
             LoadRows(); Finish();
@@ -325,19 +352,41 @@ static class SystemTools
             // Services, drivers and WMI consumers are excluded: this tool does not expose supported edit operations for them.
         }
         void LoadRows(){ScanAll();RenderRows();}
+        // "Discord" instead of "Discord" + an Update.exe command line: the program's own description when there is one
+        static readonly Dictionary<string,string> nameCache=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        static string FriendlyName(AutorunItem it)
+        {
+            string name=it.Name;
+            if(it.Kind=="task"){int i=name.LastIndexOf('\\');if(i>=0)name=name.Substring(i+1);}
+            if(it.Kind=="file")name=Path.GetFileNameWithoutExtension(name);
+            try {
+                string cmd=Environment.ExpandEnvironmentVariables(it.Command??"").Trim(); string exe=null;
+                if(cmd.StartsWith("\"")){int e=cmd.IndexOf('"',1);if(e>1)exe=cmd.Substring(1,e-1);}
+                else {Match m=Regex.Match(cmd,@"^(.+?\.(exe|com|bat|cmd))(\s|$)",RegexOptions.IgnoreCase);if(m.Success)exe=m.Groups[1].Value;}
+                if(exe!=null&&File.Exists(exe)){
+                    string d; if(!nameCache.TryGetValue(exe,out d)){FileVersionInfo v=FileVersionInfo.GetVersionInfo(exe);d=(v.FileDescription??"").Trim();if(d.Length==0)d=(v.ProductName??"").Trim();nameCache[exe]=d;}
+                    if(d.Length>0&&d.IndexOf(name,StringComparison.OrdinalIgnoreCase)<0&&name.IndexOf(d,StringComparison.OrdinalIgnoreCase)<0)return d+"  ("+name+")";
+                    if(d.Length>name.Length)return d;
+                }
+            } catch { }
+            return name;
+        }
         void RenderRows()
         {
             grid.Rows.Clear();
-            string selected=category.SelectedItem==null?"All items":category.SelectedItem.ToString();
+            int view=category.SelectedIndex<0?0:category.SelectedIndex;
             string query=search==null?"":search.Text.Trim();
             foreach(AutorunItem it in items) {
-                if(selected!="All items"&&selected!=it.Category)continue;
+                if(view==0&&it.Category!="Logon"&&it.Category!="Startup folders")continue;
+                if(view==1&&it.Category!="Scheduled Tasks")continue;
+                if(view==2&&it.Category!="Image Hijacks")continue;
                 if(query.Length>0) {
                     string haystack=String.Join("\\n",new string[]{it.Category,it.Name,it.Command,it.Location,it.OriginalState,it.ValueName,it.TaskName,it.FilePath});
                     if(haystack.IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;
                 }
-                string state=it.Disabled?"Disabled":"Enabled";
-                int n=grid.Rows.Add(it.Name,it.Command,it.Category,state);
+                string state=it.Disabled?"Off":"On";
+                string where=it.Category=="Logon"?"Run key":it.Category=="Startup folders"?"Startup folder":it.Category=="Scheduled Tasks"?"Task":it.Category;
+                int n=grid.Rows.Add(FriendlyName(it),it.Command,where,state);
                 grid.Rows[n].Tag=it;
             }
             int visible=grid.Rows.Count;
@@ -346,14 +395,14 @@ static class SystemTools
             grid.Height=Math.Max(taskViewport.ClientSize.Height,contentHeight);
             grid.Width=taskViewport.ClientSize.Width;
             taskViewport.PerformLayout();
-            status.Text=(query.Length>0||selected!="All items")?(visible+" shown · "+items.Count+" total"):(items.Count+" startup items");
+            status.Text=visible+" shown · double-click an app to turn it on or off · changes apply at the next sign-in";
             UpdateActionButtons();
         }
         AutorunItem Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as AutorunItem:null;}
         void UpdateActionButtons()
         {
             AutorunItem it=Selected();
-            if(toggleAction!=null){toggleAction.Text=it!=null&&it.Disabled?"Enable":"Disable";toggleAction.Enabled=it!=null&&it.CanDisable;}
+            if(toggleAction!=null){toggleAction.Text=it!=null&&it.Disabled?"Turn on":"Turn off";toggleAction.Enabled=it!=null&&it.CanDisable;}
             if(openAction!=null)openAction.Enabled=it!=null;
         }
         void ToggleSelected()
@@ -406,20 +455,26 @@ static class SystemTools
     sealed class SchedulerForm : PWindow
     {
         CheckedListBox reserved, small; Label info; FormScrollPanel content; string key=@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel";
-        public SchedulerForm():base("CPU scheduler","Reserved CPU sets and Small Processor Mask. These are boot-level settings; reboot required.",1040,700,true)
+        public SchedulerForm():base("CPU scheduler","Which cores Windows keeps free, and which cores it treats as small (E) cores. Applies after a restart.",1040,700,true)
         {
             int n=Math.Min(64,Environment.ProcessorCount);
             ArtSidebar rail=new ArtSidebar(); rail.SetBounds(20,84,150,520); Controls.Add(rail);
             content=new FormScrollPanel(); content.SetBounds(180,82,830,440); content.BackColor=Theme.Bg; Controls.Add(content);
-            Label(content,"RESERVED CPU SETS",10,0,360,22,Theme.Text);
-            Label(content,"Selected logical processors are reserved from normal scheduling where Windows supports this policy.",10,26,810,28,Theme.Muted);
+            string[] names=CpuLabels(); bool[] ecore=ECores();
+            Label(content,"KEEP THESE CORES FREE (ReservedCpuSets)",10,0,520,22,Theme.Text);
+            Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,700,28,Theme.Muted);
+            Ui.Button(content,"None",730,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);});
             reserved=new CheckedListBox(); reserved.Location=new Point(10,60); reserved.Size=new Size(810,150); reserved.BackColor=Theme.Card; reserved.ForeColor=Theme.Text; reserved.CheckOnClick=true; reserved.BorderStyle=BorderStyle.FixedSingle;
-            for(int i=0;i<n;i++)reserved.Items.Add("CPU "+i,MaskHas(ReadReserved(),i)); content.Controls.Add(reserved);
-            Label(content,"SMALL PROCESSOR MASK",10,230,360,22,Theme.Text);
-            Label(content,"Choose logical processors Windows should classify through SmallProcessorMask. Topology varies by CPU; verify core mapping before applying.",10,256,810,36,Theme.Muted);
+            reserved.MultiColumn=true; reserved.ColumnWidth=150;
+            for(int i=0;i<n;i++)reserved.Items.Add(i<names.Length?names[i]:"CPU "+i,MaskHas(ReadReserved(),i)); content.Controls.Add(reserved);
+            Label(content,"SMALL CORES (SmallProcessorMask)",10,230,520,22,Theme.Text);
+            Label(content,"Tells Windows which cores are the small efficiency cores. \"Match E-cores\" ticks exactly your E-cores (read from the CPU).",10,256,600,36,Theme.Muted);
+            Ui.Button(content,"Match E-cores",620,252,110,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
+            Ui.Button(content,"None",740,252,80,30,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,false);});
             small=new CheckedListBox(); small.Location=new Point(10,300); small.Size=new Size(810,150); small.BackColor=Theme.Card; small.ForeColor=Theme.Text; small.CheckOnClick=true; small.BorderStyle=BorderStyle.FixedSingle;
             uint mask=ReadSmall();
-            for(int i=0;i<n&&i<32;i++)small.Items.Add("CPU "+i,((mask>>i)&1)!=0); content.Controls.Add(small);
+            small.MultiColumn=true; small.ColumnWidth=150;
+            for(int i=0;i<n&&i<32;i++)small.Items.Add(i<names.Length?names[i]:"CPU "+i,((mask>>i)&1)!=0); content.Controls.Add(small);
             info=Label(content,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",10,466,810,38,Theme.Muted);
             Ui.Button(this,"Refresh",190,620,110,36,false,delegate{RefreshValues();});
             Ui.Button(this,"Apply (reboot)",310,620,160,36,true,delegate{Apply();});
@@ -460,8 +515,9 @@ static class SystemTools
     }
     sealed class InterruptForm : PWindow
     {
-        DataGridView grid; FormScrollPanel content; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CheckedListBox cpus; Label info;
-        public InterruptForm():base("Device affinity","Per-device MSI and processor assignment.",1120,760,true)
+        DataGridView grid; FormScrollPanel content; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CheckedListBox cpus; Label info; CheckBox showAll; bool loading;
+        static bool Important(string n){return Regex.IsMatch(n??"",@"(?i)NVIDIA|Radeon|\bAMD\b|Intel.*(Arc|Graphics)|Ethernet|Network|Realtek|Wi-?Fi|Wireless|USB|xHCI|NVM|Audio|Thunderbolt");}
+        public InterruptForm():base("Device affinity","Pick a device, tick the CPU it should use, press Apply. (Restart afterwards.)",1120,760,true)
         {
             content=new FormScrollPanel(); content.SetBounds(20,82,1080,440); content.BackColor=Theme.Bg; Controls.Add(content);
             grid=Grid(content,0,0,1080,238); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=26;
@@ -478,12 +534,17 @@ static class SystemTools
             policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;editCard.Controls.Add(policy);
             Label(editCard,"Logical processors",16,106,180,18,Theme.Muted);
             cpus=new CheckedListBox();cpus.Location=new Point(16,128);cpus.Size=new Size(1048,72);cpus.CheckOnClick=true;cpus.MultiColumn=true;cpus.ColumnWidth=84;cpus.BackColor=Theme.Card;cpus.ForeColor=Theme.Text;cpus.BorderStyle=BorderStyle.FixedSingle;
-            for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add("CPU "+i);editCard.Controls.Add(cpus);
+            string[] cpuNames=CpuLabels(); cpus.ColumnWidth=130;
+            for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add(i<cpuNames.Length?cpuNames[i]:"CPU "+i);editCard.Controls.Add(cpus);
+            // ticking a CPU means "use this CPU" - switch the policy to Specified processors automatically
+            cpus.ItemCheck+=delegate(object o,ItemCheckEventArgs e){ if(!loading&&e.NewValue==CheckState.Checked&&policy.SelectedIndex!=4)policy.SelectedIndex=4; };
             info=Label(this,"Select a device.",20,536,1080,36,Theme.Muted);
             Ui.Button(this,"Rescan",20,646,112,40,false,delegate{Scan();});
             Ui.Button(this,"Safe max",144,646,130,40,true,delegate{SetVerifiedMaximums();});
             Ui.Button(this,"Apply",286,646,120,40,false,delegate{Apply();});
             Ui.Button(this,"Restore",418,646,120,40,false,delegate{Restore();});
+            showAll=new CheckBox();showAll.Text="Show all PCI devices";showAll.Location=new Point(560,654);showAll.Size=new Size(220,26);showAll.ForeColor=Theme.Muted;showAll.BackColor=Color.Transparent;Controls.Add(showAll);
+            showAll.CheckedChanged+=delegate{Scan();};
             Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
             Scan();Finish();
         }
@@ -689,6 +750,7 @@ static class SystemTools
             }
             int verified=0,eligible=0;
             foreach(DeviceRow d in devices) {
+                if(showAll!=null&&!showAll.Checked&&!Important(d.Name))continue;   // bridges, SMBus, etc. hidden unless asked
                 if(d.HardwareMaxKnown)verified++;
                 if(d.HardwareEligible)eligible++;
                 string maxText=d.HardwareMax>0?(d.HardwareMaxKnown?d.HardwareMax.ToString():d.HardwareMax+" (unverified)"):"—";
@@ -737,10 +799,12 @@ static class SystemTools
         void LoadSelected()
         {
             DeviceRow d=Selected();if(d==null)return;
+            loading=true; try {
             msi.Checked=d.Msi;limit.Value=Math.Max(1,Math.Min(2048,d.Limit>0?d.Limit:1));policy.SelectedIndex=Math.Max(0,Math.Min(5,d.Policy));
             info.Text=d.Name+" · "+d.HardwareStatus;
             for(int i=0;i<cpus.Items.Count;i++)cpus.SetItemChecked(i,false);
             try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",false)){byte[] b=k==null?null:k.GetValue("AssignmentSetOverride") as byte[];if(b!=null)for(int i=0;i<cpus.Items.Count&&i<b.Length*8;i++)cpus.SetItemChecked(i,((b[i/8]>>(i%8))&1)!=0);}}catch{}
+            } finally { loading=false; }
         }
         void Apply()
         {
@@ -759,7 +823,12 @@ static class SystemTools
                     if(pol==4){byte[] b=new byte[8];bool any=false;for(int i=0;i<cpus.Items.Count&&i<64;i++)if(cpus.GetItemChecked(i)){b[i/8]|=(byte)(1<<(i%8));any=true;}if(!any)throw new InvalidOperationException("Choose at least one CPU for Specified processors.");k.SetValue("AssignmentSetOverride",b,RegistryValueKind.Binary);}
                     else k.DeleteValue("AssignmentSetOverride",false);
                 }
-                info.Text="Saved for "+d.Name+" · restart device or Windows to apply";
+                info.Text="Saved for "+d.Name+" · restart Windows to apply";
+                // network adapter: RSS (receive processing) follows the interrupt pin
+                if(Regex.IsMatch(d.Name??"",@"(?i)Ethernet|Network|Realtek|Intel.*I2[0-9]{2}|Killer")){
+                    try{string ps=Path.Combine(Path.Combine(Config.Root,"PUPPYTOOL"),"CuteOS-Network.ps1");
+                        if(File.Exists(ps)){ProcessStartInfo si=new ProcessStartInfo("powershell.exe","-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \""+ps+"\" -RssPin");si.UseShellExecute=false;si.CreateNoWindow=true;using(Process p=Process.Start(si))p.WaitForExit(30000);info.Text+=" · network RSS now follows this pin";}}catch{}
+                }
                 Scan();
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Apply failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }

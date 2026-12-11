@@ -12,7 +12,8 @@
 
     The driver files themselves are NOT modified: NVIDIA/Microsoft signatures stay valid, no test
     signing (Vanguard / anti-cheat safe). Install = NVIDIA's own clean install (-clean).
-    The downloaded package is kept in C:\ProgramData\PUPPYOS\Drivers - pick an older version to roll back.
+    The download is deleted once the install is verified (Device Manager > Roll back driver still works; to
+    reinstall an older version, pick it in the list - it downloads again).
     Log: C:\ProgramData\PUPPYOS\driver-modder.log
 #>
 $ErrorActionPreference = 'Stop'
@@ -125,7 +126,7 @@ $go.Add_Click({
     $go.Enabled = $false; $lv.Enabled = $false
     try {
         L ('===== {0} | keep: CPL={1} HDAudio={2} PhysX={3} | GPU DEV_{4}' -f $x.Version, $kCpl.Checked, $kAud.Checked, $kPhx.Checked, $devId)
-        # 1. download (kept for rollback)
+        # 1. download (deleted again once the install is verified)
         $exe = Join-Path $Store ('{0}.exe' -f $x.Version)
         if (-not (Test-Path $exe) -or (Get-Item $exe).Length -lt 100MB) {
             L ('downloading {0}' -f $x.Url); Download $x.Url ($exe + '.part'); Move-Item ($exe + '.part') $exe -Force
@@ -217,6 +218,11 @@ $go.Add_Click({
         }
         Start-ScheduledTask -TaskName 'PUPPYOS Afterburner' -ErrorAction SilentlyContinue
         Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+        # 3.40.51: install verified -> the downloaded packages aren't needed (Device Manager's "Roll back driver"
+        # keeps the previous driver); frees ~800 MB per version
+        $freed = 0
+        foreach ($old in @(Get-ChildItem -LiteralPath $Store -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.exe', '.part' })) { $freed += $old.Length; Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue }
+        L ('driver files deleted after the verified install ({0:N0} MB freed)' -f ($freed / 1MB))
         L 'bare driver install verified; reboot now to finish'
         if ([Windows.Forms.MessageBox]::Show("Barebone driver $($x.Version) installed. Reboot now?", 'CuteOS Driver modder', 'YesNo', 'Question') -eq 'Yes') { Restart-Computer -Force }
     } catch { L ('STOPPED: ' + $_.Exception.Message); $bar.Style = 'Blocks'; $bar.Value = 0 }

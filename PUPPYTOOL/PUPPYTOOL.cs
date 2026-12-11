@@ -2963,15 +2963,64 @@ class MediaWidget : TaskbarWidget
     }
     public void TestSet(string ti, string ar, bool pl) { title = ti; artist = ar; playing = pl; has = true; }   // CI
     // crisp text on a transparent layered bitmap: hinted grayscale anti-aliasing, whole-pixel positions, 1 px shadow
-    static void CrispText(Graphics g, string text, Font f, RectangleF r, StringFormat sf, int alpha)
+    // 3.40.51: Windows' own hinted text (GDI, like the taskbar) instead of GDI+ grayscale. GDI can't draw onto a
+    // see-through bitmap, so the text is drawn white-on-black once, its coverage becomes exact per-pixel alpha,
+    // and it is laid over the bar with a thin crisp halo + soft 1 px shadow (the old GDI+ rim made the edges muddy).
+    static void CrispText(Bitmap dst, Graphics g, string text, Font f, RectangleF r, StringFormat sf, int alpha)
     {
-        RectangleF rr = new RectangleF((float)Math.Round(r.X), (float)Math.Round(r.Y), (float)Math.Round(r.Width), (float)Math.Round(r.Height));
-        // 1 px dark rim (readable over light wallpapers with a clear taskbar) + a soft drop, all on whole pixels
-        using (SolidBrush rim = new SolidBrush(Color.FromArgb(105, 0, 0, 0)))
-            foreach (Point o in new Point[] { new Point(-1, 0), new Point(1, 0), new Point(0, -1), new Point(0, 1) })
-                g.DrawString(text, f, rim, new RectangleF(rr.X + o.X, rr.Y + o.Y, rr.Width, rr.Height), sf);
-        using (SolidBrush sh = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.DrawString(text, f, sh, new RectangleF(rr.X + 1, rr.Y + 1, rr.Width, rr.Height), sf);
-        using (SolidBrush fg = new SolidBrush(Color.FromArgb(alpha, 255, 255, 255))) g.DrawString(text, f, fg, rr, sf);
+        if (string.IsNullOrEmpty(text)) return;
+        Rectangle rr = Rectangle.Round(r); rr.Intersect(new Rectangle(0, 0, dst.Width, dst.Height));
+        if (rr.Width <= 0 || rr.Height <= 1) return;
+        int w = rr.Width, h = rr.Height; byte[] cov = new byte[w * h];
+        using (Bitmap m = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+        {
+            using (Graphics mg = Graphics.FromImage(m))
+            {
+                mg.Clear(Color.Black);
+                TextFormatFlags fl = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+                fl |= sf.Alignment == StringAlignment.Center ? TextFormatFlags.HorizontalCenter : sf.Alignment == StringAlignment.Far ? TextFormatFlags.Right : TextFormatFlags.Left;
+                TextRenderer.DrawText(mg, text, f, new Rectangle(0, 0, w, h), Color.White, Color.Black, fl);
+            }
+            System.Drawing.Imaging.BitmapData d = m.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
+            byte[] raw = new byte[d.Stride * h]; Marshal.Copy(d.Scan0, raw, 0, raw.Length); m.UnlockBits(d);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int i = y * d.Stride + x * 3;
+                    int c = Math.Max(raw[i], Math.Max(raw[i + 1], raw[i + 2]));   // ClearType sub-pixels -> strongest channel = full stem coverage
+                    cov[y * w + x] = (byte)c;
+                }
+        }
+        g.Flush(FlushIntention.Sync);
+        System.Drawing.Imaging.BitmapData t = dst.LockBits(rr, System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        byte[] px = new byte[t.Stride * h]; Marshal.Copy(t.Scan0, px, 0, px.Length);
+        float ta = alpha / 255f;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                int i = y * t.Stride + x * 4;
+                // thin crisp halo (strongest neighbour, 1 px around) keeps white text readable over light wallpapers;
+                // plus a soft 1 px drop shadow. Both come from the hinted glyph shape, so the edges stay sharp.
+                int halo = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        int yy = y + dy, xx = x + dx;
+                        if (yy >= 0 && yy < h && xx >= 0 && xx < w && cov[yy * w + xx] > halo) halo = cov[yy * w + xx];
+                    }
+                int drop = y > 0 ? cov[(y - 1) * w + x] : 0;
+                Over(px, i, 0, Math.Max(halo / 255f * 0.40f, drop / 255f * 0.50f) * ta);
+                Over(px, i, 255, cov[y * w + x] / 255f * ta);
+            }
+        Marshal.Copy(px, 0, t.Scan0, px.Length); dst.UnlockBits(t);
+    }
+    // straight-alpha "source over" of a grey level v with opacity a
+    static void Over(byte[] p, int i, int v, float a)
+    {
+        if (a <= 0f) return;
+        float da = p[i + 3] / 255f, oa = a + da * (1f - a);
+        for (int c = 0; c < 3; c++) p[i + c] = (byte)Math.Min(255f, (v * a + p[i + c] * da * (1f - a)) / oa + 0.5f);
+        p[i + 3] = (byte)Math.Min(255f, oa * 255f + 0.5f);
     }
     public Bitmap Picture(int w, int h)
     {
@@ -2994,8 +3043,9 @@ class MediaWidget : TaskbarWidget
                     using (Font ft = new Font(famT, sizeT, FontStyle.Regular, GraphicsUnit.Pixel))
                     using (Font fa = new Font(famA, sizeA, FontStyle.Regular, GraphicsUnit.Pixel))
                     {
-                        textW = g.MeasureString(title, ft).Width;
-                        if (ar.Length > 0) textW = Math.Max(textW, g.MeasureString(ar, fa).Width);
+                        TextFormatFlags mf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;   // same renderer as CrispText
+                        textW = TextRenderer.MeasureText(title, ft, Size.Empty, mf).Width;
+                        if (ar.Length > 0) textW = Math.Max(textW, TextRenderer.MeasureText(ar, fa, Size.Empty, mf).Width);
                     }
                     textW = Math.Min(textW + 4f, textMax);
                     float x0 = (w - (ctrlW + 14f * s + textW)) / 2f + r0;
@@ -3028,10 +3078,10 @@ class MediaWidget : TaskbarWidget
                             if (ar.Length > 0)
                             {
                                 float lt = ft.GetHeight(g), la = fa.GetHeight(g), top = (h - lt - la + 1f) / 2f;
-                                CrispText(g, title, ft, new RectangleF(tx, top, textW, lt), sf, 255);
-                                CrispText(g, ar, fa, new RectangleF(tx, top + lt - 1f, textW, la), sf, 215);
+                                CrispText(bmp, g, title, ft, new RectangleF(tx, top, textW, lt), sf, 255);
+                                CrispText(bmp, g, ar, fa, new RectangleF(tx, top + lt - 1f, textW, la), sf, 215);
                             }
-                            else CrispText(g, title, ft, new RectangleF(tx, 0, textW, h), sf, 255);
+                            else CrispText(bmp, g, title, ft, new RectangleF(tx, 0, textW, h), sf, 255);
                         }
                     }
                 }
@@ -7427,6 +7477,7 @@ class TrayApp : ApplicationContext
     public void ShowMenu() { if (menu != null) menu.Show(Cursor.Position); }
     DateTime lastGame = DateTime.MinValue;
     bool hasDesk;
+    volatile bool plansReady;   // 3.40.51: no plan switching until both plans are checked / created at start
     ToolStripMenuItem mAuto, mLow, mDesk, mStatus;
     static readonly string Dir = Path.Combine(Config.Root, "PUPPYTOOL");
 
@@ -7464,6 +7515,7 @@ class TrayApp : ApplicationContext
         Item(m, "Screenshot  (Win + Shift + S)", delegate { PuppyScreenshot.Capture(); });
         Item(m, "Repair CuteOS", delegate { Action("repair"); });
         Item(m, "Re-test timer resolution", delegate { RunTimerTest(); });
+        Item(m, "Network test - lowest-latency adapter values (~8 min)", delegate { RunNetTest(false); });
         Item(m, "GitHub updates...", delegate { new GitHubForm(this).Show(); });
         Item(m, "Roll back CuteTool", delegate
         {
@@ -7484,13 +7536,15 @@ class TrayApp : ApplicationContext
         Application.ApplicationExit += delegate { if (screenshotHotkey != null) screenshotHotkey.Dispose(); if (Booster.Active) Booster.Stop(); DiscordRpc.Shutdown(); };
         HookForeground();
         if (!hasDesk) { mAuto.Enabled = false; mDesk.Enabled = false; }
+        EnsurePlans();
         Ui.StyleMenu(m);
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
-        StartDock();
-        StartShell();
-        EnsureRust();
+        StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
+        // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
+        // afterwards the CuteOS cleanup runs, then the dock and the program updates
+        if (!RunNetTest(true)) { StartDock(); EnsureRust(); }
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
@@ -7719,6 +7773,7 @@ class TrayApp : ApplicationContext
     int updMinutes = 0; bool updBusy = false;
     void UpdateTick()
     {
+        if (netTestRunning) return;   // no downloads while the network test measures
         updMinutes++;
         // 3.29.0: right after a CuteOS install there is no token yet - ask once, so the newest
         // PUPPYTOOL / PUPPYTRINITY come straight from GitHub instead of the copy in the playbook
@@ -8189,7 +8244,7 @@ class TrayApp : ApplicationContext
             if (TimerRes.Progress >= 0) want = Power.LowGuid;   // the timer test measures under the plan games run on
             if (!hasDesk) want = Power.LowGuid;
             string cur = Power.Get();
-            if (cur != want && Power.Set(want)) { Log.W("plan -> " + (want == Power.LowGuid ? "Low Latency" : "Desktop") + (running.Length > 0 ? " (game: " + running + ")" : " (mode " + cfg.Mode + ")")); cur = Power.Get(); }
+            if (plansReady && cur != want && Power.Set(want)) { Log.W("plan -> " + (want == Power.LowGuid ? "Low Latency" : "Desktop") + (running.Length > 0 ? " (game: " + running + ")" : " (mode " + cfg.Mode + ")")); cur = Power.Get(); }
             bool low = cur == Power.LowGuid;
             string plan = low ? "Low Latency" : (cur == Power.DeskGuid ? "Quiet Desktop" : "Other plan");
             string why = running.Length > 0 ? "Game running: " + running + (activeAuto ? " (auto-detected)" : "") : (cfg.Mode == "Auto" ? (low ? "Game just closed - switching soon" : "No game running") : "Fixed mode");
@@ -8204,6 +8259,83 @@ class TrayApp : ApplicationContext
         catch (Exception ex) { Log.W("tick: " + ex.Message); }
     }
 
+    volatile bool netTestRunning;
+    // returns true when the test was started (the caller then leaves the launches to it)
+    bool RunNetTest(bool firstStart)
+    {
+        string ps = Path.Combine(Dir, "CuteOS-NetTest.ps1");
+        if (!File.Exists(ps) || netTestRunning) return false;
+        if (firstStart && File.Exists(Path.Combine(Config.Root, "nic-test.done"))) return false;
+        if (firstStart)
+        {
+            // only after a restart that followed the network settings (adapter values apply at boot; during the
+            // CuteOS install CuteTool already starts before the network step)
+            string net = Path.Combine(Config.Root, "network-2.done");
+            if (!File.Exists(net)) return false;
+            DateTime boot = DateTime.Now - TimeSpan.FromSeconds((double)Stopwatch.GetTimestamp() / Stopwatch.Frequency);
+            if (File.GetLastWriteTime(net) > boot) return false;
+        }
+        if (activeGame.Length > 0 || GameDetect.Detect().Length > 0) { if (!firstStart) Balloon("Close the game first - the network test restarts the adapter."); return false; }
+        netTestRunning = true;
+        Balloon("Network test running (about 8 minutes): finding the lowest-latency adapter values. The connection drops for a few seconds now and then - please don't game or download until it's done.");
+        SynchronizationContext ui = SynchronizationContext.Current;
+        Thread t = new Thread(delegate()
+        {
+            string summary = "";
+            try
+            {
+                ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" -Auto");
+                si.UseShellExecute = false; si.CreateNoWindow = true;
+                using (Process p = Process.Start(si)) { if (!p.WaitForExit(25 * 60000)) { try { p.Kill(); } catch { } Log.W("network test: stopped after 25 min"); } }
+                string rep = Path.Combine(Config.Root, "nic-test.txt");
+                if (File.Exists(rep)) { string[] lines = File.ReadAllLines(rep); if (lines.Length > 0) summary = lines[lines.Length - 1]; }
+            }
+            catch (Exception ex) { Log.W("network test: " + ex.Message); }
+            if (firstStart)
+            {
+                // the CuteOS cleanup that normally runs at sign-in waited for the test - run it now, then launch
+                try
+                {
+                    string clean = Path.Combine(Dir, "PUPPYTOOL-Clean.ps1");
+                    if (File.Exists(clean))
+                    {
+                        ProcessStartInfo ci = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + clean + "\" -Now");
+                        ci.UseShellExecute = false; ci.CreateNoWindow = true;
+                        using (Process c = Process.Start(ci)) c.WaitForExit(180000);
+                    }
+                }
+                catch (Exception ex) { Log.W("clean after network test: " + ex.Message); }
+            }
+            netTestRunning = false;
+            string msg = "Network test done" + (summary.Length > 0 ? ": " + summary : "") + ". Details: C:\\ProgramData\\PUPPYOS\\nic-test.txt";
+            if (ui != null) ui.Post(delegate { if (firstStart) { StartDock(); EnsureRust(); } Balloon(msg); }, null);
+        });
+        t.IsBackground = true; t.Start();
+        return true;
+    }
+    // every start: make sure BOTH CuteOS plans exist (creates a missing one), then pick by mode in Tick()
+    void EnsurePlans()
+    {
+        SynchronizationContext ui = SynchronizationContext.Current;
+        Thread t = new Thread(delegate()
+        {
+            try
+            {
+                string ps = Path.Combine(Dir, "CuteOS-PowerPlans.ps1");
+                if (File.Exists(ps))
+                {
+                    ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\"");
+                    si.UseShellExecute = false; si.CreateNoWindow = true;
+                    using (Process p = Process.Start(si)) { if (!p.WaitForExit(90000)) Log.W("power plans: check still running after 90 s"); else Log.W("power plans checked (exit " + p.ExitCode + ")"); }
+                }
+            }
+            catch (Exception ex) { Log.W("power plans: " + ex.Message); }
+            bool desk = Power.Exists(Power.DeskGuid);
+            if (ui != null) ui.Post(delegate { hasDesk = desk; if (mAuto != null) { mAuto.Enabled = desk; mDesk.Enabled = desk; } plansReady = true; }, null);
+            else { hasDesk = desk; plansReady = true; }
+        });
+        t.IsBackground = true; t.Start();
+    }
     static void Ps(string script, string args, bool visible)
     {
         if (!File.Exists(script)) return;
