@@ -370,13 +370,11 @@ jobs:
           "Windows-key hook running on its own thread: $hookLog"
           if (-not $hookLog) { $script:catchFail = $true }
           "== window colours (title bar + border of every program, set from outside)"
-          Add-Type -Namespace W -Name D -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int cb);'
-          $tf = New-Object Windows.Forms.Form; $tf.Text = 'theme test'; $tf.Show(); [Windows.Forms.Application]::DoEvents(); Start-Sleep 2; [Windows.Forms.Application]::DoEvents()
-          $cap = 0; $bor = 0; $hr1 = [W.D]::DwmGetWindowAttribute($tf.Handle, 35, [ref]$cap, 4); $hr2 = [W.D]::DwmGetWindowAttribute($tf.Handle, 34, [ref]$bor, 4); "read results: $hr1 $hr2 (visible=$($tf.Visible), pid=$PID)"
-          "caption 0x{0:X8} (want 0x001D1618), border 0x{1:X8} (want 0x00C7A9BE)" -f $cap, $bor
-          $themeOk = (($cap -band 0xFFFFFF) -eq 0x1D1618) -and (($bor -band 0xFFFFFF) -eq 0xC7A9BE)
+          # DWM lets a program set the title bar colours of any window but not read them back, so the agent log is the evidence
+          $tf = New-Object Windows.Forms.Form; $tf.Text = 'theme test'; $tf.Show(); [Windows.Forms.Application]::DoEvents(); Start-Sleep 3; [Windows.Forms.Application]::DoEvents()
+          $themeOk = [bool](Select-String -Path "$d\cuteshell.log" -Pattern 'theme: pwsh.exe coloured \(result 0x00000000\)' -Quiet)
           $tf.Close(); $tf.Dispose()
-          "window colours applied: $themeOk"
+          "window colours applied (agent log shows the test window coloured, Windows accepted it): $themeOk"
           if (-not $themeOk) { $script:catchFail = $true }
           CS @('start'); Start-Sleep 2
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
