@@ -11,13 +11,18 @@
                    sign-in instead
       -Confirm     only show the keep/revert window (used at that first sign-in)
       -Undo        remove the override (back to the monitor's own EDID)
-      -Profile standard   use the standard profile instead of fastscan
+      -Profile hyyote       (default, 3.40.51) Hyyote's method: one DisplayID 2.0 timing, 1920x1080 at
+                            exactly 240.000 Hz (1960x1245 total, 585.648 MHz), no 60 / 144 Hz modes
+      -Profile fastscan-only  the earlier fastscan 240 Hz timing alone (60 / 144 Hz removed)
+      -Profile fastscan / standard   the older profiles that still keep 60 + 144 Hz fallbacks
+    Not kept (no click within 20 s - e.g. a black screen): hyyote falls back to fastscan-only (asks
+    again); if that isn't kept either, exactly the override you had before is put back.
 
     Backup of any earlier override: C:\ProgramData\PUPPYOS\cru-backup-*.reg   Log: cru.log
     Black screen and no way back? Plug the monitor into another port (that connection has no
     override), or boot Safe Mode, and run: PUPPYOS Manual\CRU\Undo-CRU-Profile.bat
 #>
-param([switch]$Install, [switch]$Confirm, [switch]$Undo, [ValidateSet('fastscan', 'standard')][string]$Profile = 'fastscan')
+param([switch]$Install, [switch]$Confirm, [switch]$Undo, [ValidateSet('hyyote', 'fastscan-only', 'fastscan', 'standard')][string]$Profile = 'hyyote')
 $ErrorActionPreference = 'Continue'
 $Root = Join-Path $env:ProgramData 'PUPPYOS'
 function L($m) { $l = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m; Write-Host $l; Add-Content -LiteralPath (Join-Path $Root 'cru.log') -Value $l -ErrorAction SilentlyContinue }
@@ -40,6 +45,25 @@ function Remove-Override {
         $k = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($m.InstanceId)\Device Parameters\EDID_OVERRIDE"
         if (Test-Path $k) { Remove-Item $k -Recurse -Force; L "override removed: $($m.InstanceId)" }
     }
+}
+$PrevFile = Join-Path $Root 'cru-previous.bin'
+function Save-Previous {
+    # the override in place before this run (empty file = none), so a revert restores exactly that
+    if (Test-Path $PrevFile) { return }
+    $m = @(Monitors) | Select-Object -First 1; if (-not $m) { return }
+    $k = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($m.InstanceId)\Device Parameters\EDID_OVERRIDE"
+    $all = New-Object System.Collections.Generic.List[byte]
+    if (Test-Path $k) { $p = Get-ItemProperty $k; for ($b = 0; $b -lt 8; $b++) { $v = $p."$b"; if ($v) { $all.AddRange([byte[]]$v) } } }
+    [IO.File]::WriteAllBytes($PrevFile, $all.ToArray()); L ("previous override saved ({0} bytes)" -f $all.Count)
+}
+function Restore-Previous {
+    $prev = if (Test-Path $PrevFile) { [IO.File]::ReadAllBytes($PrevFile) } else { [byte[]]@() }
+    if ($prev.Length -ge 128) { [void](Write-Override $prev); L 'previous override restored' } else { Remove-Override; L 'no previous override - monitor EDID used again' }
+    Remove-Item $PrevFile -Force -ErrorAction SilentlyContinue
+}
+function Load-Bin([string]$prof) {
+    $script:Profile = $prof; $f = Find-Bin; if (-not $f) { return $null }
+    return [byte[]][System.IO.File]::ReadAllBytes($f)
 }
 function Write-Override([byte[]]$edid) {
     $n = 0
@@ -74,7 +98,8 @@ function Show-KeepDialog {
     $script:keep = $false; $script:left = 20
     $k.Add_Click({ $script:keep = $true; $f.Close() }); $r.Add_Click({ $f.Close() })
     $t = New-Object System.Windows.Forms.Timer; $t.Interval = 1000
-    $upd = { $l.Text = "CuteOS applied the CRU $Profile profile (240 Hz).`r`nKeep this display mode? Reverting in $($script:left) s." }
+    $what = if ($Profile -eq 'hyyote') { "Hyyote's CRU timing: 1920x1080 at exactly 240.000 Hz" } else { "the CRU $Profile profile (240 Hz)" }
+    $upd = { $l.Text = "CuteOS applied $what.`r`nKeep this display mode? Reverting in $($script:left) s." }
     & $upd
     $t.Add_Tick({ $script:left--; & $upd; if ($script:left -le 0) { $f.Close() } }); $t.Start()
     [void]$f.ShowDialog(); $t.Stop()
@@ -82,8 +107,23 @@ function Show-KeepDialog {
 }
 
 if ($Undo) { Remove-Override; [void](Restart-Driver); exit 0 }
+# not kept: hyyote -> fastscan-only (asks again) -> the override from before
+function Fallback {
+    if ($Profile -eq 'hyyote') {
+        $fb = Load-Bin 'fastscan-only'
+        if ($fb) {
+            L 'hyyote not kept - trying fastscan-only (240 Hz, no 60 / 144 Hz)'
+            [void](Write-Override $fb)
+            if (Restart-Driver) { Start-Sleep -Seconds 2; if (Show-KeepDialog) { L 'fastscan-only kept by the user'; Remove-Item $PrevFile -Force -ErrorAction SilentlyContinue; return } }
+            else { return }   # no restart64: Windows picks it up after the reboot
+        }
+    }
+    L 'not confirmed - restoring the previous override'
+    Restore-Previous
+    if (-not (Restart-Driver)) { Restart-Computer -Force }
+}
 if ($Confirm) {
-    if (Show-KeepDialog) { L 'kept by the user' } else { L 'not confirmed - reverting'; Remove-Override; if (-not (Restart-Driver)) { Restart-Computer -Force } }
+    if (Show-KeepDialog) { L 'kept by the user'; Remove-Item $PrevFile -Force -ErrorAction SilentlyContinue } else { Fallback }
     exit 0
 }
 $bin = Find-Bin
@@ -102,6 +142,7 @@ foreach ($m in Monitors) {
     }
 }
 if ($same) { L "CRU $Profile profile already active - nothing to do"; exit 0 }
+Save-Previous
 $n = Write-Override $edid
 if ($n -eq 0) { exit 0 }
 if ($Install) {
@@ -112,4 +153,4 @@ if ($Install) {
 }
 [void](Restart-Driver)
 Start-Sleep -Seconds 2
-if (Show-KeepDialog) { L 'kept by the user' } else { L 'not confirmed - reverting'; Remove-Override; [void](Restart-Driver) }
+if (Show-KeepDialog) { L 'kept by the user'; Remove-Item $PrevFile -Force -ErrorAction SilentlyContinue } else { Fallback }

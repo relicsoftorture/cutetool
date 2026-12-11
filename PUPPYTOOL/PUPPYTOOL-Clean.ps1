@@ -27,6 +27,8 @@ param([switch]$Now)
 $ErrorActionPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'PUPPYTOOL-Common.ps1')
 function L($m) { PT-Log 'clean.log' $m }
+# the first-start network test is running: CuteTool runs this cleanup itself right after it (no noise during the test)
+if (-not $Now -and (Test-Path (Join-Path $PT.Root 'nic-test.running'))) { L 'network test running - CuteTool runs the cleanup when it is done'; exit 0 }
 
 # background mode: lowest CPU / IO / memory priority for this process
 Add-Type @'

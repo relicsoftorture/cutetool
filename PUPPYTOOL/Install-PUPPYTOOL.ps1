@@ -54,7 +54,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
     Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
     L ('previous version kept in {0}' -f $prev)
 }
-foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS-Look.ps1', 'CuteOS-Network.ps1', 'cutedock.exe', 'cuteshell.exe', 'cuteshell_tap.dll') {
+foreach ($f in 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS_Low_Latency.pow.b64', 'CuteOS-Look.ps1', 'CuteOS-Network.ps1', 'CuteOS-Privacy.ps1', 'CuteOS-Copilot.ps1', 'CuteOS-PowerPlans.ps1', 'CuteOS-NetTest.ps1', 'cutedock.exe', 'cuteshell.exe', 'cuteshell_tap.dll') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
@@ -120,96 +120,36 @@ if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU')
 # CuteOS cursors, sounds, violet accent, theme + leftover PUPPYOS labels - once per install (marker), never on rollback
 $lookPs = Join-Path $PT.Dir 'CuteOS-Look.ps1'
 if ((-not $Rollback) -and (Test-Path $lookPs)) { try { & $lookPs -Once } catch { L ('CuteOS look: ' + $_.Exception.Message) } }
-# network extras (NIC power saving, name-resolution order, TCP port range) - once, backed up; undo: CuteOS-Network.ps1 -Undo
+# 3.40.51: all network settings are in CuteOS-Network.ps1 - remove the old copies so nothing re-applies old values
+foreach ($old in 'Apply-Network.ps1', 'PUPPYOS-Network.bat', 'Set-AutoMTU.ps1') { Remove-Item -LiteralPath (Join-Path $PT.Root $old) -Force -ErrorAction SilentlyContinue }
+Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name 'PUPPYOS Network', 'PUPPYOS MTU' -ErrorAction SilentlyContinue
+# all CuteOS network settings - once per version, backed up; undo: CuteOS-Network.ps1 -Undo
 $netPs = Join-Path $PT.Dir 'CuteOS-Network.ps1'
 if ((-not $Rollback) -and (Test-Path $netPs)) { try { & $netPs -Once } catch { L ('CuteOS network: ' + $_.Exception.Message) } }
+# privacy / AI extras - once, backed up; undo: CuteOS-Privacy.ps1 -Undo
+$privPs = Join-Path $PT.Dir 'CuteOS-Privacy.ps1'
+if ((-not $Rollback) -and (Test-Path $privPs)) { try { & $privPs -Once } catch { L ('CuteOS privacy: ' + $_.Exception.Message) } }
+# Copilot removal - every install / update (Windows Update can bring it back)
+$copPs = Join-Path $PT.Dir 'CuteOS-Copilot.ps1'
+if ((-not $Rollback) -and (Test-Path $copPs)) { try { & $copPs } catch { L ('CuteOS Copilot: ' + $_.Exception.Message) } }
+# 3.40.51: Hyyote's CRU timing (exactly 240.000 Hz, no 60 / 144 Hz) - once. Takes effect after the next
+# restart; at the next sign-in a keep/revert window appears (no click in 20 s -> fastscan-only -> previous).
+$cruMark = Join-Path $PT.Root 'cru-hyyote-1.done'
+$cruPs = Join-Path $PT.Dir 'Apply-CRU-Profile.ps1'
+if ((-not $Rollback) -and (Test-Path $cruPs) -and -not (Test-Path $cruMark)) {
+    try { & $cruPs -Install | Out-Null; Set-Content -LiteralPath $cruMark -Value (Get-Date -Format s); L 'CRU: Hyyote 240.000 Hz profile staged (confirm window at next sign-in)' } catch { L ('CRU: ' + $_.Exception.Message) }
+}
 # music EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
 $eqs = Join-Path $PT.Dir 'PUPPYTOOL-MusicEQ.ps1'
 if (Test-Path $eqs) { & $eqs -Register }
-# CuteTool owns both managed power plans. The .pow import is preferred, but the
-# settings-only CuteOS command profile is authoritative and is reapplied on every install/update.
-$lowGuid = $PT.LowGuid
-$deskGuid = $PT.DeskGuid
-$hadDesk = PT-PlanExists $deskGuid
-$lowExists = PT-PlanExists $lowGuid
-if (-not $lowExists) {
-    $b64Path = Join-Path $PSScriptRoot 'CuteOS_Low_Latency.pow.b64'
-    if (Test-Path -LiteralPath $b64Path) {
-        $powPath = Join-Path $env:TEMP 'CuteOS_Low_Latency.pow'
-        try {
-            $raw = [Convert]::FromBase64String((Get-Content -LiteralPath $b64Path -Raw).Trim())
-            [IO.File]::WriteAllBytes($powPath, $raw)
-            $importOutput = & powercfg.exe /import $powPath $lowGuid 2>&1
-            $importExit = $LASTEXITCODE
-            $lowExists = PT-PlanExists $lowGuid
-            if ($lowExists) {
-                L ('Imported bundled Low Latency .pow (exit {0}); command profile will now enforce the canonical settings.' -f $importExit)
-            } else {
-                L ('Low Latency .pow import was rejected (exit {0}): {1}' -f $importExit, (($importOutput | Out-String).Trim() -replace '\s+', ' '))
-            }
-        } catch {
-            L ('Low Latency .pow extraction/import failed: ' + $_.Exception.Message)
-        } finally {
-            Remove-Item -LiteralPath $powPath -Force -ErrorAction SilentlyContinue
-        }
-    } else {
-        L ('Bundled Low Latency .pow missing: ' + $b64Path)
-    }
-}
-if (-not (PT-PlanExists $lowGuid)) {
-    # Never use SCHEME_MIN: it is missing on some Windows images. Duplicate the standard
-    # Balanced scheme, or the first scheme Windows can enumerate, under CuteOS's stable GUID.
-    $balancedGuid = '381b4222-f694-41f0-9685-ff5bb260df2e'
-    $fallbackOutput = & powercfg.exe /duplicatescheme $balancedGuid $lowGuid 2>&1
-    if ($LASTEXITCODE -ne 0 -or -not (PT-PlanExists $lowGuid)) {
-        L ('Balanced-scheme fallback failed: ' + (($fallbackOutput | Out-String).Trim() -replace '\s+', ' '))
-        $listed = & powercfg.exe /list 2>&1
-        $first = [regex]::Match(($listed | Out-String), '[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}')
-        if ($first.Success -and $first.Value -ne $lowGuid) {
-            $fallbackOutput = & powercfg.exe /duplicatescheme $first.Value $lowGuid 2>&1
-        }
-    }
-}
-if (PT-PlanExists $lowGuid) {
-    & powercfg.exe /changename $lowGuid 'CuteOS Low Latency' 'CuteOS gaming plan: latency-focused settings' 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { L 'Warning: Windows did not accept the requested Low Latency display name.' }
-    $settingsCmd = Join-Path $PSScriptRoot 'CuteOS-LowLatency-Settings.cmd'
-    if (-not (Test-Path -LiteralPath $settingsCmd)) {
-        $settingsCmd = Join-Path $PT.Dir 'CuteOS-LowLatency-Settings.cmd'
-    }
-    if (Test-Path -LiteralPath $settingsCmd) {
-        $applyOutput = & $env:ComSpec /d /c ('call "' + $settingsCmd + '" "' + $lowGuid + '"') 2>&1
-        $applyExit = $LASTEXITCODE
-        if ($applyExit -eq 0) {
-            L 'Applied the CuteOS command-based Low Latency profile (AC/DC values; unsupported Windows settings are skipped).'
-        } else {
-            L ('WARNING: CuteOS Low Latency settings script returned {0}: {1}' -f $applyExit, (($applyOutput | Out-String).Trim() -replace '\s+', ' '))
-        }
-    } else {
-        L ('WARNING: Low Latency settings script missing: ' + $settingsCmd)
-    }
-} else {
-    $listed = & powercfg.exe /list 2>&1
-    L ('WARNING: Unable to create Low Latency plan; powercfg schemes: ' + (($listed | Out-String).Trim() -replace '\s+', ' '))
-    L 'Installation will continue, but the Low Latency plan is unavailable until Windows power schemes are repaired.'
-}
-# Create the separate Desktop plan from Low Latency when it is missing, then apply the established
-# quiet profile (99% max CPU, 5% min, idle allowed, EPP 60/80). Existing user-edited plans survive.
+# Both CuteOS power plans: CuteOS-PowerPlans.ps1 creates whichever is missing (never stops halfway;
+# existing plans and power-plan-editor edits are kept). The Desktop .pow, if shipped, is used for Desktop.
 $deskPow = Join-Path (Split-Path $PSScriptRoot -Parent) 'CuteOS_Desktop.pow'
 if (Test-Path -LiteralPath $deskPow) { Copy-Item -LiteralPath $deskPow -Destination (Join-Path $PT.Dir 'CuteOS_Desktop.pow') -Force }
-$desktopOk = $false
-if (PT-PlanExists $lowGuid) { $desktopOk = PT-EnsureDesktopPlan }
-if (-not $desktopOk -or -not (PT-PlanExists $deskGuid)) {
-    L 'WARNING: CuteOS Desktop could not be created because Windows power schemes are unavailable. Continuing installation; power-plan switching will remain unavailable until repaired.'
-} else {
-    L 'CuteOS Desktop is installed and ready.'
-}
-# Match the previous fresh-install default only when CuteTool had to create the Desktop plan.
-if (-not $hadDesk) {
-    & powercfg.exe /setactive $deskGuid | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'Both plans exist, but CuteTool could not activate CuteOS Desktop.' }
-}
-L ('Power plans: Low Latency={0}; Desktop={1}; active={2}' -f (PT-PlanExists $lowGuid), (PT-PlanExists $deskGuid), ((& powercfg.exe /getactivescheme | Out-String).Trim()))
+$hadDesk = PT-PlanExists $PT.DeskGuid
+$plansPs = Join-Path $PT.Dir 'CuteOS-PowerPlans.ps1'
+try { & $plansPs -Activate $(if ($hadDesk) { 'none' } else { 'desktop' }) | Out-Null } catch { L ('power plans: ' + $_.Exception.Message) }
+L ('Power plans: Low Latency={0}; Desktop={1} (details: powerplans.log)' -f (PT-PlanExists $PT.LowGuid), (PT-PlanExists $PT.DeskGuid))
 foreach ($old in (Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\PUPPYTOOL.lnk')) { if (Test-Path $old) { Remove-Item $old -Force } }
 try {
     PT-RegisterPuppytoolTask

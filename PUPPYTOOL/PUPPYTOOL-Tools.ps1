@@ -232,10 +232,10 @@ switch ($Tool) {
     'cru' {
         Update-Cru
         $e = Find-Exe 'cru' 'CRU.exe'; if (-not $e) { Fail 'CRU.exe not found' }
-        # CuteOS XG270 fastscan profile: imported automatically (keep/revert window, 20 s auto-revert)
+        # CuteOS XG270 profile (Hyyote's 240.000 Hz timing): imported automatically (keep/revert window, 20 s auto-revert)
         $ap = Join-Path $PSScriptRoot 'Apply-CRU-Profile.ps1'
         if (Test-Path $ap) {
-            if ($NoLaunch) { & $ap -Install } else { L 'applying the CuteOS fastscan profile...' 'Cyan'; & $ap }
+            if ($NoLaunch) { & $ap -Install } else { L 'applying the CuteOS 240.000 Hz profile (Hyyote timing)...' 'Cyan'; & $ap }
         }
         if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
     }

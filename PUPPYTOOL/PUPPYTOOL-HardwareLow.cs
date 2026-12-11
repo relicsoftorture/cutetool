@@ -218,11 +218,11 @@ class HwNic
 static class HwNet
 {
     const string NetClass = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}";
-    // the values CuteOS's PUPPYOS-Network.bat writes (only where the driver has the setting)
+    // the values CuteOS-Network.ps1 writes (only where the driver has the setting; the network test can change some)
     static readonly string[] Cute = { "*ReceiveBuffers=2048", "*TransmitBuffers=2048", "*EEE=0", "*FlowControl=0", "*InterruptModeration=0", "ITR=0", "*RSS=1", "*NumRssQueues=1",
         "EnableGreenEthernet=0", "PowerSavingMode=0", "AutoPowerSaveModeEnabled=0", "EEELinkAdvertisement=0", "EeePhyEnable=0", "GigaLite=0", "PowerDownPll=0", "ReduceSpeedOnPowerDown=0",
         "*SelectiveSuspend=0", "*DeviceSleepOnDisconnect=0", "*WakeOnMagicPacket=0", "*WakeOnPattern=0", "S5WakeOnLan=0", "WakeOnLink=0", "EnableAspm=0", "LatencyToleranceReporting=0",
-        "*RscIPv4=0", "*RscIPv6=0", "*UdpRsc=0", "*UsoIPv4=0", "*UsoIPv6=0", "*LsoV2IPv4=1", "*LsoV2IPv6=1", "*TCPUDPChecksumOffloadIPv4=3", "*TCPUDPChecksumOffloadIPv6=3", "*IPChecksumOffloadIPv4=3" };
+        "*RscIPv4=0", "*RscIPv6=0", "*UdpRsc=0", "*UsoIPv4=0", "*UsoIPv6=0", "*LsoV2IPv4=0", "*LsoV2IPv6=0", "*TCPUDPChecksumOffloadIPv4=3", "*TCPUDPChecksumOffloadIPv6=3", "*IPChecksumOffloadIPv4=3" };
     static string S(ManagementBaseObject o, string n) { try { object v = o[n]; return v == null ? "" : Convert.ToString(v); } catch { return ""; } }
     static long L(ManagementBaseObject o, string n) { try { object v = o[n]; return v == null ? 0 : Convert.ToInt64(v); } catch { return 0; } }
     public static List<HwNic> Read()
@@ -295,13 +295,13 @@ static class HwNet
     }
     public static string Reapply()
     {
-        string ps = Path.Combine(Config.Root, "Apply-Network.ps1");
+        string ps = Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "CuteOS-Network.ps1");
         if (!File.Exists(ps)) return "CuteOS's network script isn't in " + Config.Root;
         foreach (string g in new string[] { "FortniteClient-Win64-Shipping", "VALORANT-Win64-Shipping" }) { Process[] p = Process.GetProcessesByName(g); bool any = p.Length > 0; foreach (Process x in p) x.Dispose(); if (any) return "close the game first (the connection drops for a few seconds)"; }
-        ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\"");
+        ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" -Deferred");
         si.UseShellExecute = false; si.CreateNoWindow = true;
         using (Process p = Process.Start(si)) { if (!p.WaitForExit(120000)) return "the network script is still running after 2 minutes"; }
-        HwStore st = HwStore.Load(); st.Record("Network", "re-applied CuteOS network settings (Apply-Network.ps1)"); st.Save();
+        HwStore st = HwStore.Load(); st.Record("Network", "re-applied CuteOS network settings (CuteOS-Network.ps1)"); st.Save();
         return "";
     }
     public class Ping { public string Target = ""; public int Sent, Lost; public double Avg, Jitter, Max; }
