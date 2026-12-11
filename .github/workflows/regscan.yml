@@ -1,0 +1,15 @@
+name: Registry value audit (does Windows read it?)
+on:
+  push:
+    branches: [regscan]
+jobs:
+  scan:
+    strategy:
+      matrix:
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan Windows binaries for every value name CuteOS writes
+        shell: pwsh
+        run: python ci/regscan.py ci/regnames.json

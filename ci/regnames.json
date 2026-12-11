@@ -1,0 +1,232 @@
+{
+"HwSchMode": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers  (21-gpu.yml)"
+],
+"HwSchTreatExperimentalAsStable": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers  (21-gpu.yml)"
+],
+"EnableContextDelay": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\Scheduler  (21-gpu.yml)"
+],
+"EnablePreemption": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\Scheduler  (21-gpu.yml)"
+],
+"TdrDelay": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers  (21-gpu.yml)"
+],
+"TdrDdiDelay": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers  (21-gpu.yml)"
+],
+"EnableRuntimePowerManagement": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers  (21-gpu.yml)"
+],
+"MiracastForceDisable": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers  (21-gpu.yml)"
+],
+"PlatformSupportMiracast": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers  (21-gpu.yml)"
+],
+"MaximumSharedReadyQueueSize": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (20-tweaks.yml)"
+],
+"SleepStudyDisabled": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (20-tweaks.yml)",
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power  (08-tweaks.yml)"
+],
+"GlobalTimerResolutionRequests": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (20-tweaks.yml)"
+],
+"ThreadDpcEnable": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (20-tweaks.yml)"
+],
+"MoveImages": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management  (20-tweaks.yml)"
+],
+"NtfsDisableVolsnapHints": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem  (20-tweaks.yml)"
+],
+"NtfsDisable8dot3NameCreation": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem  (20-tweaks.yml)"
+],
+"EnableLMHOSTS": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters  (20-tweaks.yml)"
+],
+"SackOpts": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters  (20-tweaks.yml)"
+],
+"DisableIPSourceRouting": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters  (25-checklist.yml)",
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters  (25-checklist.yml)"
+],
+"EnableICMPRedirect": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters  (25-checklist.yml)"
+],
+"PerformRouterDiscovery": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters  (25-checklist.yml)"
+],
+"LongPathsEnabled": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem  (25-checklist.yml)"
+],
+"NtfsDisableLastAccessUpdate": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem  (25-checklist.yml)"
+],
+"EnableVirtualizationBasedSecurity": [
+"HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\DeviceGuard  (25-checklist.yml)",
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard  (11-system.yml)"
+],
+"WdfGlobalLogsDisabled": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Wdf  (06-performance.yml)"
+],
+"WdfGlobalSleepStudyDisabled": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Wdf  (06-performance.yml)"
+],
+"Win32PrioritySeparation": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl  (06-performance.yml)",
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl  (06-performance.yml)"
+],
+"IdlePowerMode": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\stornvme\\Parameters\\Device  (06-performance.yml)"
+],
+"DisableDSTThrottle": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\stornvme\\Parameters\\Device  (06-performance.yml)"
+],
+"DisableWpbtExecution": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager  (06-performance.yml)"
+],
+"AlwaysTrackIoBoosting": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"ForceBugcheckForDpcWatchdog": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"EnableWerUserReporting": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"SeLpacEnableWatsonReporting": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"SerializeTimerExpiration": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"EnablePerCpuClockTickScheduling": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"TimerCheckFlags": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"InterruptSteeringFlags": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"ForceParkingRequested": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"CacheAwareScheduling": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (06-performance.yml)"
+],
+"SelfHealingEnabled": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Configuration Manager  (06-performance.yml)"
+],
+"VirtualizationEnabled": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Configuration Manager  (06-performance.yml)"
+],
+"FastBoot": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Configuration Manager  (06-performance.yml)"
+],
+"BugcheckRecoveryEnabled": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Configuration Manager  (06-performance.yml)"
+],
+"DisablePagingExecutive": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management  (06-performance.yml)"
+],
+"DisablePageCombining": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management  (06-performance.yml)"
+],
+"TrackLockedPages": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management  (06-performance.yml)"
+],
+"WatchdogResumeTimeout": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power  (06-performance.yml)"
+],
+"WatchdogSleepTimeout": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power  (06-performance.yml)"
+],
+"Win32CalloutWatchdogBugcheckEnabled": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power  (06-performance.yml)"
+],
+"IdleScanInterval": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power  (06-performance.yml)"
+],
+"SkipTickOverride": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power  (06-performance.yml)"
+],
+"DisableDiskCounters": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\I/O System  (06-performance.yml)"
+],
+"IoAllowLoadCrashDumpDriver": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\I/O System  (06-performance.yml)"
+],
+"ForceEnableMutantAutoboost": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Executive  (06-performance.yml)"
+],
+"DisableNDISWatchDog": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\NDIS\\Parameters  (06-performance.yml)"
+],
+"DisableNaps": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\NDIS\\Parameters  (06-performance.yml)"
+],
+"NoPauseOnSuspend": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\NDIS\\Parameters  (06-performance.yml)"
+],
+"DebugLoggingMode": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\NDIS\\Parameters  (06-performance.yml)"
+],
+"DisableWDIWatchdogForceBugcheck": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\NDIS\\Parameters  (06-performance.yml)"
+],
+"DisableReenumerationTimeoutBugcheck": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\NDIS\\Parameters  (06-performance.yml)"
+],
+"EnableNicAutoPowerSaverInSleepStudy": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Services\\NDIS\\Parameters  (06-performance.yml)"
+],
+"Value": [
+"HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\broadFileSystemAccess  (08-tweaks.yml)"
+],
+"Start": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\Circular Kernel Context Logger  (08-tweaks.yml)",
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\Mellanox-Kernel  (08-tweaks.yml)",
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\WMI\\Autologger\\TCPIPLOGGER  (08-tweaks.yml)"
+],
+"MitigationOptions": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (11-system.yml)"
+],
+"MitigationAuditOptions": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (11-system.yml)"
+],
+"DisableExceptionChainValidation": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (11-system.yml)"
+],
+"DisableControlFlowGuardXfg": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (11-system.yml)"
+],
+"DisableControlFlowGuardExportSuppression": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (11-system.yml)"
+],
+"DriveRemappingMitigation": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel  (11-system.yml)"
+],
+"FeatureSettingsOverride": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management  (11-system.yml)"
+],
+"FeatureSettingsOverrideMask": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management  (11-system.yml)"
+],
+"FeatureSettings": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management  (11-system.yml)"
+],
+"Enabled": [
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity  (11-system.yml)",
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\KernelShadowStacks  (11-system.yml)",
+"HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\CredentialGuard  (11-system.yml)"
+]
+}
