@@ -372,7 +372,7 @@ jobs:
           "== window colours (title bar + border of every program, set from outside)"
           Add-Type -Namespace W -Name D -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int cb);'
           $tf = New-Object Windows.Forms.Form; $tf.Text = 'theme test'; $tf.Show(); [Windows.Forms.Application]::DoEvents(); Start-Sleep 2; [Windows.Forms.Application]::DoEvents()
-          $cap = 0; $bor = 0; [void][W.D]::DwmGetWindowAttribute($tf.Handle, 35, [ref]$cap, 4); [void][W.D]::DwmGetWindowAttribute($tf.Handle, 34, [ref]$bor, 4)
+          $cap = 0; $bor = 0; $hr1 = [W.D]::DwmGetWindowAttribute($tf.Handle, 35, [ref]$cap, 4); $hr2 = [W.D]::DwmGetWindowAttribute($tf.Handle, 34, [ref]$bor, 4); "read results: $hr1 $hr2 (visible=$($tf.Visible), pid=$PID)"
           "caption 0x{0:X8} (want 0x001D1618), border 0x{1:X8} (want 0x00C7A9BE)" -f $cap, $bor
           $themeOk = (($cap -band 0xFFFFFF) -eq 0x1D1618) -and (($bor -band 0xFFFFFF) -eq 0xC7A9BE)
           $tf.Close(); $tf.Dispose()
@@ -385,5 +385,5 @@ jobs:
           Dump "$PWD\start-live.png" 'start-live'
           CS @('start'); Start-Sleep 1
           CS @('quit'); Start-Sleep 2; "agent stopped: $($p.HasExited)"
-          Get-Content "$d\cuteshell.log" -ErrorAction SilentlyContinue | Select-Object -Last 20
+          Get-Content "$d\cuteshell.log" -ErrorAction SilentlyContinue | Select-Object -Last 45
           if (-not $ok -or -not $back -or $p.HasExited -eq $false -or $script:catchFail) { exit 1 }

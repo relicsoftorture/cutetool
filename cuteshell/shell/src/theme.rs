@@ -32,6 +32,7 @@ pub struct Theme {
     done: HashSet<HWND>,
     names: HashMap<u32, String>,
     names_at: Option<Instant>,
+    logged: u32,
 }
 
 fn colorref(hex: u32) -> u32 { ((hex >> 16) & 255) | (hex & 0xFF00) | ((hex & 255) << 16) }
@@ -45,7 +46,7 @@ unsafe extern "system" fn collect(h: HWND, _l: isize) -> i32 { FOUND.with(|f| f.
 
 impl Theme {
     pub fn new() -> Theme {
-        Theme { on: false, dark: true, caption: 0, border: 0, text: 0, skip: Vec::new(), build: 0, done: HashSet::new(), names: HashMap::new(), names_at: None }
+        Theme { on: false, dark: true, caption: 0, border: 0, text: 0, skip: Vec::new(), build: 0, done: HashSet::new(), names: HashMap::new(), names_at: None, logged: 0 }
     }
 
     /// (Re)load the settings. Returns true when the colours were on before and are off now (caller resets windows).
@@ -100,15 +101,17 @@ impl Theme {
         let n = GetClassNameW(h, cls.as_mut_ptr(), 64).max(0) as usize;
         let c = String::from_utf16_lossy(&cls[..n]);
         if c.starts_with("CuteShell") || SKIP_CLASS.contains(&c.as_str()) { return; }
-        if fullscreen_busy() { return; }   // a game or fullscreen app is in front: touch nothing (it is retried later)
+        if fullscreen_busy() { if self.logged < 40 { self.logged += 1; log("theme: paused, a fullscreen app is in front"); } return; }   // touch nothing (retried later)
         let mut pid = 0u32;
         GetWindowThreadProcessId(h, &mut pid);
         let name = self.name_of(pid);
         if name.is_empty() || self.blocked(&name) { return; }
         if self.dark { let v: i32 = 1; DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, &v as *const i32 as *const std::ffi::c_void, 4); }
+        let mut hr = 0;
         for (attr, v) in [(DWMWA_CAPTION_COLOR, self.caption), (DWMWA_BORDER_COLOR, self.border), (DWMWA_TEXT_COLOR, self.text)] {
-            DwmSetWindowAttribute(h, attr, &v as *const u32 as *const std::ffi::c_void, 4);
+            hr |= DwmSetWindowAttribute(h, attr, &v as *const u32 as *const std::ffi::c_void, 4);
         }
+        if self.logged < 40 { self.logged += 1; log(&format!("theme: {} coloured (result 0x{:08X})", name, hr as u32)); }
         if self.done.len() > 3000 { self.done.clear(); }
         self.done.insert(h);
     }
