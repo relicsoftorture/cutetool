@@ -312,6 +312,8 @@ jobs:
           "== status"; CS @('status')
           "== Start menu render"; CS @('snapshot-start', "$PWD\start.bmp")
           Dump "$PWD\start-home.bmp" 'start-home'; Dump "$PWD\start-search.bmp" 'start-search'
+          "== About + Run box render"; CS @('snapshot-panels', "$PWD\panels.bmp")
+          Dump "$PWD\panels-about.bmp" 'panels-about'; Dump "$PWD\panels-run.bmp" 'panels-run'
           Shot 'taskbar-before'
           "== taskbar: clear"; CS @('set', 'taskbar.style', 'clear'); CS @('apply')
           Start-Sleep 4; Shot 'taskbar-clear'
@@ -367,6 +369,15 @@ jobs:
           $hookLog = Select-String -Path "$d\cuteshell.log" -Pattern 'Windows-key hook on' -Quiet
           "Windows-key hook running on its own thread: $hookLog"
           if (-not $hookLog) { $script:catchFail = $true }
+          "== window colours (title bar + border of every program, set from outside)"
+          Add-Type -Namespace W -Name D -MemberDefinition '[DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int cb);'
+          $tf = New-Object Windows.Forms.Form; $tf.Text = 'theme test'; $tf.Show(); [Windows.Forms.Application]::DoEvents(); Start-Sleep 2; [Windows.Forms.Application]::DoEvents()
+          $cap = 0; $bor = 0; [void][W.D]::DwmGetWindowAttribute($tf.Handle, 35, [ref]$cap, 4); [void][W.D]::DwmGetWindowAttribute($tf.Handle, 34, [ref]$bor, 4)
+          "caption 0x{0:X8} (want 0x001D1618), border 0x{1:X8} (want 0x00C7A9BE)" -f $cap, $bor
+          $themeOk = (($cap -band 0xFFFFFF) -eq 0x1D1618) -and (($bor -band 0xFFFFFF) -eq 0xC7A9BE)
+          $tf.Close(); $tf.Dispose()
+          "window colours applied: $themeOk"
+          if (-not $themeOk) { $script:catchFail = $true }
           CS @('start'); Start-Sleep 2
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $sb = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $sb.Width, $sb.Height

@@ -35,6 +35,22 @@ taskbar_button = 1
 ; apps pinned at the top (Name | program, link, shell:AppsFolder\\id or ms-settings:)
 pinned = File Explorer | %SystemRoot%\\explorer.exe ; Settings | ms-settings: ; Task Manager | %SystemRoot%\\System32\\Taskmgr.exe ; Notepad | %SystemRoot%\\System32\\notepad.exe
 
+[theme]
+; colour every program's title bar and border in the CuteOS palette (Windows 11). Done from outside with a documented
+; Windows call: nothing is loaded into other programs, nothing is touched while a game or fullscreen app is in front,
+; and games, launchers and anti-cheat programs are never touched. Undo: cuteshell.exe restore
+windows = 1
+caption = #18161D
+border = #BEA9C7
+text = #F1EDF3
+dark = 1
+; programs to leave alone, separated by ;  (names without .exe)
+skip =
+
+[system]
+; CuteShell's own Run box on Win+R (1/0). The About window is set with: cuteshell.exe winver on|off
+run_box = 1
+
 [explorer]
 ; keep | classic | modern   (right-click menu)
 context_menu = keep
