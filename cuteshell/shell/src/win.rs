@@ -93,6 +93,7 @@ extern "system" {
     pub fn CloseClipboard() -> i32;
     pub fn GetClipboardData(fmt: u32) -> isize;
     pub fn GetSystemMetrics(i: i32) -> i32;
+    pub fn SetSysColors(n: i32, idx: *const i32, c: *const u32) -> i32;
 }
 #[link(name = "dwmapi")]
 extern "system" {

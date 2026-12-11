@@ -7871,7 +7871,8 @@ class TrayApp : ApplicationContext
         bool ok = true;
         foreach (string f in GitHub.RustFiles) if (!File.Exists(Path.Combine(Dir, f))) ok = false;
         try { if (ok && File.Exists(stamp) && File.ReadAllText(stamp).Trim() != want) ok = false; } catch { }
-        if (ok || !GitHub.HasToken) return;
+        if (ok) { string wv = want; ThreadPool.QueueUserWorkItem(delegate { EnsureWinver(wv); }); return; }
+        if (!GitHub.HasToken) return;
         Thread t = new Thread(delegate()
         {
             for (int i = 0; i < 8; i++)
@@ -7881,7 +7882,7 @@ class TrayApp : ApplicationContext
                     rustBusy = true;
                     string err;
                     try { err = GitHub.FetchRust(want, Dir); } finally { rustBusy = false; }
-                    if (err == null) { Log.W("dock + CuteShell " + want + " downloaded from the release"); StartDock(); StartShell(); return; }
+                    if (err == null) { Log.W("dock + CuteShell " + want + " downloaded from the release"); EnsureWinver(want); StartDock(); StartShell(); return; }
                     Log.W("dock + CuteShell: " + err);
                 }
                 catch (Exception ex) { Log.W("dock + CuteShell download: " + ex.Message); }
@@ -7890,6 +7891,27 @@ class TrayApp : ApplicationContext
         });
         t.IsBackground = true; t.Start();
     }
+    // winver -> CuteOS About window. The redirect needs the NEW cuteshell.exe, which only arrives after the look script ran, so it is (re)done here once per version.
+    void EnsureWinver(string ver)
+    {
+        try
+        {
+            if (!File.Exists(ShellExe)) return;
+            string stamp = Path.Combine(Dir, "winver-version.txt");
+            if (File.Exists(stamp) && File.ReadAllText(stamp).Trim() == ver) return;
+            ProcessStartInfo si = new ProcessStartInfo(ShellExe, "winver on");
+            si.UseShellExecute = false; si.CreateNoWindow = true; si.RedirectStandardOutput = true; si.RedirectStandardError = true;
+            using (Process p = Process.Start(si))
+            {
+                string o = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+                p.WaitForExit(15000);
+                Log.W("cuteshell winver on -> exit " + p.ExitCode + " " + o.Trim().Replace("\r", " ").Replace("\n", " "));
+                if (p.ExitCode == 0) File.WriteAllText(stamp, ver);
+            }
+        }
+        catch (Exception ex) { Log.W("cuteshell winver: " + ex.Message); }
+    }
+
     void StartShell()
     {
         if (!File.Exists(ShellExe)) return;
