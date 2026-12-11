@@ -45,8 +45,8 @@ border = #BEA9C7
 text = #F1EDF3
 dark = 1
 ; dark list / edit backgrounds in classic programs (Registry Editor, MMC...) by changing the system colours Window / WindowText / GrayText.
-; Experimental: a few old programs that paint their own white backgrounds can get unreadable text. Undo: set 0 and apply.
-classic_colors = 0
+; A few old programs that paint their own white backgrounds can get unreadable text. Undo: set 0 and apply.
+classic_colors = 1
 ; programs to leave alone, separated by ;  (names without .exe)
 skip =
 

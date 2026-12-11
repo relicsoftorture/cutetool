@@ -13,7 +13,7 @@
 param([switch]$Once, [switch]$NoAccent)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $env:ProgramData 'PUPPYOS'
-$marker = Join-Path $root 'cute-look-5.done'   # 5 = PowerShell shortcut colours; 4 = + Windows Terminal/console colours + winver About (re-applies once after the update)
+$marker = Join-Path $root 'cute-look-6.done'   # 6 = see-through consoles (~80%); 5 = PowerShell shortcut colours; 4 = + Windows Terminal/console colours + winver About (re-applies once after the update)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 function L($m) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
@@ -201,6 +201,8 @@ try {
             if (-not $o.PSObject.Properties['profiles']) { $o | Add-Member -NotePropertyName profiles -NotePropertyValue ([pscustomobject]@{}) }
             if (-not $o.profiles.PSObject.Properties['defaults']) { $o.profiles | Add-Member -NotePropertyName defaults -NotePropertyValue ([pscustomobject]@{}) }
             $o.profiles.defaults | Add-Member -NotePropertyName colorScheme -NotePropertyValue 'CuteOS' -Force
+            $o.profiles.defaults | Add-Member -NotePropertyName opacity -NotePropertyValue 80 -Force
+            $o.profiles.defaults | Add-Member -NotePropertyName useAcrylic -NotePropertyValue $true -Force
             [IO.File]::WriteAllText($f, ($o | ConvertTo-Json -Depth 30), (New-Object Text.UTF8Encoding($false)))
             L ('Windows Terminal scheme applied: ' + $f + ' (original kept as .cuteos-backup)')
         } catch { L ('Windows Terminal ' + $f + ': ' + $_.Exception.Message + ' - left unchanged') }
@@ -218,9 +220,10 @@ try {
     Set-ItemProperty -Path $ck -Name 'ColorTable00' -Value (([Convert]::ToInt32($bh.Substring(4, 2), 16) * 65536) + ([Convert]::ToInt32($bh.Substring(2, 2), 16) * 256) + [Convert]::ToInt32($bh.Substring(0, 2), 16)) -Type DWord
     Set-ItemProperty -Path $ck -Name 'ScreenColors' -Value 7 -Type DWord
     Set-ItemProperty -Path $ck -Name 'PopupColors' -Value 0xF5 -Type DWord
+    Set-ItemProperty -Path $ck -Name 'WindowAlpha' -Value 204 -Type DWord   # ~80% opaque: see-through cmd / PowerShell (255 = solid)
     # PowerShell keeps its own console settings (blue background) that beat the defaults above: drop them so it uses the palette
     Get-ChildItem 'HKCU:\Console' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match 'powershell|pwsh' } | ForEach-Object {
-        foreach ($n in (@('ScreenColors', 'PopupColors') + (0..15 | ForEach-Object { 'ColorTable{0:D2}' -f $_ }))) { Remove-ItemProperty -Path $_.PSPath -Name $n -ErrorAction SilentlyContinue }
+        foreach ($n in (@('ScreenColors', 'PopupColors', 'WindowAlpha') + (0..15 | ForEach-Object { 'ColorTable{0:D2}' -f $_ }))) { Remove-ItemProperty -Path $_.PSPath -Name $n -ErrorAction SilentlyContinue }
     }
     # ...and the PowerShell / cmd shortcuts carry their own console colours inside the .lnk files
     $cl = Join-Path $PSScriptRoot 'CuteOS-ConsoleLnk.ps1'
