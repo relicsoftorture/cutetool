@@ -77,19 +77,23 @@ unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
             if k.vkCode == 0x5B || k.vkCode == 0x5C {
                 if down && !WIN_DOWN { WIN_DOWN = true; WIN_COMBO = false; }
                 if up {
-                    if WIN_DOWN && !WIN_COMBO && START_KEY.load(std::sync::atomic::Ordering::Relaxed) {
-                        // a harmless unassigned key between Win down/up stops Windows' own Start from opening
+                    let start_key = START_KEY.load(std::sync::atomic::Ordering::Relaxed);
+                    // a harmless unassigned key between Win down/up stops Windows' own Start from opening. Also after
+                    // Win+R: we swallowed the R, so Windows saw a lone Windows key and would open its removed Start
+                    // ("Critical Error - Your Start menu isn't working").
+                    if WIN_DOWN && ((!WIN_COMBO && start_key) || RUN_SWALLOWED) {
                         let ki = |flags: u32| INPUT { kind: 1, ki: KEYBDINPUT { wVk: 0xE8, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
                         let ins = [ki(0), ki(2)];
                         SendInput(2, ins.as_ptr(), std::mem::size_of::<INPUT>() as i32);
-                        PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0);
                     }
+                    if WIN_DOWN && !WIN_COMBO && start_key { PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0); }
+                    RUN_SWALLOWED = false;
                     WIN_DOWN = false;
                 }
-            } else if k.vkCode == 0x52 && WIN_DOWN && RUN_KEY.load(std::sync::atomic::Ordering::Relaxed) && (down || (up && RUN_SWALLOWED)) {
-                // Win+R: CuteShell's own Run box (the agent hands the keys back to Windows if a game is in front)
-                if down { WIN_COMBO = true; RUN_SWALLOWED = true; PostMessageW(AGENT_HWND, WM_APP_RUN, 0, 0); } else { RUN_SWALLOWED = false; }
-                return 1;
+            } else if k.vkCode == 0x52 && WIN_DOWN && RUN_KEY.load(std::sync::atomic::Ordering::Relaxed) && (down || up) {
+                // Win+R: CuteShell's own Run box (also from a game, like the Start menu)
+                if down { if !RUN_SWALLOWED { PostMessageW(AGENT_HWND, WM_APP_RUN, 0, 0); } WIN_COMBO = true; RUN_SWALLOWED = true; }
+                return 1;   // RUN_SWALLOWED stays set until the Windows key is released (see above)
             } else if down && WIN_DOWN { WIN_COMBO = true; }
         }
     }
@@ -140,15 +144,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         }
         WM_APP_RELOAD => { with(|a| a.reload()); SetTimer(h, 2, 50, std::ptr::null()); 0 }
         WM_APP_THEME => { with(|a| a.theme.apply(w as HWND)); 0 }
-        WM_APP_RUN => {
-            // a game or fullscreen app in front: give Win+R back to Windows (injected keys pass our hook untouched)
-            if fullscreen_busy() {
-                let k = |vk: u16, up: bool| INPUT { kind: 1, ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: if up { 2 } else { 0 }, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
-                let ins = [k(0x5B, false), k(0x52, false), k(0x52, true), k(0x5B, true)];
-                SendInput(4, ins.as_ptr(), std::mem::size_of::<INPUT>() as i32);
-            } else { panels::show_run(); }
-            0
-        }
+        WM_APP_RUN => { panels::show_run(); 0 }   // always our own Run box (also from a game), like the Start menu
         WM_APP_FOREGROUND => {   // another window became active: show/hide/raise the Start button cover right away
             with(|a| { a.theme.apply(GetForegroundWindow()); });
             with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); a.catcher.raise(); });
@@ -354,6 +350,9 @@ fn cmd_status() -> i32 {
     l.push(format!("Explorer module: {}", if pidf != 0 && pidf == taskbar::explorer_pid() { "loaded" } else { "not loaded" }));
     l.push(format!("Taskbar style: {} ({}% opacity), top line {}", c.s("taskbar.style"), c.n("taskbar.opacity", 0, 100, 35), if c.on("taskbar.hide_line") { "hidden" } else { "shown" }));
     l.push(format!("Start menu: {}", if c.on("start.enabled") { "CuteShell Start (Windows key)" } else { "Windows Start" }));
+    l.push(format!("Window colours: {} (title bars + borders), Run box: {}, classic dark colours: {}", if c.on("theme.windows") { "on" } else { "off" }, if c.on("system.run_box") { "on" } else { "off" }, if c.on("theme.classic_colors") { "on" } else { "off" }));
+    let dbg = match reg::get(HKLM, IFEO, "Debugger") { Some(reg::Val::Str(s)) => s, _ => String::new() };
+    l.push(format!("winver: {}", if dbg.is_empty() { "stock Windows window (run: cuteshell.exe winver on, as administrator)".to_string() } else { format!("CuteOS About window ({})", dbg) }));
     l.push(format!("Settings file: {}", cfg::path()));
     out(&l);
     0
@@ -405,6 +404,7 @@ fn cmd_winver_quiet_off() { reg::delete_value(HKLM, IFEO, "Debugger"); }
 
 fn cmd_restore(hard: bool) -> i32 {
     let n = reg::restore_all();
+    explorer::sync_sys_colors();
     cmd_winver_quiet_off();
     taskbar::restore_autohide();
     let _ = std::fs::write(taskbar::rules_path(), "# CuteShell restore: no rules\r\n");
