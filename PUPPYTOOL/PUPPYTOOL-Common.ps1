@@ -22,7 +22,7 @@ function PT-DefaultConfig {
         matchReport = $false     # PresentMon match report (off = nothing recorded)
         threadBoost = $true      # while a game runs: background apps on the E-cores, game High priority
         highGames  = @()         # games PUPPYTOOL gave High priority (removed when thread boost is turned off)
-        notGames   = @()         # "Never a game": auto-detect skips these (Vain apps are always skipped)
+        notGames   = @()         # "Never a game": auto-detect skips these (CuteOS apps are always skipped)
         timerOn    = $false      # timer resolution while a game runs (only after the PUPPYTOOL timer test)
         timerTested = $false
         timerRes   = 0           # best value from the test, 100-ns units (0 = no gain)

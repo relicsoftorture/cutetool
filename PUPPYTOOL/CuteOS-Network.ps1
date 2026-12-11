@@ -1,6 +1,6 @@
 <#
     CuteOS-Network.ps1 - ALL CuteOS network settings in one script (3.40.51).
-    Replaces vain\13-network.yml's adapter/TCP lines, PUPPYOS-Network.bat, Apply-Network.ps1,
+    Replaces the old 13-network.yml's adapter/TCP lines, PUPPYOS-Network.bat, Apply-Network.ps1,
     Set-AutoMTU.ps1, the network part of Apply-Checklist.ps1 and the 3.40.50 network extras.
     Duplicates merged; conflicts settled for lowest latency (RSS on with 1 queue, RSC / USO / URO /
     LSO off, autotuning normal instead of "experimental", BBR2 kept).

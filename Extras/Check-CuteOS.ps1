@@ -83,7 +83,7 @@ $pt = Get-Process -Name 'PUPPYTOOL' -ErrorAction SilentlyContinue
 Row 'Taskbar bars (CuteTool Tray customization)' ([bool]$pt) $(if ($pt) { 'media bar / sensors / batteries run inside CuteTool' } else { 'CuteTool is not running' })
 Row 'PawnIO (CPU temperature)' ((Test-Path (Join-Path $env:ProgramFiles 'PawnIO\PawnIOLib.dll'))) 'CuteTool > Tray customization > Sensors > Install PawnIO'
 Row 'Checklist tweaks applied' (Test-Path (Join-Path $PD 'checklist.log')) 'see checklist.log'
-Row 'Memory compression off' (-not (Get-Process -Name 'Memory Compression' -ErrorAction SilentlyContinue)) 'off because Vain disables SysMain'
+Row 'Memory compression off' (-not (Get-Process -Name 'Memory Compression' -ErrorAction SilentlyContinue)) 'off because CuteOS disables SysMain'
 Row 'Everything search' (Test-Path (Join-Path $env:ProgramFiles 'Everything\Everything.exe')) ''
 Row 'Raw Accel' (Test-Path (Join-Path $env:ProgramFiles 'RawAccel\writer.exe')) ''
 $ral = Join-Path $PD 'rawaccel-apply.log'
