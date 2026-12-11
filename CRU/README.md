@@ -54,7 +54,7 @@ Then remove every GPU-scaled resolution with **SRE** (link above).
 
 ## Not in PUPPYOS on purpose
 
-- His bcdedit block - you chose to keep Vain's.
+- His bcdedit block - you chose to keep the CuteOS one.
 - RWEverything MSR writes (CPU power limits off, SpeedStep and thermal throttling off). On a 14th-gen
   i7 that is the voltage/degradation path.
 - "Disable unnecessary devices" (PCI Express Root Ports, Motherboard resources...): disabling a

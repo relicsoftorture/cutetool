@@ -247,13 +247,12 @@ static class GameDetect
     static readonly string[] NotGames = new string[] { "steam", "steamwebhelper", "epicgameslauncher", "epicwebhelper", "epiconlineservicesuserhelper", "riotclientservices", "riotclientux", "riotclientuxrender", "riot client", "unrealcefsubprocess", "crashreportclient", "easyanticheat", "easyanticheat_eos", "beservice", "vgtray", "battle.net", "agent", "eadesktop", "upc", "galaxyclient",
         "explorer", "chrome", "msedge", "firefox", "opera", "brave", "vivaldi", "vlc", "mpc-hc64", "mpc-be64", "potplayermini64", "mpv", "spotify", "discord", "obs64", "applicationframehost", "textinputhost", "searchhost", "startmenuexperiencehost", "shellexperiencehost", "lockapp", "powershell", "cmd", "windowsterminal", "code", "devenv", "notepad", "puppytool", "msiafterburner", "taskmgr", "systemsettings" };
 
-    // never games: anything from Vain (Vain Tools / Toolbox / Governor - their window can cover the
-    // whole screen and looked "fullscreen"), plus the user's "Never a game" list from settings
+    // never games: CuteOS's own tools, plus the user's "Never a game" list from settings
     public static List<string> UserIgnore = new List<string>();
     public static bool Ignored(string name, string pathLower)
     {
         string low = (name ?? "").ToLowerInvariant();
-        if (low.Contains("vain") || (pathLower ?? "").Contains(@"\vain")) return true;   // 3.30.0: the path check never matched (a stray control character)
+        if (low.Contains("puppytool") || low.Contains("cutetool") || low.Contains("cuteshell") || low.Contains("cutedock")) return true;
         foreach (string u in UserIgnore) if (string.Equals(u, name, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
@@ -1422,7 +1421,7 @@ class SettingsForm : PWindow
         reopen = new PSwitch(ca, "Reopen the closed apps (minimised) after the game", c.ReopenApps, 14, 148, 652);
 
         PCard cn = new PCard(this, "Never a game", 20, 472, 680, 138);
-        Ui.Wrap(cn, "Auto-detect skips these (Vain apps are always skipped).", 14, 34, 452, 20, Theme.Muted, 8f);
+        Ui.Wrap(cn, "Auto-detect skips these (CuteOS apps are always skipped).", 14, 34, 452, 20, Theme.Muted, 8f);
         notGames = new PInput(cn, string.Join(Environment.NewLine, c.NotGames.ToArray()), 14, 58, 452, 66, true);
         if (autoGame.Length > 0) Ui.Button(cn, "Ignore " + au, 480, 58, 186, 32, false, delegate { AddTo(notGames, autoGame); });
 
@@ -4906,7 +4905,7 @@ class TrayForm : PWindow
 // Timer resolution, game time only. Same method as valleyofdoom's micro-adjust-benchmark
 // (github.com/valleyofdoom/TimerResolution), written natively: request each resolution from
 // 0.500 to 0.800 ms in 0.002 ms steps, measure how late Sleep(1) wakes up, keep the most precise.
-// Needs GlobalTimerResolutionRequests=1 (Vain sets it) so the request counts for the game too.
+// Needs GlobalTimerResolutionRequests=1 (CuteOS sets it) so the request counts for the game too.
 static class TimerRes
 {
     [DllImport("ntdll.dll")] static extern int NtSetTimerResolution(uint desired, bool set, out uint current);
@@ -4980,7 +4979,7 @@ static class TimerRes
 // Core 0 isolation (part of Thread boost). PUPPYTOOL never touches a game process (anti-cheat), so
 // the game can't be moved off core 0 directly. Instead core 0 is reserved for the whole system
 // (ReservedCpuSets): Windows schedules nothing there by default - games included - while
-// interrupts that are explicitly pinned to it (your GPU, set by Vain Toolbox) still run there.
+// interrupts that are explicitly pinned to it (your GPU, pinned by the CuteOS driver tool) still run there.
 // Soft rule: a program that pins its own threads to core 0, or a full-CPU stress test, can still use it.
 // Takes effect after a reboot. Only the core-0 bit is touched; other reserved cores are kept.
 // ---------------------------------------------------------------- match diary
@@ -7483,7 +7482,7 @@ class TrayApp : ApplicationContext
 
     public TrayApp()
     {
-        // 3.24.7: undo the High priority Thread boost gave to something that isn't a game (Vain Tools)
+        // 3.24.7: undo the High priority Thread boost gave to something that isn't a game (not a game)
         GameDetect.UserIgnore = cfg.NotGames;
         List<string> wrong = new List<string>();
         foreach (string g in cfg.HighGames) if (GameDetect.Ignored(g, "")) { Booster.SetGameHigh(g, false); wrong.Add(g); Log.W("thread boost: High priority removed from " + g + " (not a game)"); }

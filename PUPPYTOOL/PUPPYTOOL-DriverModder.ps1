@@ -214,7 +214,7 @@ $go.Add_Click({
         }
         if ($gpu) {
             $ap = Get-ItemProperty ("HKLM:\SYSTEM\CurrentControlSet\Enum\{0}\Device Parameters\Interrupt Management\Affinity Policy" -f $gpu.InstanceId) -ErrorAction SilentlyContinue
-            L ('GPU interrupt pin (Vain Toolbox): {0}' -f $(if ($ap -and $ap.DevicePolicy -eq 4) { 'still set' } else { 'NOT set - set it again in Vain Toolbox (GPU -> CPU 0)' }))
+            L ('GPU interrupt pin: {0}' -f $(if ($ap -and $ap.DevicePolicy -eq 4) { 'still set' } else { 'NOT set - set it again (GPU -> CPU 0)' }))
         }
         Start-ScheduledTask -TaskName 'PUPPYOS Afterburner' -ErrorAction SilentlyContinue
         Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
