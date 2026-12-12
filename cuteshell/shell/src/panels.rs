@@ -184,14 +184,56 @@ fn save_history(cmd: &str, old: &[String]) {
 unsafe fn execute(cmd: &str, admin: bool) -> Result<(), String> {
     let c = expand(cmd.trim());
     if c.is_empty() { return Err(String::new()); }
-    let (file, args) = if let Some(rest) = c.strip_prefix('"') {
-        match rest.find('"') { Some(i) => (rest[..i].to_string(), rest[i + 1..].trim().to_string()), None => (rest.to_string(), String::new()) }
-    } else if std::path::Path::new(&c).exists() { (c.clone(), String::new()) }
-    else { match c.split_once(' ') { Some((a, b)) => (a.to_string(), b.trim().to_string()), None => (c.clone(), String::new()) } };
+
+    // Match the normal Windows Run parsing rules: quoted executable/path first,
+    // otherwise treat an existing full path as one item and split arguments only
+    // at the first whitespace. Do not interpret dots as argument separators.
+    let (mut file, mut args) = if let Some(rest) = c.strip_prefix('"') {
+        match rest.find('"') {
+            Some(i) => (rest[..i].to_string(), rest[i + 1..].trim().to_string()),
+            None => return Err("The quoted path is missing its closing quote.".to_string()),
+        }
+    } else if std::path::Path::new(&c).exists() {
+        (c.clone(), String::new())
+    } else {
+        match c.find(char::is_whitespace) {
+            Some(i) => (c[..i].to_string(), c[i..].trim().to_string()),
+            None => (c.clone(), String::new()),
+        }
+    };
+
+    // Control Panel applets are .cpl libraries, not standalone executables.
+    // Launch them through control.exe so powercfg.cpl, appwiz.cpl, sysdm.cpl,
+    // ncpa.cpl, etc. work just like they do in the native Windows Run dialog.
+    if file.to_ascii_lowercase().ends_with(".cpl") {
+        let cpl = file;
+        file = "control.exe".to_string();
+        args = if args.is_empty() {
+            format!("\\"{}\\" ", cpl).trim().to_string()
+        } else {
+            format!("\\"{}\\" {}", cpl, args)
+        };
+    }
+
+    // MMC snap-ins are also document-like launch targets rather than EXEs.
+    if file.to_ascii_lowercase().ends_with(".msc") {
+        let msc = file;
+        file = "mmc.exe".to_string();
+        args = if args.is_empty() {
+            format!("\\"{}\\" ", msc).trim().to_string()
+        } else {
+            format!("\\"{}\\" {}", msc, args)
+        };
+    }
+
     let op = wide(if admin { "runas" } else { "open" });
     let (f, a) = (wide(&file), wide(&args));
     let r = ShellExecuteW(0, op.as_ptr(), f.as_ptr(), if args.is_empty() { std::ptr::null() } else { a.as_ptr() }, std::ptr::null(), 1);
-    if r > 32 { Ok(()) } else { Err(format!("Windows cannot find '{}'. Check the name and try again.", file)) }
+    if r > 32 {
+        Ok(())
+    } else {
+        Err(format!("Windows cannot find '{}'. Check the name and try again.", file))
+    }
 }
 
 unsafe fn clipboard_text() -> String {
