@@ -1523,7 +1523,9 @@ class RpcSettings
     public bool HideInGame = false;
     public string LargeImage = "paw", LargeText = "CUTEOS {version}", SmallImage = "", SmallText = "";
     public int Type = 3;     // 0 Playing, 2 Listening to, 3 Watching, 5 Competing in
-    public int Timer = 2;    // 0 off, 1 since CuteTool started, 2 per game (desktop: since CuteTool started)
+    public int Timer = 2;    // 0 off, 1 since CuteTool started, 2 per game (desktop: since CuteTool started), 3 since midnight, 4 custom
+    public string TimerText = "0:00";   // custom: the clock reading Discord shows at the moment you save, then it counts up (H, H:MM or H:MM:SS)
+    public long TimerAnchor = 0;        // custom: Unix seconds the custom clock counts from (set when saved)
     public string B1Label = "", B1Url = "", B2Label = "", B2Url = "";
     public string SpotifyClientId = "";
     static string S(Dictionary<string, object> d, string k, string def) { return d.ContainsKey(k) && d[k] != null ? d[k].ToString() : def; }
@@ -1542,6 +1544,7 @@ class RpcSettings
             s.SmallImage = S(d, "smallImage", ""); s.SmallText = S(d, "smallText", "");
             if (d.ContainsKey("type") && d["type"] != null) s.Type = Convert.ToInt32(d["type"]);
             if (d.ContainsKey("timer") && d["timer"] != null) s.Timer = Convert.ToInt32(d["timer"]);
+            s.TimerText = S(d, "timerText", "0:00"); if (d.ContainsKey("timerAnchor") && d["timerAnchor"] != null) s.TimerAnchor = Convert.ToInt64(d["timerAnchor"]);
             s.B1Label = S(d, "b1Label", ""); s.B1Url = S(d, "b1Url", ""); s.B2Label = S(d, "b2Label", ""); s.B2Url = S(d, "b2Url", "");
             s.SpotifyClientId = S(d, "spotifyClientId", "");
         }
@@ -1555,10 +1558,19 @@ class RpcSettings
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["on"] = On; d["appId"] = AppId; d["details"] = Details; d["state"] = State; d["gameDetails"] = GameDetails; d["gameState"] = GameState;
             d["hideInGame"] = HideInGame; d["largeImage"] = LargeImage; d["largeText"] = LargeText; d["smallImage"] = SmallImage; d["smallText"] = SmallText;
-            d["type"] = Type; d["timer"] = Timer; d["b1Label"] = B1Label; d["b1Url"] = B1Url; d["b2Label"] = B2Label; d["b2Url"] = B2Url; d["spotifyClientId"] = SpotifyClientId;
+            d["type"] = Type; d["timer"] = Timer; d["timerText"] = TimerText; d["timerAnchor"] = TimerAnchor; d["b1Label"] = B1Label; d["b1Url"] = B1Url; d["b2Label"] = B2Label; d["b2Url"] = B2Url; d["spotifyClientId"] = SpotifyClientId;
             File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
         }
         catch (Exception ex) { Log.W("discord rpc settings: " + ex.Message); }
+    }
+    /// "14", "14:30" or "14:30:15" (hours:minutes:seconds) -> seconds. -1 when it is not a time.
+    public static long ParseClock(string t)
+    {
+        t = (t ?? "").Trim(); if (t.Length == 0) return -1;
+        string[] p = t.Split(':'); if (p.Length > 3) return -1;
+        long total = 0; long[] mul = { 3600, 60, 1 };
+        for (int i = 0; i < p.Length; i++) { int v; if (!Int32.TryParse(p[i].Trim(), out v) || v < 0 || (i > 0 && v > 59) || v > 99999) return -1; total += v * mul[i]; }
+        return total;
     }
     public static bool ValidId(string id) { if (id == null || id.Length < 15 || id.Length > 21) return false; foreach (char ch in id) if (ch < '0' || ch > '9') return false; return true; }
     static string Clip(string t, int max) { t = (t ?? "").Trim(); return t.Length > max ? t.Substring(0, max - 1) + "\u2026" : t; }
@@ -1574,6 +1586,8 @@ class RpcSettings
         if (details.Length >= 2) a["details"] = details; else details = "";
         if (state.Length >= 2) a["state"] = state; else state = "";
         if (Timer == 1 || Timer == 2) start = Timer == 2 && inGame ? gameStart : appStart;
+        else if (Timer == 3) start = DateTime.Today;   // since midnight: at 14:00 Discord shows 14:00:00 and counts up
+        else if (Timer == 4 && TimerAnchor > 0) start = Epoch.AddSeconds(TimerAnchor).ToLocalTime();
         if (start != DateTime.MinValue)
         {
             Dictionary<string, object> ts = new Dictionary<string, object>();
@@ -2142,7 +2156,7 @@ static class Spotify
 class RpcForm : PWindow
 {
     readonly RpcSettings s;
-    PInput appId, det, sta, gdet, gsta, limg, ltxt, simg, stxt, b1l, b1u, b2l, b2u, spCid; PSwitch hide; PSeg type, timer, tabs, pvMode; Label err, spSt;
+    PInput appId, det, sta, gdet, gsta, limg, ltxt, simg, stxt, b1l, b1u, b2l, b2u, spCid, timerTxt; PSwitch hide; PSeg type, timer, tabs, pvMode; Label err, spSt;
     readonly Panel[] pages = new Panel[4]; RpcPreview pv;
     static readonly int[] Types = { 0, 2, 3, 5 };
     public static string ExeStamp() { try { return File.GetLastWriteTime(System.Windows.Forms.Application.ExecutablePath).ToString("yyyy-MM-dd HH:mm"); } catch { return "?"; } }
@@ -2220,8 +2234,10 @@ class RpcForm : PWindow
         pv = new RpcPreview(); pv.SetBounds(14, 84, 272, 136); cv.Controls.Add(pv);
         PCard cx = new PCard(this, "Activity", 560, 330, 300, 218);
         Ui.Text(cx, "Timer", 14, 36, Theme.Muted, 8f, false);
-        timer = new PSeg(cx, new string[] { "Off", "Since start", "Per game" }, Math.Max(0, Math.Min(2, s.Timer)), 14, 54, 272);
-        Ui.Wrap(cx, "Since start = since CuteTool started. Per game = since the game started. Off sends no time at all, but Discord then draws its own timer from the last update, so a status always shows one.", 14, 94, 272, 90, Theme.Muted, 8f);
+        timer = new PSeg(cx, new string[] { "Off", "Start", "Game", "Day", "Custom" }, Math.Max(0, Math.Min(4, s.Timer)), 14, 54, 272);
+        Ui.Text(cx, "Custom time (H:MM), counts up from the moment you save", 14, 94, Theme.Muted, 8f, false);
+        timerTxt = new PInput(cx, s.TimerText, 14, 112, 120, 34, false);
+        Ui.Wrap(cx, "Start = since CuteTool started. Game = since the game started. Day = since midnight (at 2 pm it shows 14:00:00). Custom = the time you type. Off sends no time; Discord then draws its own.", 14, 152, 272, 60, Theme.Muted, 8f);
 
         cv.BringToFront(); cx.BringToFront();   // never hidden behind the artwork rail
         // ---- footer
@@ -2265,7 +2281,7 @@ class RpcForm : PWindow
     {
         RpcSettings d = new RpcSettings();
         det.Text = d.Details; sta.Text = d.State; gdet.Text = d.GameDetails; gsta.Text = d.GameState; hide.Checked = d.HideInGame;
-        limg.Text = d.LargeImage; ltxt.Text = d.LargeText; simg.Text = d.SmallImage; stxt.Text = d.SmallText; type.Selected = 0; timer.Selected = d.Timer;
+        limg.Text = d.LargeImage; ltxt.Text = d.LargeText; simg.Text = d.SmallImage; stxt.Text = d.SmallText; type.Selected = 0; timer.Selected = d.Timer; timerTxt.Text = d.TimerText;
         b1l.Text = ""; b1u.Text = ""; b2l.Text = ""; b2u.Text = "";
         err.Text = "";
     }
@@ -2276,7 +2292,13 @@ class RpcForm : PWindow
         foreach (PInput u in new PInput[] { b1u, b2u }) { string t = u.Text.Trim(); if (t.Length > 0 && !(t.StartsWith("https://") || t.StartsWith("http://"))) { err.Text = "Button links must start with https://"; tabs.Selected = 2; return false; } }
         s.AppId = id; s.Details = det.Text; s.State = sta.Text; s.GameDetails = gdet.Text; s.GameState = gsta.Text; s.HideInGame = hide.Checked;
         s.LargeImage = limg.Text.Trim(); s.LargeText = ltxt.Text; s.SmallImage = simg.Text.Trim(); s.SmallText = stxt.Text;
+        int prevTimer = s.Timer; string prevText = s.TimerText;
         s.Type = Types[type.Selected]; s.Timer = timer.Selected;
+        long secs = RpcSettings.ParseClock(timerTxt.Text);
+        if (timer.Selected == 4 && secs < 0) { err.Text = "Custom time: type hours or hours:minutes, like 14 or 5:30."; return false; }
+        if (secs >= 0 && timer.Selected == 4 && (timerTxt.Text.Trim() != prevText || s.TimerAnchor == 0 || prevTimer != 4))
+            s.TimerAnchor = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds - secs;   // the clock reads the typed time right now, then counts up
+        s.TimerText = timerTxt.Text.Trim().Length > 0 ? timerTxt.Text.Trim() : "0:00";
         s.B1Label = b1l.Text.Trim(); s.B1Url = b1u.Text.Trim(); s.B2Label = b2l.Text.Trim(); s.B2Url = b2u.Text.Trim();
         s.SpotifyClientId = spCid.Text.Trim();
         return true;
