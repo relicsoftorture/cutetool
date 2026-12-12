@@ -47,6 +47,9 @@ dark = 1
 ; dark list / edit backgrounds in classic programs (Registry Editor, MMC...) by changing the system colours Window / WindowText / GrayText.
 ; A few old programs that paint their own white backgrounds can get unreadable text. Undo: set 0 and apply.
 classic_colors = 1
+; Explorer's folder tree (left pane) background in the CuteTool colour (sent as a normal window message). Undo: set 0, then reopen the window.
+explorer_bg = 1
+explorer_bg_color = #0C0B10
 ; programs to leave alone, separated by ;  (names without .exe)
 skip =
 

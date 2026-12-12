@@ -89,6 +89,7 @@ extern "system" {
     pub fn SetWindowPos(h: HWND, after: HWND, x: i32, y: i32, w: i32, hh: i32, flags: u32) -> i32;
     pub fn IsWindowVisible(h: HWND) -> i32;
     pub fn EnumWindows(f: unsafe extern "system" fn(HWND, isize) -> i32, l: isize) -> i32;
+    pub fn EnumChildWindows(h: HWND, f: unsafe extern "system" fn(HWND, isize) -> i32, l: isize) -> i32;
     pub fn OpenClipboard(h: HWND) -> i32;
     pub fn CloseClipboard() -> i32;
     pub fn GetClipboardData(fmt: u32) -> isize;
