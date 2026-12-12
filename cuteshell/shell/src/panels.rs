@@ -209,9 +209,9 @@ unsafe fn execute(cmd: &str, admin: bool) -> Result<(), String> {
         let cpl = file;
         file = "control.exe".to_string();
         args = if args.is_empty() {
-            format!("\\"{}\\" ", cpl).trim().to_string()
+            format!("\"{}\"", cpl)
         } else {
-            format!("\\"{}\\" {}", cpl, args)
+            format!("\"{}\" {}", cpl, args)
         };
     }
 
@@ -220,9 +220,9 @@ unsafe fn execute(cmd: &str, admin: bool) -> Result<(), String> {
         let msc = file;
         file = "mmc.exe".to_string();
         args = if args.is_empty() {
-            format!("\\"{}\\" ", msc).trim().to_string()
+            format!("\"{}\"", msc)
         } else {
-            format!("\\"{}\\" {}", msc, args)
+            format!("\"{}\" {}", msc, args)
         };
     }
 
