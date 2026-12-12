@@ -18,6 +18,7 @@ mod catcher;
 mod cfg;
 mod compat;
 mod explorer;
+mod files;
 mod gfx;
 mod panels;
 mod reg;
@@ -129,6 +130,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
                     let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button");
                     a.catcher.update(want);
                     if a.ticks % 600 == 5 && !a.start.shown { a.start.refresh_apps(); }
+                    if a.start.shown && a.start.refresh_search_if_updated() { a.start.render(); }
                     if a.ticks % 60 == 7 { a.theme.sweep(); }   // safety net; new windows are coloured as they appear   // app list: at start, then every 10 min
                 });
             } else if w == 3 {
@@ -202,7 +204,7 @@ unsafe extern "system" fn start_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         }
         0x020A => {   // WM_MOUSEWHEEL
             let delta = ((w >> 16) & 0xFFFF) as i16 as i32;
-            with(|a| { let s = &mut a.start; s.scroll = (s.scroll - delta * s.s as i32 * 40 / 120).clamp(0, s.max_scroll()); s.render(); });
+            with(|a| { let s = &mut a.start; let amount = (delta as f32 * s.s * 40.0 / 120.0).round() as i32; s.scroll = (s.scroll - amount).clamp(0, s.max_scroll()); s.render(); });
             0
         }
         0x0100 => {   // WM_KEYDOWN
@@ -210,8 +212,8 @@ unsafe extern "system" fn start_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
                 let s = &mut a.start;
                 match w {
                     0x1B => { if s.query.is_empty() { s.hide(); } else { s.set_query(String::new()); s.render(); } }
-                    0x28 => { if !s.results.is_empty() { s.sel = (s.sel + 1).min(s.results.len() - 1); s.hover = None; s.render(); } }
-                    0x26 => { s.sel = s.sel.saturating_sub(1); s.hover = None; s.render(); }
+                    0x28 => { if !s.results.is_empty() { s.sel = (s.sel + 1).min(s.results.len() - 1); s.ensure_selected_visible(); s.hover = None; s.render(); } }
+                    0x26 => { if !s.results.is_empty() { s.sel = s.sel.saturating_sub(1); s.ensure_selected_visible(); s.hover = None; s.render(); } }
                     0x0D => { if !s.results.is_empty() { let i = s.sel; if s.activate(start::Hit::Result(i)) { s.hide(); } } }
                     _ => {}
                 }

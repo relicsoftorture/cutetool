@@ -159,6 +159,10 @@ extern "system" {
     pub fn GetProcAddress(m: isize, n: *const u8) -> *const c_void;
     pub fn GetModuleFileNameW(m: isize, buf: *mut u16, n: u32) -> u32;
     pub fn Sleep(ms: u32);
+    pub fn GetCurrentThread() -> isize;
+    pub fn SetThreadPriority(thread: isize, priority: i32) -> i32;
+    pub fn GetLogicalDrives() -> u32;
+    pub fn GetDriveTypeW(root: *const u16) -> u32;
     pub fn GetCurrentProcess() -> isize;
     pub fn SetPriorityClass(p: isize, c: u32) -> i32;
     pub fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
