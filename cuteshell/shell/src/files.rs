@@ -76,8 +76,9 @@ pub fn start_indexer() {
         .name("CuteShell file index".into())
         .spawn(|| {
             set_background_priority();
-            scan_roots(priority_roots());
-            scan_roots(local_drive_roots());
+            let mut roots = priority_roots();
+            roots.extend(local_drive_roots());
+            scan_roots(dedupe_roots(roots));
             finish_scan();
         });
     if spawned.is_err() {

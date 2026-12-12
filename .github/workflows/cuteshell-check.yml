@@ -1,0 +1,34 @@
+name: CuteShell Rust build
+
+on:
+  push:
+    branches:
+      - fix/cuteshell-file-search
+    paths:
+      - 'cuteshell/**'
+      - '.github/workflows/cuteshell-check.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'cuteshell/**'
+      - '.github/workflows/cuteshell-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build CuteShell and its Explorer module
+        working-directory: cuteshell
+        shell: pwsh
+        run: cargo build --release --locked
