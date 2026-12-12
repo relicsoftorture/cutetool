@@ -33,6 +33,7 @@ pub struct Theme {
     names: HashMap<u32, String>,
     names_at: Option<Instant>,
     logged: u32,
+    nav: Option<u32>,   // Explorer's folder tree background (COLORREF), None = Windows' own
 }
 
 fn colorref(hex: u32) -> u32 { ((hex >> 16) & 255) | (hex & 0xFF00) | ((hex & 255) << 16) }
@@ -42,11 +43,18 @@ fn parse_hex(s: &str, def: u32) -> u32 {
 }
 
 thread_local! { static FOUND: std::cell::RefCell<Vec<HWND>> = const { std::cell::RefCell::new(Vec::new()) }; }
+thread_local! { static TREES: std::cell::RefCell<Vec<HWND>> = std::cell::RefCell::new(Vec::new()); }
+unsafe extern "system" fn collect_trees(h: HWND, _l: isize) -> i32 {
+    let mut cls = [0u16; 32];
+    let n = GetClassNameW(h, cls.as_mut_ptr(), 32).max(0) as usize;
+    if String::from_utf16_lossy(&cls[..n]) == "SysTreeView32" { TREES.with(|f| f.borrow_mut().push(h)); }
+    1
+}
 unsafe extern "system" fn collect(h: HWND, _l: isize) -> i32 { FOUND.with(|f| f.borrow_mut().push(h)); 1 }
 
 impl Theme {
     pub fn new() -> Theme {
-        Theme { on: false, dark: true, caption: 0, border: 0, text: 0, skip: Vec::new(), build: 0, done: HashSet::new(), names: HashMap::new(), names_at: None, logged: 0 }
+        Theme { on: false, dark: true, caption: 0, border: 0, text: 0, skip: Vec::new(), build: 0, done: HashSet::new(), names: HashMap::new(), names_at: None, logged: 0, nav: None }
     }
 
     /// (Re)load the settings. Returns true when the colours were on before and are off now (caller resets windows).
@@ -59,6 +67,7 @@ impl Theme {
         self.text = colorref(parse_hex(&c.raw("theme.text"), 0xF1EDF3));
         self.skip = c.raw("theme.skip").split(';').map(|s| s.trim().to_lowercase().trim_end_matches(".exe").to_string()).filter(|s| !s.is_empty()).collect();
         self.build = build;
+        self.nav = if c.on("theme.explorer_bg") { Some(colorref(parse_hex(&c.raw("theme.explorer_bg_color"), 0x0C0B10))) } else { None };
         self.done.clear();
         was && !self.on
     }
@@ -111,9 +120,26 @@ impl Theme {
         for (attr, v) in [(DWMWA_CAPTION_COLOR, self.caption), (DWMWA_BORDER_COLOR, self.border), (DWMWA_TEXT_COLOR, self.text)] {
             hr |= DwmSetWindowAttribute(h, attr, &v as *const u32 as *const std::ffi::c_void, 4);
         }
+        if c == "CabinetWClass" { self.explorer_panes(h, name.as_str()); }
         if self.logged < 40 { self.logged += 1; log(&format!("theme: {} coloured (result 0x{:08X})", name, hr as u32)); }
         if self.done.len() > 3000 { self.done.clear(); }
         self.done.insert(h);
+    }
+
+    /// File Explorer's folder tree (left pane) is an ordinary tree-view control: the documented TVM_SETBKCOLOR message
+    /// sets its background. A plain window message, nothing is loaded into Explorer. (The file list itself is drawn by
+    /// Explorer's own DirectUI and cannot be reached this way.)
+    unsafe fn explorer_panes(&mut self, h: HWND, name: &str) {
+        let col = match self.nav { Some(c) => c, None => return };
+        if name != "explorer" { return; }
+        TREES.with(|f| f.borrow_mut().clear());
+        EnumChildWindows(h, collect_trees, 0);
+        let list = TREES.with(|f| f.borrow().clone());
+        for t in list.iter() {
+            let mut out = 0usize;
+            SendMessageTimeoutW(*t, 0x111D, 0, col as isize, 0x0002, 200, &mut out);   // TVM_SETBKCOLOR, SMTO_ABORTIFHUNG
+        }
+        if self.logged < 40 { self.logged += 1; log(&format!("theme: Explorer folder tree background set on {} control(s)", list.len())); }
     }
 
     fn all_windows() -> Vec<HWND> {
