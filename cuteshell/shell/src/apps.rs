@@ -132,5 +132,5 @@ pub fn search(apps: &[App], q: &str) -> Vec<usize> {
         else { None }
     }).collect();
     hits.sort_by(|a, b| a.0.cmp(&b.0).then(apps[a.1].name.len().cmp(&apps[b.1].name.len())));
-    hits.into_iter().map(|h| h.1).take(8).collect()
+    hits.into_iter().map(|h| h.1).collect()
 }

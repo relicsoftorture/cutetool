@@ -1,0 +1,55 @@
+name: CuteShell Rust build
+
+on:
+  push:
+    branches:
+      - fix/cuteshell-file-search
+    paths:
+      - 'cuteshell/**'
+      - '.github/workflows/cuteshell-check.yml'
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'cuteshell/**'
+      - '.github/workflows/cuteshell-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build CuteShell and its Explorer module
+        working-directory: cuteshell
+        shell: pwsh
+        run: cargo build --release --locked
+
+      - name: Stage the updated CuteShell executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force cuteshell-artifact | Out-Null
+          Copy-Item cuteshell/target/release/cuteshell.exe cuteshell-artifact/cuteshell.exe
+          @(
+            'CuteShell file-search build',
+            'Windows x64, Release configuration.',
+            'Built from the fix/cuteshell-file-search source branch.',
+            'This replaces cuteshell.exe only; cuteshell_tap.dll is unchanged.',
+            'Close/stop the CuteShell agent before replacing its executable.',
+            'Keep a backup of the existing cuteshell.exe so you can roll back.'
+          ) | Set-Content cuteshell-artifact/README.txt
+      - name: Upload CuteShell executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuteshell-file-search-windows-x64
+          path: cuteshell-artifact/*
+          if-no-files-found: error
+          retention-days: 30

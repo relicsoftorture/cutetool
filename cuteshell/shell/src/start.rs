@@ -2,6 +2,7 @@
 // Pinned apps, every app (shell:AppsFolder), type-to-search, power menu. Per-pixel-alpha layered window.
 use crate::apps::{self, App};
 use crate::cfg::Cfg;
+use crate::files;
 use crate::gfx::{self, *};
 use crate::win::*;
 
@@ -25,8 +26,10 @@ pub struct Start {
     pub pinned: Vec<App>,
     pub all: Vec<App>,
     pub all_loaded: bool,
+    pub file_results: Vec<App>,
     pub query: String,
-    pub results: Vec<usize>,
+    pub results: Vec<SearchResult>,
+    file_generation: u64,
     pub sel: usize,
     pub hover: Option<Hit>,
     pub scroll: i32,
@@ -39,6 +42,9 @@ pub struct Start {
     cache: Option<(f32, Vec<u32>)>,
     labels: std::collections::HashMap<(String, i32, u32), Img>,
 }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum SearchResult { App(usize), File(usize) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit { Pinned(usize), Result(usize), All(usize), Shutdown, Restart, Search }
@@ -62,12 +68,13 @@ pub fn sparkle(dst: &mut [u32], dw: i32, dh: i32, cx: f32, cy: f32, r: f32, c: [
 impl Start {
     pub unsafe fn new(hwnd: HWND, cfg: &Cfg) -> Start {
         let mut st = Start {
-            hwnd, pinned: Vec::new(), all: Vec::new(), all_loaded: false, query: String::new(), results: Vec::new(), sel: 0, hover: None,
+            hwnd, pinned: Vec::new(), all: Vec::new(), all_loaded: false, file_results: Vec::new(), query: String::new(), results: Vec::new(), file_generation: 0, sel: 0, hover: None,
             scroll: 0, s: 1.0, w: 1, h: 1, x: 0, y: 0, shown: false, t: 0.0,
             mem_dc: CreateCompatibleDC(0), bmp: 0, old_bmp: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0, cache: None,
             labels: std::collections::HashMap::new(),
         };
         st.load_pinned(cfg);
+        files::start_indexer();
         st
     }
 
@@ -89,7 +96,7 @@ impl Start {
         let (mut dx, mut dy) = (96u32, 96u32);
         if GetDpiForMonitor(mon, 0, &mut dx, &mut dy) != 0 { dx = 96; }
         let s = dx as f32 / 96.0;
-        if (s - self.s).abs() > 0.01 { self.labels.clear(); for a in self.pinned.iter_mut().chain(self.all.iter_mut()) { a.icon = None; a.icon_tried = false; } }
+        if (s - self.s).abs() > 0.01 { self.labels.clear(); for a in self.pinned.iter_mut().chain(self.all.iter_mut()).chain(self.file_results.iter_mut()) { a.icon = None; a.icon_tried = false; } }
         self.s = s;
         self.w = self.ui(600.0);
         self.h = self.ui(664.0);
@@ -160,7 +167,7 @@ impl Start {
     }
     fn list_top(&self) -> f32 { let (_, y0, _, _) = self.panel_box(); y0 + if self.query.is_empty() { self.u(110.0) + ROWS as f32 * self.u(86.0) + self.u(34.0) } else { self.u(84.0) } }
     fn list_bottom(&self) -> f32 { let (_, y0, _, ph) = self.panel_box(); y0 + ph - self.u(64.0) }
-    fn row_h(&self) -> f32 { if self.query.is_empty() { self.u(38.0) } else { self.u(48.0) } }
+    fn row_h(&self) -> f32 { if self.query.is_empty() { self.u(38.0) } else { self.u(58.0) } }
     // two one-click buttons, no menu: Restart (left), Shut down (right)
     fn shutdown_rect(&self) -> (f32, f32, f32, f32) { let (x0, y0, pw, ph) = self.panel_box(); (x0 + pw - self.u(60.0), y0 + ph - self.u(52.0), self.u(40.0), self.u(40.0)) }
     fn restart_rect(&self) -> (f32, f32, f32, f32) { let r = self.shutdown_rect(); (r.0 - self.u(46.0), r.1, r.2, r.3) }
@@ -194,7 +201,7 @@ impl Start {
         fill_rrect(&mut f, w, h, sx, sy, sw, shh, self.u(10.0), rgb(if focus { ACCENT } else { PANEL_HI }), if focus { 0.55 } else { 1.0 });
         fill_rrect(&mut f, w, h, sx + self.s, sy + self.s, sw - 2.0 * self.s, shh - 2.0 * self.s, self.u(9.0), rgb(BG), 1.0);
         sparkle(&mut f, w, h, sx + self.u(20.0), sy + shh / 2.0, self.u(6.5), rgb(ACCENT), 0.95);
-        let q = if self.query.is_empty() { self.label("Search apps", 14.0, 400, MUTED) } else { let t = self.query.clone() + "|"; self.fit(&t, 14.0, 400, TEXT, (sw - self.u(52.0)) as i32) };
+        let q = if self.query.is_empty() { self.label("Search apps & files", 14.0, 400, MUTED) } else { let t = self.query.clone() + "|"; self.fit(&t, 14.0, 400, TEXT, (sw - self.u(52.0)) as i32) };
         draw_img(&mut f, w, h, &q, (sx + self.u(38.0)) as i32, (sy + (shh - q.h as f32) / 2.0) as i32, 1.0);
 
         let icon_px = self.ui(36.0);
@@ -224,27 +231,78 @@ impl Start {
         for row in first..n {
             let ry = top + row as f32 * rh - self.scroll as f32;
             if ry > bot { break; }
-            let idx = if self.query.is_empty() { row } else { self.results[row] };
-            let hovered = if self.query.is_empty() { self.hover == Some(Hit::All(row)) } else { self.hover == Some(Hit::Result(row)) || (self.hover.is_none() && row == self.sel) || matches!(self.hover, Some(Hit::Search)) && row == self.sel };
+            let hovered = if self.query.is_empty() {
+                self.hover == Some(Hit::All(row))
+            } else {
+                self.hover == Some(Hit::Result(row))
+                    || (self.hover.is_none() && row == self.sel)
+                    || matches!(self.hover, Some(Hit::Search)) && row == self.sel
+            };
             if hovered {
                 fill_rrect(&mut clip, w, h, x0 + self.u(14.0), ry + self.u(2.0), pw - self.u(28.0), rh - self.u(4.0), self.u(8.0), rgb(PANEL_HI), 1.0);
-                if !self.query.is_empty() { fill_rrect(&mut clip, w, h, x0 + self.u(16.0), ry + rh * 0.3, self.u(3.0), rh * 0.4, self.u(1.5), rgb(ACCENT), 1.0); }
+                if !self.query.is_empty() {
+                    fill_rrect(&mut clip, w, h, x0 + self.u(16.0), ry + rh * 0.3, self.u(3.0), rh * 0.4, self.u(1.5), rgb(ACCENT), 1.0);
+                }
             }
-            self.all[idx].ensure_icon(small);
-            let ic = self.all[idx].icon.clone().unwrap_or_else(|| unsafe { letter_icon(&self.all[idx].name, small) });
-            draw_scaled(&mut clip, w, h, &ic, x0 + self.u(30.0) + small as f32 / 2.0, ry + rh / 2.0, small as f32);
-            let name = self.all[idx].name.clone();
-            let lb = self.fit(&name, if self.query.is_empty() { 13.0 } else { 14.0 }, 400, TEXT, (pw - self.u(110.0)) as i32);
-            draw_img(&mut clip, w, h, &lb, (x0 + self.u(42.0)) as i32 + small, (ry + (rh - lb.h as f32) / 2.0) as i32, 1.0);
+
+            let (name, detail, icon) = if self.query.is_empty() {
+                self.all[row].ensure_icon(small);
+                (self.all[row].name.clone(), String::new(), self.all[row].icon.clone())
+            } else {
+                match self.results[row] {
+                    SearchResult::App(i) => {
+                        self.all[i].ensure_icon(small);
+                        (self.all[i].name.clone(), "Application".to_string(), self.all[i].icon.clone())
+                    }
+                    SearchResult::File(i) => {
+                        self.file_results[i].ensure_icon(small);
+                        (self.file_results[i].name.clone(), self.file_results[i].target.clone(), self.file_results[i].icon.clone())
+                    }
+                }
+            };
+
+            let ic = icon.unwrap_or_else(|| unsafe { letter_icon(&name, small) });
+            draw_scaled(&mut clip, w, h, &ic, x0 + self.u(30.0) + small as f32 / 2.0, ry + if self.query.is_empty() { rh / 2.0 } else { self.u(18.0) + small as f32 / 2.0 }, small as f32);
+
+            if self.query.is_empty() {
+                let lb = self.fit(&name, 13.0, 400, TEXT, (pw - self.u(110.0)) as i32);
+                draw_img(&mut clip, w, h, &lb, (x0 + self.u(42.0)) as i32 + small, (ry + (rh - lb.h as f32) / 2.0) as i32, 1.0);
+            } else {
+                let lb = self.fit(&name, 13.0, 500, TEXT, (pw - self.u(112.0)) as i32);
+                draw_img(&mut clip, w, h, &lb, (x0 + self.u(42.0)) as i32 + small, (ry + self.u(7.0)) as i32, 1.0);
+                let sub = self.fit(&detail, 10.0, 400, MUTED, (pw - self.u(112.0)) as i32);
+                draw_img(&mut clip, w, h, &sub, (x0 + self.u(42.0)) as i32 + small, (ry + self.u(31.0)) as i32, 1.0);
+            }
         }
         if !self.query.is_empty() && self.results.is_empty() {
-            let l = self.label("No apps match", 13.0, 400, MUTED);
+            let (indexed, scanning, _) = files::status();
+            let message = if scanning {
+                format!("Searching files… ({} indexed)", indexed)
+            } else if self.query.chars().count() < 2 {
+                "Type at least 2 characters to search files".to_string()
+            } else {
+                "No apps or files match".to_string()
+            };
+            let l = self.label(&message, 12.5, 400, MUTED);
             draw_img(&mut clip, w, h, &l, (x0 + self.u(30.0)) as i32, top as i32 + self.ui(8.0), 1.0);
         }
         for py in (top.max(0.0) as i32)..(bot.min(h as f32) as i32) {
             // fade the last rows into the panel
             let fade = ((bot - py as f32) / self.u(18.0)).clamp(0.0, 1.0);
             for px in 0..w { let i = (py * w + px) as usize; if clip[i] != 0 { f[i] = over(f[i], scale_px(clip[i], fade)); } }
+        }
+        // A slim visible thumb makes it clear that long app/file result lists can be scrolled.
+        let total_h = n as f32 * rh;
+        let visible_h = bot - top;
+        if total_h > visible_h && visible_h > self.u(28.0) {
+            let tx = x0 + pw - self.u(8.0);
+            let ty = top + self.u(3.0);
+            let track_h = visible_h - self.u(6.0);
+            let thumb_h = (track_h * visible_h / total_h).max(self.u(22.0)).min(track_h);
+            fill_rrect(&mut f, w, h, tx, ty, self.u(3.0), track_h, self.u(2.0), rgb(PANEL_HI), 0.55);
+            let max_scroll = self.max_scroll().max(1) as f32;
+            let thumb_y = ty + (track_h - thumb_h) * (self.scroll as f32 / max_scroll).clamp(0.0, 1.0);
+            fill_rrect(&mut f, w, h, tx, thumb_y, self.u(3.0), thumb_h, self.u(2.0), rgb(ACCENT), 0.82);
         }
         // bottom bar: user + power
         let by = y0 + ph - self.u(58.0);
@@ -312,7 +370,8 @@ impl Start {
     pub unsafe fn show(&mut self) {
         self.layout();
         if !self.all_loaded { self.refresh_apps(); }
-        self.query.clear(); self.results.clear(); self.sel = 0; self.scroll = 0; self.hover = None;
+        files::refresh_priority_roots();
+        self.query.clear(); self.results.clear(); self.file_results.clear(); self.sel = 0; self.scroll = 0; self.hover = None;
         self.shown = true;
         self.t = 0.0;
         self.render();
@@ -338,10 +397,54 @@ impl Start {
         ((n as f32 * self.row_h()) - (self.list_bottom() - self.list_top())).max(0.0) as i32
     }
 
+    fn rebuild_results(&mut self) {
+        self.results = apps::search(&self.all, &self.query)
+            .into_iter()
+            .map(SearchResult::App)
+            .collect();
+        self.file_results.clear();
+
+        if self.query.chars().count() >= 2 {
+            for file in files::search(&self.query) {
+                let index = self.file_results.len();
+                self.file_results.push(App::new(&file.name, &file.path, ""));
+                self.results.push(SearchResult::File(index));
+            }
+        }
+        self.file_generation = files::generation();
+    }
+
     pub fn set_query(&mut self, q: String) {
         self.query = q;
-        self.results = apps::search(&self.all, &self.query);
-        self.sel = 0; self.scroll = 0;
+        self.rebuild_results();
+        self.sel = 0;
+        self.scroll = 0;
+    }
+
+    /// Refresh visible search results when the background filesystem index adds entries.
+    pub fn refresh_search_if_updated(&mut self) -> bool {
+        if self.query.is_empty() || files::generation() == self.file_generation {
+            return false;
+        }
+        self.rebuild_results();
+        self.sel = self.sel.min(self.results.len().saturating_sub(1));
+        self.scroll = self.scroll.clamp(0, self.max_scroll());
+        true
+    }
+
+    /// Keep keyboard selection visible while paging through long app/file result lists.
+    pub fn ensure_selected_visible(&mut self) {
+        if self.query.is_empty() || self.results.is_empty() { return; }
+        let rh = self.row_h();
+        let visible = self.list_bottom() - self.list_top();
+        let row_top = self.sel as f32 * rh;
+        let row_bottom = row_top + rh;
+        if row_top < self.scroll as f32 {
+            self.scroll = row_top as i32;
+        } else if row_bottom > self.scroll as f32 + visible {
+            self.scroll = (row_bottom - visible).ceil() as i32;
+        }
+        self.scroll = self.scroll.clamp(0, self.max_scroll());
     }
 
     /// Launch what the user picked. Returns true when the menu should close.
@@ -349,7 +452,14 @@ impl Start {
         match h {
             Hit::Pinned(i) => { if let Some(a) = self.pinned.get(i) { a.launch(); } true }
             Hit::All(i) => { if let Some(a) = self.all.get(i) { a.launch(); } true }
-            Hit::Result(i) => { if let Some(&k) = self.results.get(i) { self.all[k].launch(); } true }
+            Hit::Result(i) => {
+                match self.results.get(i).copied() {
+                    Some(SearchResult::App(k)) => { if let Some(a) = self.all.get(k) { a.launch(); } }
+                    Some(SearchResult::File(k)) => { if let Some(a) = self.file_results.get(k) { a.launch(); } }
+                    None => {}
+                }
+                true
+            }
             _ => false,
         }
     }
