@@ -2148,7 +2148,7 @@ class RpcForm : PWindow
     public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while CUTETOOL runs (Rich Presence, through the Discord app).", 880, 612, false)
     {
         s = settings; TopMost = true;
-        ArtSidebar artRail = new ArtSidebar(); artRail.SetBounds(560, 84, 300, 464); Controls.Add(artRail);
+        ArtSidebar artRail = new ArtSidebar(); artRail.SetBounds(560, 84, 300, 464); Controls.Add(artRail); artRail.SendToBack();   // the Preview and Activity (Timer) cards sit on top of it
         tabs = new PSeg(this, new string[] { "Status", "Pictures", "Buttons", "Spotify" }, 0, 20, 84, 520);
         for (int i = 0; i < pages.Length; i++) { pages[i] = new Panel(); pages[i].BackColor = Theme.Bg; pages[i].SetBounds(20, 128, 520, 420); pages[i].Visible = i == 0; Controls.Add(pages[i]); }
         tabs.Changed += delegate { for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == tabs.Selected; };
