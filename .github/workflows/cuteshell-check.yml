@@ -37,7 +37,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force cuteshell-artifact | Out-Null
-          Copy-Item cuteshell\\target\\release\\cuteshell.exe cuteshell-artifact\\cuteshell.exe
+          Copy-Item cuteshell/target/release/cuteshell.exe cuteshell-artifact/cuteshell.exe
           @(
             'CuteShell file-search build',
             'Windows x64, Release configuration.',
@@ -45,11 +45,11 @@ jobs:
             'This replaces cuteshell.exe only; cuteshell_tap.dll is unchanged.',
             'Close/stop the CuteShell agent before replacing its executable.',
             'Keep a backup of the existing cuteshell.exe so you can roll back.'
-          ) | Set-Content cuteshell-artifact\\README.txt
+          ) | Set-Content cuteshell-artifact/README.txt
       - name: Upload CuteShell executable
         uses: actions/upload-artifact@v4
         with:
           name: cuteshell-file-search-windows-x64
-          path: cuteshell-artifact\\*
+          path: cuteshell-artifact/*
           if-no-files-found: error
           retention-days: 30
