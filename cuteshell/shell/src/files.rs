@@ -92,6 +92,8 @@ pub fn start_indexer() {
 /// their installation. Throttled to avoid repeated directory walks.
 pub fn refresh_priority_roots() {
     start_indexer();
+    // The full-drive scan already visits these locations first. Never pile up refresh scans.
+    if status().1 { return; }
     let last = LAST_PRIORITY_SCAN.get_or_init(|| Mutex::new(None));
     let due = if let Ok(mut g) = last.lock() {
         let now = Instant::now();
