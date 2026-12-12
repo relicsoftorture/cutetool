@@ -13,7 +13,7 @@
 param([switch]$Once, [switch]$NoAccent)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $env:ProgramData 'PUPPYOS'
-$marker = Join-Path $root 'cute-look-6.done'   # 6 = see-through consoles (~80%); 5 = PowerShell shortcut colours; 4 = + Windows Terminal/console colours + winver About (re-applies once after the update)
+$marker = Join-Path $root 'cute-look-7.done'   # 7 = accessibility hotkeys off (REG_SZ); 6 = see-through consoles (~80%); 5 = PowerShell shortcut colours; 4 = + Windows Terminal/console colours + winver About (re-applies once after the update)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 function L($m) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
@@ -248,4 +248,14 @@ try {
     }
 } catch { }
 Set-Content -LiteralPath $marker -Value (Get-Date -Format s) -ErrorAction SilentlyContinue
+# Accessibility hotkeys (5x Shift = Sticky Keys, 8 s Shift = Filter Keys, ...) must be REG_SZ: a DWORD is ignored and the popups stay on. 506/58/122 = feature off, hotkey off.
+foreach ($kv in @(@('StickyKeys','506'), @('ToggleKeys','58'), @('Keyboard Response','122'), @('MouseKeys','186'), @('HighContrast','4198'))) {
+    try {
+        $ak = 'HKCU:\Control Panel\Accessibility\' + $kv[0]
+        if (-not (Test-Path $ak)) { New-Item -Path $ak -Force | Out-Null }
+        Remove-ItemProperty -Path $ak -Name 'Flags' -ErrorAction SilentlyContinue
+        New-ItemProperty -Path $ak -Name 'Flags' -Value $kv[1] -PropertyType String -Force | Out-Null
+    } catch { L ('accessibility hotkeys: ' + $_.Exception.Message) }
+}
+L 'typing: Sticky / Filter / Toggle Keys hotkeys off (stored as text values, as Windows reads them)'
 L 'CuteOS look applied - sign out once if the taskbar/Start colour has not changed yet'

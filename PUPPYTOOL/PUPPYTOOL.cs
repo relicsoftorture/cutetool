@@ -1569,7 +1569,7 @@ class RpcSettings
         details = ""; state = ""; start = DateTime.MinValue;
         if (inGame && HideInGame) return null;
         Dictionary<string, object> a = new Dictionary<string, object>();
-        if (Timer != 0 && (Type == 2 || Type == 3 || Type == 5)) a["type"] = Type;   // first: removed again if Discord refuses it. Timer Off = Playing: Listening/Watching always draw a time row (0:00)
+        if (Type == 2 || Type == 3 || Type == 5) a["type"] = Type;                  // first: removed again if Discord refuses it
         details = Clip(fill(inGame ? GameDetails : Details), 128); state = Clip(fill(inGame ? GameState : State), 128);
         if (details.Length >= 2) a["details"] = details; else details = "";
         if (state.Length >= 2) a["state"] = state; else state = "";
@@ -2221,7 +2221,7 @@ class RpcForm : PWindow
         PCard cx = new PCard(this, "Activity", 560, 330, 300, 218);
         Ui.Text(cx, "Timer", 14, 36, Theme.Muted, 8f, false);
         timer = new PSeg(cx, new string[] { "Off", "Since start", "Per game" }, Math.Max(0, Math.Min(2, s.Timer)), 14, 54, 272);
-        Ui.Wrap(cx, "Since start = since CuteTool started. Per game = since the game started. Off removes the time line completely, but Discord then shows the status as Playing: Listening and Watching always draw a time row.", 14, 94, 272, 90, Theme.Muted, 8f);
+        Ui.Wrap(cx, "Since start = since CuteTool started. Per game = since the game started. Off sends no time at all, but Discord then draws its own timer from the last update, so a status always shows one.", 14, 94, 272, 90, Theme.Muted, 8f);
 
         cv.BringToFront(); cx.BringToFront();   // never hidden behind the artwork rail
         // ---- footer
