@@ -2145,7 +2145,8 @@ class RpcForm : PWindow
     PInput appId, det, sta, gdet, gsta, limg, ltxt, simg, stxt, b1l, b1u, b2l, b2u, spCid; PSwitch hide; PSeg type, timer, tabs, pvMode; Label err, spSt;
     readonly Panel[] pages = new Panel[4]; RpcPreview pv;
     static readonly int[] Types = { 0, 2, 3, 5 };
-    public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while CUTETOOL runs (Rich Presence, through the Discord app).", 880, 612, false)
+    public static string ExeStamp() { try { return File.GetLastWriteTime(System.Windows.Forms.Application.ExecutablePath).ToString("yyyy-MM-dd HH:mm"); } catch { return "?"; } }
+    public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while CUTETOOL runs (Rich Presence, through the Discord app).   v" + TrayApp.VersionText + " \u2022 built " + RpcForm.ExeStamp(), 880, 612, false)
     {
         s = settings; TopMost = true;
         ArtSidebar artRail = new ArtSidebar(); artRail.SetBounds(560, 84, 300, 464); Controls.Add(artRail); artRail.SendToBack();   // the Preview and Activity (Timer) cards sit on top of it
@@ -2222,6 +2223,7 @@ class RpcForm : PWindow
         timer = new PSeg(cx, new string[] { "Off", "Since start", "Per game" }, Math.Max(0, Math.Min(2, s.Timer)), 14, 54, 272);
         Ui.Wrap(cx, "Since start = since CuteTool started. Per game = since the game started (on the desktop: since CuteTool started).", 14, 94, 272, 90, Theme.Muted, 8f);
 
+        cv.BringToFront(); cx.BringToFront();   // never hidden behind the artwork rail
         // ---- footer
         err = Ui.Wrap(this, "", 20, 562, 420, 36, Theme.Low, 8.5f);
         Ui.Button(this, "Defaults", 518, 560, 104, 36, false, delegate { Defaults(); });
