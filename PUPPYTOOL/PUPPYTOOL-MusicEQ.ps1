@@ -46,7 +46,13 @@ Filter: ON PK Fc 205 Hz Gain -0.4 dB Q 2.90
 
 function Write-Presets([switch]$KeepEdits) {
     $mus = Join-Path $Cfg 'puppyos-music.txt'
-    if (-not $KeepEdits -or -not (Test-Path $mus)) { Set-Content -LiteralPath $mus -Value $preset -Encoding ASCII }
+    $writePreset = (-not $KeepEdits) -or (-not (Test-Path $mus))
+    if ($KeepEdits -and (Test-Path $mus)) {
+        # Migrate the previous bundled preset once, but never overwrite a user's custom EQ.
+        $existing = Get-Content -LiteralPath $mus -Raw -ErrorAction SilentlyContinue
+        if ($existing -match 'Loud music, clear vocals, keep the bass/beat') { $writePreset = $true }
+    }
+    if ($writePreset) { Set-Content -LiteralPath $mus -Value $preset -Encoding ASCII }
     # clean up the old footstep preset if a previous CuteOS version left one behind
     $oldfs = Join-Path $Cfg 'puppyos-footsteps.txt'
     if (Test-Path $oldfs) { Remove-Item $oldfs -Force -ErrorAction SilentlyContinue }
