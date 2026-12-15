@@ -7,13 +7,10 @@ on:
 permissions:
   contents: write
 jobs:
-  dock:
+  shell:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build the CuteOS dock (Rust)
-        working-directory: dock
-        run: cargo build --release
       - name: Build CuteShell (Rust)
         working-directory: cuteshell
         run: cargo build --release
@@ -24,10 +21,10 @@ jobs:
           Copy-Item dock\target\release\cutedock.exe, cuteshell\target\release\cuteshell.exe, cuteshell\target\release\cuteshell_tap.dll rustbin\
       - uses: actions/upload-artifact@v4
         with:
-          name: cutedock
+          name: cuteshell
           path: rustbin/*
   release:
-    needs: dock
+    needs: shell
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
