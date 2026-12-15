@@ -200,9 +200,9 @@ if($ValidateProfiles){
 }
 $principal=New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
 if(-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
-    $args='-NoProfile -ExecutionPolicy Bypass -File "'+$PSCommandPath+'"'
-    if($Undo){$args+=' -Undo'}
-    Start-Process powershell.exe -Verb RunAs -ArgumentList $args
+    $elevatedArgs='-NoProfile -ExecutionPolicy Bypass -File "'+$PSCommandPath+'"'
+    if($Undo){$elevatedArgs+=' -Undo'}
+    Start-Process powershell.exe -Verb RunAs -ArgumentList $elevatedArgs
     exit 0
 }
 if($Undo){Invoke-Undo;exit 0}
