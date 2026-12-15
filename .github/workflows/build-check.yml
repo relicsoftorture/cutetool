@@ -229,3 +229,137 @@ jobs:
           unzip -l "dist/puppytool-$V.zip" | grep -F 'PUPPYTOOL/DisplayManager.ps1'
           unzip -l "dist/puppytool-$V.zip" | grep -F 'PUPPYTOOL/PUPPYTOOL-Uninstaller.ps1'
           ! unzip -l "dist/puppytool-$V.zip" | grep -F 'PUPPYTOOL/cutedock.exe'
+  cuteshell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDK facts for the Explorer module (xamlom.h)
+        shell: pwsh
+        run: |
+          $h = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Recurse -Filter xamlom.h -ErrorAction SilentlyContinue | Select-Object -First 1
+          "header: $($h.FullName)"
+          $t = Get-Content $h.FullName
+          $keep = $false
+          foreach ($l in $t) {
+            if ($l -match 'MIDL_INTERFACE\(|typedef struct (VisualElement|SourceInfo|ParentChildRelation|PropertyChainValue|PropertyChainSource|EnumType|CollectionElementValue)\b|^\s*typedef .*(InstanceHandle|VisualMutationType|BaseValueSource|VisualElementState)|enum (VisualMutationType|VisualElementState|BaseValueSource)') { $keep = $true }
+            if ($keep -and ($l -match 'virtual HRESULT|MIDL_INTERFACE|^\s+(unsigned|BSTR|LPCWSTR|InstanceHandle|BOOL|hyper|INT64|int|UINT|VisualElementState|BaseValueSource|SourceInfo|enum|struct)|^\s*(typedef|}|\{)|=|STDMETHOD|/\* \[')) { $l }
+            if ($l -match '^\s*};') { $keep = $false }
+          }
+      - name: SDK facts for the Start button catcher (UIAutomationClient.h vtable order)
+        shell: pwsh
+        run: |
+          $h = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\Include' -Recurse -Filter UIAutomationClient.h -ErrorAction SilentlyContinue | Select-Object -First 1
+          $t = Get-Content $h.FullName
+          foreach ($iface in 'IUIAutomationVtbl', 'IUIAutomationElementVtbl') {
+            $in = $false; $i = 0
+            foreach ($l in $t) {
+              if ($l -match "typedef struct $iface\b") { $in = $true; continue }
+              if ($in -and $l -match '^\s*}\s*\w+;') { break }
+              if ($in -and $l -match '\*\s*(\w+)\s*\)\s*\(') { if ($i -le 45) { "$iface[$i] $($Matches[1])" }; $i++ }
+            }
+          }
+      - name: Build CuteShell (engine + Explorer module)
+        working-directory: cuteshell
+        run: cargo build --release
+      - name: CuteShell for real on this Windows (status, Start menu render, taskbar module, Explorer settings, restore)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $bin = "$PWD\cuteshell\target\release"
+          $d = "$env:LOCALAPPDATA\CuteOS"
+          # wait for cuteshell itself only (-Wait would also wait for an Explorer it may restart)
+          function CS([string[]]$a) { $p = Start-Process "$bin\cuteshell.exe" -ArgumentList $a -NoNewWindow -PassThru; if (-not $p.WaitForExit(60000)) { "cuteshell timed out" }; Get-Content "$d\cuteshell-last.txt" -ErrorAction SilentlyContinue | ForEach-Object { "  | $_" } }
+          function Shot([string]$name) {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object Drawing.Bitmap $b.Width, 120
+            $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.X, $b.Bottom - 120, 0, 0, $bmp.Size); $g.Dispose()
+            $ms = New-Object IO.MemoryStream; $bmp.Save($ms, [Drawing.Imaging.ImageFormat]::Png)
+            $b64 = [Convert]::ToBase64String($ms.ToArray()); Write-Host "---IMG $name---"
+            for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Host ('B64:' + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i))) }
+            Write-Host '---END---'
+          }
+          function Dump([string]$file, [string]$name) {
+            Add-Type -AssemblyName System.Drawing
+            $img = [Drawing.Image]::FromFile($file); $ms = New-Object IO.MemoryStream; $img.Save($ms, [Drawing.Imaging.ImageFormat]::Png); $img.Dispose()
+            $b64 = [Convert]::ToBase64String($ms.ToArray()); Write-Host "---IMG $name---"
+            for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Host ('B64:' + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i))) }
+            Write-Host '---END---'
+          }
+          "explorer: " + ((Get-Process explorer -ErrorAction SilentlyContinue | Measure-Object).Count)
+          "== status"; CS @('status')
+          "== Start menu render"; CS @('snapshot-start', "$PWD\start.bmp")
+          Dump "$PWD\start-home.bmp" 'start-home'; Dump "$PWD\start-search.bmp" 'start-search'
+          "== About + Run box render"; CS @('snapshot-panels', "$PWD\panels.bmp")
+          Dump "$PWD\panels-about.bmp" 'panels-about'; Dump "$PWD\panels-run.bmp" 'panels-run'
+          Shot 'taskbar-before'
+          "== taskbar: clear"; CS @('set', 'taskbar.style', 'clear'); CS @('apply')
+          Start-Sleep 4; Shot 'taskbar-clear'
+          "== taskbar: glass"; CS @('set', 'taskbar.style', 'glass'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-glass'
+          "== taskbar: tint 75"; CS @('set', 'taskbar.style', 'tint'); CS @('set', 'taskbar.tint', '#BEA9C7'); CS @('set', 'taskbar.opacity', '75'); CS @('apply'); Start-Sleep 4; Shot 'taskbar-tint'
+          "== taskbar: back to Windows look (Explorer restart)"; CS @('set', 'taskbar.style', 'windows'); CS @('apply', '--restart-explorer'); Start-Sleep 8; Shot 'taskbar-windows'
+          "== glass again after the restart"; CS @('set', 'taskbar.style', 'glass'); CS @('apply'); Start-Sleep 5; Shot 'taskbar-glass2'
+          "== module log"; Get-Content "$d\cuteshell-tap.log" -ErrorAction SilentlyContinue | Select-Object -First 160
+          "== Explorer settings"
+          $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+          $before = (Get-ItemProperty $adv).HideFileExt
+          CS @('set', 'explorer.extensions', 'show'); CS @('set', 'explorer.context_menu', 'classic'); CS @('set', 'taskbar.alignment', 'left'); CS @('apply')
+          $ok = ((Get-ItemProperty $adv).HideFileExt -eq 0) -and (Test-Path 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32') -and ((Get-ItemProperty $adv).TaskbarAl -eq 0)
+          "applied correctly: $ok"
+          "== restore (hard)"; CS @('restore', '--hard')
+          Start-Sleep 8; Shot 'taskbar-restored'
+          $back = ((Get-ItemProperty $adv).HideFileExt -eq $before) -and -not (Test-Path 'HKCU:\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}')
+          "restored correctly: $back"
+          "== agent starts, single instance, quits"
+          $p = Start-Process "$bin\cuteshell.exe" -PassThru; Start-Sleep 5
+          $p2 = Start-Process "$bin\cuteshell.exe" -PassThru; Start-Sleep 2
+          "agent alive: $(-not $p.HasExited)  second copy exited: $($p2.HasExited)"
+          "== taskbar Start button -> CuteShell Start"
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+          $root = [System.Windows.Automation.AutomationElement]::RootElement
+          $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'StartButton')
+          $sb = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+          $sr = if ($sb) { $sb.Current.BoundingRectangle } else { $null }
+          "Windows Start button: $sr"
+          Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string n); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r); [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e); public struct RECT { public int L, T, R, B; }'
+          $cw = [W.U]::FindWindow('CuteShellStartButton', [NullString]::Value); $cr = New-Object W.U+RECT; [void][W.U]::GetWindowRect($cw, [ref]$cr)
+          $catchOk = $cw -ne [IntPtr]::Zero -and [W.U]::IsWindowVisible($cw) -and $sr -and [Math]::Abs($cr.L - $sr.Left) -le 1 -and [Math]::Abs($cr.T - $sr.Top) -le 1 -and [Math]::Abs($cr.R - $sr.Right) -le 1
+          "catcher window: $($cr.L),$($cr.T)-$($cr.R),$($cr.B) visible=$([W.U]::IsWindowVisible($cw)) matches Start button: $catchOk"
+          [System.Windows.Forms.Cursor]::Position = New-Object Drawing.Point([int](($cr.L + $cr.R) / 2), [int](($cr.T + $cr.B) / 2)); Start-Sleep -Milliseconds 300
+          [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2
+          $startShown = [W.U]::IsWindowVisible([W.U]::FindWindow('CuteShellStart', [NullString]::Value))
+          "CuteShell Start opened by the taskbar button: $startShown"
+          $bmp2 = New-Object Drawing.Bitmap ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Width), ([Windows.Forms.Screen]::PrimaryScreen.Bounds.Height)
+          $g2 = [Drawing.Graphics]::FromImage($bmp2); $g2.CopyFromScreen(0, 0, 0, 0, $bmp2.Size); $g2.Dispose(); $bmp2.Save("$PWD\start-click.png"); Dump "$PWD\start-click.png" 'start-click'
+          [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1
+          "closed by a second click: $(-not [W.U]::IsWindowVisible([W.U]::FindWindow('CuteShellStart', [NullString]::Value)))"
+          if (-not $catchOk -or -not $startShown) { $script:catchFail = $true }
+          "== Start button cover hides behind a fullscreen window and comes back right away"
+          $fs = New-Object Windows.Forms.Form; $fs.FormBorderStyle = 'None'; $fs.WindowState = 'Maximized'; $fs.BackColor = [Drawing.Color]::Black; $fs.TopMost = $true
+          $fs.Show(); $fs.Activate(); [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300
+          [System.Windows.Forms.Cursor]::Position = New-Object Drawing.Point(400, 300); [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+          [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 900
+          $hidFs = -not [W.U]::IsWindowVisible($cw)
+          $fs.Close(); $fs.Dispose(); [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 900
+          $backFs = [W.U]::IsWindowVisible($cw)
+          "hidden while fullscreen: $hidFs   back within 1 s after: $backFs"
+          if (-not $hidFs -or -not $backFs) { $script:catchFail = $true }
+          $hookLog = Select-String -Path "$d\cuteshell.log" -Pattern 'Windows-key hook on' -Quiet
+          "Windows-key hook running on its own thread: $hookLog"
+          if (-not $hookLog) { $script:catchFail = $true }
+          "== window colours (title bar + border of every program, set from outside)"
+          # DWM lets a program set the title bar colours of any window but not read them back, so the agent log is the evidence
+          $tf = New-Object Windows.Forms.Form; $tf.Text = 'theme test'; $tf.Show(); [Windows.Forms.Application]::DoEvents(); Start-Sleep 3; [Windows.Forms.Application]::DoEvents()
+          $themeOk = [bool](Select-String -Path "$d\cuteshell.log" -Pattern 'theme: pwsh.exe coloured \(result 0x00000000\)' -Quiet)
+          $tf.Close(); $tf.Dispose()
+          "window colours applied (agent log shows the test window coloured, Windows accepted it): $themeOk"
+          if (-not $themeOk) { $script:catchFail = $true }
+          CS @('start'); Start-Sleep 2
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $sb = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $sb.Width, $sb.Height
+          $g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($sb.X, $sb.Y, 0, 0, $bmp.Size); $g.Dispose(); $bmp.Save("$PWD\start-live.png")
+          Dump "$PWD\start-live.png" 'start-live'
+          CS @('start'); Start-Sleep 1
+          CS @('quit'); Start-Sleep 2; "agent stopped: $($p.HasExited)"
+          Get-Content "$d\cuteshell.log" -ErrorAction SilentlyContinue | Select-Object -Last 45
+          if (-not $ok -or -not $back -or $p.HasExited -eq $false -or $script:catchFail) { exit 1 }
