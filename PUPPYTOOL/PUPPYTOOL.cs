@@ -1173,7 +1173,7 @@ class Hud : Form, IMessageFilter
         Act(records, "Game settings", "games and background app rules", "games", 276, 44, 246);
 
         PCard diag = new PCard(t2, "INTELLIGENCE & SCHEDULING DIAGNOSTICS", 0, 456, ContentW, 120);
-        Act(diag, "PUPPYTOOL Intelligence", "system scan and recommendations", "intelligence", 14, 44, 164);
+        Act(diag, "CuteTool Intelligence", "system scan and recommendations", "intelligence", 14, 44, 164);
         Act(diag, "DPC / ISR latency", "per-driver execution and CPU map", "latency", 188, 44, 164);
         Act(diag, "Thread Director log", "thread placement and history", "boostlog", 362, 44, 164);
 

@@ -85,9 +85,13 @@ $deskPow = Find @('CuteOS_Desktop.pow')
 if (-not (Has $desk)) {
     if ($deskPow) { $deskCreated = Import-Pow $desk $deskPow $null }
     if (-not $deskCreated) {
-        $src = if (Has $low) { $low } else { $balanced }
+        $src = if (Has $balanced) { $balanced } else {
+            $available = [regex]::Matches((PC @('/list')).Out, '[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}')
+            $fallback = @($available | ForEach-Object { $_.Value.ToLower() } | Where-Object { $_ -ne $low -and $_ -ne $desk } | Select-Object -First 1)
+            if ($fallback.Count -gt 0) { $fallback[0] } else { $low }
+        }
         [void](PC @('/duplicatescheme', $src, $desk)); $deskCreated = Has $desk
-        L ('Desktop created from {0}: {1}' -f $(if ($src -eq $low) { 'Low Latency' } else { 'Balanced' }), $deskCreated)
+        L ('Desktop created from {0}: {1}' -f $(if ($src -eq $low) { 'Low Latency fallback (no other scheme available)' } else { 'Balanced/default' }), $deskCreated)
     }
 }
 if (Has $desk) {
