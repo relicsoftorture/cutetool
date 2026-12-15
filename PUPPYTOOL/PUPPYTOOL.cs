@@ -1265,11 +1265,14 @@ class Hud : Form, IMessageFilter
         ShowTab(0);
         Rectangle work = Screen.PrimaryScreen.WorkingArea;
         float dpi = DeviceDpiScale();
-        float fit = Math.Min(1f, Math.Min((work.Width - 32f) / (1120f * dpi), (work.Height - 32f) / (860f * dpi)));
-        uiScale = Math.Max(0.40f, dpi * fit);
+        // Keep card/button hit targets readable; on short displays reduce the window and
+        // let the independently scrolling pages absorb the lost height instead of shrinking UI.
+        uiScale = dpi;
+        if (work.Height < (860f * dpi + 32f)) uiScale = 1f;
         if (Math.Abs(uiScale - 1f) > 0.01f) Scale(new SizeF(uiScale, uiScale));
-        Size = new Size((int)(1120 * uiScale), (int)(860 * uiScale));
-        MinimumSize = new Size((int)(900 * uiScale), (int)(600 * uiScale));
+        int hudHeight = Math.Min((int)(860 * uiScale), Math.Max(560, work.Height - 32));
+        Size = new Size((int)(1120 * uiScale), hudHeight);
+        MinimumSize = new Size((int)(900 * uiScale), Math.Min((int)(600 * uiScale), hudHeight));
         Region = new Region(Theme.Round(new RectangleF(0, 0, Width, Height), 18 * uiScale));
         LayoutHud();
         header.BringToFront();
