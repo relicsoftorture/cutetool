@@ -1266,7 +1266,7 @@ class Hud : Form, IMessageFilter
         Rectangle work = Screen.PrimaryScreen.WorkingArea;
         float dpi = DeviceDpiScale();
         float fit = Math.Min(1f, Math.Min((work.Width - 32f) / (1120f * dpi), (work.Height - 32f) / (860f * dpi)));
-        uiScale = Math.Max(0.65f, dpi * fit);
+        uiScale = Math.Max(0.40f, dpi * fit);
         if (Math.Abs(uiScale - 1f) > 0.01f) Scale(new SizeF(uiScale, uiScale));
         Size = new Size((int)(1120 * uiScale), (int)(860 * uiScale));
         MinimumSize = new Size((int)(900 * uiScale), (int)(600 * uiScale));
@@ -1316,7 +1316,7 @@ class Hud : Form, IMessageFilter
         Label l = new Label(); l.Text = text; l.Font = Ui.Reg(8.5f); l.ForeColor = Theme.Muted; l.BackColor = Color.Transparent;
         l.AutoSize = false; l.Size = new Size(ContentW - 28, 44); l.Location = new Point(14, y); p.Controls.Add(l);
     }
-    static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "cru", "hwinfo" };
+    static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "hwinfo" };
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
