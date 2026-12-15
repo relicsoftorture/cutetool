@@ -4,7 +4,7 @@
 param([switch]$Undo)
 # Native EDID/DisplayID profile manager. Raw binary stays byte-for-byte; no CRU conversion.
 $ErrorActionPreference='Stop'
-Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $script:DataRoot=Join-Path $env:ProgramData 'CuteOS\DisplayManager'
 $script:PendingPath=Join-Path $script:DataRoot 'pending.json'
@@ -43,6 +43,10 @@ function Convert-TextToBytes([string]$p) {
     $raw=Get-Content -LiteralPath $p -Raw
     $tokens=[regex]::Matches($raw,'(?i)(?<![0-9a-f])(?:0x)?([0-9a-f]{2})(?![0-9a-f])')
     $hex=(($tokens | ForEach-Object {$_.Groups[1].Value}) -join '')
+    if($hex.Length -lt 256){
+        $runs=[regex]::Matches($raw,'(?i)(?<![0-9a-f])([0-9a-f]{256,})(?![0-9a-f])')
+        if($runs.Count -gt 0){$hex=$runs[0].Groups[1].Value}
+    }
     if($hex.Length -lt 256 -or ($hex.Length % 2)){throw 'TXT/CSV must contain a complete hexadecimal EDID byte sequence.'}
     $b=New-Object byte[] ($hex.Length/2)
     for($i=0;$i -lt $b.Length;$i++){$b[$i]=[Convert]::ToByte($hex.Substring($i*2,2),16)}
@@ -103,27 +107,27 @@ function Restart-Monitor([string]$id) {
 }
 function Invoke-Undo {
     $path=if(Test-Path $script:PendingPath){$script:PendingPath}elseif(Test-Path $script:LastPath){$script:LastPath}else{$null}
-    if(-not $path){[Windows.Forms.MessageBox]::Show('No saved display backup is available.','Display Manager','OK','Information')|Out-Null;return}
+    if(-not $path){[System.Windows.Forms.MessageBox]::Show('No saved display backup is available.','Display Manager','OK','Information')|Out-Null;return}
     $s=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
     Restore-Backup $s
     [void](Restart-Monitor $s.InstanceId)
     Remove-Item $script:PendingPath,$script:LastPath -Force -ErrorAction SilentlyContinue
-    [Windows.Forms.MessageBox]::Show('The saved monitor configuration has been restored.','Display Manager','OK','Information')|Out-Null
+    [System.Windows.Forms.MessageBox]::Show('The saved monitor configuration has been restored.','Display Manager','OK','Information')|Out-Null
 }
 function Show-KeepDialog([string]$name) {
-    $f=New-Object Windows.Forms.Form;$f.Text='Confirm display mode';$f.StartPosition='CenterScreen';$f.TopMost=$true;$f.FormBorderStyle='FixedDialog';$f.MaximizeBox=$false;$f.MinimizeBox=$false;$f.ClientSize=New-Object Drawing.Size(470,190);$f.BackColor=[Drawing.Color]::FromArgb(24,18,34);$f.ForeColor=[Drawing.Color]::White
-    $l=New-Object Windows.Forms.Label;$l.SetBounds(18,16,430,86);$l.Font=New-Object Drawing.Font('Segoe UI',10);$f.Controls.Add($l)
-    $k=New-Object Windows.Forms.Button;$k.Text='Keep changes';$k.SetBounds(220,135,112,34);$r=New-Object Windows.Forms.Button;$r.Text='Revert now';$r.SetBounds(342,135,108,34)
-    foreach($b in @($k,$r)){$b.FlatStyle='Flat';$b.BackColor=[Drawing.Color]::FromArgb(63,39,92);$b.ForeColor=[Drawing.Color]::White;$f.Controls.Add($b)}
+    $f=New-Object System.Windows.Forms.Form;$f.Text='Confirm display mode';$f.StartPosition='CenterScreen';$f.TopMost=$true;$f.FormBorderStyle='FixedDialog';$f.MaximizeBox=$false;$f.MinimizeBox=$false;$f.ClientSize=New-Object System.Drawing.Size(470,190);$f.BackColor=[System.Drawing.Color]::FromArgb(24,18,34);$f.ForeColor=[System.Drawing.Color]::White
+    $l=New-Object System.Windows.Forms.Label;$l.SetBounds(18,16,430,86);$l.Font=New-Object System.Drawing.Font('Segoe UI',10);$f.Controls.Add($l)
+    $k=New-Object System.Windows.Forms.Button;$k.Text='Keep changes';$k.SetBounds(220,135,112,34);$r=New-Object System.Windows.Forms.Button;$r.Text='Revert now';$r.SetBounds(342,135,108,34)
+    foreach($b in @($k,$r)){$b.FlatStyle='Flat';$b.BackColor=[System.Drawing.Color]::FromArgb(63,39,92);$b.ForeColor=[System.Drawing.Color]::White;$f.Controls.Add($b)}
     $script:Keep=$false;$script:Left=20;$script:ClosingByAction=$false
     $k.Add_Click({$script:Keep=$true;$script:ClosingByAction=$true;$f.Close()});$r.Add_Click({$script:ClosingByAction=$true;$f.Close()})
-    $t=New-Object Windows.Forms.Timer;$t.Interval=1000
+    $t=New-Object System.Windows.Forms.Timer;$t.Interval=1000
     $update={$l.Text=("Applied {0}.{1}If the picture is correct, keep the changes. Otherwise they will revert automatically.{1}Automatic rollback in {2} seconds." -f $name,[Environment]::NewLine,$script:Left)}
     & $update;$t.Add_Tick({$script:Left--;& $update;if($script:Left -le 0){$script:ClosingByAction=$true;$f.Close()}})
     $f.Add_FormClosing({if(-not $script:ClosingByAction){$script:Keep=$false}})
     $t.Start();[void]$f.ShowDialog();$t.Stop();$t.Dispose()
     if($script:Keep){Remove-Item $script:PendingPath -Force -ErrorAction SilentlyContinue;Write-Log "User kept $name"}
-    else{$s=Get-Content -LiteralPath $script:PendingPath -Raw|ConvertFrom-Json;Restore-Backup $s;[void](Restart-Monitor $s.InstanceId);Remove-Item $script:PendingPath -Force -ErrorAction SilentlyContinue;[Windows.Forms.MessageBox]::Show('Previous display configuration restored.','Display Manager','OK','Information')|Out-Null}
+    else{$s=Get-Content -LiteralPath $script:PendingPath -Raw|ConvertFrom-Json;Restore-Backup $s;[void](Restart-Monitor $s.InstanceId);Remove-Item $script:PendingPath -Force -ErrorAction SilentlyContinue;[System.Windows.Forms.MessageBox]::Show('Previous display configuration restored.','Display Manager','OK','Information')|Out-Null}
 }
 function Apply-Profile($monitor,$profile) {
     $s=Save-Previous $monitor.InstanceId
@@ -133,25 +137,25 @@ function Apply-Profile($monitor,$profile) {
         $key=Get-RegPath $monitor.InstanceId;if(Test-Path $key){Remove-Item $key -Recurse -Force};New-Item -Path $key -Force|Out-Null
         for($n=0;$n -lt $profile.Blocks;$n++){[byte[]]$blk=$profile.Bytes[($n*128)..($n*128+127)];New-ItemProperty -LiteralPath $key -Name ([string]$n) -PropertyType Binary -Value $blk -Force|Out-Null}
         Write-Log "Applied $($profile.Name) ($($profile.Blocks) blocks) to $($monitor.InstanceId)"
-        if(-not(Restart-Monitor $monitor.InstanceId)){[Windows.Forms.MessageBox]::Show('The override was written, but Windows could not restart this monitor automatically. Reboot to apply it; the saved backup is retained.','Display Manager','OK','Warning')|Out-Null}
+        if(-not(Restart-Monitor $monitor.InstanceId)){[System.Windows.Forms.MessageBox]::Show('The override was written, but Windows could not restart this monitor automatically. Reboot to apply it; the saved backup is retained.','Display Manager','OK','Warning')|Out-Null}
         Show-KeepDialog $profile.Name
     }catch{try{Restore-Backup $s}catch{Write-Log "Emergency restore failed: $($_.Exception.Message)"};Remove-Item $script:PendingPath -Force -ErrorAction SilentlyContinue;throw}
 }
 if($Undo){Invoke-Undo;exit 0}
-if(Test-Path $script:PendingPath){$p=Get-Content $script:PendingPath -Raw|ConvertFrom-Json;if([Windows.Forms.MessageBox]::Show("An unconfirmed change for $($p.InstanceId) is pending. Restore it now?",'Pending rollback','YesNo','Warning') -eq 'Yes'){Invoke-Undo}}
+if(Test-Path $script:PendingPath){$p=Get-Content $script:PendingPath -Raw|ConvertFrom-Json;if([System.Windows.Forms.MessageBox]::Show("An unconfirmed change for $($p.InstanceId) is pending. Restore it now?",'Pending rollback','YesNo','Warning') -eq 'Yes'){Invoke-Undo}}
 $script:Profiles=@(Get-Profiles);$script:Monitors=@(Get-Monitors)
-$form=New-Object Windows.Forms.Form;$form.Text='CuteTool Native Display Manager';$form.StartPosition='CenterScreen';$form.Size=New-Object Drawing.Size(760,520);$form.MinimumSize=New-Object Drawing.Size(680,460);$form.BackColor=[Drawing.Color]::FromArgb(24,18,34);$form.ForeColor=[Drawing.Color]::White
-$head=New-Object Windows.Forms.Label;$head.Text='DISPLAY PROFILES';$head.Font=New-Object Drawing.Font('Segoe UI',15,[Drawing.FontStyle]::Bold);$head.SetBounds(20,16,700,34);$form.Controls.Add($head)
-$hint=New-Object Windows.Forms.Label;$hint.Text='Import EDID / DisplayID profiles directly. Every apply backs up the current monitor override and automatically reverts unless confirmed.';$hint.SetBounds(22,54,700,42);$form.Controls.Add($hint)
-$ml=New-Object Windows.Forms.Label;$ml.Text='Monitor';$ml.SetBounds(22,112,120,22);$form.Controls.Add($ml)
-$mb=New-Object Windows.Forms.ComboBox;$mb.DropDownStyle='DropDownList';$mb.SetBounds(22,136,700,30);$mb.Anchor='Top,Left,Right';$form.Controls.Add($mb)
-$pl=New-Object Windows.Forms.Label;$pl.Text='Profile';$pl.SetBounds(22,184,120,22);$form.Controls.Add($pl)
-$pb=New-Object Windows.Forms.ComboBox;$pb.DropDownStyle='DropDownList';$pb.SetBounds(22,208,700,30);$pb.Anchor='Top,Left,Right';$form.Controls.Add($pb)
-$details=New-Object Windows.Forms.TextBox;$details.Multiline=$true;$details.ReadOnly=$true;$details.ScrollBars='Vertical';$details.SetBounds(22,254,700,130);$details.Anchor='Top,Bottom,Left,Right';$details.BackColor=[Drawing.Color]::FromArgb(36,29,48);$details.ForeColor=[Drawing.Color]::White;$form.Controls.Add($details)
-$status=New-Object Windows.Forms.Label;$status.SetBounds(22,394,700,26);$status.Anchor='Bottom,Left,Right';$form.Controls.Add($status)
-$refresh=New-Object Windows.Forms.Button;$refresh.Text='Refresh';$refresh.SetBounds(22,430,100,34);$refresh.Anchor='Bottom,Left';$form.Controls.Add($refresh)
-$undo=New-Object Windows.Forms.Button;$undo.Text='Restore backup';$undo.SetBounds(132,430,140,34);$undo.Anchor='Bottom,Left';$form.Controls.Add($undo)
-$apply=New-Object Windows.Forms.Button;$apply.Text='Apply profile';$apply.SetBounds(592,430,130,34);$apply.Anchor='Bottom,Right';$form.Controls.Add($apply)
+$form=New-Object System.Windows.Forms.Form;$form.Text='CuteTool Native Display Manager';$form.StartPosition='CenterScreen';$form.Size=New-Object System.Drawing.Size(760,520);$form.MinimumSize=New-Object System.Drawing.Size(680,460);$form.BackColor=[System.Drawing.Color]::FromArgb(24,18,34);$form.ForeColor=[System.Drawing.Color]::White
+$head=New-Object System.Windows.Forms.Label;$head.Text='DISPLAY PROFILES';$head.Font=New-Object System.Drawing.Font('Segoe UI',15,[System.Drawing.FontStyle]::Bold);$head.SetBounds(20,16,700,34);$form.Controls.Add($head)
+$hint=New-Object System.Windows.Forms.Label;$hint.Text='Import EDID / DisplayID profiles directly. Every apply backs up the current monitor override and automatically reverts unless confirmed.';$hint.SetBounds(22,54,700,42);$form.Controls.Add($hint)
+$ml=New-Object System.Windows.Forms.Label;$ml.Text='Monitor';$ml.SetBounds(22,112,120,22);$form.Controls.Add($ml)
+$mb=New-Object System.Windows.Forms.ComboBox;$mb.DropDownStyle='DropDownList';$mb.SetBounds(22,136,700,30);$mb.Anchor='Top,Left,Right';$form.Controls.Add($mb)
+$pl=New-Object System.Windows.Forms.Label;$pl.Text='Profile';$pl.SetBounds(22,184,120,22);$form.Controls.Add($pl)
+$pb=New-Object System.Windows.Forms.ComboBox;$pb.DropDownStyle='DropDownList';$pb.SetBounds(22,208,700,30);$pb.Anchor='Top,Left,Right';$form.Controls.Add($pb)
+$details=New-Object System.Windows.Forms.TextBox;$details.Multiline=$true;$details.ReadOnly=$true;$details.ScrollBars='Vertical';$details.SetBounds(22,254,700,130);$details.Anchor='Top,Bottom,Left,Right';$details.BackColor=[System.Drawing.Color]::FromArgb(36,29,48);$details.ForeColor=[System.Drawing.Color]::White;$form.Controls.Add($details)
+$status=New-Object System.Windows.Forms.Label;$status.SetBounds(22,394,700,26);$status.Anchor='Bottom,Left,Right';$form.Controls.Add($status)
+$refresh=New-Object System.Windows.Forms.Button;$refresh.Text='Refresh';$refresh.SetBounds(22,430,100,34);$refresh.Anchor='Bottom,Left';$form.Controls.Add($refresh)
+$undo=New-Object System.Windows.Forms.Button;$undo.Text='Restore backup';$undo.SetBounds(132,430,140,34);$undo.Anchor='Bottom,Left';$form.Controls.Add($undo)
+$apply=New-Object System.Windows.Forms.Button;$apply.Text='Apply profile';$apply.SetBounds(592,430,130,34);$apply.Anchor='Bottom,Right';$form.Controls.Add($apply)
 function Fill-Lists {
     $mb.Items.Clear();foreach($m in $script:Monitors){[void]$mb.Items.Add(("{0} [{1}]" -f $m.Name,$m.InstanceId))};if($mb.Items.Count){$mb.SelectedIndex=0}
     $pb.Items.Clear();foreach($p in $script:Profiles){[void]$pb.Items.Add(("{0} ({1} blocks, {2} bytes)" -f $p.Name,$p.Blocks,$p.Length))};if($pb.Items.Count){$pb.SelectedIndex=0}
@@ -162,11 +166,11 @@ $pb.Add_SelectedIndexChanged({if($pb.SelectedIndex -ge 0){$p=$script:Profiles[$p
 $refresh.Add_Click({$script:Profiles=@(Get-Profiles);$script:Monitors=@(Get-Monitors);Fill-Lists})
 $undo.Add_Click({Invoke-Undo})
 $apply.Add_Click({
-    if($mb.SelectedIndex -lt 0){[Windows.Forms.MessageBox]::Show('Connect or enable a monitor first.','No monitor','OK','Warning')|Out-Null;return}
-    if($pb.SelectedIndex -lt 0){[Windows.Forms.MessageBox]::Show('Place profiles in CuteOS Manual\CRU first.','No profile','OK','Warning')|Out-Null;return}
+    if($mb.SelectedIndex -lt 0){[System.Windows.Forms.MessageBox]::Show('Connect or enable a monitor first.','No monitor','OK','Warning')|Out-Null;return}
+    if($pb.SelectedIndex -lt 0){[System.Windows.Forms.MessageBox]::Show('Place profiles in CuteOS Manual\CRU first.','No profile','OK','Warning')|Out-Null;return}
     $m=$script:Monitors[$mb.SelectedIndex];$p=$script:Profiles[$pb.SelectedIndex]
-    if([Windows.Forms.MessageBox]::Show(("Apply {0} to {1}?{2}{2}Your current override will be backed up. If the picture is wrong, it reverts after 20 seconds." -f $p.Name,$m.Name,[Environment]::NewLine),'Apply display profile','YesNo','Warning') -ne 'Yes'){return}
-    try{$apply.Enabled=$false;Apply-Profile $m $p;$status.Text='Profile operation finished.'}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Display Manager error','OK','Error')|Out-Null}finally{$apply.Enabled=$true}
+    if([System.Windows.Forms.MessageBox]::Show(("Apply {0} to {1}?{2}{2}Your current override will be backed up. If the picture is wrong, it reverts after 20 seconds." -f $p.Name,$m.Name,[Environment]::NewLine),'Apply display profile','YesNo','Warning') -ne 'Yes'){return}
+    try{$apply.Enabled=$false;Apply-Profile $m $p;$status.Text='Profile operation finished.'}catch{[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Display Manager error','OK','Error')|Out-Null}finally{$apply.Enabled=$true}
 })
 Fill-Lists
 [void]$form.ShowDialog()
