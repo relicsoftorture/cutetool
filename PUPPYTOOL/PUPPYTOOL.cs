@@ -1136,8 +1136,8 @@ class Hud : Form, IMessageFilter
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
 
-        string[] names = { "Home", "Configuration", "Tools & logs", "Discord RPC" };
-        string[] hints = { "Live system status", "Tune your setup", "Utilities & diagnostics", "Rich presence" };
+        string[] names = { "Controls", "Configuration", "Tools & logs", "Discord RPC" };
+        string[] hints = { "Quick actions & automation", "Tune your setup", "Utilities & diagnostics", "Rich presence" };
         for (int i = 0; i < 4; i++)
         {
             int idx = i;
@@ -1154,18 +1154,15 @@ class Hud : Form, IMessageFilter
         Btn(this, "CPU scheduler", "processor masks", 20, 424, 152, 46, delegate { app.Action("scheduler"); });
         Btn(this, "Interrupt affinity", "device CPU policy", 20, 476, 152, 46, delegate { app.Action("interrupts"); });
 
-        // HOME — compact dashboard matching the supplied CuteTool reference.
+        // CONTROLS — direct mode and automation controls, without the removed dashboard.
         Panel h = pages[0];
-        card = new StatusCard(); card.Location = new Point(0, 0); card.Size = new Size(ContentW, 62); h.Controls.Add(card);
-        HeroArt hero = new HeroArt(); hero.Location = new Point(0, 76); hero.Size = new Size(ContentW, 164); h.Controls.Add(hero);
-
-        PCard power = new PCard(h, "POWER MODE", 0, 252, 400, 200);
+        PCard power = new PCard(h, "POWER MODE", 0, 0, 400, 200);
         bAuto = Btn(power, "Automatic", "game-aware", 12, 48, 112, 112, delegate { app.SetMode("Auto"); });
         bLow = Btn(power, "Low latency", "gaming", 132, 48, 112, 112, delegate { app.SetMode("LowLatency"); });
         bDesk = Btn(power, "Desktop", "everyday", 252, 48, 136, 112, delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
 
-        PCard game = new PCard(h, "GAMING AUTOMATION", 414, 252, 446, 210);
+        PCard game = new PCard(h, "GAMING AUTOMATION", 414, 0, 446, 210);
         bBoost = Sw(game, "Thread boost", "game scheduling", 12, 48, 202, delegate { app.ToggleBoost(); });
         bClose = Sw(game, "Background apps", "close / lower apps", 224, 48, 208, delegate { app.ToggleClose(); });
         bReport = Sw(game, "Match report", "capture performance", 12, 100, 202, delegate { app.ToggleReport(); });
@@ -1173,13 +1170,13 @@ class Hud : Form, IMessageFilter
         bEq = Sw(game, "Music EQ", "desktop listening profile", 12, 152, 202, delegate { app.Action("eq"); });
         bRpcHome = Sw(game, "Discord presence", "CuteOS Rich Presence", 224, 152, 208, delegate { app.ToggleRpc(); });
 
-        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 466, ContentW, 150);
+        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 226, ContentW, 150);
         Act(quick, "Clean temporary files", "temporary files and caches", "clean", 12, 42, 410);
         Act(quick, "Flush DNS cache", "network name cache", "dns", 430, 42, 418);
         Act(quick, "Check CuteOS", "verify applied configuration", "check", 12, 96, 410);
         Act(quick, "Repair CuteOS", "re-apply supported settings", "repair", 430, 96, 418);
 
-        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 630, ContentW, 100);
+        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 390, ContentW, 100);
         bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 40, 836, 48, delegate { app.Action("tray"); });
 
         // CONFIGURATION — separate device areas into readable cards.
@@ -1351,9 +1348,9 @@ class Hud : Form, IMessageFilter
 
     void ShowTab(int i)
     {
-        string[] titles = { "Welcome back, owner ♡", "Configuration", "Tools & diagnostics", "Discord Rich Presence" };
+        string[] titles = { "Quick controls", "Configuration", "Tools & diagnostics", "Discord Rich Presence" };
         string[] descriptions = {
-            "Let’s make your system even better.",
+            "Switch modes and manage your gaming automation.",
             "Hardware, display, input and scheduling utilities",
             "Maintenance, logs, diagnostics and startup management",
             "Control what Discord displays on your profile"
@@ -1390,7 +1387,7 @@ class Hud : Form, IMessageFilter
     public void Refresh2(string plan, string why, bool low, Config c)
     {
         string mode = c.Mode;
-        card.Title = plan; card.Detail = why; card.DotColor = low ? Theme.Low : Theme.Desk; card.Invalidate();
+        if (card != null) { card.Title = plan; card.Detail = why; card.DotColor = low ? Theme.Low : Theme.Desk; card.Invalidate(); }
         bAuto.Selected = mode == "Auto"; bLow.Selected = mode == "LowLatency"; bDesk.Selected = mode == "Desktop";
         bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps in close list";
         bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording match data" : "match capture disabled";
