@@ -229,6 +229,24 @@ switch ($Tool) {
         L 'Guide: CuteOS Manual\NVCleanstall\README.md' 'DarkGray'
         if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
     }
+    'displaymanager' {
+        $dm = Join-Path $PSScriptRoot 'DisplayManager.ps1'
+        if (-not (Test-Path -LiteralPath $dm)) { Fail 'DisplayManager.ps1 is missing' }
+        $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
+        if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $dm)
+        } else { & $dm }
+        Done
+    }
+    'displayundo' {
+        $dm = Join-Path $PSScriptRoot 'DisplayManager.ps1'
+        if (-not (Test-Path -LiteralPath $dm)) { Fail 'DisplayManager.ps1 is missing' }
+        $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
+        if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
+            Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Undo' -f $dm)
+        } else { & $dm -Undo }
+        Done
+    }
     'cru' {
         Update-Cru
         $e = Find-Exe 'cru' 'CRU.exe'; if (-not $e) { Fail 'CRU.exe not found' }
