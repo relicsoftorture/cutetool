@@ -52,6 +52,53 @@ function Convert-TextToBytes([string]$p) {
     for($i=0;$i -lt $b.Length;$i++){$b[$i]=[Convert]::ToByte($hex.Substring($i*2,2),16)}
     return ,$b
 }
+function Get-TimingSummary([byte[]]$b) {
+    $out=New-Object 'System.Collections.Generic.List[string]'
+    function Add-Dtd([byte[]]$data,[int]$o,[string]$source) {
+        $clock=[int]$data[$o]+([int]$data[$o+1]*256)
+        if($clock -le 0){return}
+        $ha=[int]$data[$o+2]+((([int]$data[$o+4] -shr 4)-band 15)*256)
+        $hb=[int]$data[$o+3]+((([int]$data[$o+4])-band 15)*256)
+        $va=[int]$data[$o+5]+((([int]$data[$o+7] -shr 4)-band 15)*256)
+        $vb=[int]$data[$o+6]+((([int]$data[$o+7])-band 15)*256)
+        if($ha -gt 0 -and $va -gt 0 -and ($ha+$hb) -gt 0 -and ($va+$vb) -gt 0){
+            $hz=($clock*10000.0)/(($ha+$hb)*($va+$vb))
+            $out.Add(("{0}: {1}x{2} @ {3:N3} Hz · total {4}x{5} · pixel clock {6:N2} MHz" -f $source,$ha,$va,$hz,($ha+$hb),($va+$vb),($clock/100.0)))
+        }
+    }
+    for($o=54;$o -le 108;$o+=18){Add-Dtd $b $o 'Base EDID'}
+    for($n=1;$n -lt ($b.Length/128);$n++){
+        $base=$n*128;$tag=[int]$b[$base]
+        if($tag -eq 0x02){
+            $out.Add(("Extension block {0}: CTA-861" -f $n))
+            $start=[int]$b[$base+2]
+            if($start -ge 4 -and $start -le 109){for($o=$start;$o -le 109;$o+=18){if(($o+17) -lt 127){Add-Dtd $b ($base+$o) 'CTA DTD'}}}
+        }elseif($tag -eq 0x70){
+            $out.Add(("Extension block {0}: DisplayID (revision 0x{1:X2})" -f $n,$b[$base+1]))
+            $end=[Math]::Min(127,5+[int]$b[$base+2]);$pos=5
+            while(($pos+2) -lt $end){
+                $type=[int]$b[$base+$pos];$len=[int]$b[$base+$pos+2]
+                if($len -le 0 -or ($pos+3+$len) -gt $end){break}
+                if($type -eq 0x22){
+                    $out.Add(("  DisplayID Type VII detailed timings: {0}" -f [int]($len/20)))
+                    for($d=0;$d+19 -lt $len;$d+=20){
+                        $q=$base+$pos+3+$d
+                        $clock=1+[int]$b[$q]+([int]$b[$q+1]*256)+([int]$b[$q+2]*65536)
+                        $ha=1+[int]$b[$q+4]+([int]$b[$q+5]*256);$hb=1+[int]$b[$q+6]+([int]$b[$q+7]*256)
+                        $va=1+[int]$b[$q+12]+([int]$b[$q+13]*256);$vb=1+[int]$b[$q+14]+([int]$b[$q+15]*256)
+                        if(($ha+$hb) -gt 0 -and ($va+$vb) -gt 0){
+                            $hz=($clock*1000.0)/(($ha+$hb)*($va+$vb))
+                            $out.Add(("  {0}x{1} @ {2:N3} Hz · total {3}x{4} · pixel clock {5:N3} MHz" -f $ha,$va,$hz,($ha+$hb),($va+$vb),($clock/1000.0)))
+                        }
+                    }
+                }
+                $pos+=3+$len
+            }
+        }else{$out.Add(("Extension block {0}: tag 0x{1:X2}" -f $n,$tag))}
+    }
+    if($out.Count -eq 0){$out.Add('No detailed timing descriptors found in supported EDID blocks.')}
+    return ,$out.ToArray()
+}
 function Read-Profile([string]$p) {
     switch([IO.Path]::GetExtension($p).ToLowerInvariant()){
         '.bin' {$b=[IO.File]::ReadAllBytes($p)}
@@ -68,7 +115,7 @@ function Read-Profile([string]$p) {
     if($blocks -ne ($b.Length/128)){throw "Extension count expects $blocks blocks; file contains $($b.Length/128)."}
     for($n=0;$n -lt $blocks;$n++){$sum=0;for($i=0;$i -lt 128;$i++){$sum=($sum+[int]$b[$n*128+$i])%256};if($sum){throw "Block $n checksum is invalid."}}
     $m=[string]([char](64+(($b[8] -shr 2) -band 31)))+[string]([char](64+((($b[8] -band 3) -shl 3)-bor (($b[9] -shr 5)-band 7))))+[string]([char](64+($b[9]-band 31)))
-    [pscustomobject]@{Path=$p;Name=[IO.Path]::GetFileName($p);Bytes=$b;Blocks=$blocks;Manufacturer=$m;Product=[BitConverter]::ToUInt16($b,10);Length=$b.Length}
+    [pscustomobject]@{Path=$p;Name=[IO.Path]::GetFileName($p);Bytes=$b;Blocks=$blocks;Manufacturer=$m;Product=[BitConverter]::ToUInt16($b,10);Length=$b.Length;Timings=(Get-TimingSummary $b)}
 }
 function Get-Profiles {
     $seen=@{}
@@ -162,7 +209,7 @@ function Fill-Lists {
     $status.Text=("{0} monitor(s) · {1} valid profile(s)." -f $script:Monitors.Count,$script:Profiles.Count)
     if(-not $script:Profiles.Count){$details.Text="No valid profiles found. Searched:"+[Environment]::NewLine+((Get-ProfileFolders)-join [Environment]::NewLine)}
 }
-$pb.Add_SelectedIndexChanged({if($pb.SelectedIndex -ge 0){$p=$script:Profiles[$pb.SelectedIndex];$details.Text=[string]::Join([Environment]::NewLine,@("File: $($p.Path)","Blocks: $($p.Blocks) including CTA / DisplayID extensions","Manufacturer: $($p.Manufacturer)","Product code: $($p.Product)","Size: $($p.Length) bytes",'All block checksums and extension counts passed.'))}})
+$pb.Add_SelectedIndexChanged({if($pb.SelectedIndex -ge 0){$p=$script:Profiles[$pb.SelectedIndex];$details.Text=[string]::Join([Environment]::NewLine,@("File: $($p.Path)","Blocks: $($p.Blocks) including CTA / DisplayID extensions","Manufacturer: $($p.Manufacturer)","Product code: $($p.Product)","Size: $($p.Length) bytes","Timing modes:") + @($p.Timings) + @("All block checksums and extension counts passed."))}})
 $refresh.Add_Click({$script:Profiles=@(Get-Profiles);$script:Monitors=@(Get-Monitors);Fill-Lists})
 $undo.Add_Click({Invoke-Undo})
 $apply.Add_Click({
