@@ -218,6 +218,27 @@ if($ValidateProfiles){
     $other=[pscustomobject]@{InstanceId='DISPLAY\DEL1234\00000000'}
     if(Get-ProfileMismatch $same $hyyote){throw 'Monitor identity matching rejected the matching XG270 profile.'}
     if(-not (Get-ProfileMismatch $other $hyyote)){throw 'Monitor identity matching failed to flag a different monitor.'}
+    $testDir=Join-Path $env:TEMP ('CuteDisplayManager-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $testDir -Force | Out-Null
+    try {
+        $hex=@($hyyote.Bytes | ForEach-Object {$_.ToString('X2')})
+        $txt=Join-Path $testDir 'profile.txt';$csv=Join-Path $testDir 'profile.csv'
+        $inf=Join-Path $testDir 'profile.inf';$dat=Join-Path $testDir 'profile.dat'
+        [IO.File]::WriteAllText($txt,($hex -join ' '))
+        [IO.File]::WriteAllText($csv,($hex -join ','))
+        [IO.File]::WriteAllBytes($dat,$hyyote.Bytes)
+        $half=[int][Math]::Floor($hex.Count/2)
+        $first=($hex[0..($half-1)] -join ',');$second=($hex[$half..($hex.Count-1)] -join ',')
+        $infText='[Version]'+[Environment]::NewLine+'[Device]'+[Environment]::NewLine+
+            'HKR,EDID_OVERRIDE,0,0x00000001,'+$first+','+[char]92+[Environment]::NewLine+'  '+$second
+        [IO.File]::WriteAllText($inf,$infText)
+        foreach($testPath in @($txt,$csv,$inf,$dat)){
+            $parsed=Read-Profile $testPath
+            if($parsed.Length -ne $hyyote.Length -or (Compare-Object $hyyote.Bytes $parsed.Bytes).Count -gt 0){
+                throw ("Profile parser did not preserve the bytes for {0}." -f [IO.Path]::GetExtension($testPath))
+            }
+        }
+    } finally { Remove-Item $testDir -Recurse -Force -ErrorAction SilentlyContinue }
     foreach($p in $valid){Write-Output ("VALID {0}: {1} block(s), {2} byte(s)" -f $p.Name,$p.Blocks,$p.Length);$p.Timings | ForEach-Object {Write-Output $_}}
     exit 0
 }
