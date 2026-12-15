@@ -105,6 +105,11 @@ jobs:
             if ($e) { $bad++; $e | ForEach-Object { Write-Host ('{0}:{1} {2}' -f $_.Extent.File, $_.Extent.StartLineNumber, $_.Message) } }
           }
           if ($bad) { exit 1 }
+      - name: Native Display Manager validates all bundled EDID and DisplayID profiles
+        shell: powershell
+        run: |
+          & .\\PUPPYTOOL\\DisplayManager.ps1 -ValidateProfiles
+          if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Validate NVIDIA barebone installer package handling
         shell: pwsh
         run: |
