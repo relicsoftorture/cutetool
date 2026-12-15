@@ -1124,6 +1124,7 @@ class Hud : Form, IMessageFilter
     readonly Dictionary<string, VButton> toolBtns = new Dictionary<string, VButton>();
     HudHeader header;
     string version = "";
+    float uiScale = 1f;
     public DateTime HiddenAt = DateTime.MinValue;
     const int ContentX = 210, ContentW = 860;
 
@@ -1262,9 +1263,33 @@ class Hud : Form, IMessageFilter
         Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
         KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
         ShowTab(0);
-        float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f;
-        if (k > 1.01f) Scale(new SizeF(k, k));
-        Region = new Region(Theme.Round(new RectangleF(0, 0, Width, Height), 18 * k));
+        Rectangle work = Screen.PrimaryScreen.WorkingArea;
+        float dpi = DeviceDpiScale();
+        float fit = Math.Min(1f, Math.Min((work.Width - 32f) / (1120f * dpi), (work.Height - 32f) / (860f * dpi)));
+        uiScale = Math.Max(0.65f, dpi * fit);
+        if (Math.Abs(uiScale - 1f) > 0.01f) Scale(new SizeF(uiScale, uiScale));
+        Size = new Size((int)(1120 * uiScale), (int)(860 * uiScale));
+        MinimumSize = new Size((int)(900 * uiScale), (int)(600 * uiScale));
+        Region = new Region(Theme.Round(new RectangleF(0, 0, Width, Height), 18 * uiScale));
+        LayoutHud();
+        header.BringToFront();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        LayoutHud();
+    }
+    void LayoutHud()
+    {
+        if (header == null || footer == null || pages[0] == null) return;
+        int pageW = Math.Max(1, Width - pages[0].Left - (int)(48 * uiScale));
+        int pageH = Math.Max(1, Height - pages[0].Top - (int)(72 * uiScale));
+        for (int i = 0; i < pages.Length; i++)
+            if (pages[i] != null) pages[i].Size = new Size(pageW, pageH);
+        header.Size = new Size(Width, header.Height);
+        footer.Location = new Point(footer.Left, Height - footer.Height - (int)(8 * uiScale));
+        footer.Size = new Size(Math.Max(1, Width - footer.Left * 2), footer.Height);
         header.BringToFront();
     }
 
