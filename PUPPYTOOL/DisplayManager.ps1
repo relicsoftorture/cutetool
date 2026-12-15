@@ -224,6 +224,7 @@ $details=New-Object System.Windows.Forms.TextBox;$details.Multiline=$true;$detai
 $status=New-Object System.Windows.Forms.Label;$status.SetBounds(22,394,700,26);$status.Anchor='Bottom,Left,Right';$form.Controls.Add($status)
 $refresh=New-Object System.Windows.Forms.Button;$refresh.Text='Refresh';$refresh.SetBounds(22,430,100,34);$refresh.Anchor='Bottom,Left';$form.Controls.Add($refresh)
 $undo=New-Object System.Windows.Forms.Button;$undo.Text='Restore backup';$undo.SetBounds(132,430,140,34);$undo.Anchor='Bottom,Left';$form.Controls.Add($undo)
+$openFolder=New-Object System.Windows.Forms.Button;$openFolder.Text='Open profile folder';$openFolder.SetBounds(282,430,150,34);$openFolder.Anchor='Bottom,Left';$form.Controls.Add($openFolder)
 $apply=New-Object System.Windows.Forms.Button;$apply.Text='Apply profile';$apply.SetBounds(592,430,130,34);$apply.Anchor='Bottom,Right';$form.Controls.Add($apply)
 function Fill-Lists {
     $mb.Items.Clear();foreach($m in $script:Monitors){[void]$mb.Items.Add(("{0} [{1}]" -f $m.Name,$m.InstanceId))};if($mb.Items.Count){$mb.SelectedIndex=0}
@@ -234,6 +235,7 @@ function Fill-Lists {
 $pb.Add_SelectedIndexChanged({if($pb.SelectedIndex -ge 0){$p=$script:Profiles[$pb.SelectedIndex];$details.Text=[string]::Join([Environment]::NewLine,@("File: $($p.Path)","Blocks: $($p.Blocks) including CTA / DisplayID extensions","Manufacturer: $($p.Manufacturer)","Product code: $($p.Product)","Size: $($p.Length) bytes","Timing modes:") + @($p.Timings) + @("All block checksums and extension counts passed."))}})
 $refresh.Add_Click({$script:Profiles=@(Get-Profiles);$script:Monitors=@(Get-Monitors);Fill-Lists})
 $undo.Add_Click({Invoke-Undo})
+$openFolder.Add_Click({$folders=@(Get-ProfileFolders);if($folders.Count -gt 0){Start-Process explorer.exe -ArgumentList ('"{0}"' -f $folders[0])}else{$p=Join-Path $env:PUBLIC 'Desktop\CuteOS Manual\CRU';New-Item -ItemType Directory -Path $p -Force|Out-Null;Start-Process explorer.exe -ArgumentList ('"{0}"' -f $p)}})
 $apply.Add_Click({
     if($mb.SelectedIndex -lt 0){[System.Windows.Forms.MessageBox]::Show('Connect or enable a monitor first.','No monitor','OK','Warning')|Out-Null;return}
     if($pb.SelectedIndex -lt 0){[System.Windows.Forms.MessageBox]::Show('Place profiles in CuteOS Manual\CRU first.','No profile','OK','Warning')|Out-Null;return}
