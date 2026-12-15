@@ -1186,8 +1186,8 @@ class Hud : Form, IMessageFilter
         PCard hw = new PCard(c, "HARDWARE", 0, 0, ContentW, 120);
         Act(hw, "Hardware Hub", "specs, health checks, BIOS advisor", "hardware", 14, 44, 246);
         PCard display = new PCard(c, "DISPLAY", 0, 134, ContentW, 120);
-        Tl(display, "cru", "CRU", "fast-scan profile", 14, 44, 246);
-        Tl(display, "restart64", "Restart64", "apply display changes", 276, 44, 246);
+        Tl(display, "displaymanager", "Native Display Manager", "EDID / DisplayID profiles & rollback", 14, 44, 246);
+        Tl(display, "displayundo", "Restore display backup", "undo the last monitor change", 276, 44, 246);
 
         PCard nvidia = new PCard(c, "NVIDIA & GPU", 0, 268, ContentW, 226);
         Tl(nvidia, "nvprofile", "NVIDIA profile", "re-import CuteOS profile", 14, 44, 246);
@@ -8379,7 +8379,7 @@ class TrayApp : ApplicationContext
     public void Tool(string id)
     {
         hud.Hide();
-        if (id == "restart64" && activeGame.Length > 0) { Balloon("Close the game first - restarting the graphics driver would crash it."); return; }
+        if ((id == "restart64" || id == "displaymanager" || id == "displayundo") && activeGame.Length > 0) { Balloon("Close the game first - restarting the graphics driver would crash it."); return; }
         if (id == "trinity") { OpenTrinity(); return; }
         Ps(Path.Combine(Dir, "PUPPYTOOL-Tools.ps1"), "-Tool " + id, true);
     }
