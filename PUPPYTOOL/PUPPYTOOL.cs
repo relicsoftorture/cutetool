@@ -1214,6 +1214,7 @@ class Hud : Form, IMessageFilter
         PCard apps = new PCard(t2, "APPLICATIONS", 0, 0, ContentW, 120);
         Tl(apps, "hwinfo", "HWiNFO", "hardware sensors", 14, 44, 246);
         Tl(apps, "trinity", "Trinity", "art finder", 276, 44, 246);
+        Act(apps, "Advanced Uninstaller", "remove apps and review leftovers", "uninstaller", 538, 44, 246);
 
         PCard data = new PCard(t2, "BACKUP & CONFIGURATION", 0, 134, ContentW, 174);
         Act(data, "CuteOS Manual", "open documentation folder", "manual", 14, 44, 246);
@@ -8482,6 +8483,7 @@ class TrayApp : ApplicationContext
             case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;
             case "hardware": hud.Hide(); HardwareForm.RunTool = delegate(string t) { Tool(t); }; HardwareForm.Open(); break;
+            case "uninstaller": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Uninstaller.ps1"), "", true); break;
             case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
             case "cuteshell": hud.Hide(); new CuteShellForm().Show(); break;
             case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (wallpaper, cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
