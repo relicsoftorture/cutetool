@@ -232,8 +232,8 @@ switch ($Tool) {
     'displaymanager' {
         $dm = Join-Path $PSScriptRoot 'DisplayManager.ps1'
         if (-not (Test-Path -LiteralPath $dm)) { Fail 'DisplayManager.ps1 is missing' }
-        $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
+        if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
             Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $dm)
         } else { & $dm }
         Done
@@ -241,8 +241,8 @@ switch ($Tool) {
     'displayundo' {
         $dm = Join-Path $PSScriptRoot 'DisplayManager.ps1'
         if (-not (Test-Path -LiteralPath $dm)) { Fail 'DisplayManager.ps1 is missing' }
-        $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-        if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
+        if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
             Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Undo' -f $dm)
         } else { & $dm -Undo }
         Done
