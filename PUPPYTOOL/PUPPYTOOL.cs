@@ -7932,7 +7932,6 @@ class TrayApp : ApplicationContext
     public bool ThreadBoostEnabled { get { return cfg.ThreadBoost; } }
     public int ActivePid { get { return activePid; } }
     public string ActiveGame { get { return activeGame; } }
-    public bool ThreadBoostEnabled { get { return cfg.ThreadBoost; } }
 
     public void SetMode(string m) { cfg.Mode = m; cfg.Save(); Log.W("mode -> " + m); Tick(); }
 
