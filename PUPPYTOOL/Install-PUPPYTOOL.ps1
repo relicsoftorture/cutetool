@@ -120,10 +120,6 @@ if (-not (Test-Path $PT.Config)) { PT-WriteConfig (PT-DefaultConfig) }
 $cruSrc = Join-Path $PSScriptRoot '..\Manual\CRU'
 if (-not (Test-Path $cruSrc)) { $cruSrc = Join-Path $PSScriptRoot '..\CRU' }
 if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU') -Force | Out-Null; Copy-Item (Join-Path $cruSrc '*.bin') (Join-Path $PT.Root 'CRU') -Force }
-# CRU profiles remain bundled until the native Display Manager replacement is complete.
-$cruSrc = Join-Path $PSScriptRoot '..\\Manual\\CRU'
-if (-not (Test-Path $cruSrc)) { $cruSrc = Join-Path $PSScriptRoot '..\\CRU' }
-if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU') -Force | Out-Null; Copy-Item (Join-Path $cruSrc '*.bin') (Join-Path $PT.Root 'CRU') -Force }
 # CuteOS cursors, sounds, violet accent, theme + leftover PUPPYOS labels - once per install (marker), never on rollback
 $lookPs = Join-Path $PT.Dir 'CuteOS-Look.ps1'
 if ((-not $Rollback) -and (Test-Path $lookPs)) { try { & $lookPs -Once } catch { L ('CuteOS look: ' + $_.Exception.Message) } }
@@ -145,12 +141,6 @@ $cruMark = Join-Path $PT.Root 'cru-hyyote-1.done'
 $cruPs = Join-Path $PT.Dir 'Apply-CRU-Profile.ps1'
 if ((-not $Rollback) -and (Test-Path $cruPs) -and -not (Test-Path $cruMark)) {
     try { & $cruPs -Install | Out-Null; Set-Content -LiteralPath $cruMark -Value (Get-Date -Format s); L 'CRU: Hyyote 240.000 Hz profile staged (confirm window at next sign-in)' } catch { L ('CRU: ' + $_.Exception.Message) }
-}
-# CRU profile staging remains temporarily enabled until the native Display Manager ships.
-$cruMark = Join-Path $PT.Root 'cru-hyyote-1.done'
-$cruPs = Join-Path $PT.Dir 'Apply-CRU-Profile.ps1'
-if ((-not $Rollback) -and (Test-Path $cruPs) -and -not (Test-Path $cruMark)) {
-    try { & $cruPs -Install | Out-Null; Set-Content -LiteralPath $cruMark -Value (Get-Date -Format s); L 'CRU profile staged (confirm window at next sign-in)' } catch { L ('CRU: ' + $_.Exception.Message) }
 }
 # music EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
 $eqs = Join-Path $PT.Dir 'PUPPYTOOL-MusicEQ.ps1'
