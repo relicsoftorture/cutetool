@@ -13,10 +13,9 @@
               has Equalizer APO attached - new device / driver reinstall).
     -Register (Install-PUPPYTOOL) creates that task and runs it once, if Equalizer APO is installed.
 
-    Preset for Moondrop Lan (clear vocals + keep the beat, for loud listening): sub-bass up for the
-    beat you feel, the low-mid "mud" (~220 Hz) that masks vocals cut, vocal presence (3 kHz) pushed
-    forward, a touch of detail and air. Preamp -4 dB so the bass boost can't clip (this applies to
-    games too, since the EQ is always on - nudge Windows volume up, or toggle Music EQ off to play flat).
+    Preset for Moondrop LAN: balanced AutoEQ correction derived from crinacle measurements. Includes
+    a -2.7 dB preamp for headroom, modest sub-bass shaping, fuller lower mids and controlled presence.
+    EQ remains system-wide as before; toggle Music EQ off for an un-EQ'd signal.
     Log: C:\ProgramData\PUPPYOS\music-eq.log
 #>
 param([switch]$Install, [switch]$Enforce, [switch]$Register)
@@ -28,15 +27,21 @@ $EqRoot = Join-Path $env:ProgramFiles 'EqualizerAPO'
 $Cfg = Join-Path $EqRoot 'config'
 
 $preset = @'
-# CuteOS music EQ - Moondrop Lan (written by PUPPYTOOL, edit freely)
-# Loud music, clear vocals, keep the bass/beat. Active at all times.
-Preamp: -4 dB
-Filter: ON LSC Fc 80 Hz Gain 4 dB Q 0.7
-Filter: ON PK Fc 220 Hz Gain -3 dB Q 1.0
-Filter: ON PK Fc 1000 Hz Gain 1 dB Q 1.5
-Filter: ON PK Fc 3000 Hz Gain 3 dB Q 1.1
-Filter: ON PK Fc 5500 Hz Gain 1.5 dB Q 3.0
-Filter: ON HSC Fc 12000 Hz Gain 2 dB Q 0.7
+# CuteOS music EQ - Moondrop LAN balanced correction.
+# Source: AutoEQ / crinacle measurement-derived correction, adapted for Equalizer APO.
+# A neutral starting point: fuller lower mids, controlled presence/treble, preserved bass detail.
+# User taste and ear-tip seal vary; edit or switch profiles in CuteTool when desired.
+Preamp: -2.7 dB
+Filter: ON LSC Fc 105 Hz Gain -1.5 dB Q 0.70
+Filter: ON PK Fc 449 Hz Gain 2.7 dB Q 1.33
+Filter: ON PK Fc 1900 Hz Gain -2.4 dB Q 1.33
+Filter: ON PK Fc 70 Hz Gain 3.1 dB Q 1.07
+Filter: ON PK Fc 4930 Hz Gain -3.9 dB Q 3.24
+Filter: ON HSC Fc 10000 Hz Gain 2.3 dB Q 0.70
+Filter: ON PK Fc 126 Hz Gain -1.1 dB Q 3.93
+Filter: ON PK Fc 106 Hz Gain 1.8 dB Q 4.07
+Filter: ON PK Fc 131 Hz Gain -0.6 dB Q 3.16
+Filter: ON PK Fc 205 Hz Gain -0.4 dB Q 2.90
 '@
 
 function Write-Presets([switch]$KeepEdits) {
