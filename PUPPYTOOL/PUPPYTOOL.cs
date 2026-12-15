@@ -252,7 +252,7 @@ static class GameDetect
     public static bool Ignored(string name, string pathLower)
     {
         string low = (name ?? "").ToLowerInvariant();
-        if (low.Contains("puppytool") || low.Contains("cutetool") || low.Contains("cuteshell") || low.Contains("cutedock")) return true;
+        if (low.Contains("puppytool") || low.Contains("cutetool") || low.Contains("cuteshell")) return true;
         foreach (string u in UserIgnore) if (string.Equals(u, name, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
     }
