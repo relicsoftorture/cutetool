@@ -302,7 +302,6 @@ class Config
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
     public bool Core0Owned = false;   // PUPPYTOOL set the core-0 reservation (so it may remove it again)
     public bool MusicEq = true;       // Equalizer APO music preset, active at all times (desktop and games); only if Equalizer APO is installed   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
-    public bool Dock = true;          // CuteOS dock (cutedock.exe, Rust): drops down from the top edge / Ctrl+Alt+Space
     public string TrinityDir = "";    // PUPPYTRINITY folder when it isn't the default (%LOCALAPPDATA%\Programs\PUPPYTRINITY)
     public bool GhAsked = false;      // GitHub token window shown once after install
     public DateTime Stamp = DateTime.MinValue;
@@ -332,7 +331,7 @@ class Config
             if (d.ContainsKey("highGames") && d["highGames"] is ArrayList) c.HighGames = Names(d["highGames"]);
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
-            c.MusicEq = Flag(d, "musicEq", true); c.Dock = Flag(d, "dock", true); c.GhAsked = Flag(d, "ghAsked", false);
+            c.MusicEq = Flag(d, "musicEq", true); c.GhAsked = Flag(d, "ghAsked", false);
             if (d.ContainsKey("trinityDir") && d["trinityDir"] != null) c.TrinityDir = d["trinityDir"].ToString();
             if (d.ContainsKey("timerRes") && d["timerRes"] != null) c.TimerRes = Convert.ToInt32(d["timerRes"]);
         }
@@ -360,7 +359,7 @@ class Config
             bool damaged = d == null && File.Exists(FilePath);   // keep the good .bak instead of rotating a damaged file into it
             if (d == null) d = Read(FilePath + ".bak") ?? new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
-            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq; d["dock"] = Dock;
+            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(d));
@@ -1238,8 +1237,7 @@ class Hud : Form, IMessageFilter
 
         PCard look = new PCard(t2, "CUTEOS LOOK", 0, 778, ContentW, 120);
         Act(look, "Cute look", "wallpaper, cursors, sounds, accent", "cutelook", 14, 44, 246);
-        Act(look, "Cute dock", "top edge or Ctrl+Alt+Space - on/off", "dock", 276, 44, 246);
-        Act(look, "CuteShell", "taskbar, Start menu, Explorer", "cuteshell", 538, 44, 246);
+        Act(look, "CuteShell", "taskbar, Start menu, Explorer", "cuteshell", 276, 44, 246);
 
         // DISCORD RPC — enable, preview and setup in one place.
         Panel rp = pages[3];
@@ -1292,7 +1290,7 @@ class Hud : Form, IMessageFilter
         Label l = new Label(); l.Text = text; l.Font = Ui.Reg(8.5f); l.ForeColor = Theme.Muted; l.BackColor = Color.Transparent;
         l.AutoSize = false; l.Size = new Size(ContentW - 28, 44); l.Location = new Point(14, y); p.Controls.Add(l);
     }
-    static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "cru", "hwinfo" };
+    static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "hwinfo" };
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -5223,9 +5221,9 @@ static class GitHub
         }
         return "";
     }
-    // The Rust programs (dock, CuteShell) are built by CI into the release zip only - the source zipball the updater
+    // CuteShell binaries are built by CI into the release zip only - the source zipball the updater
     // fetches does not contain them. Downloads release v<ver>, copies them into dest. Returns null on success.
-    public static readonly string[] RustFiles = { "cutedock.exe", "cuteshell.exe", "cuteshell_tap.dll" };
+    public static readonly string[] RustFiles = { "cuteshell.exe", "cuteshell_tap.dll" };
     public static string FetchRust(string ver, string dest)
     {
         string api = "https://api.github.com/repos/" + Owner + "/cutetool";
@@ -5252,7 +5250,6 @@ static class GitHub
             using (System.IO.Compression.ZipArchive za = System.IO.Compression.ZipFile.OpenRead(zip))
             {
                 foreach (string f in RustFiles) if (za.GetEntry("PUPPYTOOL/" + f) == null) return "release zip has no " + f;
-                foreach (Process p in Process.GetProcessesByName("cutedock")) try { p.Kill(); p.WaitForExit(3000); } catch { }
                 foreach (Process p in Process.GetProcessesByName("cuteshell")) try { p.Kill(); p.WaitForExit(3000); } catch { }
                 foreach (string f in RustFiles)
                 {
@@ -7567,7 +7564,7 @@ class TrayApp : ApplicationContext
         StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
         // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
         // afterwards the CuteOS cleanup runs, then the dock and the program updates
-        if (!RunNetTest(true)) { StartDock(); EnsureRust(); }
+        if (!RunNetTest(true)) { EnsureRust(); }
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
@@ -7881,12 +7878,11 @@ class TrayApp : ApplicationContext
     static bool EqInstalled { get { return File.Exists(Path.Combine(EqDir, "puppyos-music.txt")); } }
     public static bool EqReady { get { return EqInstalled; } }
     public static bool EqNeedsAttach { get { return EqInstalled && EqDetached(); } }
-    string DockExe { get { return Path.Combine(Dir, "cutedock.exe"); } }
     string ShellExe { get { return Path.Combine(Dir, "cuteshell.exe"); } }
-    // CuteTool runs elevated; the dock and CuteShell must not (apps they open would be elevated too).
+    // CuteTool runs elevated; CuteShell must not (apps it opens would be elevated too).
     // Explorer starts the program as the normal signed-in user.
     static void StartUnelevated(string exe) { Process.Start("explorer.exe", "\"" + exe + "\""); }
-    // dock + CuteShell binaries matching this CuteTool version (see GitHub.FetchRust); retries while the release builds
+    // CuteShell binaries matching this CuteTool version (see GitHub.FetchRust); retries while the release builds
     void EnsureRust()
     {
         string want = "";
@@ -7906,10 +7902,10 @@ class TrayApp : ApplicationContext
                     rustBusy = true;
                     string err;
                     try { err = GitHub.FetchRust(want, Dir); } finally { rustBusy = false; }
-                    if (err == null) { Log.W("dock + CuteShell " + want + " downloaded from the release"); EnsureWinver(want); StartDock(); StartShell(); return; }
-                    Log.W("dock + CuteShell: " + err);
+                    if (err == null) { Log.W("CuteShell " + want + " downloaded from the release"); EnsureWinver(want); StartShell(); return; }
+                    Log.W("CuteShell: " + err);
                 }
-                catch (Exception ex) { Log.W("dock + CuteShell download: " + ex.Message); }
+                catch (Exception ex) { Log.W("CuteShell download: " + ex.Message); }
                 Thread.Sleep(300000);   // the release zip is built a few minutes after an update
             }
         });
@@ -7941,16 +7937,6 @@ class TrayApp : ApplicationContext
         if (!File.Exists(ShellExe)) return;
         try { if (Process.GetProcessesByName("cuteshell").Length > 0) return; StartUnelevated(ShellExe); }
         catch (Exception ex) { Log.W("cuteshell: " + ex.Message); }
-    }
-    void StartDock()
-    {
-        if (!cfg.Dock || !File.Exists(DockExe)) return;
-        try { if (Process.GetProcessesByName("cutedock").Length > 0) return; StartUnelevated(DockExe); }
-        catch (Exception ex) { Log.W("dock: " + ex.Message); }
-    }
-    void StopDock()
-    {
-        try { if (File.Exists(DockExe)) Process.Start(DockExe, "--quit"); } catch (Exception ex) { Log.W("dock: " + ex.Message); }
     }
     void MusicEq(bool game)
     {
@@ -8353,7 +8339,7 @@ class TrayApp : ApplicationContext
             }
             netTestRunning = false;
             string msg = "Network test done" + (summary.Length > 0 ? ": " + summary : "") + ". Details: C:\\ProgramData\\PUPPYOS\\nic-test.txt";
-            if (ui != null) ui.Post(delegate { if (firstStart) { StartDock(); EnsureRust(); } Balloon(msg); }, null);
+            if (ui != null) ui.Post(delegate { if (firstStart) { EnsureRust(); } Balloon(msg); }, null);
         });
         t.IsBackground = true; t.Start();
         return true;
@@ -8497,12 +8483,6 @@ class TrayApp : ApplicationContext
             case "powerplans": hud.Hide(); new PowerForm().Show(); break;
             case "hardware": hud.Hide(); HardwareForm.RunTool = delegate(string t) { Tool(t); }; HardwareForm.Open(); break;
             case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
-            case "dock":
-                if (!File.Exists(DockExe)) { Balloon("The cute dock is missing - update CuteTool."); break; }
-                cfg.Dock = !cfg.Dock; cfg.Save();
-                if (cfg.Dock) { StartDock(); Balloon("Cute dock ON - rest the mouse on the top edge (middle) or press Ctrl+Alt+Space."); }
-                else { StopDock(); Balloon("Cute dock OFF."); }
-                break;
             case "cuteshell": hud.Hide(); new CuteShellForm().Show(); break;
             case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (wallpaper, cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
