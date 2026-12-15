@@ -1,6 +1,6 @@
 # CuteTool
 
-CuteOS's control app (PUPPYTOOL) and CuteShell (taskbar, Start menu, window colors, Run box). It installs into CuteOS and updates itself from this repository.
+CuteOS's control app (PUPPYTOOL) and CuteShell (taskbar, Start menu, window colors, Run box), including read-only CuteTool Intelligence diagnostics and safer adaptive Thread Director scheduling. It installs into CuteOS and updates itself from this repository.
 
 ## Credits
 
