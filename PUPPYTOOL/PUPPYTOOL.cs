@@ -7564,7 +7564,7 @@ class TrayApp : ApplicationContext
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
         // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
-        // afterwards the CuteOS cleanup runs, then the dock and the program updates
+        // afterwards the CuteOS cleanup runs, then the remaining program updates
         if (!RunNetTest(true)) { EnsureRust(); }
         ShowUpdateNotes();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
