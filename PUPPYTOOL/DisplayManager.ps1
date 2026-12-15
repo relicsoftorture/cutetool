@@ -134,6 +134,16 @@ function Get-Profiles {
         }
     }
 }
+function Get-ProfileMismatch($monitor,$profile) {
+    $id=[regex]::Match($monitor.InstanceId,'(?i)^DISPLAY\\([A-Z0-9]{3})([A-Z0-9]{4})\\')
+    if(-not $id.Success){return ''}
+    $vendor=$id.Groups[1].Value.ToUpperInvariant()
+    $product=[Convert]::ToInt32($id.Groups[2].Value,16)
+    if($vendor -ne $profile.Manufacturer -or $product -ne $profile.Product){
+        return ("This profile identifies {0}/{1:X4}, but the selected monitor reports {2}/{3:X4}. Applying it may make the display unusable. Continue only if this profile is intended for that monitor." -f $profile.Manufacturer,$profile.Product,$vendor,$product)
+    }
+    return ''
+}
 function Get-RegPath([string]$id) {"HKLM:\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters\EDID_OVERRIDE"}
 function Get-RegNative([string]$id) {"HKLM\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters\EDID_OVERRIDE"}
 function Save-Previous([string]$id) {
@@ -243,6 +253,8 @@ $apply.Add_Click({
     if($mb.SelectedIndex -lt 0){[System.Windows.Forms.MessageBox]::Show('Connect or enable a monitor first.','No monitor','OK','Warning')|Out-Null;return}
     if($pb.SelectedIndex -lt 0){[System.Windows.Forms.MessageBox]::Show('Place profiles in CuteOS Manual\CRU first.','No profile','OK','Warning')|Out-Null;return}
     $m=$script:Monitors[$mb.SelectedIndex];$p=$script:Profiles[$pb.SelectedIndex]
+    $mismatch=Get-ProfileMismatch $m $p
+    if($mismatch -and [System.Windows.Forms.MessageBox]::Show($mismatch,'Monitor/profile mismatch','YesNo','Warning') -ne 'Yes'){return}
     if([System.Windows.Forms.MessageBox]::Show(("Apply {0} to {1}?{2}{2}Your current override will be backed up. If the picture is wrong, it reverts after 20 seconds." -f $p.Name,$m.Name,[Environment]::NewLine),'Apply display profile','YesNo','Warning') -ne 'Yes'){return}
     try{$apply.Enabled=$false;Apply-Profile $m $p;$status.Text='Profile operation finished.'}catch{[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Display Manager error','OK','Error')|Out-Null}finally{$apply.Enabled=$true}
 })
