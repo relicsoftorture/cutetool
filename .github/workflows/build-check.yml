@@ -108,8 +108,7 @@ jobs:
       - name: Native Display Manager validates all bundled EDID and DisplayID profiles
         shell: powershell
         run: |
-          & .\\PUPPYTOOL\\DisplayManager.ps1 -ValidateProfiles
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & .\PUPPYTOOL\DisplayManager.ps1 -ValidateProfiles
       - name: Validate NVIDIA barebone installer package handling
         shell: pwsh
         run: |
