@@ -86,10 +86,13 @@ function Get-TimingSummary([byte[]]$b) {
                         $q=$base+$pos+3+$d
                         $clock=1+[int]$b[$q]+([int]$b[$q+1]*256)+([int]$b[$q+2]*65536)
                         $ha=1+[int]$b[$q+4]+([int]$b[$q+5]*256);$hb=1+[int]$b[$q+6]+([int]$b[$q+7]*256)
+                        $hf=1+[int]$b[$q+8]+(([int]$b[$q+9] -band 127)*256);$hs=1+[int]$b[$q+10]+([int]$b[$q+11]*256);$hback=$hb-$hf-$hs
                         $va=1+[int]$b[$q+12]+([int]$b[$q+13]*256);$vb=1+[int]$b[$q+14]+([int]$b[$q+15]*256)
+                        $vf=1+[int]$b[$q+16]+(([int]$b[$q+17] -band 127)*256);$vs=1+[int]$b[$q+18]+([int]$b[$q+19]*256);$vback=$vb-$vf-$vs
                         if(($ha+$hb) -gt 0 -and ($va+$vb) -gt 0){
                             $hz=($clock*1000.0)/(($ha+$hb)*($va+$vb))
                             $out.Add(("  {0}x{1} @ {2:N3} Hz · total {3}x{4} · pixel clock {5:N3} MHz" -f $ha,$va,$hz,($ha+$hb),($va+$vb),($clock/1000.0)))
+                            $out.Add(("    H front/sync/back: {0}/{1}/{2} px · V front/sync/back: {3}/{4}/{5} lines" -f $hf,$hs,$hback,$vf,$vs,$vback))
                         }
                     }
                 }
