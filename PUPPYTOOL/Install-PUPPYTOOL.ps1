@@ -46,7 +46,7 @@ Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force -Error
 Get-Process cuteshell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue   # CuteShell agent (CuteTool restarts it)
 Get-Process cutedock -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue   # retire the removed Cute Dock process
 Remove-Item -LiteralPath (Join-Path $PT.Dir 'cutedock.exe') -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'CuteOS\\dock.txt') -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'CuteOS\dock.txt') -Force -ErrorAction SilentlyContinue
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match '[\\/]PUPPYTOOL\.ps1' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Milliseconds 600
 # keep the running version for rollback (not when this IS the rollback)
