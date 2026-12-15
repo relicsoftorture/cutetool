@@ -127,7 +127,10 @@ function Get-Profiles {
     $seen=@{}
     foreach($folder in Get-ProfileFolders){
         foreach($f in Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object {$_.Extension -match '^\.(bin|dat|inf|txt|csv)$'}){
-            if(-not $seen.ContainsKey($f.FullName.ToLowerInvariant())){$seen[$f.FullName.ToLowerInvariant()]=$true;try{Read-Profile $f.FullName}catch{Write-Log ("Skipped {0}: {1}" -f $f.Name,$_.Exception.Message)}}
+            try{
+                $hash=(Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash
+                if(-not $seen.ContainsKey($hash)){$seen[$hash]=$true;Read-Profile $f.FullName}
+            }catch{Write-Log ("Skipped {0}: {1}" -f $f.Name,$_.Exception.Message)}
         }
     }
 }
