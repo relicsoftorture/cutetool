@@ -34,7 +34,7 @@ function Get-Monitors {
 }
 function Convert-InfToBytes([string]$p) {
     $raw=Get-Content -LiteralPath $p -Raw
-    $lines=[regex]::Matches($raw,'(?im)^\s*HKR\s*,\s*EDID_OVERRIDE\s*,\s*\d+\s*,\s*\d+\s*,\s*([^\r\n;]+)')
+    $lines=[regex]::Matches($raw,'(?im)^\s*HKR\s*,\s*EDID_OVERRIDE\s*,\s*\d+\s*,\s*(?:\d+|0x[0-9a-f]+)\s*,\s*([^\r\n;]+)')
     $list=New-Object 'System.Collections.Generic.List[byte]'
     foreach($line in $lines){foreach($m in [regex]::Matches($line.Groups[1].Value,'(?i)(?<![0-9a-f])(?:0x)?([0-9a-f]{2})(?![0-9a-f])')){$list.Add([Convert]::ToByte($m.Groups[1].Value,16))}}
     if($list.Count -eq 0){throw 'No HKR,EDID_OVERRIDE byte data found in this INF.'}
