@@ -517,58 +517,6 @@ class SectionTitle : Control
 }
 
 // status card on Home
-class StatusCard : Control
-{
-    public string Title = "", Detail = ""; public Color DotColor = Theme.Low;
-    public StatusCard() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor | ControlStyles.ResizeRedraw, true); BackColor = Color.Transparent; }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        float u = Height / 62f;
-        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using (GraphicsPath p = Theme.Round(r, 12 * u))
-        {
-            using (SolidBrush fill = new SolidBrush(Theme.Panel)) g.FillPath(fill, p);
-            using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
-        }
-        using (SolidBrush glow = new SolidBrush(Color.FromArgb(60, DotColor))) g.FillEllipse(glow, 11 * u, 13 * u, 16 * u, 16 * u);
-        using (SolidBrush db = new SolidBrush(DotColor)) g.FillEllipse(db, 15 * u, 17 * u, 8 * u, 8 * u);
-        using (Font f = new Font("Segoe UI Semibold", 12f)) using (SolidBrush tb = new SolidBrush(Theme.Text)) g.DrawString(Title, f, tb, 32 * u, 8 * u);
-        StringFormat sf = new StringFormat(); sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
-        using (Font f = new Font("Segoe UI", 8.5f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Detail, f, mb, new RectangleF(33 * u, 36 * u, Width - 44 * u, 18 * u), sf);
-        Theme.Sparkle(g, new RectangleF(Width - 46 * u, 12 * u, 36 * u, 36 * u), Color.FromArgb(70, Theme.Low), Color.FromArgb(70, Theme.Accent), false);
-    }
-}
-
-// Wide anime hero panel used by the Home dashboard. Artwork is embedded so installs remain self-contained.
-class HeroArt : Control
-{
-    public HeroArt()
-    {
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        BackColor = Theme.Card;
-    }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        Graphics g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias;
-        Rectangle r=ClientRectangle; if(r.Width<2||r.Height<2)return;
-        using(GraphicsPath p=Theme.Round(new RectangleF(0.5f,0.5f,Width-1,Height-1),14))
-        {
-            g.SetClip(p);
-            try
-            {
-                Theme.FillGradient(g, new Rectangle(0,0,Width,Height), 18f);
-                Theme.Sparkle(g,new RectangleF(22,28,30,30),Theme.Accent2,Theme.Low,false);
-                using(Font f=Ui.Semi(21f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteOS",f,b,62,28);
-                using(Font f=Ui.Reg(9f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute. Optimized.",f,b,64,61);
-                using(Font f=Ui.Reg(8f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("A calmer, cleaner way to tune your system.",f,b,24,112);
-                using(Pen pen=new Pen(Theme.Line,1f))g.DrawPath(pen,p);
-            }
-            finally { g.ResetClip(); }
-        }
-    }
-}
-
 // Decorative artwork rail for editor windows, cropped from the embedded original illustration.
 class ArtSidebar : Control
 {
@@ -1387,7 +1335,6 @@ class Hud : Form, IMessageFilter
     public void Refresh2(string plan, string why, bool low, Config c)
     {
         string mode = c.Mode;
-        if (card != null) { card.Title = plan; card.Detail = why; card.DotColor = low ? Theme.Low : Theme.Desk; card.Invalidate(); }
         bAuto.Selected = mode == "Auto"; bLow.Selected = mode == "LowLatency"; bDesk.Selected = mode == "Desktop";
         bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps in close list";
         bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording match data" : "match capture disabled";
