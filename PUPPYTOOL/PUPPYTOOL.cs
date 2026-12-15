@@ -1066,7 +1066,7 @@ class Hud : Form, IMessageFilter
 {
     readonly TrayApp app;
     VButton bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq, bRpcHome, bRpcTab, bTray;
-    StatusCard card; RpcPreview preview; Label footer, rpcStatus;
+    RpcPreview preview; Label footer, rpcStatus;
     readonly VButton[] tabs = new VButton[4];
     readonly SmoothScrollPanel[] pages = new SmoothScrollPanel[4];
     readonly Dictionary<string, VButton> toolBtns = new Dictionary<string, VButton>();
