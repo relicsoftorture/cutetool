@@ -1,0 +1,172 @@
+#requires -Version 5.1
+#requires -RunAsAdministrator
+[CmdletBinding()]
+param([switch]$Undo)
+# Native EDID/DisplayID profile manager. Raw binary stays byte-for-byte; no CRU conversion.
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$script:DataRoot=Join-Path $env:ProgramData 'CuteOS\DisplayManager'
+$script:PendingPath=Join-Path $script:DataRoot 'pending.json'
+$script:LastPath=Join-Path $script:DataRoot 'last-backup.json'
+New-Item -ItemType Directory -Path $script:DataRoot -Force | Out-Null
+
+function Write-Log([string]$m) {
+    Add-Content -LiteralPath (Join-Path $script:DataRoot 'display-manager.log') -Value ('{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'),$m)
+}
+function Get-ProfileFolders {
+    $p=@(
+        (Join-Path $env:PUBLIC 'Desktop\CuteOS Manual\CRU'),
+        (Join-Path $env:PUBLIC 'Desktop\PUPPYOS Manual\CRU'),
+        (Join-Path $env:ProgramData 'CuteOS\CRU'),
+        (Join-Path $env:ProgramData 'PUPPYOS\CRU'),
+        (Join-Path $PSScriptRoot '..\..\Executables\Manual\CRU'),
+        (Join-Path $PSScriptRoot '..\..\Manual\CRU')
+    )
+    @($p | ForEach-Object {[IO.Path]::GetFullPath($_)} | Select-Object -Unique | Where-Object {Test-Path -LiteralPath $_})
+}
+function Get-Monitors {
+    $a=@()
+    try {$a=@(Get-PnpDevice -Class Monitor -PresentOnly -ErrorAction Stop | Where-Object {$_.InstanceId -like 'DISPLAY\*'})}
+    catch {$a=@(Get-CimInstance Win32_PnPEntity -Filter "PNPClass='Monitor'" -ErrorAction SilentlyContinue | Where-Object {$_.Present -and $_.PNPDeviceID -like 'DISPLAY\*'} | ForEach-Object {[pscustomobject]@{FriendlyName=$_.Name;InstanceId=$_.PNPDeviceID;Status=$_.Status}})}
+    @($a | ForEach-Object {[pscustomobject]@{Name=$(if($_.FriendlyName){[string]$_.FriendlyName}else{[string]$_.InstanceId});InstanceId=[string]$_.InstanceId;Status=[string]$_.Status}})
+}
+function Convert-InfToBytes([string]$p) {
+    $raw=Get-Content -LiteralPath $p -Raw
+    $lines=[regex]::Matches($raw,'(?im)^\s*HKR\s*,\s*EDID_OVERRIDE\s*,\s*\d+\s*,\s*\d+\s*,\s*([^\r\n;]+)')
+    $list=New-Object 'System.Collections.Generic.List[byte]'
+    foreach($line in $lines){foreach($m in [regex]::Matches($line.Groups[1].Value,'(?i)(?<![0-9a-f])(?:0x)?([0-9a-f]{2})(?![0-9a-f])')){$list.Add([Convert]::ToByte($m.Groups[1].Value,16))}}
+    if($list.Count -eq 0){throw 'No HKR,EDID_OVERRIDE byte data found in this INF.'}
+    return ,$list.ToArray()
+}
+function Convert-TextToBytes([string]$p) {
+    $raw=Get-Content -LiteralPath $p -Raw
+    $tokens=[regex]::Matches($raw,'(?i)(?<![0-9a-f])(?:0x)?([0-9a-f]{2})(?![0-9a-f])')
+    $hex=(($tokens | ForEach-Object {$_.Groups[1].Value}) -join '')
+    if($hex.Length -lt 256 -or ($hex.Length % 2)){throw 'TXT/CSV must contain a complete hexadecimal EDID byte sequence.'}
+    $b=New-Object byte[] ($hex.Length/2)
+    for($i=0;$i -lt $b.Length;$i++){$b[$i]=[Convert]::ToByte($hex.Substring($i*2,2),16)}
+    return ,$b
+}
+function Read-Profile([string]$p) {
+    switch([IO.Path]::GetExtension($p).ToLowerInvariant()){
+        '.bin' {$b=[IO.File]::ReadAllBytes($p)}
+        '.dat' {$b=[IO.File]::ReadAllBytes($p)}
+        '.inf' {$b=Convert-InfToBytes $p}
+        '.txt' {$b=Convert-TextToBytes $p}
+        '.csv' {$b=Convert-TextToBytes $p}
+        default {throw 'Unsupported profile format.'}
+    }
+    if($b.Length -lt 128 -or ($b.Length % 128)){throw 'EDID must contain complete 128-byte blocks.'}
+    $header=[byte[]](0,255,255,255,255,255,255,0)
+    for($i=0;$i -lt 8;$i++){if($b[$i] -ne $header[$i]){throw 'Invalid EDID header.'}}
+    $blocks=[int]$b[126]+1
+    if($blocks -ne ($b.Length/128)){throw "Extension count expects $blocks blocks; file contains $($b.Length/128)."}
+    for($n=0;$n -lt $blocks;$n++){$sum=0;for($i=0;$i -lt 128;$i++){$sum=($sum+[int]$b[$n*128+$i])%256};if($sum){throw "Block $n checksum is invalid."}}
+    $m=[string]([char](64+(($b[8] -shr 2) -band 31)))+[string]([char](64+((($b[8] -band 3) -shl 3)-bor (($b[9] -shr 5)-band 7))))+[string]([char](64+($b[9]-band 31)))
+    [pscustomobject]@{Path=$p;Name=[IO.Path]::GetFileName($p);Bytes=$b;Blocks=$blocks;Manufacturer=$m;Product=[BitConverter]::ToUInt16($b,10);Length=$b.Length}
+}
+function Get-Profiles {
+    $seen=@{}
+    foreach($folder in Get-ProfileFolders){
+        foreach($f in Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object {$_.Extension -match '^\.(bin|dat|inf|txt|csv)$'}){
+            if(-not $seen.ContainsKey($f.FullName.ToLowerInvariant())){$seen[$f.FullName.ToLowerInvariant()]=$true;try{Read-Profile $f.FullName}catch{Write-Log ("Skipped {0}: {1}" -f $f.Name,$_.Exception.Message)}}
+        }
+    }
+}
+function Get-RegPath([string]$id) {"HKLM:\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters\EDID_OVERRIDE"}
+function Get-RegNative([string]$id) {"HKLM\SYSTEM\CurrentControlSet\Enum\$id\Device Parameters\EDID_OVERRIDE"}
+function Save-Previous([string]$id) {
+    $key=Get-RegPath $id;$safe=($id -replace '[^A-Za-z0-9_-]','_');$stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+    $file=Join-Path $script:DataRoot "$safe-$stamp.reg";$none=Join-Path $script:DataRoot "$safe-$stamp.none"
+    if(Test-Path -LiteralPath $key){
+        & reg.exe export (Get-RegNative $id) $file /y | Out-Null
+        if($LASTEXITCODE -ne 0 -or -not(Test-Path $file)){throw 'Could not back up the existing override; nothing was changed.'}
+        $s=[pscustomobject]@{InstanceId=$id;Backup=$file;HadOverride=$true}
+    }else{Set-Content -LiteralPath $none -Value 'No previous override.' -Encoding ASCII;$s=[pscustomobject]@{InstanceId=$id;Backup=$none;HadOverride=$false}}
+    $s | ConvertTo-Json | Set-Content -LiteralPath $script:LastPath -Encoding UTF8
+    return $s
+}
+function Restore-Backup($s) {
+    $key=Get-RegPath $s.InstanceId
+    if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key -Recurse -Force}
+    if($s.HadOverride -and (Test-Path -LiteralPath $s.Backup)){
+        & reg.exe import $s.Backup | Out-Null
+        if($LASTEXITCODE -ne 0){throw 'Registry backup import failed.'}
+    }
+    Write-Log "Restored previous EDID override for $($s.InstanceId)"
+}
+function Restart-Monitor([string]$id) {
+    $pn=Join-Path $env:SystemRoot 'System32\pnputil.exe'
+    if(Test-Path $pn){$o=& $pn /restart-device "$id" 2>&1;if($LASTEXITCODE -eq 0){Write-Log "PnP restarted $id";return $true};Write-Log ("PnP restart failed: "+($o -join ' '))}
+    try{Disable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop;Start-Sleep -Milliseconds 700;Enable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop;Write-Log "PowerShell PnP restarted $id";return $true}catch{Write-Log "Monitor restart unavailable: $($_.Exception.Message)";return $false}
+}
+function Invoke-Undo {
+    $path=if(Test-Path $script:PendingPath){$script:PendingPath}elseif(Test-Path $script:LastPath){$script:LastPath}else{$null}
+    if(-not $path){[Windows.Forms.MessageBox]::Show('No saved display backup is available.','Display Manager','OK','Information')|Out-Null;return}
+    $s=Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    Restore-Backup $s
+    [void](Restart-Monitor $s.InstanceId)
+    Remove-Item $script:PendingPath,$script:LastPath -Force -ErrorAction SilentlyContinue
+    [Windows.Forms.MessageBox]::Show('The saved monitor configuration has been restored.','Display Manager','OK','Information')|Out-Null
+}
+function Show-KeepDialog([string]$name) {
+    $f=New-Object Windows.Forms.Form;$f.Text='Confirm display mode';$f.StartPosition='CenterScreen';$f.TopMost=$true;$f.FormBorderStyle='FixedDialog';$f.MaximizeBox=$false;$f.MinimizeBox=$false;$f.ClientSize=New-Object Drawing.Size(470,190);$f.BackColor=[Drawing.Color]::FromArgb(24,18,34);$f.ForeColor=[Drawing.Color]::White
+    $l=New-Object Windows.Forms.Label;$l.SetBounds(18,16,430,86);$l.Font=New-Object Drawing.Font('Segoe UI',10);$f.Controls.Add($l)
+    $k=New-Object Windows.Forms.Button;$k.Text='Keep changes';$k.SetBounds(220,135,112,34);$r=New-Object Windows.Forms.Button;$r.Text='Revert now';$r.SetBounds(342,135,108,34)
+    foreach($b in @($k,$r)){$b.FlatStyle='Flat';$b.BackColor=[Drawing.Color]::FromArgb(63,39,92);$b.ForeColor=[Drawing.Color]::White;$f.Controls.Add($b)}
+    $script:Keep=$false;$script:Left=20;$script:ClosingByAction=$false
+    $k.Add_Click({$script:Keep=$true;$script:ClosingByAction=$true;$f.Close()});$r.Add_Click({$script:ClosingByAction=$true;$f.Close()})
+    $t=New-Object Windows.Forms.Timer;$t.Interval=1000
+    $update={$l.Text=("Applied {0}.{1}If the picture is correct, keep the changes. Otherwise they will revert automatically.{1}Automatic rollback in {2} seconds." -f $name,[Environment]::NewLine,$script:Left)}
+    & $update;$t.Add_Tick({$script:Left--;& $update;if($script:Left -le 0){$script:ClosingByAction=$true;$f.Close()}})
+    $f.Add_FormClosing({if(-not $script:ClosingByAction){$script:Keep=$false}})
+    $t.Start();[void]$f.ShowDialog();$t.Stop();$t.Dispose()
+    if($script:Keep){Remove-Item $script:PendingPath -Force -ErrorAction SilentlyContinue;Write-Log "User kept $name"}
+    else{$s=Get-Content -LiteralPath $script:PendingPath -Raw|ConvertFrom-Json;Restore-Backup $s;[void](Restart-Monitor $s.InstanceId);Remove-Item $script:PendingPath -Force -ErrorAction SilentlyContinue;[Windows.Forms.MessageBox]::Show('Previous display configuration restored.','Display Manager','OK','Information')|Out-Null}
+}
+function Apply-Profile($monitor,$profile) {
+    $s=Save-Previous $monitor.InstanceId
+    $s | Add-Member NoteProperty Profile $profile.Name -Force
+    $s | ConvertTo-Json | Set-Content -LiteralPath $script:PendingPath -Encoding UTF8
+    try{
+        $key=Get-RegPath $monitor.InstanceId;if(Test-Path $key){Remove-Item $key -Recurse -Force};New-Item -Path $key -Force|Out-Null
+        for($n=0;$n -lt $profile.Blocks;$n++){[byte[]]$blk=$profile.Bytes[($n*128)..($n*128+127)];New-ItemProperty -LiteralPath $key -Name ([string]$n) -PropertyType Binary -Value $blk -Force|Out-Null}
+        Write-Log "Applied $($profile.Name) ($($profile.Blocks) blocks) to $($monitor.InstanceId)"
+        if(-not(Restart-Monitor $monitor.InstanceId)){[Windows.Forms.MessageBox]::Show('The override was written, but Windows could not restart this monitor automatically. Reboot to apply it; the saved backup is retained.','Display Manager','OK','Warning')|Out-Null}
+        Show-KeepDialog $profile.Name
+    }catch{try{Restore-Backup $s}catch{Write-Log "Emergency restore failed: $($_.Exception.Message)"};Remove-Item $script:PendingPath -Force -ErrorAction SilentlyContinue;throw}
+}
+if($Undo){Invoke-Undo;exit 0}
+if(Test-Path $script:PendingPath){$p=Get-Content $script:PendingPath -Raw|ConvertFrom-Json;if([Windows.Forms.MessageBox]::Show("An unconfirmed change for $($p.InstanceId) is pending. Restore it now?",'Pending rollback','YesNo','Warning') -eq 'Yes'){Invoke-Undo}}
+$script:Profiles=@(Get-Profiles);$script:Monitors=@(Get-Monitors)
+$form=New-Object Windows.Forms.Form;$form.Text='CuteTool Native Display Manager';$form.StartPosition='CenterScreen';$form.Size=New-Object Drawing.Size(760,520);$form.MinimumSize=New-Object Drawing.Size(680,460);$form.BackColor=[Drawing.Color]::FromArgb(24,18,34);$form.ForeColor=[Drawing.Color]::White
+$head=New-Object Windows.Forms.Label;$head.Text='DISPLAY PROFILES';$head.Font=New-Object Drawing.Font('Segoe UI',15,[Drawing.FontStyle]::Bold);$head.SetBounds(20,16,700,34);$form.Controls.Add($head)
+$hint=New-Object Windows.Forms.Label;$hint.Text='Import EDID / DisplayID profiles directly. Every apply backs up the current monitor override and automatically reverts unless confirmed.';$hint.SetBounds(22,54,700,42);$form.Controls.Add($hint)
+$ml=New-Object Windows.Forms.Label;$ml.Text='Monitor';$ml.SetBounds(22,112,120,22);$form.Controls.Add($ml)
+$mb=New-Object Windows.Forms.ComboBox;$mb.DropDownStyle='DropDownList';$mb.SetBounds(22,136,700,30);$mb.Anchor='Top,Left,Right';$form.Controls.Add($mb)
+$pl=New-Object Windows.Forms.Label;$pl.Text='Profile';$pl.SetBounds(22,184,120,22);$form.Controls.Add($pl)
+$pb=New-Object Windows.Forms.ComboBox;$pb.DropDownStyle='DropDownList';$pb.SetBounds(22,208,700,30);$pb.Anchor='Top,Left,Right';$form.Controls.Add($pb)
+$details=New-Object Windows.Forms.TextBox;$details.Multiline=$true;$details.ReadOnly=$true;$details.ScrollBars='Vertical';$details.SetBounds(22,254,700,130);$details.Anchor='Top,Bottom,Left,Right';$details.BackColor=[Drawing.Color]::FromArgb(36,29,48);$details.ForeColor=[Drawing.Color]::White;$form.Controls.Add($details)
+$status=New-Object Windows.Forms.Label;$status.SetBounds(22,394,700,26);$status.Anchor='Bottom,Left,Right';$form.Controls.Add($status)
+$refresh=New-Object Windows.Forms.Button;$refresh.Text='Refresh';$refresh.SetBounds(22,430,100,34);$refresh.Anchor='Bottom,Left';$form.Controls.Add($refresh)
+$undo=New-Object Windows.Forms.Button;$undo.Text='Restore backup';$undo.SetBounds(132,430,140,34);$undo.Anchor='Bottom,Left';$form.Controls.Add($undo)
+$apply=New-Object Windows.Forms.Button;$apply.Text='Apply profile';$apply.SetBounds(592,430,130,34);$apply.Anchor='Bottom,Right';$form.Controls.Add($apply)
+function Fill-Lists {
+    $mb.Items.Clear();foreach($m in $script:Monitors){[void]$mb.Items.Add(("{0} [{1}]" -f $m.Name,$m.InstanceId))};if($mb.Items.Count){$mb.SelectedIndex=0}
+    $pb.Items.Clear();foreach($p in $script:Profiles){[void]$pb.Items.Add(("{0} ({1} blocks, {2} bytes)" -f $p.Name,$p.Blocks,$p.Length))};if($pb.Items.Count){$pb.SelectedIndex=0}
+    $status.Text=("{0} monitor(s) · {1} valid profile(s)." -f $script:Monitors.Count,$script:Profiles.Count)
+    if(-not $script:Profiles.Count){$details.Text="No valid profiles found. Searched:"+[Environment]::NewLine+((Get-ProfileFolders)-join [Environment]::NewLine)}
+}
+$pb.Add_SelectedIndexChanged({if($pb.SelectedIndex -ge 0){$p=$script:Profiles[$pb.SelectedIndex];$details.Text=[string]::Join([Environment]::NewLine,@("File: $($p.Path)","Blocks: $($p.Blocks) including CTA / DisplayID extensions","Manufacturer: $($p.Manufacturer)","Product code: $($p.Product)","Size: $($p.Length) bytes",'All block checksums and extension counts passed.'))}})
+$refresh.Add_Click({$script:Profiles=@(Get-Profiles);$script:Monitors=@(Get-Monitors);Fill-Lists})
+$undo.Add_Click({Invoke-Undo})
+$apply.Add_Click({
+    if($mb.SelectedIndex -lt 0){[Windows.Forms.MessageBox]::Show('Connect or enable a monitor first.','No monitor','OK','Warning')|Out-Null;return}
+    if($pb.SelectedIndex -lt 0){[Windows.Forms.MessageBox]::Show('Place profiles in CuteOS Manual\CRU first.','No profile','OK','Warning')|Out-Null;return}
+    $m=$script:Monitors[$mb.SelectedIndex];$p=$script:Profiles[$pb.SelectedIndex]
+    if([Windows.Forms.MessageBox]::Show(("Apply {0} to {1}?{2}{2}Your current override will be backed up. If the picture is wrong, it reverts after 20 seconds." -f $p.Name,$m.Name,[Environment]::NewLine),'Apply display profile','YesNo','Warning') -ne 'Yes'){return}
+    try{$apply.Enabled=$false;Apply-Profile $m $p;$status.Text='Profile operation finished.'}catch{[Windows.Forms.MessageBox]::Show($_.Exception.Message,'Display Manager error','OK','Error')|Out-Null}finally{$apply.Enabled=$true}
+})
+Fill-Lists
+[void]$form.ShowDialog()
