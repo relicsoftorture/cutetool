@@ -80,11 +80,13 @@ function Get-TimingSummary([byte[]]$b) {
             while(($pos+2) -lt $end){
                 $type=[int]$b[$base+$pos];$len=[int]$b[$base+$pos+2]
                 if($len -le 0 -or ($pos+3+$len) -gt $end){break}
-                if($type -eq 0x22){
-                    $out.Add(("  DisplayID Type VII detailed timings: {0}" -f [int]($len/20)))
+                if($type -eq 0x03 -or $type -eq 0x22){
+                    $typeName=if($type -eq 0x22){'Type VII'}else{'Type I'}
+                    $clockUnit=if($type -eq 0x22){1}else{10}
+                    $out.Add(("  DisplayID {0} detailed timings: {1}" -f $typeName,[int]($len/20)))
                     for($d=0;$d+19 -lt $len;$d+=20){
                         $q=$base+$pos+3+$d
-                        $clock=1+[int]$b[$q]+([int]$b[$q+1]*256)+([int]$b[$q+2]*65536)
+                        $clock=$clockUnit*(1+[int]$b[$q]+([int]$b[$q+1]*256)+([int]$b[$q+2]*65536))
                         $ha=1+[int]$b[$q+4]+([int]$b[$q+5]*256);$hb=1+[int]$b[$q+6]+([int]$b[$q+7]*256)
                         $hf=1+[int]$b[$q+8]+(([int]$b[$q+9] -band 127)*256);$hs=1+[int]$b[$q+10]+([int]$b[$q+11]*256);$hback=$hb-$hf-$hs
                         $va=1+[int]$b[$q+12]+([int]$b[$q+13]*256);$vb=1+[int]$b[$q+14]+([int]$b[$q+15]*256)
