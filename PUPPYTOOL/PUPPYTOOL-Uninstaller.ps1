@@ -40,7 +40,7 @@ function Invoke-AppUninstall($app) {
 
 function Find-AppLeftovers($app) {
     $name=$app.Name.Trim()
-    $tokens=@($name -split '[^A-Za-z0-9]+' | Where-Object { $_.Length -ge 4 } | Select-Object -First 4)
+    $normalized=($name -replace '[^A-Za-z0-9]','').ToLowerInvariant()
     $found=New-Object System.Collections.Generic.List[object]
     $seen=@{}
     function Add-Candidate($kind,$target,$description) {
@@ -54,9 +54,8 @@ function Find-AppLeftovers($app) {
     $roots=@($env:ProgramFiles,[Environment]::GetEnvironmentVariable('ProgramFiles(x86)'),$env:ProgramData,$env:APPDATA,$env:LOCALAPPDATA,(Join-Path $env:LOCALAPPDATA 'Programs')) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
     foreach ($root in $roots) {
         foreach ($dir in @(Get-ChildItem -LiteralPath $root -Directory -Force)) {
-            $hit=($dir.Name -ieq $name)
-            if (-not $hit) { foreach ($t in $tokens) { if ($dir.Name.IndexOf($t,[StringComparison]::OrdinalIgnoreCase) -ge 0) { $hit=$true; break } } }
-            if ($hit) { Add-Candidate 'Folder' $dir.FullName 'App-specific folder candidate' }
+            $leafNormalized=($dir.Name -replace '[^A-Za-z0-9]','').ToLowerInvariant()
+            if ($leafNormalized -eq $normalized) { Add-Candidate 'Folder' $dir.FullName 'Exact app-name folder candidate' }
         }
     }
     if ($app.InstallLocation -and (Test-Path -LiteralPath $app.InstallLocation)) {
@@ -70,14 +69,13 @@ function Find-AppLeftovers($app) {
         }
     }
     foreach ($svc in @(Get-CimInstance Win32_Service)) {
-        $hit=$false
-        foreach ($t in $tokens) { if ($svc.Name -match [regex]::Escape($t) -or $svc.DisplayName -match [regex]::Escape($t)) { $hit=$true; break } }
-        if ($hit) { Add-Candidate 'Service' $svc.Name ("Service: "+$svc.DisplayName) }
+        $svcName=([string]$svc.Name -replace '[^A-Za-z0-9]','').ToLowerInvariant()
+        $svcDisplay=([string]$svc.DisplayName -replace '[^A-Za-z0-9]','').ToLowerInvariant()
+        if (($svcName -eq $normalized -or $svcDisplay -eq $normalized) -and $normalized.Length -ge 5) { Add-Candidate 'Service' $svc.Name ("Service: "+$svc.DisplayName) }
     }
     foreach ($task in @(Get-ScheduledTask)) {
-        $hit=$false
-        foreach ($t in $tokens) { if ($task.TaskName -match [regex]::Escape($t) -or $task.TaskPath -match [regex]::Escape($t)) { $hit=$true; break } }
-        if ($hit) { Add-Candidate 'Task' ($task.TaskPath+$task.TaskName) 'Scheduled task candidate' }
+        $taskName=([string]$task.TaskName -replace '[^A-Za-z0-9]','').ToLowerInvariant()
+        if ($taskName -eq $normalized -and $normalized.Length -ge 5) { Add-Candidate 'Task' ($task.TaskPath+$task.TaskName) 'Scheduled task candidate' }
     }
     @($found)
 }
