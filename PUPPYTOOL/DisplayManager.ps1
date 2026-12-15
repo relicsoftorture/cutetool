@@ -211,6 +211,7 @@ function Apply-Profile($monitor,$profile) {
 if($ValidateProfiles){
     $valid=@(Get-Profiles)
     if($valid.Count -lt 4){throw "Expected the four bundled XG270 profiles; found $($valid.Count)."}
+    foreach($profile in $valid){if($profile.Manufacturer -ne 'VSC' -or $profile.Product -ne 0xF638){throw ("Unexpected monitor identity in {0}: {1}/{2:X4}." -f $profile.Name,$profile.Manufacturer,$profile.Product)}}
     $hyyote=$valid | Where-Object {$_.Name -like '*hyyote*'} | Select-Object -First 1
     if(-not $hyyote){throw 'The Hyyote DisplayID profile was not discovered.'}
     if(-not ($hyyote.Timings -match '1920x1080 @ 240\.000 Hz')){throw 'The Hyyote profile did not decode to 1920x1080 at exactly 240.000 Hz.'}
