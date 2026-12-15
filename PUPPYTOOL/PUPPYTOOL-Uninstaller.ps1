@@ -73,6 +73,22 @@ function Find-AppLeftovers($app) {
         $svcDisplay=([string]$svc.DisplayName -replace '[^A-Za-z0-9]','').ToLowerInvariant()
         if (($svcName -eq $normalized -or $svcDisplay -eq $normalized) -and $normalized.Length -ge 5) { Add-Candidate 'Service' $svc.Name ("Service: "+$svc.DisplayName) }
     }
+    $runRoots=@('HKCU:\Software\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\Microsoft\Windows\CurrentVersion\Run','HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run')
+    foreach ($runRoot in $runRoots) {
+        $run=Get-ItemProperty -LiteralPath $runRoot
+        if ($run) { foreach ($prop in $run.PSObject.Properties) {
+            if ($prop.Name -in 'PSPath','PSParentPath','PSChildName','PSDrive','PSProvider' -or -not ($prop.Value -is [string])) { continue }
+            $command=([string]$prop.Value -replace '[^A-Za-z0-9]','').ToLowerInvariant()
+            if ($normalized.Length -ge 5 -and $command.Contains($normalized)) { Add-Candidate 'RunValue' ($runRoot+'|'+$prop.Name) 'Application startup registry value' }
+        } }
+    }
+    $startupRoots=@((Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Startup'),(Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Startup'))
+    foreach ($startupRoot in $startupRoots) {
+        if (Test-Path $startupRoot) { foreach ($file in @(Get-ChildItem -LiteralPath $startupRoot -File)) {
+            $fileName=($file.BaseName -replace '[^A-Za-z0-9]','').ToLowerInvariant()
+            if ($fileName -eq $normalized) { Add-Candidate 'StartupFile' $file.FullName 'Application startup shortcut/file' }
+        } }
+    }
     foreach ($task in @(Get-ScheduledTask)) {
         $taskName=([string]$task.TaskName -replace '[^A-Za-z0-9]','').ToLowerInvariant()
         if ($taskName -eq $normalized -and $normalized.Length -ge 5) { Add-Candidate 'Task' ($task.TaskPath+$task.TaskName) 'Scheduled task candidate' }
@@ -108,6 +124,8 @@ function Show-Cleanup($app) {
                     'Folder' { if (Test-Path -LiteralPath $item.Target) { Remove-Item -LiteralPath $item.Target -Recurse -Force -ErrorAction Stop } }
                     'Registry' { if (Test-Path -LiteralPath $item.Target) { Remove-Item -LiteralPath $item.Target -Recurse -Force -ErrorAction Stop } }
                     'Service' { Stop-Service -Name $item.Target -Force -ErrorAction SilentlyContinue; & sc.exe delete $item.Target | Out-Null }
+                    'RunValue' { $parts=$item.Target -split '\|',2; if ($parts.Count -eq 2) { Remove-ItemProperty -LiteralPath $parts[0] -Name $parts[1] -ErrorAction Stop } }
+                    'StartupFile' { if (Test-Path -LiteralPath $item.Target) { Remove-Item -LiteralPath $item.Target -Force -ErrorAction Stop } }
                     'Task' { $taskName=Split-Path $item.Target -Leaf; $taskPath=Split-Path $item.Target -Parent; if (-not $taskPath.EndsWith('\')) { $taskPath+='\' }; Unregister-ScheduledTask -TaskName $taskName -TaskPath $taskPath -Confirm:$false -ErrorAction Stop }
                 }
                 $row=@($list.Items | Where-Object { $_.Tag.Target -eq $item.Target -and $_.Tag.Kind -eq $item.Kind }) | Select-Object -First 1
