@@ -222,3 +222,10 @@ jobs:
           curl -sSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" "https://api.github.com/repos/${{ github.repository }}/releases/assets/$ID" -o r.zip
           unzip -l r.zip | grep -E "PUPPYTOOL/(cuteshell.exe|cuteshell_tap.dll)"
           [ $(unzip -l r.zip | grep -cE "PUPPYTOOL/(cuteshell.exe|cuteshell_tap.dll)") -eq 2 ]
+      - name: Local release package includes new utilities and excludes Cute Dock
+        run: |
+          sh build-release.sh
+          V=$(tr -d '\r\n ' < PUPPYTOOL/version.txt)
+          unzip -l "dist/puppytool-$V.zip" | grep -F 'PUPPYTOOL/DisplayManager.ps1'
+          unzip -l "dist/puppytool-$V.zip" | grep -F 'PUPPYTOOL/PUPPYTOOL-Uninstaller.ps1'
+          ! unzip -l "dist/puppytool-$V.zip" | grep -F 'PUPPYTOOL/cutedock.exe'
