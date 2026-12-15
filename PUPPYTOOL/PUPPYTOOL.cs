@@ -2695,7 +2695,7 @@ class LatencyForm : PWindow
     }
 }
 
-// ================================================================ PUPPYTOOL Intelligence (read-only diagnostics)
+// ================================================================ CuteTool Intelligence (read-only diagnostics)
 static class PuppyIntelligence
 {
     sealed class ProcSample { public int Pid; public string Name; public TimeSpan Cpu; public long StartTicks; public double TotalPct, OneCorePct; }
@@ -2760,7 +2760,7 @@ static class PuppyIntelligence
             try
             {
                 ProcSample old;
-                if (!before.TryGetValue(p.Id, out old) || old.Name.Equals("PUPPYTOOL", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!before.TryGetValue(p.Id, out old) || old.Name.Equals("CuteTool", StringComparison.OrdinalIgnoreCase)) continue;
                 TimeSpan delta = p.TotalProcessorTime - old.Cpu;
                 if (delta.TotalMilliseconds <= 0) continue;
                 long start = 0; try { start = p.StartTime.ToUniversalTime().Ticks; } catch { }
@@ -2803,7 +2803,7 @@ static class PuppyIntelligence
     {
         StringBuilder sb = new StringBuilder();
         List<string> recommendations = new List<string>();
-        sb.AppendLine("PUPPYTOOL INTELLIGENCE");
+        sb.AppendLine("CUTETOOL INTELLIGENCE");
         sb.AppendLine("Read-only system scan · " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
         sb.AppendLine("No settings, priorities, affinities, services or drivers were changed.");
         sb.AppendLine();
@@ -2877,7 +2877,7 @@ class IntelligenceForm : PWindow
     readonly TrayApp app;
     readonly TextBox report = new TextBox();
     readonly VButton scan, latency, copy, save;
-    public IntelligenceForm(TrayApp a) : base("PUPPYTOOL Intelligence", "Evidence-led diagnostics and recommendations · read-only scan", 820, 760, true)
+    public IntelligenceForm(TrayApp a) : base("CuteTool Intelligence", "Evidence-led diagnostics and recommendations · read-only scan", 820, 760, true)
     {
         app = a;
         PCard intro = new PCard(this, "SYSTEM INTELLIGENCE", 20, 82, 780, 66);
@@ -2887,7 +2887,7 @@ class IntelligenceForm : PWindow
         report.Text = "Select Run scan to collect a lightweight system snapshot. The scan is read-only and takes approximately 1–3 seconds.";
         report.HandleCreated += delegate { Ui.DarkScroll(report); }; Controls.Add(report);
         scan = Btn("Run scan", "collect fresh evidence", 20, 682, 184); scan.Primary = true; scan.Click += delegate { RunScan(); };
-        latency = Btn("DPC / ISR check", "measure during a game", 216, 682, 184); latency.Click += delegate { if (app == null) MessageBox.Show(this, "The latency check is unavailable in this UI preview.", "PUPPYTOOL"); else new LatencyForm(app).Show(); };
+        latency = Btn("DPC / ISR check", "measure during a game", 216, 682, 184); latency.Click += delegate { if (app == null) MessageBox.Show(this, "The latency check is unavailable in this UI preview.", "CuteTool"); else new LatencyForm(app).Show(); };
         copy = Btn("Copy report", "clipboard", 412, 682, 184); copy.Click += delegate { try { Clipboard.SetText(report.Text); } catch { } };
         save = Btn("Save report", "text file", 608, 682, 192); save.Click += delegate { SaveReport(); };
         Finish();
@@ -2903,7 +2903,7 @@ class IntelligenceForm : PWindow
         {
             string result;
             try { result = PuppyIntelligence.Scan(app); }
-            catch (Exception ex) { result = "PUPPYTOOL Intelligence scan failed:\r\n" + ex.Message; Log.W("intelligence scan: " + ex); }
+            catch (Exception ex) { result = "CuteTool Intelligence scan failed:\r\n" + ex.Message; Log.W("intelligence scan: " + ex); }
             try { BeginInvoke((MethodInvoker)delegate { report.Text = result; scan.Enabled = true; }); } catch { }
         });
     }
@@ -2911,10 +2911,10 @@ class IntelligenceForm : PWindow
     {
         using (SaveFileDialog d = new SaveFileDialog())
         {
-            d.Title = "Save PuppyTool Intelligence report"; d.Filter = "Text report|*.txt"; d.DefaultExt = "txt"; d.FileName = "PUPPYTOOL-Intelligence.txt";
+            d.Title = "Save CuteTool Intelligence report"; d.Filter = "Text report|*.txt"; d.DefaultExt = "txt"; d.FileName = "PUPPYTOOL-Intelligence.txt";
             if (d.ShowDialog(this) != DialogResult.OK) return;
             try { File.WriteAllText(d.FileName, report.Text, Encoding.UTF8); }
-            catch (Exception ex) { MessageBox.Show(this, "Could not save report:\r\n" + ex.Message, "PUPPYTOOL"); }
+            catch (Exception ex) { MessageBox.Show(this, "Could not save report:\r\n" + ex.Message, "CuteTool"); }
         }
     }
 }
