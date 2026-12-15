@@ -3,7 +3,7 @@
 param([switch]$Undo,[switch]$ValidateProfiles)
 # Native EDID/DisplayID profile manager. Raw binary stays byte-for-byte; no CRU conversion.
 $ErrorActionPreference='Stop'
-Add-Type -AssemblyName System.System.Windows.Forms
+Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 $script:DataRoot=Join-Path $env:ProgramData 'CuteOS\DisplayManager'
 $script:PendingPath=Join-Path $script:DataRoot 'pending.json'
