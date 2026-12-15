@@ -1,7 +1,6 @@
 #requires -Version 5.1
-#requires -RunAsAdministrator
 [CmdletBinding()]
-param([switch]$Undo)
+param([switch]$Undo,[switch]$ValidateProfiles)
 # Native EDID/DisplayID profile manager. Raw binary stays byte-for-byte; no CRU conversion.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.System.Windows.Forms
@@ -20,6 +19,8 @@ function Get-ProfileFolders {
         (Join-Path $env:PUBLIC 'Desktop\PUPPYOS Manual\CRU'),
         (Join-Path $env:ProgramData 'CuteOS\CRU'),
         (Join-Path $env:ProgramData 'PUPPYOS\CRU'),
+        (Join-Path $PSScriptRoot '..\CRU'),
+        (Join-Path $PSScriptRoot '..\Manual\CRU'),
         (Join-Path $PSScriptRoot '..\..\Executables\Manual\CRU'),
         (Join-Path $PSScriptRoot '..\..\Manual\CRU')
     )
@@ -187,6 +188,22 @@ function Apply-Profile($monitor,$profile) {
         if(-not(Restart-Monitor $monitor.InstanceId)){[System.Windows.Forms.MessageBox]::Show('The override was written, but Windows could not restart this monitor automatically. Reboot to apply it; the saved backup is retained.','Display Manager','OK','Warning')|Out-Null}
         Show-KeepDialog $profile.Name
     }catch{try{Restore-Backup $s}catch{Write-Log "Emergency restore failed: $($_.Exception.Message)"};Remove-Item $script:PendingPath -Force -ErrorAction SilentlyContinue;throw}
+}
+if($ValidateProfiles){
+    $valid=@(Get-Profiles)
+    if($valid.Count -lt 4){throw "Expected the four bundled XG270 profiles; found $($valid.Count)."}
+    $hyyote=$valid | Where-Object {$_.Name -like '*hyyote*'} | Select-Object -First 1
+    if(-not $hyyote){throw 'The Hyyote DisplayID profile was not discovered.'}
+    if(-not ($hyyote.Timings -match '1920x1080 @ 240\.000 Hz')){throw 'The Hyyote profile did not decode to 1920x1080 at exactly 240.000 Hz.'}
+    foreach($p in $valid){Write-Output ("VALID {0}: {1} block(s), {2} byte(s)" -f $p.Name,$p.Blocks,$p.Length);$p.Timings | ForEach-Object {Write-Output $_}}
+    exit 0
+}
+$principal=New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
+if(-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
+    $args='-NoProfile -ExecutionPolicy Bypass -File "'+$PSCommandPath+'"'
+    if($Undo){$args+=' -Undo'}
+    Start-Process powershell.exe -Verb RunAs -ArgumentList $args
+    exit 0
 }
 if($Undo){Invoke-Undo;exit 0}
 if(Test-Path $script:PendingPath){$p=Get-Content $script:PendingPath -Raw|ConvertFrom-Json;if([System.Windows.Forms.MessageBox]::Show("An unconfirmed change for $($p.InstanceId) is pending. Restore it now?",'Pending rollback','YesNo','Warning') -eq 'Yes'){Invoke-Undo}}
