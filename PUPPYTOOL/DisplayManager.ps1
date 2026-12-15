@@ -215,6 +215,7 @@ if($ValidateProfiles){
     $hyyote=$valid | Where-Object {$_.Name -like '*hyyote*'} | Select-Object -First 1
     if(-not $hyyote){throw 'The Hyyote DisplayID profile was not discovered.'}
     if(-not ($hyyote.Timings -match '1920x1080 @ 240\.000 Hz')){throw 'The Hyyote profile did not decode to 1920x1080 at exactly 240.000 Hz.'}
+    if(-not ($hyyote.Timings -match 'DisplayID Type VII')){throw 'The Hyyote DisplayID Type VII extension was not decoded.'}
     $same=[pscustomobject]@{InstanceId='DISPLAY\VSCF638\00000000'}
     $other=[pscustomobject]@{InstanceId='DISPLAY\DEL1234\00000000'}
     if(Get-ProfileMismatch $same $hyyote){throw 'Monitor identity matching rejected the matching XG270 profile.'}
