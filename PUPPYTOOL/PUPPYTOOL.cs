@@ -2760,7 +2760,7 @@ static class PuppyIntelligence
             try
             {
                 ProcSample old;
-                if (!before.TryGetValue(p.Id, out old) || old.Name.Equals("CuteTool", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!before.TryGetValue(p.Id, out old) || (old.Name.Equals("PUPPYTOOL", StringComparison.OrdinalIgnoreCase) || old.Name.Equals("CuteTool", StringComparison.OrdinalIgnoreCase))) continue;
                 TimeSpan delta = p.TotalProcessorTime - old.Cpu;
                 if (delta.TotalMilliseconds <= 0) continue;
                 long start = 0; try { start = p.StartTime.ToUniversalTime().Ticks; } catch { }
