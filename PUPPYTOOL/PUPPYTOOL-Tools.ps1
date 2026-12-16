@@ -232,19 +232,15 @@ switch ($Tool) {
     'displaymanager' {
         $dm = Join-Path $PSScriptRoot 'DisplayManager.ps1'
         if (-not (Test-Path -LiteralPath $dm)) { Fail 'DisplayManager.ps1 is missing' }
-        $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
-        if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
-            Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $dm)
-        } else { & $dm }
+        # Launch in a separate elevated process to isolate the script's parameter scope.
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $dm))
         Done
     }
     'displayundo' {
         $dm = Join-Path $PSScriptRoot 'DisplayManager.ps1'
         if (-not (Test-Path -LiteralPath $dm)) { Fail 'DisplayManager.ps1 is missing' }
-        $principal = New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
-        if (-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)) {
-            Start-Process powershell.exe -Verb RunAs -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}" -Undo' -f $dm)
-        } else { & $dm -Undo }
+        # Launch in a separate elevated process to isolate the script's parameter scope.
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $dm),'-Undo')
         Done
     }
     'cru' {
