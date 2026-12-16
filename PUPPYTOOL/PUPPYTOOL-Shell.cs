@@ -549,13 +549,17 @@ class Hud : Form, IMessageFilter
         Page(hw, "firmware", "BIOS & firmware", "BIOS editor and hidden settings export", "bios scewin", BuildFirmware);
         Page(hw, "audio", "Audio", "Music EQ profile", "equalizer apo eq music", BuildAudio);
 
+        NavGroup ap = Group("appearance", "Appearance");
+        Page(ap, "look", "Looks", "Presets, live preview and accent colour", "appearance theme look preset accent colour color preview", delegate { return new LooksPage(this, app); }).NoCache = true;
+        Page(ap, "colours", "Colours and windows", "Title bars, focus border, per-program rules, consoles, old tools", "window border focus rules terminal console regedit dark caption corner mica", delegate { return new WindowsPage(); });
+        Page(ap, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
+
         NavGroup sys = Group("sys", "System");
         Tool(sys, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
         Page(sys, "apps", "Apps & tools", "Uninstaller, HWiNFO, Trinity", "uninstall hwinfo trinity", BuildApps);
         Page(sys, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
         Page(sys, "maintenance", "Maintenance", "Clean, check, repair, backup and logs", "clean dns repair backup restore logs manual", BuildMaintenance);
         Tool(sys, "cuteshell", "CuteShell", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu", delegate { return new CuteShellForm(); }, "");
-        Page(sys, "look", "Look", "Wallpaper, cursors, sounds, accent", "appearance theme wallpaper cursor", BuildLook);
 
         NavGroup dc = Group("discord", "Discord");
         Page(dc, "rpc", "Rich Presence", "Status, preview and one-time setup", "discord rpc presence", BuildRpc);
@@ -666,12 +670,6 @@ class Hud : Form, IMessageFilter
             .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "re-apply supported settings", "repair"));
         p.Card("BACKUP").Add(50, Act("Create backup", "settings, Hub, curves, GPU, plans, BIOS", "backup"), Act("Restore backup", "checked, pick what to restore", "restore"));
         p.Card("DATA & HELP").Add(50, Act("Logs & data", "open CuteOS data folder", "logs"), Act("CuteOS Manual", "open documentation folder", "manual"));
-        return p;
-    }
-    Control BuildLook()
-    {
-        FlowPage p = new FlowPage();
-        p.Card("CUTEOS LOOK").Add(50, Act("Cute look", "wallpaper, cursors, sounds, accent", "cutelook"), Link("CuteShell", "taskbar, Start menu, Explorer", "cuteshell"));
         return p;
     }
     Control BuildRpc()
