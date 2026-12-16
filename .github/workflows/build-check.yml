@@ -341,7 +341,8 @@ jobs:
           $f.Refresh(); $h = $f.MainWindowHandle; $v = [uint32]0
           $r = [W.S]::DwmGetWindowAttribute($h, 35, [ref]$v, 4)
           "window handle $h, caption colour read result $r value {0:X8}" -f $v
-          "rule applied (informational): $($v -eq 0x332211)"
+          $lg = Get-Content "$d\cuteshell.log" -Raw -ErrorAction SilentlyContinue
+          Check 'window rule applied to the pwsh window' ($lg -match 'pwsh\.exe coloured \(result 0x00000000\) with its window rule')
           Stop-Process -Id $f.Id -Force -ErrorAction SilentlyContinue
           "== undo everything"
           CS @('restore')

@@ -180,7 +180,7 @@ impl Theme {
         if self.wname.len() > 3000 { self.wname.clear(); }
         self.wname.insert(h, key);
         if c == "CabinetWClass" { self.explorer_panes(h, name.as_str()); }
-        if self.logged < 40 { self.logged += 1; log(&format!("theme: {} coloured (result 0x{:08X})", name, hr as u32)); }
+        if self.logged < 40 { self.logged += 1; log(&format!("theme: {} coloured (result 0x{:08X}){}", name, hr as u32, if self.rules.contains_key(name.trim_end_matches(".exe")) { " with its window rule" } else { "" })); }
         if self.done.len() > 3000 { self.done.clear(); }
         self.done.insert(h);
     }
