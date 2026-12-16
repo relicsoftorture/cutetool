@@ -165,7 +165,7 @@ static class SystemTools
             search.Box.TextChanged+=delegate{RenderRows();};
             taskViewport=new FormScrollPanel(); taskViewport.SetBounds(20,136,1080,448); taskViewport.BackColor=Theme.Bg; Controls.Add(taskViewport);
             grid=Grid(taskViewport,0,0,1080,448); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=26;
-            AddCol(grid,"name","App",300); AddCol(grid,"command","Runs",440); AddCol(grid,"category","Where",150); AddCol(grid,"state","At startup",110);
+            AddCol(grid,"name","App",270); AddCol(grid,"publisher","Publisher",170); AddCol(grid,"command","Runs",330); AddCol(grid,"category","Where",120); AddCol(grid,"state","At startup",90);
             grid.CellDoubleClick+=delegate(object o,DataGridViewCellEventArgs e){ if(e.RowIndex>=0)ToggleSelected(); };
             status=Label(this,"Scanning...",20,594,1080,24,Theme.Muted);
             grid.SelectionChanged+=delegate{UpdateActionButtons();};
@@ -173,7 +173,7 @@ static class SystemTools
             toggleAction=Ui.Button(this,"Turn off",144,646,150,40,true,delegate{ToggleSelected();});
             openAction=Ui.Button(this,"Open location",306,646,150,40,false,delegate{OpenLocation();});
             Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
-            LoadRows(); Finish();
+            LoadSeen(); Disposed+=delegate{MarkSeen();}; LoadRows(); if(!seenLoaded)MarkSeen(); Finish();
         }
         static string HiveName(RegistryHive h){return h==RegistryHive.CurrentUser?"HKCU":h==RegistryHive.LocalMachine?"HKLM":h==RegistryHive.Users?"HKU":h.ToString();}
         void AddReg(RegistryHive hive,RegistryView view,string path,string cat,bool canDisable)
@@ -373,6 +373,23 @@ static class SystemTools
             } catch { }
             return name;
         }
+        // "new since you last looked": every entry is remembered when this page is closed
+        readonly HashSet<string> seen=new HashSet<string>(); bool seenLoaded;
+        static string SeenFile{get{return Path.Combine(Config.Root,"autoruns-seen.txt");}}
+        static string SeenKey(AutorunItem it){return it.Category+"|"+it.Name+"|"+it.Command;}
+        void LoadSeen(){ try{ if(File.Exists(SeenFile)){ foreach(string l in File.ReadAllLines(SeenFile))seen.Add(l); seenLoaded=true; } }catch{} }
+        void MarkSeen(){ try{ if(items.Count==0)return; Directory.CreateDirectory(Config.Root); List<string> l=new List<string>(); foreach(AutorunItem it in items)l.Add(SeenKey(it)); File.WriteAllLines(SeenFile,l.ToArray()); }catch{} }
+        protected override void OnFormClosed(FormClosedEventArgs e){ MarkSeen(); base.OnFormClosed(e); }
+        static readonly Dictionary<string,string> pubCache=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+        static string Publisher(string command)
+        {
+            if(string.IsNullOrEmpty(command))return ""; string v; if(pubCache.TryGetValue(command,out v))return v; v="";
+            try{
+                System.Text.RegularExpressions.Match m=System.Text.RegularExpressions.Regex.Match(command.Trim(),"^\"?(.+?\\.(?:exe|dll|bat|cmd|com|scr))",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if(m.Success){ string p=Environment.ExpandEnvironmentVariables(m.Groups[1].Value); if(File.Exists(p)) v=(System.Diagnostics.FileVersionInfo.GetVersionInfo(p).CompanyName??"").Trim(); }
+            }catch{}
+            pubCache[command]=v; return v;
+        }
         void RenderRows()
         {
             grid.Rows.Clear();
@@ -388,7 +405,9 @@ static class SystemTools
                 }
                 string state=it.Disabled?"Off":"On";
                 string where=it.Category=="Logon"?"Run key":it.Category=="Startup folders"?"Startup folder":it.Category=="Scheduled Tasks"?"Task":it.Category;
-                int n=grid.Rows.Add(FriendlyName(it),it.Command,where,state);
+                bool isNew=seenLoaded&&!seen.Contains(SeenKey(it));
+                int n=grid.Rows.Add((isNew?"NEW  ":"")+FriendlyName(it),Publisher(it.Command),it.Command,where,state);
+                if(isNew)grid.Rows[n].DefaultCellStyle.ForeColor=Theme.Accent;
                 grid.Rows[n].Tag=it;
             }
             int visible=grid.Rows.Count;
