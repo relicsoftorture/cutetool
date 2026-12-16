@@ -95,6 +95,9 @@ extern "system" {
     pub fn GetClipboardData(fmt: u32) -> isize;
     pub fn GetSystemMetrics(i: i32) -> i32;
     pub fn SetSysColors(n: i32, idx: *const i32, c: *const u32) -> i32;
+    pub fn SystemParametersInfoW(action: u32, param: u32, pv: *mut c_void, win_ini: u32) -> i32;
+    pub fn GetDpiForSystem() -> u32;
+    pub fn InvalidateRect(h: HWND, r: *const RECT, erase: i32) -> i32;
 }
 #[link(name = "dwmapi")]
 extern "system" {
@@ -212,7 +215,13 @@ pub fn root() -> String { expand("%LOCALAPPDATA%\\CuteOS") }
 pub fn log(msg: &str) {
     use std::io::Write;
     let line = format!("{}  {}\r\n", now_stamp(), msg);
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}\\cuteshell.log", root())) { let _ = f.write_all(line.as_bytes()); }
+    let path = format!("{}\\cuteshell.log", root());
+    // keep the log under 1 MB in total: past 512 KB the current file becomes cuteshell.log.old (one generation) and a new one starts
+    if std::fs::metadata(&path).map(|m| m.len() > 524_288).unwrap_or(false) {
+        let _ = std::fs::remove_file(format!("{}.old", path));
+        let _ = std::fs::rename(&path, format!("{}.old", path));
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) { let _ = f.write_all(line.as_bytes()); }
 }
 
 pub fn now_stamp() -> String {

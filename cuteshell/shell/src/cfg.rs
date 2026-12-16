@@ -50,12 +50,104 @@ classic_colors = 1
 ; Explorer's folder tree (left pane) background in the CuteTool colour (sent as a normal window message). Undo: set 0, then reopen the window.
 explorer_bg = 1
 explorer_bg_color = #0C0B10
+; old-style Windows tools (Registry Editor, MMC, System Information...): their tree and list panes get the dark colours, sent as normal window messages from outside (1/0)
+old_tools = 1
+old_tools_apps = regedit;mmc;msinfo32;resmon;perfmon;control;odbcad32;msconfig;dxdiag
+old_tools_bg = #18161D
 ; programs to leave alone, separated by ;  (names without .exe)
 skip =
 
 [system]
 ; CuteShell's own Run box on Win+R (1/0). The About window is set with: cuteshell.exe winver on|off
 run_box = 1
+
+[accent]
+; keep | #RRGGBB  - one accent for Windows (title bars, Start, taskbar accent, selection) and the CuteShell window border
+color = keep
+; use it for the selection / highlight colours in classic programs (1/0)
+highlight = 0
+; Start and the taskbar use the accent colour (1/0)
+taskbar = 0
+; the CuteShell window border follows it (1/0)
+sync_border = 1
+
+[focus]
+; border colour of the focused / other windows (Windows 11). keep | #RRGGBB | none
+active_border = keep
+inactive_border = keep
+
+[effects]
+; keep | on | off  - Windows' own animation and transparency settings
+window_animation = keep
+menu_animation = keep
+tooltip_animation = keep
+client_animation = keep
+combo_animation = keep
+smooth_scroll = keep
+selection_fade = keep
+drag_contents = keep
+transparency = keep
+
+[fonts]
+; keep | Face, size   e.g.  Segoe UI Variable Text, 10   (new XAML apps such as Settings ignore these)
+caption = keep
+menu = keep
+message = keep
+status = keep
+icon = keep
+; 0 = keep (pixels)
+scrollbar_width = 0
+caption_height = 0
+; 0 = keep, 1000..2200
+cleartype_contrast = 0
+
+[syscolors]
+; the 31 classic system colours: keep | #RRGGBB
+scrollbar = keep
+desktop = keep
+active_title = keep
+inactive_title = keep
+menu = keep
+window = keep
+window_frame = keep
+menu_text = keep
+window_text = keep
+title_text = keep
+active_border = keep
+inactive_border = keep
+workspace = keep
+highlight = keep
+highlight_text = keep
+button_face = keep
+button_shadow = keep
+gray_text = keep
+button_text = keep
+inactive_title_text = keep
+button_highlight = keep
+button_dark_shadow = keep
+button_light = keep
+info_text = keep
+info_window = keep
+button_alt_face = keep
+hot_tracking = keep
+gradient_active = keep
+gradient_inactive = keep
+menu_highlight = keep
+menu_bar = keep
+
+[terminal]
+; the CuteOS colour scheme on every Windows Terminal profile (1/0)
+scheme = 0
+; Windows Terminal becomes the default terminal for cmd, PowerShell, WSL and console programs (1/0)
+default_terminal = 0
+; classic console windows (conhost) get the CuteOS 16 colours (1/0)
+console_colors = 0
+
+[rules]
+; per-program window rules (Windows 11). One line per program, name without .exe:
+;   discord = caption=#18161D border=#BEA9C7 text=#F1EDF3 corner=round backdrop=mica
+; corner: default | round | small | square     backdrop: default | none | mica | acrylic | tabbed
+; Games, launchers and anti-cheat programs are never touched, and nothing is touched while a fullscreen app is in front.
 
 [explorer]
 ; keep | classic | modern   (right-click menu)

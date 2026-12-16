@@ -20,6 +20,7 @@ mod compat;
 mod explorer;
 mod files;
 mod gfx;
+mod look;
 mod panels;
 mod reg;
 mod start;
@@ -148,7 +149,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_APP_THEME => { with(|a| a.theme.apply(w as HWND)); 0 }
         WM_APP_RUN => { panels::show_run(); 0 }   // always our own Run box (also from a game), like the Start menu
         WM_APP_FOREGROUND => {   // another window became active: show/hide/raise the Start button cover right away
-            with(|a| { a.theme.apply(GetForegroundWindow()); });
+            with(|a| { let fg = GetForegroundWindow(); a.theme.apply(fg); a.theme.focus_changed(fg); });
             with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); a.catcher.raise(); });
             0
         }
@@ -353,6 +354,12 @@ fn cmd_status() -> i32 {
     l.push(format!("Taskbar style: {} ({}% opacity), top line {}", c.s("taskbar.style"), c.n("taskbar.opacity", 0, 100, 35), if c.on("taskbar.hide_line") { "hidden" } else { "shown" }));
     l.push(format!("Start menu: {}", if c.on("start.enabled") { "CuteShell Start (Windows key)" } else { "Windows Start" }));
     l.push(format!("Window colours: {} (title bars + borders), Run box: {}, classic dark colours: {}", if c.on("theme.windows") { "on" } else { "off" }, if c.on("system.run_box") { "on" } else { "off" }, if c.on("theme.classic_colors") { "on" } else { "off" }));
+    l.push(format!("Appearance: accent {}, focus borders {}, effects {}, fonts/metrics {}, Terminal scheme {}, old-tool panes {}",
+        if look::hex(&c.raw("accent.color")).is_some() { "set" } else { "keep" },
+        if c.raw("focus.active_border").trim().eq_ignore_ascii_case("keep") && c.raw("focus.inactive_border").trim().eq_ignore_ascii_case("keep") { "keep" } else { "set" },
+        if c.map.iter().any(|(k, v)| k.starts_with("effects.") && !v.trim().eq_ignore_ascii_case("keep")) { "set" } else { "keep" },
+        if c.map.iter().any(|(k, v)| k.starts_with("fonts.") && !matches!(v.trim().to_lowercase().as_str(), "keep" | "0" | "")) { "set" } else { "keep" },
+        if c.on("terminal.scheme") { "on" } else { "off" }, if c.on("theme.old_tools") { "on" } else { "off" }));
     let dbg = match reg::get(HKLM, IFEO, "Debugger") { Some(reg::Val::Str(s)) => s, _ => String::new() };
     l.push(format!("winver: {}", if dbg.is_empty() { "stock Windows window (run: cuteshell.exe winver on, as administrator)".to_string() } else { format!("CuteOS About window ({})", dbg) }));
     l.push(format!("Settings file: {}", cfg::path()));
@@ -385,7 +392,8 @@ fn cmd_apply(restart: bool) -> i32 {
     let c = cfg::Cfg::load();
     let mut l = vec![format!("CuteShell apply on build {}.{}", cp.build, cp.ubr)];
     let tb = taskbar::apply_settings(&c, &cp);
-    let (ex, mut need_restart) = explorer::apply(&c, &cp);
+    let (mut ex, mut need_restart) = explorer::apply(&c, &cp);
+    ex.extend(look::apply(&c));
     // Explorer owns the taskbar's own brush; once the module changed it, only a restart brings Windows' look back exactly
     if taskbar::rules(&c).is_empty() && taskbar::tap_loaded() { need_restart = true; l.push("taskbar: back to Windows' own look after Explorer restarts".into()); }
     for x in tb.iter().chain(ex.iter()) { l.push(format!("changed: {}", x)); }
@@ -405,8 +413,10 @@ fn cmd_apply(restart: bool) -> i32 {
 fn cmd_winver_quiet_off() { reg::delete_value(HKLM, IFEO, "Debugger"); }
 
 fn cmd_restore(hard: bool) -> i32 {
-    let n = reg::restore_all();
+    let n = reg::restore_all() + look::restore();
     explorer::sync_sys_colors();
+    look::sync_all_colors();
+    broadcast_setting("ImmersiveColorSet");
     cmd_winver_quiet_off();
     taskbar::restore_autohide();
     let _ = std::fs::write(taskbar::rules_path(), "# CuteShell restore: no rules\r\n");

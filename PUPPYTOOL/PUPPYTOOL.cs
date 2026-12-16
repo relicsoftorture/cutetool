@@ -517,29 +517,6 @@ class SectionTitle : Control
 }
 
 // status card on Home
-// Decorative artwork rail for editor windows, cropped from the embedded original illustration.
-class ArtSidebar : Control
-{
-    public ArtSidebar()
-    {
-        SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint|ControlStyles.ResizeRedraw,true);
-        BackColor=Theme.Card;
-    }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-        using(GraphicsPath p=Theme.Round(new RectangleF(.5f,.5f,Width-1,Height-1),14))
-        {
-            g.SetClip(p);
-            Theme.FillGradient(g, new Rectangle(0,0,Width,Height), 90f);
-            Theme.Sparkle(g,new RectangleF(20,Height-92,20,20),Theme.Accent2,Theme.Low,false);
-            using(Font f=Ui.Semi(13f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteTool",f,b,48,Height-98);
-            using(Font f=Ui.Reg(7.5f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute.\nOptimized.",f,b,new RectangleF(48,Height-76,Width-56,32));
-            g.ResetClip();using(Pen pen=new Pen(Theme.Line,1f))g.DrawPath(pen,p);
-        }
-    }
-}
-
 // what Discord will show (roughly) - updated every 2 s
 class RpcPreview : Control
 {
@@ -713,7 +690,26 @@ class PWindow : Form
     {
         get { CreateParams cp = base.CreateParams; if (canMin) cp.Style |= 0x00020000; return cp; }   // WS_MINIMIZEBOX: taskbar click minimises
     }
-    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); dwmRound = Ui.Round(Handle, false); }
+    protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); if (!Embedded) dwmRound = Ui.Round(Handle, false); }
+    // One-window mode (3.42): the CuteTool window hosts this form as a page. The title bar is scrolled out of view,
+    // Close / Escape tell the host to go back, and Complete() replaces DialogResult for forms that used ShowDialog.
+    public bool Embedded; public DialogResult Result = DialogResult.None; public event EventHandler Completed;
+    public int ChromeHeight { get { return (int)(HeadH * Dpi); } }
+    Size design;   // the form's own client size: embedded forms keep it (centred) and the window grows to fit
+    public Size DesignContent { get { return new Size(design.Width, Math.Max(100, design.Height - ChromeHeight)); } }
+    public void EmbedInto(Control host)
+    {
+        design = ClientSize;
+        Embedded = true; TopLevel = false; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
+        host.Controls.Add(this); Fit(host); Visible = true;
+    }
+    public void Fit(Control host)
+    {
+        int off = ChromeHeight, hw = host.ClientSize.Width;
+        SetBounds(Math.Max(0, (hw - design.Width) / 2), -off, design.Width, Math.Max(design.Height, host.ClientSize.Height + off));
+    }
+    public void Complete(DialogResult r) { if (Embedded) { Result = r; Close(); } else DialogResult = r; }
+    protected override void OnFormClosed(FormClosedEventArgs e) { base.OnFormClosed(e); if (Embedded && Completed != null) Completed(this, EventArgs.Empty); }
     // call at the end of the constructor: the layout is in 96-dpi pixels, fonts already scale
     protected void Finish() { float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f; if (k > 1.01f) Scale(new SizeF(k, k)); }
     float dpi = 0; protected float Dpi { get { if (dpi == 0) using (Graphics g = CreateGraphics()) dpi = Math.Max(1f, g.DpiX / 96f); return dpi; } }
@@ -820,12 +816,13 @@ class PInput : Control
         Box.BorderStyle = BorderStyle.None; Box.BackColor = Theme.Panel; Box.ForeColor = Theme.Text; Box.Font = Ui.Reg(9.5f); Box.Text = value ?? "";
         Box.Multiline = multi; if (multi) { Box.ScrollBars = ScrollBars.Vertical; Box.AcceptsReturn = true; }
         Box.GotFocus += delegate { focus = true; Invalidate(); }; Box.LostFocus += delegate { focus = false; Invalidate(); };
-        Box.HandleCreated += delegate { if (Box.Multiline) Ui.DarkScroll(Box); if (cue.Length > 0) Ui.SendMessage(Box.Handle, 0x1501, new IntPtr(1), cue); };
+        Box.HandleCreated += delegate { if (Box.Multiline) Ui.DarkScroll(Box); if (cue.Length > 0) ApplyCue(); };
         Controls.Add(Box); Lay();
         if (parent != null) parent.Controls.Add(this);
     }
     // grey hint shown while the field is empty (EM_SETCUEBANNER, single-line only)
-    public string Cue { set { cue = value ?? ""; if (Box.IsHandleCreated) Ui.SendMessage(Box.Handle, 0x1501, new IntPtr(1), cue); } }
+    public string Cue { set { cue = value ?? ""; if (Box.IsHandleCreated) ApplyCue(); } }
+    void ApplyCue() { try { Ui.SendMessage(Box.Handle, 0x1501, new IntPtr(1), cue); } catch { } }
     public override string Text { get { return Box.Text; } set { Box.Text = value; } }
     public bool ReadOnly { set { Box.ReadOnly = value; Box.BackColor = Theme.Panel; Box.ForeColor = value ? Theme.Muted : Theme.Text; } }
     void Lay()
@@ -1019,357 +1016,7 @@ class SmoothScrollPanel : Panel
     }
 }
 
-// Fixed opaque HUD header. It sits above the independently scrolling pages so their
-// child cards cannot bleed through the title area or paint across the divider.
-class HudHeader : Control
-{
-    public string BrandSubtitle = "", PageTitle = "", PageSubtitle = "";
-    public HudHeader(string version)
-    {
-        BrandSubtitle = (version.Length > 0 ? "v" + version + "  ·  " : "") + "Performance control center";
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
-                 ControlStyles.ResizeRedraw | ControlStyles.UserPaint | ControlStyles.Opaque, true);
-        BackColor = Theme.Bg;
-    }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        Graphics g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        float k = Ui.K(g);
-        using (SolidBrush bg = new SolidBrush(Theme.Bg)) g.FillRectangle(bg, ClientRectangle);
-        using (GraphicsPath glow = new GraphicsPath())
-        {
-            glow.AddEllipse(18 * k, -86 * k, 260 * k, 190 * k);
-            using (PathGradientBrush pb = new PathGradientBrush(glow))
-            {
-                pb.CenterColor = Color.FromArgb(12, Theme.Low);
-                pb.SurroundColors = new Color[] { Color.FromArgb(0, Theme.Low) };
-                g.FillPath(pb, glow);
-            }
-        }
-        Theme.Sparkle(g, new RectangleF(20 * k, 18 * k, 42 * k, 42 * k), Theme.Low, Theme.Accent, true);
-        using (Font f = Ui.Semi(17f * k)) using (SolidBrush b = new SolidBrush(Theme.Text))
-            g.DrawString("CUTETOOL", f, b, 72 * k, 18 * k);
-        using (Font f = Ui.Reg(9f * k)) using (SolidBrush b = new SolidBrush(Theme.Muted))
-            g.DrawString(BrandSubtitle, f, b, 74 * k, 49 * k);
-        using (Font f = Ui.Semi(15f * k)) using (SolidBrush b = new SolidBrush(Theme.Text))
-            g.DrawString(PageTitle, f, b, 210 * k, 18 * k);
-        using (Font f = Ui.Reg(8.5f * k)) using (SolidBrush b = new SolidBrush(Theme.Muted))
-            g.DrawString(PageSubtitle, f, b, 211 * k, 49 * k);
-        using (Pen p = new Pen(Theme.Line, 1f * k))
-            g.DrawLine(p, 18 * k, 98 * k, Width - 18 * k, 98 * k);
-    }
-}
 
-class Hud : Form, IMessageFilter
-{
-    readonly TrayApp app;
-    VButton bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq, bRpcHome, bRpcTab, bTray;
-    RpcPreview preview; Label footer, rpcStatus;
-    readonly VButton[] tabs = new VButton[4];
-    readonly SmoothScrollPanel[] pages = new SmoothScrollPanel[4];
-    readonly Dictionary<string, VButton> toolBtns = new Dictionary<string, VButton>();
-    HudHeader header;
-    string version = "";
-    float uiScale = 1f;
-    public DateTime HiddenAt = DateTime.MinValue;
-    const int ContentX = 210, ContentW = 860;
-
-    public Hud(TrayApp a)
-    {
-        app = a;
-        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Size = new Size(1120, 860); MinimumSize = new Size(1120, 860); KeyPreview = true;
-        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
-        try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
-
-        string[] names = { "Controls", "Configuration", "Tools & logs", "Discord RPC" };
-        string[] hints = { "Quick actions & automation", "Tune your setup", "Utilities & diagnostics", "Rich presence" };
-        for (int i = 0; i < 4; i++)
-        {
-            int idx = i;
-            VButton t = new VButton(); t.Text = names[i]; t.Sub = hints[i]; t.Location = new Point(20, 112 + i * 62); t.Size = new Size(152, 54);
-            t.Click += delegate { ShowTab(idx); };
-            Controls.Add(t); tabs[i] = t;
-            SmoothScrollPanel p = new SmoothScrollPanel(); p.Location = new Point(ContentX, 108); p.Size = new Size(ContentW, 680); p.BackColor = Theme.Bg;
-            p.AutoScroll = true; p.HorizontalScroll.Enabled = false; p.HorizontalScroll.Visible = false; p.Visible = i == 0;
-            Controls.Add(p); pages[i] = p;
-        }
-
-        // Direct shortcuts mirror the reference sidebar and open existing, real tools.
-        Btn(this, "Autoruns", "startup entries", 20, 372, 152, 46, delegate { app.Action("autoruns"); });
-        Btn(this, "CPU scheduler", "processor masks", 20, 424, 152, 46, delegate { app.Action("scheduler"); });
-        Btn(this, "Interrupt affinity", "device CPU policy", 20, 476, 152, 46, delegate { app.Action("interrupts"); });
-
-        // CONTROLS — direct mode and automation controls, without the removed dashboard.
-        Panel h = pages[0];
-        PCard power = new PCard(h, "POWER MODE", 0, 0, 400, 200);
-        bAuto = Btn(power, "Automatic", "game-aware", 12, 48, 112, 112, delegate { app.SetMode("Auto"); });
-        bLow = Btn(power, "Low latency", "gaming", 132, 48, 112, 112, delegate { app.SetMode("LowLatency"); });
-        bDesk = Btn(power, "Desktop", "everyday", 252, 48, 136, 112, delegate { app.SetMode("Desktop"); });
-        bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
-
-        PCard game = new PCard(h, "GAMING AUTOMATION", 414, 0, 446, 210);
-        bBoost = Sw(game, "Thread boost", "game scheduling", 12, 48, 202, delegate { app.ToggleBoost(); });
-        bClose = Sw(game, "Background apps", "close / lower apps", 224, 48, 208, delegate { app.ToggleClose(); });
-        bReport = Sw(game, "Match report", "capture performance", 12, 100, 202, delegate { app.ToggleReport(); });
-        bTimer = Sw(game, "Timer resolution", "game timer", 224, 100, 208, delegate { app.ToggleTimer(); });
-        bEq = Sw(game, "Music EQ", "desktop listening profile", 12, 152, 202, delegate { app.Action("eq"); });
-        bRpcHome = Sw(game, "Discord presence", "CuteOS Rich Presence", 224, 152, 208, delegate { app.ToggleRpc(); });
-
-        PCard quick = new PCard(h, "QUICK ACTIONS", 0, 226, ContentW, 150);
-        Act(quick, "Clean temporary files", "temporary files and caches", "clean", 12, 42, 410);
-        Act(quick, "Flush DNS cache", "network name cache", "dns", 430, 42, 418);
-        Act(quick, "Check CuteOS", "verify applied configuration", "check", 12, 96, 410);
-        Act(quick, "Repair CuteOS", "re-apply supported settings", "repair", 430, 96, 418);
-
-        PCard taskbar = new PCard(h, "TASKBAR EXPERIENCE", 0, 390, ContentW, 100);
-        bTray = Btn(taskbar, "Tray customization", "media bar, sensors and placement", 12, 40, 836, 48, delegate { app.Action("tray"); });
-
-        // CONFIGURATION — separate device areas into readable cards.
-        Panel c = pages[1];
-        PCard hw = new PCard(c, "HARDWARE", 0, 0, ContentW, 120);
-        Act(hw, "Hardware Hub", "specs, health checks, BIOS advisor", "hardware", 14, 44, 246);
-        PCard display = new PCard(c, "DISPLAY", 0, 134, ContentW, 120);
-        Tl(display, "displaymanager", "Native Display Manager", "EDID / DisplayID profiles & rollback", 14, 44, 246);
-        Tl(display, "displayundo", "Restore display backup", "undo the last monitor change", 276, 44, 246);
-
-        PCard nvidia = new PCard(c, "NVIDIA & GPU", 0, 268, ContentW, 226);
-        Tl(nvidia, "nvprofile", "NVIDIA profile", "re-import CuteOS profile", 14, 44, 246);
-        Tl(nvidia, "nvpi", "Profile Inspector", "advanced driver profiles", 276, 44, 246);
-        Tl(nvidia, "nvtoolkit", "NvToolKit", "driver utilities", 14, 100, 246);
-        Tl(nvidia, "nvclean", "NVCleanstall", "custom driver installer", 276, 100, 246);
-        Act(nvidia, "Bare driver installer", "lean NVIDIA display driver", "driver", 14, 156, 246);
-        Tl(nvidia, "afterburner", "Afterburner", "GPU tuning and fan curves", 276, 156, 246);
-
-        PCard bios = new PCard(c, "BIOS & FIRMWARE", 0, 508, ContentW, 120);
-        Tl(bios, "biosedit", "BIOS Editor", "firmware settings utility", 14, 44, 246);
-        Tl(bios, "scewin", "SCEWIN export", "export hidden BIOS settings", 276, 44, 246);
-
-        PCard input = new PCard(c, "INPUT & AUDIO", 0, 642, ContentW, 120);
-        Act(input, "Music EQ setup", "install or re-attach audio profile", "eqsetup", 14, 44, 246);
-        Act(input, "Timer test", "measure timer behaviour", "timertest", 276, 44, 246);
-
-        PCard sched = new PCard(c, "CPU & INTERRUPT SCHEDULING", 0, 776, ContentW, 120);
-        Act(sched, "CPU scheduler", "processor sets and masks", "scheduler", 14, 44, 246);
-        Act(sched, "Interrupt affinity", "MSI and device CPU policy", "interrupts", 276, 44, 246);
-
-        // TOOLS — backup, maintenance and the latency/Thread Director workbench.
-        Panel t2 = pages[2];
-        PCard apps = new PCard(t2, "APPLICATIONS", 0, 0, ContentW, 120);
-        Tl(apps, "hwinfo", "HWiNFO", "hardware sensors", 14, 44, 246);
-        Tl(apps, "trinity", "Trinity", "art finder", 276, 44, 246);
-        Act(apps, "Advanced Uninstaller", "remove apps and review leftovers", "uninstaller", 538, 44, 246);
-
-        PCard data = new PCard(t2, "BACKUP & CONFIGURATION", 0, 134, ContentW, 174);
-        Act(data, "CuteOS Manual", "open documentation folder", "manual", 14, 44, 246);
-        Act(data, "Logs & data", "open CuteOS data folder", "logs", 276, 44, 246);
-        Act(data, "Create backup", "settings, Hub, curves, GPU, plans, BIOS", "backup", 14, 100, 246);
-        Act(data, "Restore backup", "checked, pick what to restore", "restore", 276, 100, 246);
-
-        PCard records = new PCard(t2, "GAMES & MATCH HISTORY", 0, 322, ContentW, 120);
-        Act(records, "Match diary", "compare saved match results", "diary", 14, 44, 246);
-        Act(records, "Game settings", "games and background app rules", "games", 276, 44, 246);
-
-        PCard diag = new PCard(t2, "INTELLIGENCE & SCHEDULING DIAGNOSTICS", 0, 456, ContentW, 120);
-        Act(diag, "CuteTool Intelligence", "system scan and recommendations", "intelligence", 14, 44, 164);
-        Act(diag, "DPC / ISR latency", "per-driver execution and CPU map", "latency", 188, 44, 164);
-        Act(diag, "Thread Director log", "thread placement and history", "boostlog", 362, 44, 164);
-
-        PCard tool = new PCard(t2, "CUTETOOL & SYSTEM", 0, 590, ContentW, 174);
-        Act(tool, "GitHub updates", "version, token and update check", "github", 14, 44, 246);
-        Act(tool, "More options", "rollback, exit and utilities", "more", 276, 44, 246);
-        Act(tool, "Power plan editor", "inspect and edit Windows settings", "powerplans", 14, 100, 246);
-        Act(tool, "Autoruns", "review startup entries", "autoruns", 276, 100, 246);
-
-        PCard look = new PCard(t2, "CUTEOS LOOK", 0, 778, ContentW, 120);
-        Act(look, "Cute look", "wallpaper, cursors, sounds, accent", "cutelook", 14, 44, 246);
-        Act(look, "CuteShell", "taskbar, Start menu, Explorer", "cuteshell", 276, 44, 246);
-
-        // DISCORD RPC — enable, preview and setup in one place.
-        Panel rp = pages[3];
-        PCard presence = new PCard(rp, "DISCORD RICH PRESENCE", 0, 0, ContentW, 146);
-        bRpcTab = Sw(presence, "Discord RPC", "toggle your CUTEOS presence", 14, 48, 246, delegate { app.ToggleRpc(); });
-        VButton cust = Btn(presence, "Customize", "edit title, details and buttons", 276, 48, 246, 58, delegate { app.OpenRpcForm(); });
-        rpcStatus = Ui.Wrap(presence, "Not connected.", 14, 112, 508, 26, Theme.Muted, 8.5f);
-        PCard prev = new PCard(rp, "LIVE PREVIEW", 0, 160, ContentW, 204);
-        preview = new RpcPreview(); preview.Location = new Point(14, 44); preview.Size = new Size(508, 132); prev.Controls.Add(preview);
-        PCard setup = new PCard(rp, "ONE-TIME SETUP", 0, 378, ContentW, 170);
-        Btn(setup, "Save sparkle artwork", "1024 px Discord image", 14, 44, 246, 54, delegate { app.ExportBlob(); });
-        Btn(setup, "Discord developer portal", "create or manage your application", 276, 44, 246, 54, delegate { app.OpenUrl("https://discord.com/developers/applications"); });
-        Note(setup, "Create a Discord application named CUTEOS, copy its Application ID into Customize,\n" +
-                    "upload the sparkle artwork using your configured image key, and enable activity sharing in Discord privacy settings.", 112);
-
-        footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.AutoSize = false; footer.Size = new Size(1080, 34); footer.Location = new Point(22, 818); footer.BackColor = Color.Transparent;
-        Controls.Add(footer);
-        // Add last and keep at the front: scrolling pages must never paint over the fixed header.
-        header = new HudHeader(version); header.Location = new Point(0, 0); header.Size = new Size(Width, 108);
-        Controls.Add(header);
-        Deactivate += delegate { HiddenAt = DateTime.Now; Hide(); };
-        KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Hide(); };
-        ShowTab(0);
-        Rectangle work = Screen.PrimaryScreen.WorkingArea;
-        float dpi = DeviceDpiScale();
-        // Keep card/button hit targets readable; on short displays reduce the window and
-        // let the independently scrolling pages absorb the lost height instead of shrinking UI.
-        uiScale = dpi;
-        if (work.Height < (860f * dpi + 32f)) uiScale = 1f;
-        if (Math.Abs(uiScale - 1f) > 0.01f) Scale(new SizeF(uiScale, uiScale));
-        int hudHeight = Math.Min((int)(860 * uiScale), Math.Max(560, work.Height - 32));
-        Size = new Size((int)(1120 * uiScale), hudHeight);
-        MinimumSize = new Size((int)(900 * uiScale), Math.Min((int)(600 * uiScale), hudHeight));
-        Region = new Region(Theme.Round(new RectangleF(0, 0, Width, Height), 18 * uiScale));
-        LayoutHud();
-        header.BringToFront();
-    }
-
-    protected override void OnResize(EventArgs e)
-    {
-        base.OnResize(e);
-        LayoutHud();
-    }
-    void LayoutHud()
-    {
-        if (header == null || footer == null || pages[0] == null) return;
-        int pageW = Math.Max(1, Width - pages[0].Left - (int)(48 * uiScale));
-        int pageH = Math.Max(1, Height - pages[0].Top - (int)(72 * uiScale));
-        for (int i = 0; i < pages.Length; i++)
-            if (pages[i] != null) pages[i].Size = new Size(pageW, pageH);
-        header.Size = new Size(Width, header.Height);
-        footer.Location = new Point(footer.Left, Height - footer.Height - (int)(8 * uiScale));
-        footer.Size = new Size(Math.Max(1, Width - footer.Left * 2), footer.Height);
-        header.BringToFront();
-    }
-
-    void Sec(Panel p, string text, int y) { p.Controls.Add(new SectionTitle(text, 14, y, ContentW - 28)); }
-    VButton Btn(Control p, string text, string sub, int x, int y, int w, int h, EventHandler click)
-    {
-        VButton b = new VButton(); b.Text = text; b.Sub = sub ?? ""; b.Location = new Point(x, y); b.Size = new Size(w, h);
-        if (click != null) b.Click += click; p.Controls.Add(b); return b;
-    }
-    VButton Sw(Control p, string text, string sub, int x, int y, int w, EventHandler click)
-    {
-        VButton b = Btn(p, text, sub, x, y, w, 52, click); b.Toggle = true; return b;
-    }
-    void Act(Control p, string text, string sub, string id, int x, int y, int w)
-    {
-        Btn(p, text, sub, x, y, w, 50, delegate { app.Action(id); });
-    }
-    void Tl(Control p, string id, string text, string sub, int x, int y, int w)
-    {
-        VButton b = Btn(p, text, sub, x, y, w, 50, delegate { app.Tool(id); }); b.Tag = sub; toolBtns[id] = b;
-    }
-    void Note(Control p, string text, int y)
-    {
-        Label l = new Label(); l.Text = text; l.Font = Ui.Reg(8.5f); l.ForeColor = Theme.Muted; l.BackColor = Color.Transparent;
-        l.AutoSize = false; l.Size = new Size(ContentW - 28, 44); l.Location = new Point(14, y); p.Controls.Add(l);
-    }
-    static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "hwinfo" };
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        Application.AddMessageFilter(this);
-    }
-    protected override void OnHandleDestroyed(EventArgs e)
-    {
-        Application.RemoveMessageFilter(this);
-        base.OnHandleDestroyed(e);
-    }
-    public bool PreFilterMessage(ref Message m)
-    {
-        if (m.Msg != 0x020A || !Visible || WindowState == FormWindowState.Minimized) return false;
-        Point cursor = Control.MousePosition;
-        if (!Bounds.Contains(cursor)) return false;
-        foreach (SmoothScrollPanel page in pages)
-        {
-            if (page == null || !page.Visible || !page.IsHandleCreated) continue;
-            Rectangle viewport = page.RectangleToScreen(page.ClientRectangle);
-            if (!viewport.Contains(cursor)) continue;
-            int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xffff));
-            if (delta == 0) return false;
-            page.ScrollByWheel(delta);
-            m.Result = IntPtr.Zero;
-            return true;
-        }
-        return false;
-    }
-
-    void ShowTab(int i)
-    {
-        string[] titles = { "Quick controls", "Configuration", "Tools & diagnostics", "Discord Rich Presence" };
-        string[] descriptions = {
-            "Switch modes and manage your gaming automation.",
-            "Hardware, display, input and scheduling utilities",
-            "Maintenance, logs, diagnostics and startup management",
-            "Control what Discord displays on your profile"
-        };
-        header.PageTitle = titles[i]; header.PageSubtitle = descriptions[i]; header.Invalidate();
-        for (int j = 0; j < 4; j++)
-        {
-            tabs[j].Selected = j == i; tabs[j].Invalidate(); pages[j].Visible = j == i;
-        }
-        header.BringToFront();
-        if (i == 1 || i == 2)
-        {
-            string tr = Path.Combine(Config.Root, "Tools");
-            foreach (KeyValuePair<string, VButton> kv in toolBtns)
-            {
-                string id = kv.Key, v = "";
-                if (id == "trinity") { kv.Value.Sub = File.Exists(Trinity.Exe(app.Cfg)) ? "art finder · update check available" : "downloads on first click"; kv.Value.Invalidate(); continue; }
-                if (Array.IndexOf(Updatable, id) < 0) continue;
-                try { string f = Path.Combine(Path.Combine(tr, id), "version.txt"); if (File.Exists(f)) v = File.ReadAllText(f).Trim(); } catch { }
-                kv.Value.Sub = v.Length > 0 ? (v.StartsWith("v") ? v : "v" + v) + " · auto-update" : "downloads on first click";
-                kv.Value.Invalidate();
-            }
-        }
-    }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; float k = DeviceDpiScale();
-        using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, Width, Math.Max(1, (int)(1.2f * k)));
-        using (Pen p = new Pen(Theme.Line, 1f)) using (GraphicsPath gp = Theme.Round(new RectangleF(0.75f, 0.75f, Width - 2.5f, Height - 2.5f), 18 * k)) g.DrawPath(p, gp);
-    }
-    float DeviceDpiScale() { using (Graphics g = CreateGraphics()) return g.DpiX / 96f; }
-    static bool core0Checked = false, core0Active = false;
-    static bool Core0Active { get { if (!core0Checked) { core0Checked = true; core0Active = Core0.Active(); } return core0Active; } }
-    public void Refresh2(string plan, string why, bool low, Config c)
-    {
-        string mode = c.Mode;
-        bAuto.Selected = mode == "Auto"; bLow.Selected = mode == "LowLatency"; bDesk.Selected = mode == "Desktop";
-        bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps in close list";
-        bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording match data" : "match capture disabled";
-        bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "game thread scheduling off" : (Booster.Active ? Booster.RestrainedCount + " placed · " + Booster.DemotedCount + " lowered" + (Booster.Spilling ? " · wide spill" : "") : (Core0.Set && !Core0Active ? "reboot needed for core 0" : "ready for a game"));
-        bTimer.On = c.TimerOn && c.TimerRes > 0;
-        bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "run the timer test first" : c.TimerRes == 0 ? "no measurable gain" : TimerRes.Ms(c.TimerRes) + " ms while gaming";
-        if (bTray != null) bTray.Sub = "media bar, sensors · " + TrayHost.Summary();
-        bEq.On = TrayApp.EqReady && c.MusicEq; bEq.Sub = !TrayApp.EqReady ? "setup required" : (TrayApp.EqNeedsAttach ? "re-attach from Configuration" : "active at all times");
-        foreach (VButton b in new VButton[] { bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq }) b.Invalidate();
-        footer.Text = "• " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "• " + Config.LastMatch : "");
-    }
-    public void RefreshRpc(bool on, string status, bool shown, string details, string state, DateTime start, int type)
-    {
-        bRpcHome.On = on; bRpcTab.On = on;
-        bRpcHome.Sub = on ? (status.StartsWith("Connected") ? "showing on Discord" : "waiting for Discord") : "show CUTEOS on Discord";
-        bRpcTab.Sub = on ? status.Split('\n')[0].Trim() : "off";
-        rpcStatus.Text = on ? status : "Off — your Discord profile shows nothing from CuteTool.";
-        preview.Shown = on && shown; preview.Status = on ? "Hidden while a game runs (your setting)." : "Turn it on to show this on your profile.";
-        if (on && !shown) preview.Shown = false;
-        preview.Details = details; preview.State = state; preview.Start = start; preview.Type = type;
-        bRpcHome.Invalidate(); bRpcTab.Invalidate(); preview.Invalidate();
-    }
-    public void ShowNearTray()
-    {
-        // Open on the display where the tray was clicked, but keep the HUD centred
-        // in the usable desktop area instead of anchoring it beside the notification area.
-        Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-        int x = wa.Left + (wa.Width - Width) / 2;
-        int y = wa.Top + (wa.Height - Height) / 2;
-        Location = new Point(x, y);
-        Show(); Activate();
-    }
-    protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; } }
-}
 class SettingsForm : PWindow
 {
     PInput games, apps, notGames; PSwitch reopen;
@@ -1397,8 +1044,8 @@ class SettingsForm : PWindow
         notGames = new PInput(cn, string.Join(Environment.NewLine, c.NotGames.ToArray()), 14, 58, 452, 66, true);
         if (autoGame.Length > 0) Ui.Button(cn, "Ignore " + au, 480, 58, 186, 32, false, delegate { AddTo(notGames, autoGame); });
 
-        Ui.Button(this, "Cancel", 474, 626, 104, 36, false, delegate { DialogResult = DialogResult.Cancel; });
-        Ui.Button(this, "Save", 586, 626, 114, 36, true, delegate { DialogResult = DialogResult.OK; });
+        Ui.Button(this, "Cancel", 474, 626, 104, 36, false, delegate { Complete(DialogResult.Cancel); });
+        Ui.Button(this, "Save", 586, 626, 114, 36, true, delegate { Complete(DialogResult.OK); });
         Finish();
     }
     static void AddTo(PInput box, string n)
@@ -1500,6 +1147,10 @@ class RpcSettings
     public long TimerAnchor = 0;        // custom: Unix seconds the custom clock counts from (set when saved)
     public string B1Label = "", B1Url = "", B2Label = "", B2Url = "";
     public string SpotifyClientId = "";
+    public int AfkMinutes = 0; public string AfkDetails = "Away from keyboard", AfkState = "Back soon";   // 0 = off
+    public string Rotate = ""; public int RotateSeconds = 30;                                           // one "details | state" line each
+    public string Profile = "";                                                                          // name of the last applied profile
+    public RpcSettings Copy() { return (RpcSettings)MemberwiseClone(); }
     static string S(Dictionary<string, object> d, string k, string def) { return d.ContainsKey(k) && d[k] != null ? d[k].ToString() : def; }
     public static RpcSettings Load()
     {
@@ -1519,6 +1170,9 @@ class RpcSettings
             s.TimerText = S(d, "timerText", "0:00"); if (d.ContainsKey("timerAnchor") && d["timerAnchor"] != null) s.TimerAnchor = Convert.ToInt64(d["timerAnchor"]);
             s.B1Label = S(d, "b1Label", ""); s.B1Url = S(d, "b1Url", ""); s.B2Label = S(d, "b2Label", ""); s.B2Url = S(d, "b2Url", "");
             s.SpotifyClientId = S(d, "spotifyClientId", "");
+            if (d.ContainsKey("afkMinutes") && d["afkMinutes"] != null) s.AfkMinutes = Convert.ToInt32(d["afkMinutes"]);
+            s.AfkDetails = S(d, "afkDetails", s.AfkDetails); s.AfkState = S(d, "afkState", s.AfkState); s.Rotate = S(d, "rotate", ""); s.Profile = S(d, "profile", "");
+            if (d.ContainsKey("rotateSeconds") && d["rotateSeconds"] != null) s.RotateSeconds = Math.Max(30, Convert.ToInt32(d["rotateSeconds"]));
         }
         catch (Exception ex) { Log.W("discord rpc settings: " + ex.Message); }
         return s;
@@ -1530,7 +1184,7 @@ class RpcSettings
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["on"] = On; d["appId"] = AppId; d["details"] = Details; d["state"] = State; d["gameDetails"] = GameDetails; d["gameState"] = GameState;
             d["hideInGame"] = HideInGame; d["largeImage"] = LargeImage; d["largeText"] = LargeText; d["smallImage"] = SmallImage; d["smallText"] = SmallText;
-            d["type"] = Type; d["timer"] = Timer; d["timerText"] = TimerText; d["timerAnchor"] = TimerAnchor; d["b1Label"] = B1Label; d["b1Url"] = B1Url; d["b2Label"] = B2Label; d["b2Url"] = B2Url; d["spotifyClientId"] = SpotifyClientId;
+            d["type"] = Type; d["timer"] = Timer; d["timerText"] = TimerText; d["timerAnchor"] = TimerAnchor; d["b1Label"] = B1Label; d["b1Url"] = B1Url; d["b2Label"] = B2Label; d["afkMinutes"] = AfkMinutes; d["afkDetails"] = AfkDetails; d["afkState"] = AfkState; d["rotate"] = Rotate; d["rotateSeconds"] = RotateSeconds; d["profile"] = Profile; d["b2Url"] = B2Url; d["spotifyClientId"] = SpotifyClientId;
             File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
         }
         catch (Exception ex) { Log.W("discord rpc settings: " + ex.Message); }
@@ -2135,7 +1789,6 @@ class RpcForm : PWindow
     public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while CUTETOOL runs (Rich Presence, through the Discord app).   v" + TrayApp.VersionText + " \u2022 built " + RpcForm.ExeStamp(), 880, 612, false)
     {
         s = settings; TopMost = true;
-        ArtSidebar artRail = new ArtSidebar(); artRail.SetBounds(560, 84, 300, 464); Controls.Add(artRail); artRail.SendToBack();   // the Preview and Activity (Timer) cards sit on top of it
         tabs = new PSeg(this, new string[] { "Status", "Pictures", "Buttons", "Spotify" }, 0, 20, 84, 520);
         for (int i = 0; i < pages.Length; i++) { pages[i] = new Panel(); pages[i].BackColor = Theme.Bg; pages[i].SetBounds(20, 128, 520, 420); pages[i].Visible = i == 0; Controls.Add(pages[i]); }
         tabs.Changed += delegate { for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == tabs.Selected; };
@@ -2215,8 +1868,8 @@ class RpcForm : PWindow
         // ---- footer
         err = Ui.Wrap(this, "", 20, 562, 420, 36, Theme.Low, 8.5f);
         Ui.Button(this, "Defaults", 518, 560, 104, 36, false, delegate { Defaults(); });
-        Ui.Button(this, "Cancel", 630, 560, 104, 36, false, delegate { DialogResult = DialogResult.Cancel; });
-        Ui.Button(this, "Save", 742, 560, 118, 36, true, delegate { if (Apply()) DialogResult = DialogResult.OK; });
+        Ui.Button(this, "Cancel", 630, 560, 104, 36, false, delegate { Complete(DialogResult.Cancel); });
+        Ui.Button(this, "Save", 742, 560, 118, 36, true, delegate { if (Apply()) Complete(DialogResult.OK); });
 
         foreach (PInput i in new PInput[] { det, sta, gdet, gsta }) i.Box.TextChanged += delegate { Preview(); };
         hide.Changed += delegate { Preview(); }; type.Changed += delegate { Preview(); }; timer.Changed += delegate { Preview(); }; pvMode.Changed += delegate { Preview(); };
@@ -7751,6 +7404,7 @@ class TrayApp : ApplicationContext
         hasDesk = Power.Exists(Power.DeskGuid);
         Power.EnsureLowName();
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
+        Motion.Suppress = delegate { return activeGame.Length > 0 || (hud != null && !hud.Visible); };
         hud = new Hud(this);
         // Hardware Hub: re-apply validated GPU tuning (or undo it after a crash), then watch it while it's being tested
         SynchronizationContext hwUi = SynchronizationContext.Current;
@@ -7784,6 +7438,19 @@ class TrayApp : ApplicationContext
             Ps(prev, "-FromUpdate -Rollback", false);
         });
         Item(m, "Clean now", delegate { Action("clean"); });
+        ToolStripMenuItem profMenu = new ToolStripMenuItem("Discord presence profile"); profMenu.ForeColor = Theme.Text;
+        profMenu.DropDownOpening += delegate
+        {
+            profMenu.DropDownItems.Clear();
+            foreach (string pn in RpcProfiles.Names()) { string name = pn; ToolStripMenuItem it = new ToolStripMenuItem(name, null, delegate { RpcProfiles.Apply(rpc, name); SaveRpc(); Balloon("Presence profile: " + name); }); it.Checked = rpc.Profile == name; it.ForeColor = Theme.Text; profMenu.DropDownItems.Add(it); }
+            if (profMenu.DropDownItems.Count == 0) { ToolStripMenuItem none = new ToolStripMenuItem("No profiles yet (Discord > Presence extras)"); none.Enabled = false; profMenu.DropDownItems.Add(none); }
+            Ui.StyleMenu(profMenu.DropDown);
+        };
+        m.Items.Add(profMenu);
+        ToolStripMenuItem strm = new ToolStripMenuItem("Streamer privacy mode", null, delegate { Balloon(Streamer.Set(!Streamer.On)); }); strm.ForeColor = Theme.Text; m.Opening += delegate { strm.Checked = Streamer.On; }; m.Items.Add(strm);
+        m.Items.Add(WinMenu.Build(this, delegate(string t) { Balloon(t); }));
+        ToolStripMenuItem awakeItem = Item(m, "Keep awake (no sleep)", delegate { if (PowerTimer.KeepingAwake) PowerTimer.AwakeOff(); else PowerTimer.AwakeOn(0); });
+        m.Opening += delegate { awakeItem.Checked = PowerTimer.KeepingAwake; };
         // Windows feature-update lock (3.40.49): stays on the installed version by default; a lock CuteTool didn't set is never changed
         ToolStripMenuItem pin = new ToolStripMenuItem("Windows version lock");
         ToolStripMenuItem pinOn = new ToolStripMenuItem("Stay on the installed version", null, delegate { Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "-FeaturePin installed", false); Balloon("Windows stays on the installed version (log: repair.log)."); });
@@ -7801,6 +7468,8 @@ class TrayApp : ApplicationContext
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
+        WallpaperEngine.Start(delegate { return activeGame.Length > 0; });
+        OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); DesktopLayout.Delayed(4000, delegate { if (!Welcome.Shown) { Welcome.MarkShown(); hud.ShowTool("welcome"); } }); DesktopLayout.Start(delegate { return activeGame != null && activeGame.Length > 0; }); LookSchedule.Start(delegate { return activeGame.Length > 0; });
         StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
         // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
         // afterwards the CuteOS cleanup runs, then the remaining program updates
@@ -7840,13 +7509,28 @@ class TrayApp : ApplicationContext
         if (rpc.On && !RpcSettings.ValidId(rpc.AppId)) { Balloon("Discord RPC needs your Discord Application ID once - Customize opens."); OpenRpcForm(); return; }
         Tick();
     }
-    public void OpenRpcForm()
+    // 3.42: Customize and Games & apps open as pages inside the CuteTool window
+    public PWindow NewRpcEditor()
     {
-        hud.Hide();
-        using (RpcForm f = new RpcForm(rpc))
-            if (f.ShowDialog() == DialogResult.OK) { rpc.Save(); Log.W("discord rpc: settings saved"); Balloon(rpc.On ? "Discord RPC updated - it changes within a few seconds." : "Saved. Turn Discord RPC on in the HUD (RPC tab) to show it."); }
-        Tick();
+        RpcForm f = new RpcForm(rpc);
+        f.Completed += delegate
+        {
+            if (f.Result == DialogResult.OK) { rpc.Save(); Log.W("discord rpc: settings saved"); Balloon(rpc.On ? "Discord RPC updated - it changes within a few seconds." : "Saved. Turn Discord RPC on to show it."); }
+            Tick();
+        };
+        return f;
     }
+    public PWindow NewGamesEditor()
+    {
+        SettingsForm f = new SettingsForm(cfg, LastAutoGame);
+        f.Completed += delegate
+        {
+            if (f.Result == DialogResult.OK) { f.ApplyTo(cfg); cfg.Save(); Log.W("settings saved: " + cfg.Games.Count + " games, " + cfg.CloseList.Count + " apps to close"); Tick(); }
+        };
+        return f;
+    }
+    public void OpenRpcForm() { hud.ShowTool("rpc-edit"); }
+    public void OpenPage(string id) { hud.ShowTool(id); }
     public void ExportBlob()
     {
         try
@@ -7871,6 +7555,13 @@ class TrayApp : ApplicationContext
     }
     static string versionText = null;
     public static string VersionText { get { return versionText ?? ""; } }
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO p);
+    // seconds since the last key or mouse input (a normal Windows query, not a hook)
+    static int IdleSeconds() { try { LASTINPUTINFO l = new LASTINPUTINFO(); l.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO)); if (!GetLastInputInfo(ref l)) return 0; return (int)((uint)Environment.TickCount - l.dwTime) / 1000; } catch { return 0; } }
+    string PlayTime(bool inGame) { TimeSpan t = DateTime.Now - (inGame ? gameStart : appStart); return t.TotalHours >= 1 ? (int)t.TotalHours + "h " + t.Minutes + "m" : Math.Max(1, t.Minutes) + "m"; }
+    public RpcSettings Rpc { get { if (rpc == null) rpc = RpcSettings.Load(); return rpc; } }
+    public void SaveRpc() { rpc.Save(); Tick(); }
     void UpdateRpc(string plan, bool inGame)
     {
         if (versionText == null) { try { versionText = File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim(); } catch { versionText = ""; } }
@@ -7894,7 +7585,7 @@ class TrayApp : ApplicationContext
             bool sp = tl.Contains("<spotify>") || tl.Contains("{spotify}") || tl.Contains("<song>") || tl.Contains("{song}") || tl.Contains("<artist>") || tl.Contains("{artist}");
             if (sp && song.Length == 0) return "";            // nothing playing: the line is left out
             foreach (string[] kv in new string[][] { new string[] { "spotify", now }, new string[] { "song", song }, new string[] { "artist", artist },
-                new string[] { "game", game }, new string[] { "plan", plan }, new string[] { "version", versionText },
+                new string[] { "game", game }, new string[] { "plan", plan }, new string[] { "version", versionText }, new string[] { "playtime", PlayTime(inGame) }, new string[] { "time", DateTime.Now.ToString("HH:mm") },
                 new string[] { "lastfps", Config.LastFps.Length > 0 ? Config.LastFps + " FPS" : "" } })
             {
                 t = System.Text.RegularExpressions.Regex.Replace(t, "[<{]" + kv[0] + "[>}]", kv[1].Replace("$", "$$"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -7902,7 +7593,22 @@ class TrayApp : ApplicationContext
             return t;
         };
         string d, st; DateTime start;
-        string json = rpc.Activity(inGame, fill, appStart, gameStart, out d, out st, out start);
+        RpcSettings shown = rpc;
+        if (Streamer.On) { shown = rpc.Copy(); Streamer.Mask(shown); }
+        else
+        if (rpc.AfkMinutes > 0 && !inGame && IdleSeconds() >= rpc.AfkMinutes * 60)
+        { shown = rpc.Copy(); shown.Details = rpc.AfkDetails; shown.State = rpc.AfkState; shown.Timer = 0; shown.Rotate = ""; }   // away: the timer is left out, so it stops counting
+        else if (rpc.Rotate.Trim().Length > 0)
+        {
+            string[] lines = rpc.Rotate.Replace("\r", "").Split(new char[] { '\n' }, StringSplitOptions.RemoveEmptyEntries); List<string> ok = new List<string>(); foreach (string l in lines) if (l.Trim().Length > 0) ok.Add(l.Trim());
+            if (ok.Count > 0)
+            {
+                string cur = ok[(int)((DateTime.UtcNow - new DateTime(2020, 1, 1)).TotalSeconds / Math.Max(30, rpc.RotateSeconds)) % ok.Count]; int bar = cur.IndexOf('|');
+                shown = rpc.Copy(); string dt = bar >= 0 ? cur.Substring(0, bar).Trim() : cur, sl = bar >= 0 ? cur.Substring(bar + 1).Trim() : "";
+                if (inGame) { shown.GameDetails = dt; if (sl.Length > 0) shown.GameState = sl; } else { shown.Details = dt; if (sl.Length > 0) shown.State = sl; }
+            }
+        }
+        string json = shown.Activity(inGame, fill, appStart, gameStart, out d, out st, out start);
         DiscordRpc.Set(rpc.On, rpc.AppId.Trim(), json);
         string spLine = !useSp ? "" : Environment.NewLine + "Spotify (" + spSrc + "): " + (now.Length > 0 ? now : "nothing playing") +
                         (spSrc == "app window" && rpc.SpotifyClientId.Length > 0 && SpotifyApi.Status.Length > 0 && SpotifyApi.Status != "Logged in" ? "  \u2022  " + SpotifyApi.Status : "");
@@ -7936,7 +7642,7 @@ class TrayApp : ApplicationContext
     public void SetMode(string m) { cfg.Mode = m; cfg.Save(); Log.W("mode -> " + m); Tick(); }
 
     // ------------------------------------------------ game mode: close apps, match report
-    string activeGame = "";
+    string activeGame = "", playPath = "";
     DateTime gameStart;
     readonly List<string> closedPaths = new List<string>();
     Process pmProc, smiProc;
@@ -8253,7 +7959,8 @@ class TrayApp : ApplicationContext
     void GameStarted(string g, int pid, bool auto)
     {
         if (pid == 0) { Process[] gp = Process.GetProcessesByName(g); if (gp.Length > 0) pid = gp[0].Id; foreach (Process x in gp) x.Dispose(); }   // 3.30.0: Thread boost needs it to spare the game's helpers
-        activeGame = g; activePid = pid; activeAuto = auto; gameStart = DateTime.Now;
+        try { DesktopLayout.GameStarting(); } catch { }
+        activeGame = g; activePid = pid; activeAuto = auto; gameStart = DateTime.Now; playPath = pid > 0 ? GameDetect.PathOf(pid) : "";
         TrayHost.Game(true);   // sensor reads pause for the whole game
         if (auto) LastAutoGame = g;
         Log.W("game started: " + g + (auto ? " (auto-detected, pid " + pid + ")" : ""));
@@ -8277,6 +7984,8 @@ class TrayApp : ApplicationContext
         TimerRes.Release();
         MusicEq(false);
         Log.W("game ended: " + g);
+        try { DesktopLayout.GameEnded(); } catch { }
+        try { TimeSpan pl = DateTime.Now - gameStart; string rec = PlayStats.Record(g, playPath, pl); if (rec.Length > 0 && pl.TotalMinutes >= 5) Balloon("Played " + GameTitle(g) + " for " + rec + (Config.LastFps.Length > 0 ? "  \u2022  last match " + Config.LastFps + " FPS" : "")); } catch { }
         if (pmProc != null || smiProc != null) FinishReport(g);
         if (cfg.ReopenApps && closedPaths.Count > 0)
         {
@@ -8475,6 +8184,7 @@ class TrayApp : ApplicationContext
     volatile bool rustBusy;   // EnsureRust is replacing the programs - the watchdog waits
     void Tick()
     {
+        try { CliCommands.Poll(this); } catch { }
         try { OsUpdate(); } catch (Exception ex) { Log.W("os update: " + ex.Message); osUpd = 2; }
         // watchdog: CuteShell (Start menu, Start button, taskbar look) must always run - restart it if it stopped
         if ((DateTime.Now - shellCheck).TotalSeconds >= 30)
@@ -8618,6 +8328,7 @@ class TrayApp : ApplicationContext
     public Config Cfg { get { return cfg; } }
     public void Tool(string id)
     {
+        if (id == "displaymanager" || id == "displayundo") { hud.ShowTool("display"); return; }
         hud.Hide();
         if ((id == "restart64" || id == "displaymanager" || id == "displayundo") && activeGame.Length > 0) { Balloon("Close the game first - restarting the graphics driver would crash it."); return; }
         if (id == "trinity") { OpenTrinity(); return; }
@@ -8708,10 +8419,10 @@ class TrayApp : ApplicationContext
             case "dns":
                 try { ProcessStartInfo si = new ProcessStartInfo("ipconfig.exe", "/flushdns"); si.CreateNoWindow = true; si.UseShellExecute = false; Process.Start(si).WaitForExit(5000); Balloon("DNS cache flushed."); } catch { }
                 break;
-            case "tray": hud.Hide(); TrayHost.OpenForm(); break;
+            case "tray": hud.ShowTool("tray"); break;
             case "logs": hud.Hide(); try { Process.Start("explorer.exe", "\"" + Config.Root + "\""); } catch { } break;
             case "manual": hud.Hide(); try { Process.Start("explorer.exe", "\"" + manual + "\""); } catch { } break;
-            case "github": hud.Hide(); new GitHubForm(this).Show(); break;
+            case "github": hud.ShowTool("updates"); break;
             
             case "more": ShowMenu(); break;
             case "eq":
@@ -8720,17 +8431,17 @@ class TrayApp : ApplicationContext
                 break;
             case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", true); break;
             case "timertest": hud.Hide(); RunTimerTest(); break;
-            case "intelligence": hud.Hide(); new IntelligenceForm(this).Show(); break;
-            case "latency": hud.Hide(); new LatencyForm(this).Show(); break;
-            case "powerplans": hud.Hide(); new PowerForm().Show(); break;
-            case "hardware": hud.Hide(); HardwareForm.RunTool = delegate(string t) { Tool(t); }; HardwareForm.Open(); break;
-            case "uninstaller": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Uninstaller.ps1"), "", true); break;
-            case "autoruns": hud.Hide(); SystemTools.OpenAutoruns(); break;
-            case "cuteshell": hud.Hide(); new CuteShellForm().Show(); break;
+            case "intelligence": hud.ShowTool("intelligence"); break;
+            case "latency": hud.ShowTool("latency"); break;
+            case "powerplans": hud.ShowTool("power"); break;
+            case "hardware": hud.ShowTool("hardware"); break;
+            case "uninstaller": hud.ShowTool("uninstaller"); break;
+            case "autoruns": hud.ShowTool("startup"); break;
+            case "cuteshell": hud.ShowTool("cuteshell"); break;
             case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (wallpaper, cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
-            case "scheduler": hud.Hide(); SystemTools.OpenScheduler(); break;
-            case "interrupts": hud.Hide(); SystemTools.OpenInterrupts(); break;
+            case "scheduler": hud.ShowTool("scheduler"); break;
+            case "interrupts": hud.ShowTool("interrupts"); break;
             case "boostlog": hud.Hide(); OpenBoostLog(); break;
             case "driver": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-DriverModder.ps1"), "", false); break;
             case "diary":
@@ -8741,9 +8452,7 @@ class TrayApp : ApplicationContext
                 }
                 break;
             case "games":
-                hud.Hide();
-                using (SettingsForm f = new SettingsForm(cfg, LastAutoGame))
-                    if (f.ShowDialog() == DialogResult.OK) { f.ApplyTo(cfg); cfg.Save(); Log.W("settings saved: " + cfg.Games.Count + " games, " + cfg.CloseList.Count + " apps to close"); Tick(); }
+                hud.ShowTool("games");
                 break;
         }
     }
@@ -8753,8 +8462,10 @@ static class Program
 {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (CopyPath.Handle(args)) return;   // right-click "Copy path as"
+        if (CliCommands.Handle(args)) return;   // PUPPYTOOL.exe --cmd rpc on
         bool created;
         using (Mutex mx = new Mutex(true, @"Global\PUPPYTOOL", out created))
         {
@@ -8885,7 +8596,10 @@ class CuteShellForm : PWindow
         Thread t = new Thread(delegate()
         {
             if (sets != null) foreach (KeyValuePair<string, string> kv in sets) Run("set " + kv.Key + " " + kv.Value);
+            bool restarting = args.IndexOf("--restart-explorer", StringComparison.Ordinal) >= 0;
+            List<string> openFolders = restarting ? ExplorerFolders.Capture() : null;   // reopened after Explorer is back
             string r = Run(args);
+            if (restarting) ExplorerFolders.Reopen(openFolders);
             bool restartHint = r.IndexOf("RESTART_EXPLORER_RECOMMENDED", StringComparison.Ordinal) >= 0;
             string shown = r.Replace("RESTART_EXPLORER_RECOMMENDED", "Restart Explorer to finish").Replace("\r\n", "  -  ");
             if (shown.Length > 420) shown = shown.Substring(0, 420) + "...";
