@@ -7447,6 +7447,7 @@ class TrayApp : ApplicationContext
             Ui.StyleMenu(profMenu.DropDown);
         };
         m.Items.Add(profMenu);
+        m.Items.Add(WinMenu.Build(this, delegate(string t) { Balloon(t); }));
         ToolStripMenuItem awakeItem = Item(m, "Keep awake (no sleep)", delegate { if (PowerTimer.KeepingAwake) PowerTimer.AwakeOff(); else PowerTimer.AwakeOn(0); });
         m.Opening += delegate { awakeItem.Checked = PowerTimer.KeepingAwake; };
         // Windows feature-update lock (3.40.49): stays on the installed version by default; a lock CuteTool didn't set is never changed
@@ -7467,7 +7468,7 @@ class TrayApp : ApplicationContext
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         WallpaperEngine.Start(delegate { return activeGame.Length > 0; });
-        LookSchedule.Start(delegate { return activeGame.Length > 0; });
+        OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); LookSchedule.Start(delegate { return activeGame.Length > 0; });
         StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
         // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
         // afterwards the CuteOS cleanup runs, then the remaining program updates
@@ -7528,6 +7529,7 @@ class TrayApp : ApplicationContext
         return f;
     }
     public void OpenRpcForm() { hud.ShowTool("rpc-edit"); }
+    public void OpenPage(string id) { hud.ShowTool(id); }
     public void ExportBlob()
     {
         try

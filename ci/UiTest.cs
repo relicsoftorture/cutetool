@@ -158,7 +158,7 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 // every page builds, Back returns, search opens; a few are photographed for review
                 string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
-                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "fonts", "rpc", "cutetool", "tray", "updates" };
+                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "winactions", "fonts", "rpc", "cutetool", "tray", "updates" };
                 string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
@@ -285,6 +285,16 @@ static class ToolsCheck
                 Ok(back.Details == "Coding hard" && back.Rotate == "A | B\nC" && back.RotateSeconds == 60 && back.Profile == pname, "presence profile save and apply");
                 Ok(RpcProfiles.Names().Contains(pname), "presence profile listed");
                 RpcProfiles.Delete(pname); Ok(!RpcProfiles.Names().Contains(pname), "presence profile delete");
+            }
+            {
+                using (Form wf = new Form()) { wf.Text = "cute-win-test"; wf.ShowInTaskbar = true; wf.Show(); Application.DoEvents();
+                    Ok(WinTools.SetTopMost(wf.Handle, true) && WinTools.IsTopMost(wf.Handle), "window keep on top");
+                    Ok(WinTools.SetOpacity(wf.Handle, 50), "window opacity 50%");
+                    Ok(WinTools.SetOpacity(wf.Handle, 100), "window opacity back to normal");
+                    WinTools.SetTopMost(wf.Handle, false); Ok(!WinTools.IsTopMost(wf.Handle), "window unpin"); }
+                OpacityRules.Set("cute-ci-app", 80); Ok(OpacityRules.All().ContainsKey("cute-ci-app") && OpacityRules.All()["cute-ci-app"] == 80, "opacity rule saved");
+                OpacityRules.Set("cute-ci-app", 100); Ok(!OpacityRules.All().ContainsKey("cute-ci-app"), "opacity rule removed");
+                Ok(WinTools.Windows() != null, "window list");
             }
         }
         catch (Exception e) { Ok(false, "tools check threw " + e); }
