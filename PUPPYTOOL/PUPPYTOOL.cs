@@ -999,6 +999,7 @@ class SmoothScrollPanel : Panel
         try { ShowScrollBar(Handle, SB_BOTH, false); } catch { }
     }
     int MaxScroll { get { return Math.Max(0, DisplayRectangle.Height - ClientSize.Height); } }
+    public bool CanScroll { get { return MaxScroll > 0; } }
 
     // Called by the HUD-level wheel router, regardless of which nested child owns focus.
     public void ScrollByWheel(int delta)
@@ -7498,7 +7499,7 @@ class TrayApp : ApplicationContext
             return Icon.FromHandle(bmp.GetHicon());
         }
     }
-    void ToggleHud() { if (hud.Visible) hud.Hide(); else if ((DateTime.Now - hud.HiddenAt).TotalMilliseconds > 400) ShowHud(); }
+    void ToggleHud() { if (hud.Visible && !hud.Minimised) hud.Hide(); else if (hud.Minimised || (DateTime.Now - hud.HiddenAt).TotalMilliseconds > 400) ShowHud(); }
     void ShowHud() { Tick(); hud.ShowNearTray(); }
 
     // ---- Discord Rich Presence

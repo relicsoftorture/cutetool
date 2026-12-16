@@ -97,7 +97,7 @@ class FlowCard : PCard
 class FlowPage : SmoothScrollPanel
 {
     readonly List<FlowCard> cards = new List<FlowCard>();
-    public FlowPage() { BackColor = Theme.Bg; }
+    public FlowPage() { BackColor = Theme.Bg; AutoScrollMargin = new Size(0, Shell.S(20)); }
     public FlowCard Card(string title) { FlowCard c = new FlowCard(title); cards.Add(c); Controls.Add(c); return c; }
     public void Clear() { foreach (FlowCard c in cards) { Controls.Remove(c); c.Dispose(); } cards.Clear(); }
     public void Relayout()
@@ -466,6 +466,8 @@ class Hud : Form, IMessageFilter
     Control current; string currentId = "";
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
+    DateTime shownAt = DateTime.MinValue;
+    public bool Minimised { get { return WindowState == FormWindowState.Minimized; } }
     public string LastError = "";   // set when a page could not be built (checked by the CI UI test)
 
     public Hud(TrayApp a)
@@ -473,7 +475,7 @@ class Hud : Form, IMessageFilter
         app = a;
         using (Graphics g0 = Graphics.FromHwnd(IntPtr.Zero)) Shell.K = Math.Max(1f, g0.DpiX / 96f);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = true; StartPosition = FormStartPosition.Manual; Text = "CUTETOOL";
-        BackColor = Theme.Bg; ForeColor = Theme.Text; KeyPreview = true;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; KeyPreview = true; AutoScaleMode = AutoScaleMode.None;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
         try { Icon = Icon.FromHandle(Theme.SparkleBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
@@ -499,7 +501,7 @@ class Hud : Form, IMessageFilter
         search.Chosen += delegate(SearchEntry s) { if (s.Run != null) s.Run(); };
         search.Closed += delegate { if (current != null) current.Focus(); };
 
-        Deactivate += delegate { if (!(current is EmbedHost) && !search.Visible && Visible) HideHud(); };
+        Deactivate += delegate { if (WindowState != FormWindowState.Minimized && !(current is EmbedHost) && !search.Visible && Visible && (DateTime.Now - shownAt).TotalMilliseconds > 600) HideHud(); };
         KeyDown += delegate(object s, KeyEventArgs e)
         {
             if (e.Control && e.KeyCode == Keys.K) { OpenSearch(); e.Handled = true; }
@@ -774,9 +776,9 @@ class Hud : Form, IMessageFilter
         Point loc = Location; Rectangle b = Bounds;
         if (b.Right > wa.Right) loc.X = Math.Max(wa.Left, wa.Right - b.Width);
         if (b.Bottom > wa.Bottom) loc.Y = Math.Max(wa.Top, wa.Bottom - b.Height);
-        Location = loc; return true;
+        Location = loc; LayoutShell(); Invalidate(true); return true;
     }
-    void RestoreWindow() { if (!baseClient.IsEmpty) { ClientSize = baseClient; baseClient = Size.Empty; } }
+    void RestoreWindow() { if (!baseClient.IsEmpty) { ClientSize = baseClient; baseClient = Size.Empty; LayoutShell(); } }
     void Open(NavPage p, int dir)
     {
         bool grew = false;
@@ -851,15 +853,19 @@ class Hud : Form, IMessageFilter
     void LayoutShell()
     {
         if (nav == null) return;
+        int cw = ClientSize.Width, ch = ClientSize.Height;
+        if (IsHandleCreated && WindowState != FormWindowState.Minimized) { try { RECT r; if (GetClientRect(Handle, out r) && r.R - r.L > 200 && r.B - r.T > 200) { cw = r.R - r.L; ch = r.B - r.T; } } catch { } }   // what Windows really gave the window
         int navW = Shell.S(248), barH = Shell.S(86), mx = Shell.S(28);
-        nav.SetBounds(0, 0, navW, ClientSize.Height);
-        bar.SetBounds(navW, 0, ClientSize.Width - navW, barH);
-        host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, ClientSize.Width - navW - mx * 2 + Shell.S(8)), Math.Max(10, ClientSize.Height - barH - Shell.S(18) - Shell.S(18)));
+        nav.SetBounds(0, 0, navW, ch);
+        bar.SetBounds(navW, 0, cw - navW, barH);
+        host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2 + Shell.S(8)), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)));
         if (layer.Visible) layer.Bounds = host.ClientRectangle;
-        if (grip != null) { grip.SetBounds(ClientSize.Width - Shell.S(22), ClientSize.Height - Shell.S(22), Shell.S(22), Shell.S(22)); grip.BringToFront(); }
+        if (grip != null) { grip.SetBounds(cw - Shell.S(22), ch - Shell.S(22), Shell.S(22), Shell.S(22)); grip.BringToFront(); }
         if (search.Visible) search.Open(ClientRectangle);
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); LayoutShell(); if (!roundOk) ApplyRegion(); }
+    protected override void OnShown(EventArgs e) { base.OnShown(e); LayoutShell(); Invalidate(true); }
+    protected override void OnVisibleChanged(EventArgs e) { base.OnVisibleChanged(e); if (Visible) { LayoutShell(); Invalidate(true); } }
     sealed class Grip : Control
     {
         public Grip() { SetStyle(ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent; Cursor = Cursors.SizeNWSE; }
@@ -884,18 +890,38 @@ class Hud : Form, IMessageFilter
     {
         if (m.Msg == 0x020C && ((m.WParam.ToInt64() >> 16) & 0xffff) == 1) { Back(); return; }   // WM_XBUTTONUP, XBUTTON1
         base.WndProc(ref m);
+        if (m.Msg == 0x0047 && nav != null && IsHandleCreated && WindowState != FormWindowState.Minimized) LayoutShell();   // WM_WINDOWPOSCHANGED
     }
     public bool PreFilterMessage(ref Message m)
     {
-        if (m.Msg != 0x020A || !Visible || WindowState == FormWindowState.Minimized) return false;
-        Point cursor = Control.MousePosition;
-        if (!Bounds.Contains(cursor)) return false;
-        SmoothScrollPanel page = current as SmoothScrollPanel;
-        if (page == null || !page.Visible || !page.IsHandleCreated) return false;
-        if (!page.RectangleToScreen(page.ClientRectangle).Contains(cursor)) return false;
+        if (m.Msg != 0x020A || !Visible || WindowState == FormWindowState.Minimized || search.Visible) return false;
         int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xffff));
-        if (delta == 0) return false;
-        page.ScrollByWheel(delta); m.Result = IntPtr.Zero; return true;
+        if (!Wheel(Control.MousePosition, delta)) return false;
+        m.Result = IntPtr.Zero; return true;
+    }
+    // scrolls the innermost scrollable area under a screen point (also used by the CI test)
+    public bool Wheel(Point cursor, int delta)
+    {
+        if (delta == 0 || !Bounds.Contains(cursor) || current == null || !current.Visible) return false;
+        // the innermost scrollable area under the pointer gets the wheel; lists and grids that scroll themselves keep it
+        Control hit = current;
+        try
+        {
+            while (true)
+            {
+                Control k = hit.GetChildAtPoint(hit.PointToClient(cursor), GetChildAtPointSkip.Invisible);
+                if (k == null) break; hit = k;
+            }
+        }
+        catch { }
+        for (Control c = hit; c != null && c != host; c = c.Parent)
+        {
+            if (c is RowList || c is CoreGrid || c is DataGridView || c is ListView || c is ListBox) return false;
+            TextBoxBase tb = c as TextBoxBase; if (tb != null && tb.Multiline) return false;
+            SmoothScrollPanel sp = c as SmoothScrollPanel;
+            if (sp != null && sp.IsHandleCreated && sp.CanScroll) { sp.ScrollByWheel(delta); return true; }
+        }
+        return false;
     }
     static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "hwinfo" };
     void RefreshToolSubs()
@@ -942,12 +968,30 @@ class Hud : Form, IMessageFilter
         bRpcHome.Invalidate(); bRpcTab.Invalidate(); preview.Invalidate();
     }
 
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+    [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
     public void ShowNearTray()
     {
-        // Open on the display where the tray was clicked, centred in the usable area.
-        Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-        Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Top + (wa.Height - Height) / 2);
-        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-        Show(); Activate();
+        // Open on the display where the tray was clicked, centred in the usable area. A window that was minimised
+        // (and then hidden by losing focus) must come back at its normal size, not as a taskbar button only.
+        try
+        {
+            Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+            int w = Math.Min(Width, wa.Width), h = Math.Min(Height, wa.Height);
+            if (w != Width || h != Height) Size = new Size(w, h);
+            Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Top + (wa.Height - Height) / 2);
+            shownAt = DateTime.Now;
+            Show();
+            try { if (IsHandleCreated && IsIconic(Handle)) ShowWindow(Handle, 9); } catch { }   // SW_RESTORE
+            LayoutShell(); Invalidate(true);
+            Activate();
+            try { if (IsHandleCreated) SetForegroundWindow(Handle); } catch { }
+            Log.W("window shown " + Bounds.Width + "x" + Bounds.Height + " at " + Bounds.X + "," + Bounds.Y + " state=" + WindowState);
+        }
+        catch (Exception ex) { Log.W("window show: " + ex.Message); try { Show(); Activate(); } catch { } }
     }
 }

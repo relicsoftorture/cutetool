@@ -88,6 +88,39 @@ static class UiTest
         }
         catch (Exception e) { Console.WriteLine("FAIL tray customization layout: " + e); fail++; }
 
+        // 3.42.1: the window follows its real size, every page scrolls with the wheel, and a minimised window comes back
+        try
+        {
+            using (Hud hud = new Hud(null))
+            {
+                hud.StartPosition = FormStartPosition.Manual; hud.Location = new Point(20, 20); hud.Show(); Pump(400);
+                hud.ClientSize = new Size(1342, 840); Pump(300);
+                ShellBar sbar = null; ShellNav snav = null;
+                foreach (Control c in hud.Controls) { if (c is ShellBar) sbar = (ShellBar)c; if (c is ShellNav) snav = (ShellNav)c; }
+                Rectangle scr = Screen.PrimaryScreen.Bounds; bool small = hud.ClientSize.Width > scr.Width || hud.ClientSize.Height > scr.Height;   // Windows never gives a window more than the screen
+                bool fits = sbar != null && snav != null && ((sbar.Right == hud.ClientSize.Width && snav.Height == hud.ClientSize.Height) || (small && sbar.Right > 300 && snav.Height > 300 && sbar.Right < hud.ClientSize.Width && snav.Height < hud.ClientSize.Height));
+                Console.WriteLine((fits ? "ok   " : "FAIL ") + "window layout follows the resized window" + (sbar != null && snav != null ? " (bar right " + sbar.Right + ", client " + hud.ClientSize + ", nav height " + snav.Height + ")" : " (parts not found)"));
+                if (!fits) fail++;
+                hud.ClientSize = new Size(1180, 640); Pump(300);
+                foreach (string pid in new string[] { "wallpaper", "taskbar", "look" })
+                {
+                    hud.Go(pid); Pump(700);
+                    bool moved = false; Point at = hud.PointToScreen(new Point(hud.ClientSize.Width / 2, hud.ClientSize.Height / 2));
+                    for (int k = 0; k < 3; k++) { if (hud.Wheel(at, -120)) moved = true; Pump(300); }
+                    Console.WriteLine((moved ? "ok   " : "FAIL ") + "page " + pid + " scrolls with the mouse wheel");
+                    if (!moved) fail++;
+                }
+                hud.WindowState = FormWindowState.Minimized; Pump(500);
+                bool stillThere = hud.Visible;
+                hud.ShowNearTray(); Pump(500);
+                bool back = hud.Visible && hud.WindowState == FormWindowState.Normal;
+                Console.WriteLine((stillThere && back ? "ok   " : "FAIL ") + "minimised window stays and comes back (visible " + stillThere + ", restored " + back + ")");
+                if (!(stillThere && back)) fail++;
+                hud.Hide();
+            }
+        }
+        catch (Exception e) { Console.WriteLine("FAIL window scroll/restore test: " + e); fail++; }
+
         // Native Display Manager (C#): every bundled EDID / DisplayID profile parses and decodes (240.000 Hz), all file formats round-trip
         try
         {

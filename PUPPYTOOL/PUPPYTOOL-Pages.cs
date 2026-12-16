@@ -227,7 +227,19 @@ class CoreGrid : Control
     public bool GetItemChecked(int i) { return i >= 0 && i < on.Count && on[i]; }
     public int CheckedCount { get { int n = 0; foreach (bool b in on) if (b) n++; return n; } }
     public int ChipWidth = 112, ChipHeight = 32, Spacing = 8;   // unscaled px
-    int ChipW { get { return Shell.S(ChipWidth); } }
+    public bool Fit;   // shrink the chips (down to a minimum) so every P-core row and E-core row fits on one line
+    int ChipW
+    {
+        get
+        {
+            int w = Shell.S(ChipWidth);
+            if (!Fit || labels.Count == 0 || Width < 100) return w;
+            int p = 0, e = 0, o = 0; for (int i = 0; i < labels.Count; i++) { int k = Cls(i); if (k == 0) p++; else if (k == 1) e++; else o++; }
+            int n = Math.Max(1, Math.Max(p, Math.Max(e, o)));
+            int fit = (Width - Gap) / n - Gap;
+            return Math.Max(Math.Min(w, Shell.S(70)), Math.Min(w, fit));
+        }
+    }
     int ChipH { get { return Shell.S(ChipHeight); } }
     int Gap { get { return Shell.S(Spacing); } }
     int Cols { get { return Math.Max(1, (Width - Gap) / (ChipW + Gap)); } }
@@ -259,7 +271,7 @@ class CoreGrid : Control
             }
             int cls = Cls(i);
             if (cls >= 0) using (SolidBrush dot = new SolidBrush(on[i] ? Theme.Bg : (cls == 0 ? Theme.Accent : Theme.Low))) g.FillEllipse(dot, r.Right - Shell.S(12), r.Y + Shell.S(6), Shell.S(5), Shell.S(5));   // P-core: accent dot, E-core: muted dot
-            g.DrawString(labels[i], Font, new SolidBrush(on[i] ? Theme.Bg : Theme.Text), r, sf);
+            using (Font cf = (Fit && ChipW < Shell.S(94)) ? Ui.Reg(8f) : null) g.DrawString(labels[i], cf ?? Font, new SolidBrush(on[i] ? Theme.Bg : Theme.Text), r, sf);
         }
         if (MaxScroll > 0) { int h = Math.Max(Shell.S(24), Height * Height / Content); int y = (int)((long)(Height - h) * scroll / MaxScroll); using (GraphicsPath p = Theme.Round(new RectangleF(Width - Shell.S(7), y + 2, Shell.S(4), h - 4), Shell.S(2))) g.FillPath(new SolidBrush(Color.FromArgb(110, Theme.Accent)), p); }
     }
