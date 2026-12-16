@@ -6,7 +6,7 @@ Supported inputs: raw .bin and .dat; hexadecimal .txt and .csv; and INF files co
 
 Before applying, it checks the profile manufacturer/product against the selected monitor and warns on a mismatch. It then exports the monitor's existing EDID override. After the monitor restart, a 20-second confirmation window lets you keep the new mode; otherwise the previous override is restored automatically. Restore display backup can also undo the most recent kept change.
 
-The manager uses Windows PnPUtil to restart the selected monitor device. If Windows cannot restart it, save your work and reboot to apply the profile. Keep the legacy CRU utility and these profile files as a fallback until the native workflow has been verified on your actual display.
+After writing the override, the manager restarts the graphics driver the way CRU's restart64.exe does (using restart64.exe when it is installed, otherwise Windows PnPUtil on the display adapter), because the driver only reads a new EDID when it loads; the screen goes dark for a few seconds. If neither works it restarts the monitor device. If Windows cannot restart anything, save your work and reboot to apply the profile. Keep the legacy CRU utility and these profile files as a fallback until the native workflow has been verified on your actual display.
 
 ---
 
