@@ -7469,7 +7469,7 @@ class TrayApp : ApplicationContext
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         WallpaperEngine.Start(delegate { return activeGame.Length > 0; });
-        OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); DesktopLayout.Start(delegate { return activeGame != null && activeGame.Length > 0; }); LookSchedule.Start(delegate { return activeGame.Length > 0; });
+        OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); DesktopLayout.Delayed(4000, delegate { if (!Welcome.Shown) { Welcome.MarkShown(); hud.ShowTool("welcome"); } }); DesktopLayout.Start(delegate { return activeGame != null && activeGame.Length > 0; }); LookSchedule.Start(delegate { return activeGame.Length > 0; });
         StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
         // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
         // afterwards the CuteOS cleanup runs, then the remaining program updates

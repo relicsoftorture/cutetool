@@ -420,3 +420,37 @@ static class CliCommands
         return "Unknown command " + c + ". Try rpc, look, streamer or awake.";
     }
 }
+
+// ---- first-run welcome (H1): shown once, reachable from the sidebar afterwards
+static class Welcome
+{
+    static string Flag { get { return Path.Combine(Config.Root, "welcome-shown.txt"); } }
+    public static bool Shown { get { return File.Exists(Flag); } }
+    public static void MarkShown() { try { Directory.CreateDirectory(Config.Root); File.WriteAllText(Flag, DateTime.Now.ToString("o")); } catch { } }
+}
+
+class WelcomePage : ToolPage
+{
+    public WelcomePage(Action<string> go)
+    {
+        FlowCard a = Flow.Card("1  PICK A LOOK");
+        a.Add(30, LookUi.Note("This colours the taskbar, Start menu, windows and tools. You can change it any time under Appearance."));
+        string[] names = Look.BuiltinNames();
+        for (int row = 0; row < names.Length; row += 2)
+        {
+            List<Control> r = new List<Control>();
+            for (int j = row; j < Math.Min(names.Length, row + 2); j++) { int i = j; r.Add(Shell.Button(names[i], false, delegate { Say("Applying " + names[i] + "..."); Run(delegate { CuteIni.SetMany(Look.BuiltinMap(i)); CuteIni.Run("apply"); Post(delegate { Say("Look applied: " + names[i] + "."); }); }); })); }
+            a.Add(46, r.ToArray());
+        }
+        FlowCard b = Flow.Card("2  MARK YOUR GAMES");
+        b.Add(30, LookUi.Note("CuteTool treats a program as a game when it is fullscreen from a game library, and you can add or remove programs by hand."));
+        b.Add(46, Shell.Button("Open Games and apps", false, delegate { go("games"); }), Shell.Button("Open Game library", false, delegate { go("library"); }));
+        FlowCard c = Flow.Card("3  DISCORD RICH PRESENCE");
+        c.Add(30, LookUi.Note("Optional. Shows what you are playing on your Discord profile. Needs a Discord application id once."));
+        c.Add(46, Shell.Button("Set up Rich Presence", false, delegate { go("rpc-edit"); }));
+        FlowCard d = Flow.Card("4  DONE");
+        d.Add(30, LookUi.Note("The tray icon stays in the corner of the taskbar. Press Ctrl+K inside CuteTool to search every page and setting."));
+        d.Add(46, Shell.Button("Go to the dashboard", true, delegate { go("home"); }));
+        Flow.Card("STATE").Add(30, Status); Finish();
+    }
+}

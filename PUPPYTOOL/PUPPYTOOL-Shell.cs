@@ -532,6 +532,7 @@ class Hud : Form, IMessageFilter
     {
         NavGroup home = Group("home", "Home");
         Page(home, "home", "Dashboard", "Power mode, game automation and quick actions", "controls modes thread boost timer music eq", BuildHome);
+        Page(home, "welcome", "Welcome", "Four steps to set up CuteTool", "welcome setup first run start look games discord", delegate { return new WelcomePage(delegate(string id) { Go(id); }); }).NoCache = true;
 
         NavGroup perf = Group("perf", "Performance");
         Tool(perf, "power", "Power plans", "Every Windows power setting in plain words", "power plan cpu boost", delegate { return new PowerForm(); }, "");
