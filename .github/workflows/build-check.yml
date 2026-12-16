@@ -282,6 +282,73 @@ jobs:
       - name: Build CuteShell (engine + Explorer module)
         working-directory: cuteshell
         run: cargo build --release
+      - name: Appearance engine for real (accent, colours, effects, fonts, Terminal scheme, window rules, undo)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $bin = "$PWD\cuteshell\target\release"
+          $d = "$env:LOCALAPPDATA\CuteOS"
+          $fail = @()
+          function CS([string[]]$a) { $p = Start-Process "$bin\cuteshell.exe" -ArgumentList $a -NoNewWindow -PassThru; if (-not $p.WaitForExit(60000)) { "cuteshell timed out" }; Get-Content "$d\cuteshell-last.txt" -ErrorAction SilentlyContinue | ForEach-Object { "  | $_" } }
+          function Check([string]$name, [bool]$ok) { "$name : $ok"; if (-not $ok) { $script:fail += $name } }
+          Add-Type -Namespace W -Name S -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, ref int c, uint d); [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i); [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(IntPtr h, int a, out uint v, int cb);'
+          function Spi([uint32]$get) { $v = 0; [void][W.S]::SystemParametersInfo($get, 0, [ref]$v, 0); $v }
+          "== accent"
+          CS @('set', 'accent.color', '#BEA9C7'); CS @('apply')
+          Check 'accent colour written' (('{0:X8}' -f (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM').AccentColor) -eq 'FFC7A9BE')
+          CS @('set', 'accent.color', 'keep'); CS @('apply')
+          "== effects"
+          $m0 = Spi 0x1002
+          CS @('set', 'effects.menu_animation', $(if ($m0) { 'off' } else { 'on' })); CS @('apply')
+          Check 'menu animation changed' ((Spi 0x1002) -ne $m0)
+          CS @('set', 'effects.menu_animation', 'keep'); CS @('apply')
+          Check 'menu animation back to Windows value' ((Spi 0x1002) -eq $m0)
+          "== system colours"
+          $c0 = (Get-ItemProperty 'HKCU:\Control Panel\Colors').Scrollbar
+          CS @('set', 'syscolors.scrollbar', '#112233'); CS @('apply')
+          Check 'system colour written' ((Get-ItemProperty 'HKCU:\Control Panel\Colors').Scrollbar -eq '17 34 51')
+          CS @('set', 'syscolors.scrollbar', 'keep'); CS @('apply')
+          Check 'system colour back' ((Get-ItemProperty 'HKCU:\Control Panel\Colors').Scrollbar -eq $c0)
+          "== metrics"
+          $s0 = [W.S]::GetSystemMetrics(2)
+          CS @('set', 'fonts.scrollbar_width', $(if ($s0 -eq 21) { '23' } else { '21' })); CS @('apply')
+          Check 'scrollbar width changed' ([W.S]::GetSystemMetrics(2) -ne $s0)
+          CS @('set', 'fonts.scrollbar_width', '0'); CS @('apply')
+          Check 'scrollbar width back' ([W.S]::GetSystemMetrics(2) -eq $s0)
+          "== Windows Terminal scheme (sample settings file)"
+          $wt = "$env:LOCALAPPDATA\Microsoft\Windows Terminal"; New-Item -ItemType Directory -Force $wt | Out-Null
+          $sample = "{`n  // comment`n  `"profiles`": {`n    `"defaults`": { `"font`": { `"face`": `"Cascadia Mono`" } },`n    `"list`": []`n  },`n  `"schemes`": []`n}`n"
+          [IO.File]::WriteAllText("$wt\settings.json", $sample)
+          CS @('set', 'terminal.scheme', '1'); CS @('apply')
+          $t = Get-Content "$wt\settings.json" -Raw
+          Check 'scheme added' ($t -match 'CuteOS-begin' -and $t -match '"name": "CuteOS"' -and $t -match '"colorScheme": "CuteOS"')
+          try { $null = $t -replace '(?m)^\s*//.*$', '' | ConvertFrom-Json; Check 'settings.json still valid JSON' $true } catch { Check 'settings.json still valid JSON' $false }
+          CS @('apply')
+          Check 'applying twice changes nothing' ((Get-Content "$wt\settings.json" -Raw) -eq $t)
+          CS @('set', 'terminal.scheme', '0'); CS @('apply')
+          Check 'scheme removed, file back to the original' ((Get-Content "$wt\settings.json" -Raw) -eq $sample)
+          "== console colours"
+          CS @('set', 'terminal.console_colors', '1'); CS @('apply')
+          Check 'console background colour' ((Get-ItemProperty 'HKCU:\Console').ColorTable00 -eq 0x100B0C)
+          CS @('set', 'terminal.console_colors', '0'); CS @('apply')
+          Check 'console colours back' ((Get-ItemProperty 'HKCU:\Console' -ErrorAction SilentlyContinue).ColorTable00 -ne 0x100B0C)
+          "== per-program window rule (agent + a real window)"
+          $ini = "$d\cuteshell.ini"
+          (Get-Content $ini) -replace '^\[rules\]', "[rules]`r`npwsh = caption=#112233 corner=square" | Set-Content $ini
+          $agent = Start-Process "$bin\cuteshell.exe" -PassThru; Start-Sleep 4
+          $f = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = "cuteos-rule-test"; [Windows.Forms.Application]::Run($f)' -PassThru
+          Start-Sleep 6; CS @('apply'); Start-Sleep 3
+          $f.Refresh(); $h = $f.MainWindowHandle; $v = [uint32]0
+          $r = [W.S]::DwmGetWindowAttribute($h, 35, [ref]$v, 4)
+          "window handle $h, caption colour read result $r value {0:X8}" -f $v
+          "rule applied (informational): $($v -eq 0x332211)"
+          Stop-Process -Id $f.Id -Force -ErrorAction SilentlyContinue
+          "== undo everything"
+          CS @('restore')
+          Stop-Process -Id $agent.Id -Force -ErrorAction SilentlyContinue
+          Remove-Item "$wt\settings.json", "$wt\settings.json.cuteos-backup" -ErrorAction SilentlyContinue
+          "== cuteshell.log"; Get-Content "$d\cuteshell.log" -Tail 40 -ErrorAction SilentlyContinue
+          if ($fail.Count) { "FAILED: " + ($fail -join '; '); exit 1 } else { "appearance engine: all checks passed" }
       - name: CuteShell for real on this Windows (status, Start menu render, taskbar module, Explorer settings, restore)
         shell: pwsh
         run: |

@@ -118,6 +118,20 @@ pub fn tweak(root: HKEY, path: &str, name: &str, v: Val) -> bool {
     true
 }
 
+/// Put ONE backed-up value back (and forget its backup line). Returns true if there was something to put back.
+pub fn revert(root: HKEY, path: &str, name: &str) -> bool {
+    let id = format!("val|{}\\{}|{}", root_name(root), path, name);
+    let text = std::fs::read_to_string(backup_path()).unwrap_or_default();
+    let (mut kept, mut hit) = (String::new(), None);
+    for line in text.lines() {
+        match line.strip_prefix(&(id.clone() + "=")) { Some(orig) => hit = Some(orig.to_string()), None => { kept.push_str(line); kept.push_str("\r\n"); } }
+    }
+    let Some(orig) = hit else { return false };
+    match decode(&orig) { Some(v) => { set(root, path, name, &v); } None => delete_value(root, path, name) }
+    let _ = std::fs::write(backup_path(), kept);
+    true
+}
+
 /// Create (present=true) or remove a whole key, with backup.
 pub fn tweak_key(root: HKEY, path: &str, present: bool, default_empty: bool) -> bool {
     if key_exists(root, path) == present { return false; }

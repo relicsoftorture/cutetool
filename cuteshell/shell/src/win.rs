@@ -95,6 +95,9 @@ extern "system" {
     pub fn GetClipboardData(fmt: u32) -> isize;
     pub fn GetSystemMetrics(i: i32) -> i32;
     pub fn SetSysColors(n: i32, idx: *const i32, c: *const u32) -> i32;
+    pub fn SystemParametersInfoW(action: u32, param: u32, pv: *mut c_void, win_ini: u32) -> i32;
+    pub fn GetDpiForSystem() -> u32;
+    pub fn InvalidateRect(h: HWND, r: *const RECT, erase: i32) -> i32;
 }
 #[link(name = "dwmapi")]
 extern "system" {
