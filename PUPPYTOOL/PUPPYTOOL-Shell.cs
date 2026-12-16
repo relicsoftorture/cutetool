@@ -592,6 +592,7 @@ class Hud : Form, IMessageFilter
         Tool(sys, "cuteshell", "CuteShell", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu", delegate { return new CuteShellForm(); }, "");
 
         NavGroup dc = Group("discord", "Discord");
+        Page(dc, "rpc-extras", "Presence extras", "Away status, rotating lines, profiles, conflict helper", "discord rpc afk away rotate profile placeholder conflict riot", delegate { return new RpcExtrasPage(app); }).NoCache = true;
         Page(dc, "rpc", "Rich Presence", "Status, preview and one-time setup", "discord rpc presence", BuildRpc);
         Tool(dc, "rpc-edit", "Customize presence", "Title, details, timer and buttons", "discord application id timer", delegate { return app.NewRpcEditor(); }, "rpc");
 
@@ -707,7 +708,7 @@ class Hud : Form, IMessageFilter
         FlowPage p = new FlowPage();
         bRpcTab = Sw("Discord RPC", "toggle your CUTEOS presence", delegate { app.ToggleRpc(); });
         rpcStatus = Note("Not connected.");
-        p.Card("DISCORD RICH PRESENCE").Add(58, bRpcTab, Link("Customize", "edit title, details and buttons", "rpc-edit")).Add(30, rpcStatus);
+        p.Card("DISCORD RICH PRESENCE").Add(58, bRpcTab, Link("Customize", "edit title, details and buttons", "rpc-edit"), Link("Presence extras", "away, rotating lines, profiles", "rpc-extras")).Add(30, rpcStatus);
         preview = new RpcPreview();
         p.Card("LIVE PREVIEW").AddCapped(132, 560, preview);
         Label setup = Note("Create a Discord application named CUTEOS, copy its Application ID into Customize,\nupload the sparkle artwork using your configured image key, and enable activity sharing in Discord privacy settings.");

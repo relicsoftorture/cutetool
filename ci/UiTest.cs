@@ -158,7 +158,7 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 // every page builds, Back returns, search opens; a few are photographed for review
                 string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
-                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "fonts", "rpc", "cutetool", "tray", "updates" };
+                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "fonts", "rpc", "cutetool", "tray", "updates" };
                 string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
@@ -277,6 +277,14 @@ static class ToolsCheck
                 string e1 = WallpaperCore.Set("", png, "fill"); Ok(e1.Length == 0, "wallpaper set through IDesktopWallpaper " + e1);
                 List<WpMonitor> after = WallpaperCore.Monitors(); Ok(after.Count > 0 && string.Equals(after[0].Image, png, StringComparison.OrdinalIgnoreCase) || after.Count > 0 && after[0].Image.Length > 0, "wallpaper read back");
                 if (old.Length > 0 && File.Exists(old)) WallpaperCore.Set("", old, "fill");
+            }
+            {
+                RpcSettings r = new RpcSettings(); r.Details = "Coding hard"; r.Rotate = "A | B\nC"; r.RotateSeconds = 60; r.AfkMinutes = 10;
+                string pname = "ci-" + Guid.NewGuid().ToString("N").Substring(0, 6); RpcProfiles.Save(r, pname);
+                RpcSettings back = new RpcSettings(); RpcProfiles.Apply(back, pname);
+                Ok(back.Details == "Coding hard" && back.Rotate == "A | B\nC" && back.RotateSeconds == 60 && back.Profile == pname, "presence profile save and apply");
+                Ok(RpcProfiles.Names().Contains(pname), "presence profile listed");
+                RpcProfiles.Delete(pname); Ok(!RpcProfiles.Names().Contains(pname), "presence profile delete");
             }
         }
         catch (Exception e) { Ok(false, "tools check threw " + e); }

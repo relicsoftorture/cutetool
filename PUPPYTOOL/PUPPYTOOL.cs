@@ -1147,6 +1147,10 @@ class RpcSettings
     public long TimerAnchor = 0;        // custom: Unix seconds the custom clock counts from (set when saved)
     public string B1Label = "", B1Url = "", B2Label = "", B2Url = "";
     public string SpotifyClientId = "";
+    public int AfkMinutes = 0; public string AfkDetails = "Away from keyboard", AfkState = "Back soon";   // 0 = off
+    public string Rotate = ""; public int RotateSeconds = 30;                                           // one "details | state" line each
+    public string Profile = "";                                                                          // name of the last applied profile
+    public RpcSettings Copy() { return (RpcSettings)MemberwiseClone(); }
     static string S(Dictionary<string, object> d, string k, string def) { return d.ContainsKey(k) && d[k] != null ? d[k].ToString() : def; }
     public static RpcSettings Load()
     {
@@ -1166,6 +1170,9 @@ class RpcSettings
             s.TimerText = S(d, "timerText", "0:00"); if (d.ContainsKey("timerAnchor") && d["timerAnchor"] != null) s.TimerAnchor = Convert.ToInt64(d["timerAnchor"]);
             s.B1Label = S(d, "b1Label", ""); s.B1Url = S(d, "b1Url", ""); s.B2Label = S(d, "b2Label", ""); s.B2Url = S(d, "b2Url", "");
             s.SpotifyClientId = S(d, "spotifyClientId", "");
+            if (d.ContainsKey("afkMinutes") && d["afkMinutes"] != null) s.AfkMinutes = Convert.ToInt32(d["afkMinutes"]);
+            s.AfkDetails = S(d, "afkDetails", s.AfkDetails); s.AfkState = S(d, "afkState", s.AfkState); s.Rotate = S(d, "rotate", ""); s.Profile = S(d, "profile", "");
+            if (d.ContainsKey("rotateSeconds") && d["rotateSeconds"] != null) s.RotateSeconds = Math.Max(30, Convert.ToInt32(d["rotateSeconds"]));
         }
         catch (Exception ex) { Log.W("discord rpc settings: " + ex.Message); }
         return s;
@@ -1177,7 +1184,7 @@ class RpcSettings
             Dictionary<string, object> d = new Dictionary<string, object>();
             d["on"] = On; d["appId"] = AppId; d["details"] = Details; d["state"] = State; d["gameDetails"] = GameDetails; d["gameState"] = GameState;
             d["hideInGame"] = HideInGame; d["largeImage"] = LargeImage; d["largeText"] = LargeText; d["smallImage"] = SmallImage; d["smallText"] = SmallText;
-            d["type"] = Type; d["timer"] = Timer; d["timerText"] = TimerText; d["timerAnchor"] = TimerAnchor; d["b1Label"] = B1Label; d["b1Url"] = B1Url; d["b2Label"] = B2Label; d["b2Url"] = B2Url; d["spotifyClientId"] = SpotifyClientId;
+            d["type"] = Type; d["timer"] = Timer; d["timerText"] = TimerText; d["timerAnchor"] = TimerAnchor; d["b1Label"] = B1Label; d["b1Url"] = B1Url; d["b2Label"] = B2Label; d["afkMinutes"] = AfkMinutes; d["afkDetails"] = AfkDetails; d["afkState"] = AfkState; d["rotate"] = Rotate; d["rotateSeconds"] = RotateSeconds; d["profile"] = Profile; d["b2Url"] = B2Url; d["spotifyClientId"] = SpotifyClientId;
             File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
         }
         catch (Exception ex) { Log.W("discord rpc settings: " + ex.Message); }
@@ -7431,6 +7438,15 @@ class TrayApp : ApplicationContext
             Ps(prev, "-FromUpdate -Rollback", false);
         });
         Item(m, "Clean now", delegate { Action("clean"); });
+        ToolStripMenuItem profMenu = new ToolStripMenuItem("Discord presence profile"); profMenu.ForeColor = Theme.Text;
+        profMenu.DropDownOpening += delegate
+        {
+            profMenu.DropDownItems.Clear();
+            foreach (string pn in RpcProfiles.Names()) { string name = pn; ToolStripMenuItem it = new ToolStripMenuItem(name, null, delegate { RpcProfiles.Apply(rpc, name); SaveRpc(); Balloon("Presence profile: " + name); }); it.Checked = rpc.Profile == name; it.ForeColor = Theme.Text; profMenu.DropDownItems.Add(it); }
+            if (profMenu.DropDownItems.Count == 0) { ToolStripMenuItem none = new ToolStripMenuItem("No profiles yet (Discord > Presence extras)"); none.Enabled = false; profMenu.DropDownItems.Add(none); }
+            Ui.StyleMenu(profMenu.DropDown);
+        };
+        m.Items.Add(profMenu);
         ToolStripMenuItem awakeItem = Item(m, "Keep awake (no sleep)", delegate { if (PowerTimer.KeepingAwake) PowerTimer.AwakeOff(); else PowerTimer.AwakeOn(0); });
         m.Opening += delegate { awakeItem.Checked = PowerTimer.KeepingAwake; };
         // Windows feature-update lock (3.40.49): stays on the installed version by default; a lock CuteTool didn't set is never changed
@@ -7536,6 +7552,13 @@ class TrayApp : ApplicationContext
     }
     static string versionText = null;
     public static string VersionText { get { return versionText ?? ""; } }
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO p);
+    // seconds since the last key or mouse input (a normal Windows query, not a hook)
+    static int IdleSeconds() { try { LASTINPUTINFO l = new LASTINPUTINFO(); l.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO)); if (!GetLastInputInfo(ref l)) return 0; return (int)((uint)Environment.TickCount - l.dwTime) / 1000; } catch { return 0; } }
+    string PlayTime(bool inGame) { TimeSpan t = DateTime.Now - (inGame ? gameStart : appStart); return t.TotalHours >= 1 ? (int)t.TotalHours + "h " + t.Minutes + "m" : Math.Max(1, t.Minutes) + "m"; }
+    public RpcSettings Rpc { get { if (rpc == null) rpc = RpcSettings.Load(); return rpc; } }
+    public void SaveRpc() { rpc.Save(); Tick(); }
     void UpdateRpc(string plan, bool inGame)
     {
         if (versionText == null) { try { versionText = File.ReadAllText(Path.Combine(Dir, "version.txt")).Trim(); } catch { versionText = ""; } }
@@ -7559,7 +7582,7 @@ class TrayApp : ApplicationContext
             bool sp = tl.Contains("<spotify>") || tl.Contains("{spotify}") || tl.Contains("<song>") || tl.Contains("{song}") || tl.Contains("<artist>") || tl.Contains("{artist}");
             if (sp && song.Length == 0) return "";            // nothing playing: the line is left out
             foreach (string[] kv in new string[][] { new string[] { "spotify", now }, new string[] { "song", song }, new string[] { "artist", artist },
-                new string[] { "game", game }, new string[] { "plan", plan }, new string[] { "version", versionText },
+                new string[] { "game", game }, new string[] { "plan", plan }, new string[] { "version", versionText }, new string[] { "playtime", PlayTime(inGame) }, new string[] { "time", DateTime.Now.ToString("HH:mm") },
                 new string[] { "lastfps", Config.LastFps.Length > 0 ? Config.LastFps + " FPS" : "" } })
             {
                 t = System.Text.RegularExpressions.Regex.Replace(t, "[<{]" + kv[0] + "[>}]", kv[1].Replace("$", "$$"), System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -7567,7 +7590,20 @@ class TrayApp : ApplicationContext
             return t;
         };
         string d, st; DateTime start;
-        string json = rpc.Activity(inGame, fill, appStart, gameStart, out d, out st, out start);
+        RpcSettings shown = rpc;
+        if (rpc.AfkMinutes > 0 && !inGame && IdleSeconds() >= rpc.AfkMinutes * 60)
+        { shown = rpc.Copy(); shown.Details = rpc.AfkDetails; shown.State = rpc.AfkState; shown.Timer = 0; shown.Rotate = ""; }   // away: the timer is left out, so it stops counting
+        else if (rpc.Rotate.Trim().Length > 0)
+        {
+            string[] lines = rpc.Rotate.Replace("\r", "").Split(new char[] { '\n' }, StringSplitOptions.RemoveEmptyEntries); List<string> ok = new List<string>(); foreach (string l in lines) if (l.Trim().Length > 0) ok.Add(l.Trim());
+            if (ok.Count > 0)
+            {
+                string cur = ok[(int)((DateTime.UtcNow - new DateTime(2020, 1, 1)).TotalSeconds / Math.Max(30, rpc.RotateSeconds)) % ok.Count]; int bar = cur.IndexOf('|');
+                shown = rpc.Copy(); string dt = bar >= 0 ? cur.Substring(0, bar).Trim() : cur, sl = bar >= 0 ? cur.Substring(bar + 1).Trim() : "";
+                if (inGame) { shown.GameDetails = dt; if (sl.Length > 0) shown.GameState = sl; } else { shown.Details = dt; if (sl.Length > 0) shown.State = sl; }
+            }
+        }
+        string json = shown.Activity(inGame, fill, appStart, gameStart, out d, out st, out start);
         DiscordRpc.Set(rpc.On, rpc.AppId.Trim(), json);
         string spLine = !useSp ? "" : Environment.NewLine + "Spotify (" + spSrc + "): " + (now.Length > 0 ? now : "nothing playing") +
                         (spSrc == "app window" && rpc.SpotifyClientId.Length > 0 && SpotifyApi.Status.Length > 0 && SpotifyApi.Status != "Logged in" ? "  \u2022  " + SpotifyApi.Status : "");
