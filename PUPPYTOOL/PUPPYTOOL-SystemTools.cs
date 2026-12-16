@@ -458,7 +458,7 @@ static class SystemTools
 
     sealed class SchedulerForm : PWindow
     {
-        CheckedListBox reserved, small; Label info; FormScrollPanel content; string key=@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel";
+        CoreGrid reserved, small; Label info; FormScrollPanel content; string key=@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel";
         public SchedulerForm():base("CPU scheduler","Which cores Windows keeps free, and which cores it treats as small (E) cores. Applies after a restart.",1040,700,true)
         {
             int n=Math.Min(64,Environment.ProcessorCount);
@@ -467,16 +467,14 @@ static class SystemTools
             Label(content,"KEEP THESE CORES FREE (ReservedCpuSets)",10,0,520,22,Theme.Text);
             Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,850,28,Theme.Muted);
             Ui.Button(content,"None",880,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);});
-            reserved=new CheckedListBox(); reserved.Location=new Point(10,60); reserved.Size=new Size(960,150); reserved.BackColor=Theme.Card; reserved.ForeColor=Theme.Text; reserved.CheckOnClick=true; reserved.BorderStyle=BorderStyle.FixedSingle;
-            reserved.MultiColumn=true; reserved.ColumnWidth=150;
+            reserved=new CoreGrid(); reserved.Location=new Point(10,60); reserved.Size=new Size(960,150);
             for(int i=0;i<n;i++)reserved.Items.Add(i<names.Length?names[i]:"CPU "+i,MaskHas(ReadReserved(),i)); content.Controls.Add(reserved);
             Label(content,"SMALL CORES (SmallProcessorMask)",10,230,520,22,Theme.Text);
             Label(content,"Tells Windows which cores are the small efficiency cores. \"Match E-cores\" ticks exactly your E-cores (read from the CPU).",10,256,600,36,Theme.Muted);
             Ui.Button(content,"Match E-cores",770,252,110,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
             Ui.Button(content,"None",890,252,80,30,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,false);});
-            small=new CheckedListBox(); small.Location=new Point(10,300); small.Size=new Size(960,150); small.BackColor=Theme.Card; small.ForeColor=Theme.Text; small.CheckOnClick=true; small.BorderStyle=BorderStyle.FixedSingle;
+            small=new CoreGrid(); small.Location=new Point(10,300); small.Size=new Size(960,150);
             uint mask=ReadSmall();
-            small.MultiColumn=true; small.ColumnWidth=150;
             for(int i=0;i<n&&i<32;i++)small.Items.Add(i<names.Length?names[i]:"CPU "+i,((mask>>i)&1)!=0); content.Controls.Add(small);
             info=Label(content,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",10,466,960,38,Theme.Muted);
             Ui.Button(this,"Refresh",30,620,110,36,false,delegate{RefreshValues();});
@@ -518,7 +516,7 @@ static class SystemTools
     }
     sealed class InterruptForm : PWindow
     {
-        DataGridView grid; FormScrollPanel content; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CheckedListBox cpus; Label info; CheckBox showAll; bool loading;
+        DataGridView grid; FormScrollPanel content; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CoreGrid cpus; Label info; CheckBox showAll; bool loading;
         static bool Important(string n){return Regex.IsMatch(n??"",@"(?i)NVIDIA|Radeon|\bAMD\b|Intel.*(Arc|Graphics)|Ethernet|Network|Realtek|Wi-?Fi|Wireless|USB|xHCI|NVM|Audio|Thunderbolt");}
         public InterruptForm():base("Device affinity","Pick a device, tick the CPU it should use, press Apply. (Restart afterwards.)",1120,760,true)
         {
@@ -536,11 +534,11 @@ static class SystemTools
             policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});
             policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;editCard.Controls.Add(policy);
             Label(editCard,"Logical processors",16,106,180,18,Theme.Muted);
-            cpus=new CheckedListBox();cpus.Location=new Point(16,128);cpus.Size=new Size(1048,72);cpus.CheckOnClick=true;cpus.MultiColumn=true;cpus.ColumnWidth=84;cpus.BackColor=Theme.Card;cpus.ForeColor=Theme.Text;cpus.BorderStyle=BorderStyle.FixedSingle;
-            string[] cpuNames=CpuLabels(); cpus.ColumnWidth=130;
+            cpus=new CoreGrid();cpus.ChipWidth=98;cpus.ChipHeight=26;cpus.Spacing=6;cpus.Location=new Point(16,128);cpus.Size=new Size(1048,76);
+            string[] cpuNames=CpuLabels();
             for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add(i<cpuNames.Length?cpuNames[i]:"CPU "+i);editCard.Controls.Add(cpus);
             // ticking a CPU means "use this CPU" - switch the policy to Specified processors automatically
-            cpus.ItemCheck+=delegate(object o,ItemCheckEventArgs e){ if(!loading&&e.NewValue==CheckState.Checked&&policy.SelectedIndex!=4)policy.SelectedIndex=4; };
+            cpus.Toggled+=delegate{ if(!loading&&cpus.CheckedCount>0&&policy.SelectedIndex!=4)policy.SelectedIndex=4; };
             info=Label(this,"Select a device.",20,536,1080,36,Theme.Muted);
             Ui.Button(this,"Rescan",20,646,112,40,false,delegate{Scan();});
             Ui.Button(this,"Safe max",144,646,130,40,true,delegate{SetVerifiedMaximums();});
@@ -812,7 +810,7 @@ static class SystemTools
         void Apply()
         {
             DeviceRow d=Selected();if(d==null)return;if(!Admin()){RequireAdmin(this);return;}
-            if(policy.SelectedIndex==4 && !cpus.CheckedItems.Cast<object>().Any()){MessageBox.Show(this,"Choose at least one CPU for Specified processors.");return;}
+            if(policy.SelectedIndex==4 && cpus.CheckedCount==0){MessageBox.Show(this,"Choose at least one CPU for Specified processors.");return;}
             if(msi.Checked && !d.Msi && MessageBox.Show(this,"This driver currently does not report MSI as enabled. Forcing MSI can cause a device to stop working if its driver or hardware does not support it. Continue?","MSI compatibility warning",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             try{
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){

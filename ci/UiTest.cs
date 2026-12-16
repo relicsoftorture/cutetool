@@ -156,7 +156,7 @@ static class UiTest
                 // every page builds, Back returns, search opens; a few are photographed for review
                 string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
                     "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "rpc", "cutetool", "tray", "updates" };
-                string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller" };
+                string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts" };
                 foreach (string id in ids)
                 {
                     f.LastError = ""; f.Go(id); Pump(450);
