@@ -839,12 +839,13 @@ class PInput : Control
         Box.BorderStyle = BorderStyle.None; Box.BackColor = Theme.Panel; Box.ForeColor = Theme.Text; Box.Font = Ui.Reg(9.5f); Box.Text = value ?? "";
         Box.Multiline = multi; if (multi) { Box.ScrollBars = ScrollBars.Vertical; Box.AcceptsReturn = true; }
         Box.GotFocus += delegate { focus = true; Invalidate(); }; Box.LostFocus += delegate { focus = false; Invalidate(); };
-        Box.HandleCreated += delegate { if (Box.Multiline) Ui.DarkScroll(Box); if (cue.Length > 0) Ui.SendMessage(Box.Handle, 0x1501, new IntPtr(1), cue); };
+        Box.HandleCreated += delegate { if (Box.Multiline) Ui.DarkScroll(Box); if (cue.Length > 0) ApplyCue(); };
         Controls.Add(Box); Lay();
         if (parent != null) parent.Controls.Add(this);
     }
     // grey hint shown while the field is empty (EM_SETCUEBANNER, single-line only)
-    public string Cue { set { cue = value ?? ""; if (Box.IsHandleCreated) Ui.SendMessage(Box.Handle, 0x1501, new IntPtr(1), cue); } }
+    public string Cue { set { cue = value ?? ""; if (Box.IsHandleCreated) ApplyCue(); } }
+    void ApplyCue() { try { Ui.SendMessage(Box.Handle, 0x1501, new IntPtr(1), cue); } catch { } }
     public override string Text { get { return Box.Text; } set { Box.Text = value; } }
     public bool ReadOnly { set { Box.ReadOnly = value; Box.BackColor = Theme.Panel; Box.ForeColor = value ? Theme.Muted : Theme.Text; } }
     void Lay()
@@ -8409,7 +8410,7 @@ class TrayApp : ApplicationContext
             case "latency": hud.ShowTool("latency"); break;
             case "powerplans": hud.ShowTool("power"); break;
             case "hardware": hud.ShowTool("hardware"); break;
-            case "uninstaller": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Uninstaller.ps1"), "", true); break;
+            case "uninstaller": hud.ShowTool("uninstaller"); break;
             case "autoruns": hud.ShowTool("startup"); break;
             case "cuteshell": hud.ShowTool("cuteshell"); break;
             case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (wallpaper, cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;

@@ -552,6 +552,7 @@ class Hud : Form, IMessageFilter
         NavGroup sys = Group("sys", "System");
         Tool(sys, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
         Page(sys, "apps", "Apps & tools", "Uninstaller, HWiNFO, Trinity", "uninstall hwinfo trinity", BuildApps);
+        Page(sys, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
         Page(sys, "maintenance", "Maintenance", "Clean, check, repair, backup and logs", "clean dns repair backup restore logs manual", BuildMaintenance);
         Tool(sys, "cuteshell", "CuteShell", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu", delegate { return new CuteShellForm(); }, "");
         Page(sys, "look", "Look", "Wallpaper, cursors, sounds, accent", "appearance theme wallpaper cursor", BuildLook);
@@ -655,7 +656,7 @@ class Hud : Form, IMessageFilter
     Control BuildApps()
     {
         FlowPage p = new FlowPage();
-        p.Card("APPLICATIONS").Add(50, Tl("hwinfo", "HWiNFO", "hardware sensors"), Tl("trinity", "Trinity", "art finder"), Act("Advanced Uninstaller", "remove apps and review leftovers", "uninstaller"));
+        p.Card("APPLICATIONS").Add(50, Tl("hwinfo", "HWiNFO", "hardware sensors"), Tl("trinity", "Trinity", "art finder"), Link("Advanced Uninstaller", "remove apps and review leftovers", "uninstaller"));
         return p;
     }
     Control BuildMaintenance()

@@ -92,6 +92,9 @@ static class UiTest
         try
         {
             DisplayCore.ExtraFolders.Add(Path.GetFullPath("CRU"));
+            UninstallerCore.TestApps = new List<AppEntry>();
+            foreach (string nm in new string[] { "7-Zip 24.08 (x64)", "Discord", "HWiNFO64", "MSI Afterburner 4.6.6", "NVIDIA Graphics Driver", "Steam", "Windows Terminal" })
+            { AppEntry ae = new AppEntry(); ae.Name = nm; ae.Version = "1.0"; ae.Publisher = "Demo Publisher"; ae.UninstallString = "x"; UninstallerCore.TestApps.Add(ae); }
             List<string> problems = DisplayCore.SelfCheck();
             foreach (string pr in problems) { Console.WriteLine("FAIL display manager: " + pr); fail++; }
             Console.WriteLine("display manager self-check: " + (problems.Count == 0 ? "OK" : problems.Count + " problem(s)"));
@@ -152,8 +155,8 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 // every page builds, Back returns, search opens; a few are photographed for review
                 string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
-                    "display", "startup", "apps", "maintenance", "cuteshell", "look", "rpc", "cutetool", "tray", "updates" };
-                string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell" };
+                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "rpc", "cutetool", "tray", "updates" };
+                string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller" };
                 foreach (string id in ids)
                 {
                     f.LastError = ""; f.Go(id); Pump(450);
