@@ -158,7 +158,7 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 // every page builds, Back returns, search opens; a few are photographed for review
                 string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
-                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "winactions", "welcome", "taskbar", "desktopicons", "library", "clips", "streamer", "fonts", "rpc", "cutetool", "tray", "updates" };
+                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "winactions", "packs", "welcome", "taskbar", "desktopicons", "library", "clips", "streamer", "fonts", "rpc", "cutetool", "tray", "updates" };
                 string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
@@ -310,6 +310,14 @@ static class ToolsCheck
                 int saved = DesktopLayout.Save("cute-ci"); Console.WriteLine("info desktop layout: saved " + saved + " icon positions (-1 means no Explorer desktop on this runner)");
                 if (saved >= 0) { int moved = DesktopLayout.Restore("cute-ci"); Ok(moved >= 0, "desktop layout restore (" + moved + " icons)"); }
                 DesktopLayout.Delete("cute-ci");
+            }
+            {
+                SettingsPacks.Pack sp = SettingsPacks.Parse("x.json", SettingsPacks.Sample);
+                Ok(sp.Items.Count == 1 && sp.Items[0].Error.Length == 0 && sp.Items[0].Hive == "HKCU", "settings pack parses");
+                SettingsPacks.Item test = new SettingsPacks.Item(); test.Hive = "HKCU"; test.Path = @"Software\CuteOS\CiPackTest"; test.Value = "Flag"; test.On = 1; test.Off = 0;
+                Ok(SettingsPacks.Set(test, true).Length == 0 && SettingsPacks.IsOn(test), "settings pack switch on");
+                Ok(SettingsPacks.Set(test, false).Length == 0 && !SettingsPacks.IsOn(test), "settings pack switch off");
+                try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\CuteOS\CiPackTest", false); } catch { }
             }
         }
         catch (Exception e) { Ok(false, "tools check threw " + e); }

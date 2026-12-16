@@ -454,3 +454,88 @@ class WelcomePage : ToolPage
         Flow.Card("STATE").Add(30, Status); Finish();
     }
 }
+
+// ---- settings packs (H6): a JSON file of registry switches becomes a page of toggles, no C# needed
+static class SettingsPacks
+{
+    public static string Dir { get { return Path.Combine(Config.Root, "packs"); } }
+    public const string Sample = "{\n  \"title\": \"Example pack\",\n  \"description\": \"Delete this file or edit it. Each item is a registry DWORD that is switched between two values.\",\n  \"items\": [\n    {\n      \"label\": \"Show file extensions\",\n      \"description\": \"File names show .txt, .png and so on\",\n      \"risk\": \"low\",\n      \"key\": \"HKCU\\\\Software\\\\Microsoft\\\\Windows\\\\CurrentVersion\\\\Explorer\\\\Advanced\",\n      \"value\": \"HideFileExt\",\n      \"on\": 0,\n      \"off\": 1\n    }\n  ]\n}\n";
+    public sealed class Item { public string Label = "", Description = "", Risk = "low", Hive = "HKCU", Path = "", Value = ""; public int On, Off; public string Error = ""; }
+    public sealed class Pack { public string File = "", Title = "", Description = ""; public List<Item> Items = new List<Item>(); }
+    public static List<Pack> Load()
+    {
+        List<Pack> l = new List<Pack>(); try { Directory.CreateDirectory(Dir); if (Directory.GetFiles(Dir, "*.json").Length == 0) File.WriteAllText(Path.Combine(Dir, "example.json"), Sample); } catch { }
+        try
+        {
+            foreach (string f in Directory.GetFiles(Dir, "*.json"))
+                try { l.Add(Parse(f, File.ReadAllText(f))); }
+                catch (Exception e) { Pack bad = new Pack(); bad.File = f; bad.Title = Path.GetFileNameWithoutExtension(f); bad.Description = "Could not read this pack: " + e.Message; l.Add(bad); }
+        }
+        catch { }
+        return l;
+    }
+    static string S(Dictionary<string, object> d, string k, string def) { return d.ContainsKey(k) && d[k] != null ? d[k].ToString() : def; }
+    public static Pack Parse(string file, string json)
+    {
+        Dictionary<string, object> d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json); Pack p = new Pack(); p.File = file; p.Title = S(d, "title", Path.GetFileNameWithoutExtension(file)); p.Description = S(d, "description", "");
+        System.Collections.IEnumerable items = d.ContainsKey("items") ? d["items"] as System.Collections.IEnumerable : null;
+        if (items != null) foreach (object o in items)
+        {
+            Dictionary<string, object> e = o as Dictionary<string, object>; if (e == null) continue; Item it = new Item();
+            it.Label = S(e, "label", "(no label)"); it.Description = S(e, "description", ""); it.Risk = S(e, "risk", "low").ToLowerInvariant(); it.Value = S(e, "value", "");
+            string key = S(e, "key", ""); int sl = key.IndexOf('\\'); string hive = sl > 0 ? key.Substring(0, sl).ToUpperInvariant() : ""; it.Hive = hive; it.Path = sl > 0 ? key.Substring(sl + 1) : "";
+            int on, off; if (!int.TryParse(S(e, "on", "1"), out on)) on = 1; if (!int.TryParse(S(e, "off", "0"), out off)) off = 0; it.On = on; it.Off = off;
+            if (hive != "HKCU" && hive != "HKLM") it.Error = "Only HKCU and HKLM keys are allowed.";
+            else if (it.Value.Length == 0 || it.Path.Length == 0) it.Error = "Needs a key and a value name.";
+            else if (key.IndexOf('"') >= 0 || it.Value.IndexOf('"') >= 0 || key.IndexOf('%') >= 0 || it.Value.IndexOf('%') >= 0 || key.IndexOf('&') >= 0 || key.IndexOf('^') >= 0) it.Error = "The key or value name has characters that are not allowed.";
+            p.Items.Add(it);
+        }
+        return p;
+    }
+    public static bool IsOn(Item it)
+    {
+        try { using (RegistryKey k = (it.Hive == "HKLM" ? Registry.LocalMachine : Registry.CurrentUser).OpenSubKey(it.Path)) { object v = k == null ? null : k.GetValue(it.Value); return v is int && (int)v == it.On; } } catch { return false; }
+    }
+    // "" on success
+    public static string Set(Item it, bool on)
+    {
+        int v = on ? it.On : it.Off;
+        try
+        {
+            if (it.Hive == "HKCU") { using (RegistryKey k = Registry.CurrentUser.CreateSubKey(it.Path)) k.SetValue(it.Value, v, RegistryValueKind.DWord); return ""; }
+            return Elevated.Run("reg add \"HKLM\\" + it.Path + "\" /v \"" + it.Value + "\" /t REG_DWORD /d " + v + " /f >nul");
+        }
+        catch (Exception e) { return e.Message; }
+    }
+}
+
+class PacksPage : ToolPage
+{
+    public PacksPage() { Rebuild(); }
+    void Rebuild()
+    {
+        // the whole page is built again so a pack added in the folder shows up
+        Flow.Clear();
+        FlowCard top = Flow.Card("SETTINGS PACKS");
+        top.Add(54, LookUi.Note("Drop a .json file into the packs folder and it shows up here as a page of switches. Each item changes one registry DWORD between two values (HKCU directly, HKLM after a Windows permission prompt). Nothing else can be run from a pack."));
+        top.Add(46, Shell.Button("Open the packs folder", false, delegate { try { Directory.CreateDirectory(SettingsPacks.Dir); Process.Start("explorer.exe", "\"" + SettingsPacks.Dir + "\""); } catch { } }), Shell.Button("Reload", false, delegate { Rebuild(); }));
+        foreach (SettingsPacks.Pack p in SettingsPacks.Load())
+        {
+            FlowCard c = Flow.Card(p.Title.ToUpperInvariant());
+            if (p.Description.Length > 0) c.Add(40, LookUi.Note(p.Description));
+            foreach (SettingsPacks.Item it0 in p.Items)
+            {
+                SettingsPacks.Item it = it0;
+                VButton t = new VButton(); t.Text = it.Label; t.Sub = it.Error.Length > 0 ? it.Error : (it.Risk == "low" ? "" : "⚠ " + it.Risk + " risk. ") + it.Description + (it.Hive == "HKLM" ? "  (needs administrator)" : ""); t.Toggle = true;
+                if (it.Error.Length > 0) { t.Enabled = false; }
+                else
+                {
+                    t.On = SettingsPacks.IsOn(it);
+                    t.Click += delegate { bool want = !SettingsPacks.IsOn(it); string err = SettingsPacks.Set(it, want); t.On = SettingsPacks.IsOn(it); t.Invalidate(); Say(err.Length > 0 ? "Could not change it: " + err : it.Label + (t.On ? ": on" : ": off") + ". Some settings apply after you sign in again."); };
+                }
+                c.Add(58, t);
+            }
+        }
+        Flow.Card("STATE").Add(30, Status); Finish();
+    }
+}

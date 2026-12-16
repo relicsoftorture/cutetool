@@ -99,6 +99,7 @@ class FlowPage : SmoothScrollPanel
     readonly List<FlowCard> cards = new List<FlowCard>();
     public FlowPage() { BackColor = Theme.Bg; }
     public FlowCard Card(string title) { FlowCard c = new FlowCard(title); cards.Add(c); Controls.Add(c); return c; }
+    public void Clear() { foreach (FlowCard c in cards) { Controls.Remove(c); c.Dispose(); } cards.Clear(); }
     public void Relayout()
     {
         if (cards.Count == 0 || ClientSize.Width < 120) return;
@@ -604,6 +605,7 @@ class Hud : Form, IMessageFilter
         Tool(dc, "rpc-edit", "Customize presence", "Title, details, timer and buttons", "discord application id timer", delegate { return app.NewRpcEditor(); }, "rpc");
 
         NavGroup ct = Group("cutetool", "CuteTool");
+        Page(ct, "packs", "Settings packs", "Add your own switches from a JSON file", "packs json registry tweaks custom settings", delegate { return new PacksPage(); }).NoCache = true;
         Page(ct, "cutetool", "Settings & updates", "Games, tray, GitHub updates, rollback", "update github rollback exit", BuildCuteTool);
         Tool(ct, "games", "Games & apps", "Which programs are games, what closes while you play", "games close list", delegate { return app.NewGamesEditor(); }, "cutetool");
         Tool(ct, "tray", "Tray customization", "Media bar, sensors and placement", "taskbar widget sensors", delegate { return new TrayForm(); }, "cutetool");
