@@ -59,6 +59,7 @@ static class CuteIni
     // write several keys at once; a null value deletes the line (used for rules)
     public static void SetMany(Dictionary<string, string> kv)
     {
+        try { Directory.CreateDirectory(Dir); } catch { }
         Ensure();
         List<string> lines = new List<string>();
         try { lines.AddRange(File.ReadAllLines(Ini)); } catch { }

@@ -560,6 +560,17 @@ class Hud : Form, IMessageFilter
         Page(ap, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
         Page(ap, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
 
+        NavGroup files = Group("files", "Files");
+        Page(files, "hash", "Hash and unblock", "Check a download's hash, remove the internet mark", "hash sha256 md5 verify unblock zone identifier download", delegate { return new HashPage(); }).NoCache = true;
+        Page(files, "rename", "Bulk rename", "Find and replace, regex, numbering, case, with a live preview", "rename regex number files batch", delegate { return new RenamePage(); }).NoCache = true;
+        Page(files, "images", "Images", "Resize, convert and strip metadata", "image resize convert png jpg metadata exif", delegate { return new ImagePage(); }).NoCache = true;
+        Page(files, "filelock", "What is using this file", "Which programs hold a file open", "locked file in use restart manager handle", delegate { return new LockPage2(); }).NoCache = true;
+        Page(files, "movelink", "Move and link", "Move a big folder to another drive and leave a link", "move folder junction link drive game cache", delegate { return new MoveLinkPage(); }).NoCache = true;
+        Page(files, "folders", "Folder views", "One view everywhere, navigation pane cleanup", "explorer view details navigation pane onedrive network linux", delegate { return new FoldersPage(); }).NoCache = true;
+        Page(files, "context", "Right-click menu", "Copy path, Terminal here, New templates, Send to", "context menu copy path terminal new template send to", delegate { return new ContextPage(); }).NoCache = true;
+        Page(files, "space", "Space map", "A map of what takes the space on a drive", "disk space treemap largest folders", delegate { return new SpacePage(); }).NoCache = true;
+        Page(files, "dupes", "Duplicate finder", "Find identical files, keep the newest", "duplicate files copies hash recycle", delegate { return new DuplicatePage(); }).NoCache = true;
+
         NavGroup sys = Group("sys", "System");
         Tool(sys, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
         Page(sys, "apps", "Apps & tools", "Uninstaller, HWiNFO, Trinity", "uninstall hwinfo trinity", BuildApps);

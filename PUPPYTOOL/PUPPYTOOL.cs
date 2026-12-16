@@ -8415,8 +8415,9 @@ static class Program
 {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
+        if (CopyPath.Handle(args)) return;   // right-click "Copy path as"
         bool created;
         using (Mutex mx = new Mutex(true, @"Global\PUPPYTOOL", out created))
         {

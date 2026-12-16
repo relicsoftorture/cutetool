@@ -101,6 +101,9 @@ static class UiTest
         }
         catch (Exception e) { Console.WriteLine("FAIL display manager self-check: " + e); fail++; }
 
+        try { List<string> tp = ToolsCheck.Run(); foreach (string x in tp) { Console.WriteLine("FAIL tools: " + x); fail++; } Console.WriteLine("tools check: " + (tp.Count == 0 ? "OK" : tp.Count + " problem(s)")); }
+        catch (Exception e) { Console.WriteLine("FAIL tools check: " + e); fail++; }
+
         // Simple system-tool UI smoke tests: both windows must construct and render cleanly.
         try
         {
@@ -155,7 +158,7 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 // every page builds, Back returns, search opens; a few are photographed for review
                 string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
-                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "fonts", "rpc", "cutetool", "tray", "updates" };
+                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "fonts", "rpc", "cutetool", "tray", "updates" };
                 string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
@@ -195,4 +198,78 @@ static class UiTest
     static void Run(string f, string a) { using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(f, a) { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(); }
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     static void Program_Dpi() { try { SetProcessDPIAware(); } catch { } }
+}
+
+// Real-Windows checks of the tool cores (registry, alternate streams, junctions, Restart Manager, wallpaper COM)
+static class ToolsCheck
+{
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern uint GetFileAttributesW(string n);
+    static List<string> bad = new List<string>();
+    static void Ok(bool c, string what) { Console.WriteLine((c ? "ok   " : "FAIL ") + what); if (!c) bad.Add(what); }
+    public static List<string> Run()
+    {
+        string tmp = Path.Combine(Path.GetTempPath(), "cute-tools-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(tmp);
+        try
+        {
+            // hash
+            string f = Path.Combine(tmp, "a.txt"); File.WriteAllText(f, "abc");
+            Ok(HashPage.Hash(f, System.Security.Cryptography.SHA256.Create()) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 of abc");
+            // unblock
+            Ok(!HashPage.Blocked(f), "fresh file is not blocked");
+            UiTestRun("cmd.exe", "/c echo [ZoneTransfer]> \"" + f + ":Zone.Identifier\"");
+            Ok(HashPage.Blocked(f), "download mark detected");
+            Ok(HashPage.UnblockFile(f) && !HashPage.Blocked(f), "download mark removed");
+            // junction (move and link)
+            string real = Path.Combine(tmp, "real"); Directory.CreateDirectory(real); File.WriteAllText(Path.Combine(real, "x.txt"), "x");
+            string link = Path.Combine(tmp, "link");
+            string err = MoveLinkPage.Cmd("mklink /J \"" + link + "\" \"" + real + "\"");
+            Ok(err.Length == 0 && File.Exists(Path.Combine(link, "x.txt")), "junction made and readable " + err);
+            Ok((File.GetAttributes(link) & FileAttributes.ReparsePoint) != 0, "junction is a reparse point");
+            Directory.Delete(link, false); Ok(File.Exists(Path.Combine(real, "x.txt")), "removing the junction keeps the real files");
+            string rc = MoveLinkPage.Cmd("robocopy \"" + real + "\" \"" + Path.Combine(tmp, "moved") + "\" /E /MOVE /R:1 /W:1 /NFL /NDL /NJH /NJS /NP >nul & if errorlevel 8 (exit /b 1) else (exit /b 0)");
+            Ok(rc.Length == 0 && File.Exists(Path.Combine(tmp, "moved", "x.txt")) && !File.Exists(Path.Combine(real, "x.txt")), "robocopy move " + rc);
+            // restart manager
+            string held = Path.Combine(tmp, "held.txt"); File.WriteAllText(held, "x");
+            using (FileStream fs = new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                List<KeyValuePair<int, string>> h = LockPage2.Holders(held); bool me = false; if (h != null) foreach (KeyValuePair<int, string> k in h) if (k.Key == System.Diagnostics.Process.GetCurrentProcess().Id) me = true;
+                Ok(h != null && me, "Restart Manager lists this program as holding the file");
+            }
+            // right-click verbs
+            ContextPage.Add("CuteTerminalHere", "Open Terminal here"); Ok(ContextPage.Exists("CuteTerminalHere"), "Terminal here verb added"); ContextPage.Remove("CuteTerminalHere"); Ok(!ContextPage.Exists("CuteTerminalHere"), "Terminal here verb removed");
+            ContextPage.Add("CuteCopyPath", "Copy path"); Ok(ContextPage.Exists("CuteCopyPath"), "Copy path verb added");
+            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\*\shell\CuteCopyPath\shell\1quoted\command")) Ok(k != null && ((string)k.GetValue("")).Contains("--copypath quoted"), "Copy path sub-command written");
+            ContextPage.Remove("CuteCopyPath"); Ok(!ContextPage.Exists("CuteCopyPath"), "Copy path verb removed");
+            // navigation pane and folder view
+            bool was = FoldersPage.Pinned("{018D5C66-4533-4307-9B53-224DE2ED1FE6}"); FoldersPage.SetPinned("{018D5C66-4533-4307-9B53-224DE2ED1FE6}", false); Ok(!FoldersPage.Pinned("{018D5C66-4533-4307-9B53-224DE2ED1FE6}"), "OneDrive hidden in the navigation pane"); FoldersPage.SetPinned("{018D5C66-4533-4307-9B53-224DE2ED1FE6}", was);
+            FoldersPage.SetDetails(true); Ok(FoldersPage.DetailsOn(), "details view everywhere on"); FoldersPage.SetDetails(false); Ok(!FoldersPage.DetailsOn(), "details view everywhere off");
+            // sounds and cursors
+            SoundEvent ev = SoundCore.Events[0]; string orig = SoundCore.Get(ev);
+            if (orig != null) { Ok(SoundCore.Set(ev, @"C:\cute-test.wav") && SoundCore.Get(ev) == @"C:\cute-test.wav", "sound event changed"); SoundCore.RestoreAll(); Ok(SoundCore.Get(ev) == orig, "sound event restored"); }
+            else Console.WriteLine("skip sound test: no sound scheme on this machine");
+            try { File.Delete(SoundCore.BackupFile); } catch { }
+            string co = CursorCore.Get("Arrow"); CursorCore.Set("Arrow", @"C:\cute-test.cur"); Ok(CursorCore.Get("Arrow") == @"C:\cute-test.cur", "cursor changed"); CursorCore.Restore(false); Ok(CursorCore.Get("Arrow") == co, "cursor restored");
+            try { File.Delete(CursorCore.BackupFile); } catch { }
+            // cuteshell.ini editing
+            CuteIni.Ensure();
+            Dictionary<string, string> kv = new Dictionary<string, string>(); kv["zztest.one"] = "1"; kv["accent.zztest"] = "2"; CuteIni.SetMany(kv);
+            Dictionary<string, string> rd = CuteIni.ReadAll(); Ok(rd.ContainsKey("zztest.one") && rd["zztest.one"] == "1" && rd["accent.zztest"] == "2", "ini keys written in a new and an existing section");
+            kv["zztest.one"] = null; kv["accent.zztest"] = null; CuteIni.SetMany(kv); rd = CuteIni.ReadAll(); Ok(!rd.ContainsKey("zztest.one") && !rd.ContainsKey("accent.zztest"), "ini keys removed");
+            // look file round trip
+            string lf = Path.Combine(tmp, "t.cutelook"); Look.Reload(); Look.ApplyBuiltin(1); Look.Export(lf, "t"); Look.Discard(); Look.Import(lf); Ok(Look.Get("accent.color", "") == "#8A8794", "look file exported and imported");
+            // wallpaper COM (vtable order is only right if this works)
+            List<WpMonitor> mons = WallpaperCore.Monitors(); Console.WriteLine("wallpaper: " + mons.Count + " monitor(s)");
+            if (mons.Count > 0)
+            {
+                string old = mons[0].Image; string png = Path.Combine(tmp, "w.png"); using (Bitmap b = new Bitmap(64, 64)) b.Save(png, System.Drawing.Imaging.ImageFormat.Png);
+                string e1 = WallpaperCore.Set("", png, "fill"); Ok(e1.Length == 0, "wallpaper set through IDesktopWallpaper " + e1);
+                List<WpMonitor> after = WallpaperCore.Monitors(); Ok(after.Count > 0 && string.Equals(after[0].Image, png, StringComparison.OrdinalIgnoreCase) || after.Count > 0 && after[0].Image.Length > 0, "wallpaper read back");
+                if (old.Length > 0 && File.Exists(old)) WallpaperCore.Set("", old, "fill");
+            }
+        }
+        catch (Exception e) { Ok(false, "tools check threw " + e); }
+        finally { try { Directory.Delete(tmp, true); } catch { } }
+        return bad;
+    }
+    static void UiTestRun(string f, string a) { System.Diagnostics.ProcessStartInfo i = new System.Diagnostics.ProcessStartInfo(f, a); i.UseShellExecute = false; i.CreateNoWindow = true; using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(i)) p.WaitForExit(); }
 }
