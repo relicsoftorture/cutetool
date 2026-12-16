@@ -347,11 +347,11 @@ jobs:
           (Get-Content $ini) -replace '^\[rules\]', "[rules]`r`npwsh = caption=#112233 corner=square" | Set-Content $ini
           $agent = Start-Process "$bin\cuteshell.exe" -PassThru; Start-Sleep 4
           $f = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Add-Type -AssemblyName System.Windows.Forms; $f = New-Object Windows.Forms.Form; $f.Text = "cuteos-rule-test"; [Windows.Forms.Application]::Run($f)' -PassThru
-          Start-Sleep 6; CS @('apply'); Start-Sleep 3
+          Start-Sleep 6; CS @('apply')
+          $lg = ''; for ($i = 0; $i -lt 25; $i++) { Start-Sleep 2; $lg = Get-Content "$d\cuteshell.log" -Raw -ErrorAction SilentlyContinue; if ($lg -match 'pwsh\.exe coloured \(result 0x00000000\) with its window rule') { break } }   # the agent is timer-driven: wait for it rather than a fixed sleep
           $f.Refresh(); $h = $f.MainWindowHandle; $v = [uint32]0
           $r = [W.S]::DwmGetWindowAttribute($h, 35, [ref]$v, 4)
           "window handle $h, caption colour read result $r value {0:X8}" -f $v
-          $lg = Get-Content "$d\cuteshell.log" -Raw -ErrorAction SilentlyContinue
           Check 'window rule applied to the pwsh window' ($lg -match 'pwsh\.exe coloured \(result 0x00000000\) with its window rule')
           Stop-Process -Id $f.Id -Force -ErrorAction SilentlyContinue
           "== undo everything"
