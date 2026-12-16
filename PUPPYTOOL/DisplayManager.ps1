@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Undo,[switch]$ValidateProfiles)
+param([switch]$Undo,[switch]$ValidateProfiles,[switch]$SelfTest)
 # Native EDID/DisplayID profile manager. Raw binary stays byte-for-byte; no CRU conversion.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -65,7 +65,7 @@ function Get-TimingSummary([byte[]]$b) {
         $vb=[int]$data[$o+6]+((([int]$data[$o+7])-band 15)*256)
         if($ha -gt 0 -and $va -gt 0 -and ($ha+$hb) -gt 0 -and ($va+$vb) -gt 0){
             $hz=($clock*10000.0)/(($ha+$hb)*($va+$vb))
-            $out.Add(("{0}: {1}x{2} @ {3:N3} Hz · total {4}x{5} · pixel clock {6:N2} MHz" -f $source,$ha,$va,$hz,($ha+$hb),($va+$vb),($clock/100.0)))
+            $out.Add(("{0}: {1}x{2} @ {3:N3} Hz, total {4}x{5}, pixel clock {6:N2} MHz" -f $source,$ha,$va,$hz,($ha+$hb),($va+$vb),($clock/100.0)))
         }
     }
     for($o=54;$o -le 108;$o+=18){Add-Dtd $b $o 'Base EDID'}
@@ -94,8 +94,8 @@ function Get-TimingSummary([byte[]]$b) {
                         $vf=1+[int]$b[$q+16]+(([int]$b[$q+17] -band 127)*256);$vs=1+[int]$b[$q+18]+([int]$b[$q+19]*256);$vback=$vb-$vf-$vs
                         if(($ha+$hb) -gt 0 -and ($va+$vb) -gt 0){
                             $hz=($clock*1000.0)/(($ha+$hb)*($va+$vb))
-                            $out.Add(("  {0}x{1} @ {2:N3} Hz · total {3}x{4} · pixel clock {5:N3} MHz" -f $ha,$va,$hz,($ha+$hb),($va+$vb),($clock/1000.0)))
-                            $out.Add(("    H front/sync/back: {0}/{1}/{2} px · V front/sync/back: {3}/{4}/{5} lines" -f $hf,$hs,$hback,$vf,$vs,$vback))
+                            $out.Add(("  {0}x{1} @ {2:N3} Hz, total {3}x{4}, pixel clock {5:N3} MHz" -f $ha,$va,$hz,($ha+$hb),($va+$vb),($clock/1000.0)))
+                            $out.Add(("    H front/sync/back: {0}/{1}/{2} px, V front/sync/back: {3}/{4}/{5} lines" -f $hf,$hs,$hback,$vf,$vs,$vback))
                         }
                     }
                 }
@@ -245,14 +245,14 @@ if($ValidateProfiles){
     exit 0
 }
 $principal=New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
-if(-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
+if(-not $SelfTest -and -not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
     $elevatedArgs='-NoProfile -ExecutionPolicy Bypass -File "'+$PSCommandPath+'"'
     if($Undo){$elevatedArgs+=' -Undo'}
     Start-Process powershell.exe -Verb RunAs -ArgumentList $elevatedArgs
     exit 0
 }
 if($Undo){Invoke-Undo;exit 0}
-if(Test-Path $script:PendingPath){$p=Get-Content $script:PendingPath -Raw|ConvertFrom-Json;if([System.Windows.Forms.MessageBox]::Show("An unconfirmed change for $($p.InstanceId) is pending. Restore it now?",'Pending rollback','YesNo','Warning') -eq 'Yes'){Invoke-Undo}}
+if(-not $SelfTest -and (Test-Path $script:PendingPath)){$p=Get-Content $script:PendingPath -Raw|ConvertFrom-Json;if([System.Windows.Forms.MessageBox]::Show("An unconfirmed change for $($p.InstanceId) is pending. Restore it now?",'Pending rollback','YesNo','Warning') -eq 'Yes'){Invoke-Undo}}
 $script:Profiles=@(Get-Profiles);$script:Monitors=@(Get-Monitors)
 $form=New-Object System.Windows.Forms.Form;$form.Text='CuteTool Native Display Manager';$form.StartPosition='CenterScreen';$form.Size=New-Object System.Drawing.Size(760,520);$form.MinimumSize=New-Object System.Drawing.Size(680,460);$form.BackColor=[System.Drawing.Color]::FromArgb(24,18,34);$form.ForeColor=[System.Drawing.Color]::White
 $head=New-Object System.Windows.Forms.Label;$head.Text='DISPLAY PROFILES';$head.Font=New-Object System.Drawing.Font('Segoe UI',15,[System.Drawing.FontStyle]::Bold);$head.SetBounds(20,16,700,34);$form.Controls.Add($head)
@@ -264,18 +264,18 @@ $pb=New-Object System.Windows.Forms.ComboBox;$pb.DropDownStyle='DropDownList';$p
 $details=New-Object System.Windows.Forms.TextBox;$details.Multiline=$true;$details.ReadOnly=$true;$details.ScrollBars='Vertical';$details.SetBounds(22,254,700,130);$details.Anchor='Top,Bottom,Left,Right';$details.BackColor=[System.Drawing.Color]::FromArgb(36,29,48);$details.ForeColor=[System.Drawing.Color]::White;$form.Controls.Add($details)
 $status=New-Object System.Windows.Forms.Label;$status.SetBounds(22,394,700,26);$status.Anchor='Bottom,Left,Right';$form.Controls.Add($status)
 $refresh=New-Object System.Windows.Forms.Button;$refresh.Text='Refresh';$refresh.SetBounds(22,430,100,34);$refresh.Anchor='Bottom,Left';$form.Controls.Add($refresh)
-$undo=New-Object System.Windows.Forms.Button;$undo.Text='Restore backup';$undo.SetBounds(132,430,140,34);$undo.Anchor='Bottom,Left';$form.Controls.Add($undo)
+$undoBtn=New-Object System.Windows.Forms.Button;$undoBtn.Text='Restore backup';$undoBtn.SetBounds(132,430,140,34);$undoBtn.Anchor='Bottom,Left';$form.Controls.Add($undoBtn)
 $openFolder=New-Object System.Windows.Forms.Button;$openFolder.Text='Open profile folder';$openFolder.SetBounds(282,430,150,34);$openFolder.Anchor='Bottom,Left';$form.Controls.Add($openFolder)
 $apply=New-Object System.Windows.Forms.Button;$apply.Text='Apply profile';$apply.SetBounds(592,430,130,34);$apply.Anchor='Bottom,Right';$form.Controls.Add($apply)
 function Fill-Lists {
     $mb.Items.Clear();foreach($m in $script:Monitors){[void]$mb.Items.Add(("{0} [{1}]" -f $m.Name,$m.InstanceId))};if($mb.Items.Count){$mb.SelectedIndex=0}
     $pb.Items.Clear();foreach($p in $script:Profiles){[void]$pb.Items.Add(("{0} ({1} blocks, {2} bytes)" -f $p.Name,$p.Blocks,$p.Length))};if($pb.Items.Count){$pb.SelectedIndex=0}
-    $status.Text=("{0} monitor(s) · {1} valid profile(s)." -f $script:Monitors.Count,$script:Profiles.Count)
+    $status.Text=("{0} monitor(s), {1} valid profile(s)." -f $script:Monitors.Count,$script:Profiles.Count)
     if(-not $script:Profiles.Count){$details.Text="No valid profiles found. Searched:"+[Environment]::NewLine+((Get-ProfileFolders)-join [Environment]::NewLine)}
 }
 $pb.Add_SelectedIndexChanged({if($pb.SelectedIndex -ge 0){$p=$script:Profiles[$pb.SelectedIndex];$details.Text=[string]::Join([Environment]::NewLine,@("File: $($p.Path)","Blocks: $($p.Blocks) including CTA / DisplayID extensions","Manufacturer: $($p.Manufacturer)","Product code: $($p.Product)","Size: $($p.Length) bytes","Timing modes:") + @($p.Timings) + @("All block checksums and extension counts passed."))}})
 $refresh.Add_Click({$script:Profiles=@(Get-Profiles);$script:Monitors=@(Get-Monitors);Fill-Lists})
-$undo.Add_Click({Invoke-Undo})
+$undoBtn.Add_Click({Invoke-Undo})
 $openFolder.Add_Click({$folders=@(Get-ProfileFolders);if($folders.Count -gt 0){Start-Process explorer.exe -ArgumentList ('"{0}"' -f $folders[0])}else{$p=Join-Path $env:PUBLIC 'Desktop\CuteOS Manual\CRU';New-Item -ItemType Directory -Path $p -Force|Out-Null;Start-Process explorer.exe -ArgumentList ('"{0}"' -f $p)}})
 $apply.Add_Click({
     if($mb.SelectedIndex -lt 0){[System.Windows.Forms.MessageBox]::Show('Connect or enable a monitor first.','No monitor','OK','Warning')|Out-Null;return}
@@ -287,4 +287,11 @@ $apply.Add_Click({
     try{$apply.Enabled=$false;Apply-Profile $m $p;$status.Text='Profile operation finished.'}catch{[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Display Manager error','OK','Error')|Out-Null}finally{$apply.Enabled=$true}
 })
 Fill-Lists
+if($SelfTest){
+    # CI: the window must be fully built (every control created and filled) without being shown
+    if($form.Controls.Count -lt 1){throw 'Display Manager built an empty window.'}
+    if($script:Profiles.Count -lt 4){throw ("Display Manager found {0} profile(s); expected the four bundled XG270 profiles." -f $script:Profiles.Count)}
+    Write-Output ("SELFTEST OK: {0} control(s), {1} monitor(s), {2} profile(s)" -f $form.Controls.Count,$script:Monitors.Count,$script:Profiles.Count)
+    $form.Dispose();exit 0
+}
 [void]$form.ShowDialog()
