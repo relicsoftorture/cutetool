@@ -7469,7 +7469,7 @@ class TrayApp : ApplicationContext
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         WallpaperEngine.Start(delegate { return activeGame.Length > 0; });
-        OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); LookSchedule.Start(delegate { return activeGame.Length > 0; });
+        OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); DesktopLayout.Start(delegate { return activeGame != null && activeGame.Length > 0; }); LookSchedule.Start(delegate { return activeGame.Length > 0; });
         StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
         // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
         // afterwards the CuteOS cleanup runs, then the remaining program updates
@@ -7959,6 +7959,7 @@ class TrayApp : ApplicationContext
     void GameStarted(string g, int pid, bool auto)
     {
         if (pid == 0) { Process[] gp = Process.GetProcessesByName(g); if (gp.Length > 0) pid = gp[0].Id; foreach (Process x in gp) x.Dispose(); }   // 3.30.0: Thread boost needs it to spare the game's helpers
+        try { DesktopLayout.GameStarting(); } catch { }
         activeGame = g; activePid = pid; activeAuto = auto; gameStart = DateTime.Now; playPath = pid > 0 ? GameDetect.PathOf(pid) : "";
         TrayHost.Game(true);   // sensor reads pause for the whole game
         if (auto) LastAutoGame = g;
@@ -7983,6 +7984,7 @@ class TrayApp : ApplicationContext
         TimerRes.Release();
         MusicEq(false);
         Log.W("game ended: " + g);
+        try { DesktopLayout.GameEnded(); } catch { }
         try { TimeSpan pl = DateTime.Now - gameStart; string rec = PlayStats.Record(g, playPath, pl); if (rec.Length > 0 && pl.TotalMinutes >= 5) Balloon("Played " + GameTitle(g) + " for " + rec + (Config.LastFps.Length > 0 ? "  \u2022  last match " + Config.LastFps + " FPS" : "")); } catch { }
         if (pmProc != null || smiProc != null) FinishReport(g);
         if (cfg.ReopenApps && closedPaths.Count > 0)
