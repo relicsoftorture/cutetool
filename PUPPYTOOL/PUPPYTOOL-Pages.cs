@@ -210,7 +210,7 @@ class CoreGrid : Control
         readonly CoreGrid g; public ItemSet(CoreGrid grid) { g = grid; }
         public int Count { get { return g.labels.Count; } }
         public void Add(string label) { Add(label, false); }
-        public void Add(string label, bool on) { g.labels.Add(label); g.on.Add(on); g.Invalidate(); }
+        public void Add(string label, bool on) { g.labels.Add(label); g.on.Add(on); g.Relayout(); g.Invalidate(); }
     }
     public readonly ItemSet Items;
     readonly List<string> labels = new List<string>(); readonly List<bool> on = new List<bool>();
@@ -231,10 +231,19 @@ class CoreGrid : Control
     int ChipH { get { return Shell.S(ChipHeight); } }
     int Gap { get { return Shell.S(Spacing); } }
     int Cols { get { return Math.Max(1, (Width - Gap) / (ChipW + Gap)); } }
-    int Rows { get { return (labels.Count + Cols - 1) / Cols; } }
+    // P-cores and E-cores (read from the labels) each start on their own row
+    readonly List<Point> cells = new List<Point>(); int rowCount;
+    int Cls(int i) { string l = labels[i]; return l.Contains("E-core") ? 1 : (l.Contains("P-core") ? 0 : -1); }
+    void Relayout()
+    {
+        cells.Clear(); int c = 0, r = 0, prev = int.MinValue, cols = Cols;
+        for (int i = 0; i < labels.Count; i++) { int k = Cls(i); if (i > 0 && k != prev && c > 0) { c = 0; r++; } if (c >= cols) { c = 0; r++; } cells.Add(new Point(c, r)); c++; prev = k; }
+        rowCount = cells.Count == 0 ? 0 : cells[cells.Count - 1].Y + 1;
+    }
+    int Rows { get { if (cells.Count != labels.Count) Relayout(); return rowCount; } }
     int Content { get { return Gap + Rows * (ChipH + Gap); } }
     int MaxScroll { get { return Math.Max(0, Content - Height); } }
-    Rectangle Chip(int i) { int c = i % Cols, r = i / Cols; return new Rectangle(Gap + c * (ChipW + Gap), Gap + r * (ChipH + Gap) - scroll, ChipW, ChipH); }
+    Rectangle Chip(int i) { if (cells.Count != labels.Count) Relayout(); int c = cells[i].X, r = cells[i].Y; return new Rectangle(Gap + c * (ChipW + Gap), Gap + r * (ChipH + Gap) - scroll, ChipW, ChipH); }
     int At(Point p) { for (int i = 0; i < labels.Count; i++) if (Chip(i).Contains(p)) return i; return -1; }
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -248,6 +257,8 @@ class CoreGrid : Control
                 if (on[i]) { using (SolidBrush b = new SolidBrush(Color.FromArgb(i == hover ? 255 : 235, Theme.Accent))) g.FillPath(b, p); }
                 else { using (SolidBrush b = new SolidBrush(i == hover ? Theme.PanelHi : Theme.Panel)) g.FillPath(b, p); using (Pen pen = new Pen(Theme.Line)) g.DrawPath(pen, p); }
             }
+            int cls = Cls(i);
+            if (cls >= 0) using (SolidBrush dot = new SolidBrush(on[i] ? Theme.Bg : (cls == 0 ? Theme.Accent : Theme.Low))) g.FillEllipse(dot, r.Right - Shell.S(12), r.Y + Shell.S(6), Shell.S(5), Shell.S(5));   // P-core: accent dot, E-core: muted dot
             g.DrawString(labels[i], Font, new SolidBrush(on[i] ? Theme.Bg : Theme.Text), r, sf);
         }
         if (MaxScroll > 0) { int h = Math.Max(Shell.S(24), Height * Height / Content); int y = (int)((long)(Height - h) * scroll / MaxScroll); using (GraphicsPath p = Theme.Round(new RectangleF(Width - Shell.S(7), y + 2, Shell.S(4), h - 4), Shell.S(2))) g.FillPath(new SolidBrush(Color.FromArgb(110, Theme.Accent)), p); }
@@ -261,7 +272,7 @@ class CoreGrid : Control
         if (i >= 0) { on[i] = !on[i]; Invalidate(); if (!Loading && Toggled != null) Toggled(this, EventArgs.Empty); }
         base.OnMouseDown(e);
     }
-    protected override void OnResize(EventArgs e) { scroll = Math.Max(0, Math.Min(scroll, MaxScroll)); base.OnResize(e); }
+    protected override void OnResize(EventArgs e) { Relayout(); scroll = Math.Max(0, Math.Min(scroll, MaxScroll)); base.OnResize(e); }
 }
 
 sealed class RowItem { public string[] Cells; public object Tag; public bool Checked; public RowItem(object tag, params string[] cells) { Tag = tag; Cells = cells; } }

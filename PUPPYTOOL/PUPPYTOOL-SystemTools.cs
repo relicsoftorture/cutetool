@@ -460,11 +460,12 @@ static class SystemTools
         public SchedulerForm():base("CPU scheduler","Which cores Windows keeps free, and which cores it treats as small (E) cores. Applies after a restart.",1040,700,true)
         {
             int n=Math.Min(64,Environment.ProcessorCount);
-            content=new FormScrollPanel(); content.SetBounds(20,82,990,440); content.BackColor=Theme.Bg; Controls.Add(content);
+            content=new FormScrollPanel(); content.SetBounds(20,82,990,520); content.BackColor=Theme.Bg; Controls.Add(content);
             string[] names=CpuLabels(); bool[] ecore=ECores();
             Label(content,"KEEP THESE CORES FREE (ReservedCpuSets)",10,0,520,22,Theme.Text);
-            Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,850,28,Theme.Muted);
-            Ui.Button(content,"None",880,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);});
+            Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,730,34,Theme.Muted);
+            Ui.Button(content,"None",880,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);Advice();});
+            Ui.Button(content,"Only E-cores",760,22,110,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,i<ecore.Length&&ecore[i]);Advice();});
             reserved=new CoreGrid(); reserved.Location=new Point(10,60); reserved.Size=new Size(960,150);
             for(int i=0;i<n;i++)reserved.Items.Add(i<names.Length?names[i]:"CPU "+i,MaskHas(ReadReserved(),i)); content.Controls.Add(reserved);
             Label(content,"SMALL CORES (SmallProcessorMask)",10,230,520,22,Theme.Text);
@@ -475,11 +476,27 @@ static class SystemTools
             uint mask=ReadSmall();
             for(int i=0;i<n&&i<32;i++)small.Items.Add(i<names.Length?names[i]:"CPU "+i,((mask>>i)&1)!=0); content.Controls.Add(small);
             info=Label(content,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",10,466,960,38,Theme.Muted);
+            ecores=ecore; reserved.Toggled+=delegate{Advice();}; small.Toggled+=delegate{Advice();}; Advice();
             Ui.Button(this,"Refresh",30,620,110,36,false,delegate{RefreshValues();});
             Ui.Button(this,"Apply (reboot)",150,620,160,36,true,delegate{Apply();});
             Ui.Button(this,"Restore previous",320,620,150,36,false,delegate{Restore();});
             Ui.Button(this,"Done",906,620,104,36,true,delegate{Close();});
             Finish();
+        }
+        bool[] ecores=new bool[0];
+        // plain-language summary with guard rails
+        void Advice()
+        {
+            int n=reserved.Items.Count, r=reserved.CheckedCount, e=0, p=0, eAll=0, pAll=0, sm=small.CheckedCount; bool smallOk=true;
+            for(int i=0;i<n;i++){ bool isE=i<ecores.Length&&ecores[i]; if(isE)eAll++; else pAll++; if(reserved.GetItemChecked(i)){ if(isE)e++; else p++; } }
+            for(int i=0;i<small.Items.Count;i++){ bool isE=i<ecores.Length&&ecores[i]; if(small.GetItemChecked(i)!=isE) smallOk=false; }
+            string t="Keeping "+r+" of "+n+" cores free"+(r>0&&eAll>0?" ("+p+" P-core"+(p==1?"":"s")+", "+e+" E-core"+(e==1?"":"s")+")":"")+(r==0?" - Windows uses every core normally.":".");
+            Color c=Theme.Muted;
+            if(n>0&&r==n){ t+="  Every core is kept free: ordinary programs would have nowhere to run."; c=Color.FromArgb(230,120,120); }
+            else if(n>0&&r*2>n){ t+="  More than half of the cores are kept free; the rest will be crowded."; c=Color.FromArgb(230,190,110); }
+            else if(eAll>0&&pAll>0&&p==pAll&&r>0){ t+="  All P-cores are kept free, so ordinary programs run only on E-cores."; c=Color.FromArgb(230,190,110); }
+            if(eAll>0&&pAll>0&&sm>0&&!smallOk){ t+="\nSmall-core mask does not match your actual E-cores (use Match E-cores)."; if(c==Theme.Muted)c=Color.FromArgb(230,190,110); }
+            info.Text=t; info.ForeColor=c;
         }
         static bool MaskHas(ulong m,int i){return i<64 && ((m>>i)&1UL)!=0;}
         ulong ReadReserved(){try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(key,false)){byte[] b=k==null?null:k.GetValue("ReservedCpuSets") as byte[];if(b!=null&&b.Length>=8)return BitConverter.ToUInt64(b,0);}}catch{}return 0;}
