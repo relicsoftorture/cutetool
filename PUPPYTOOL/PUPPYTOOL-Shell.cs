@@ -552,6 +552,7 @@ class Hud : Form, IMessageFilter
         NavGroup ap = Group("appearance", "Appearance");
         Page(ap, "look", "Looks", "Presets, live preview and accent colour", "appearance theme look preset accent colour color preview", delegate { return new LooksPage(this, app); }).NoCache = true;
         Page(ap, "colours", "Colours and windows", "Title bars, focus border, per-program rules, consoles, old tools", "window border focus rules terminal console regedit dark caption corner mica", delegate { return new WindowsPage(); });
+        Page(ap, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
         Page(ap, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
 
         NavGroup sys = Group("sys", "System");
