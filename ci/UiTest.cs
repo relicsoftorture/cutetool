@@ -69,19 +69,21 @@ static class UiTest
             }
         }
         catch (Exception e) { Console.WriteLine("FAIL hidden-scroll test: " + e); fail++; }
-        // HUD layout regression: the tray customization action must have room for its title and subtitle.
+        // Window layout regression (3.42 one-window shell): the home page must lay out cards with room for title and subtitle.
         try
         {
             using (Hud hud = new Hud(null))
             {
+                hud.StartPosition = FormStartPosition.Manual; hud.Location = new Point(20, 20); hud.Show(); Pump(500);
                 VButton trayButton = Get<VButton>(hud, "bTray");
                 Console.WriteLine("tray customization layout: button=" + trayButton.Width + "x" + trayButton.Height +
                                   " card=" + trayButton.Parent.Width + "x" + trayButton.Parent.Height);
-                if (trayButton.Height < 44 || trayButton.Parent.Height < 94)
+                if (trayButton.Height < 44 || trayButton.Parent.Height < 94 || trayButton.Width < 200)
                 {
                     Console.WriteLine("FAIL: tray customization button is cramped");
                     fail++;
                 }
+                hud.Hide();
             }
         }
         catch (Exception e) { Console.WriteLine("FAIL tray customization layout: " + e); fail++; }
@@ -135,7 +137,24 @@ static class UiTest
             using (LatencyForm f = new LatencyForm(null)) Snap(f, "latency.png", null);
             string intelligenceReport = PuppyIntelligence.Scan(null);
             if (String.IsNullOrEmpty(intelligenceReport) || intelligenceReport.IndexOf("CUTETOOL INTELLIGENCE", StringComparison.OrdinalIgnoreCase) < 0) throw new InvalidOperationException("CuteTool Intelligence scan did not return a valid report.");
-            using (Hud f = new Hud(null)) Snap(f, "hud.png", null);
+            using (Hud f = new Hud(null))
+            {
+                Snap(f, "hud.png", null);
+                // every page builds, Back returns, search opens; a few are photographed for review
+                string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
+                    "startup", "apps", "maintenance", "cuteshell", "look", "rpc", "cutetool", "tray", "updates" };
+                string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell" };
+                foreach (string id in ids)
+                {
+                    f.LastError = ""; f.Go(id); Pump(450);
+                    if (f.LastError.Length > 0) { Console.WriteLine("FAIL page " + f.LastError); fail++; }
+                    if (Array.IndexOf(photo, id) >= 0) Shot(new Rectangle(f.Location, f.Size), "shell-" + id + ".png");
+                }
+                f.Back(); Pump(450); f.Back(); Pump(450);
+                typeof(Hud).GetMethod("OpenSearch", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(f, null); Pump(300);
+                Shot(new Rectangle(f.Location, f.Size), "shell-search.png");
+                Console.WriteLine("shell walk done: " + ids.Length + " pages");
+            }
             using (IntelligenceForm f = new IntelligenceForm(null)) Snap(f, "intelligence.png", null);
 
             Console.WriteLine("power form...");

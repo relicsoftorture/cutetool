@@ -134,6 +134,10 @@ static class SystemTools
             }
         } catch { }
     }
+    // 3.42: the CuteTool window hosts these as pages (NewX), the dialogs remain for any other caller
+    public static PWindow NewAutoruns() { return new AutorunsForm(); }
+    public static PWindow NewScheduler() { return new SchedulerForm(); }
+    public static PWindow NewInterrupts() { return new InterruptForm(); }
     public static void OpenAutoruns() { using(AutorunsForm f=new AutorunsForm()) f.ShowDialog(); }
     public static void OpenScheduler() { using(SchedulerForm f=new SchedulerForm()) f.ShowDialog(); }
     public static void OpenInterrupts() { using(InterruptForm f=new InterruptForm()) f.ShowDialog(); }
