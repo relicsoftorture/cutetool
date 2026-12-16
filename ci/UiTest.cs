@@ -121,6 +121,27 @@ static class UiTest
         }
         catch (Exception e) { Console.WriteLine("FAIL window scroll/restore test: " + e); fail++; }
 
+        // Embedded tool forms must fit the host width and recover their original layout when space returns.
+        try
+        {
+            using (Panel host = new Panel())
+            using (PowerForm form = new PowerForm())
+            {
+                host.Size = new Size(760, 620);
+                form.EmbedInto(host);
+                bool fitted = form.EmbeddedScale < 0.99f && form.Width <= host.ClientSize.Width;
+                int right = 0;
+                foreach (Control c in form.Controls) right = Math.Max(right, c.Right);
+                fitted = fitted && right <= form.ClientSize.Width + 1;
+                host.Size = new Size(1100, 620); form.Fit(host);
+                bool restored = Math.Abs(form.EmbeddedScale - 1f) < 0.01f && form.Width == 1040;
+                bool responsive = fitted && restored;
+                Console.WriteLine((responsive ? "ok   " : "FAIL ") + "embedded tool UI scales to narrow hosts and restores at full width (scale " + form.EmbeddedScale.ToString("0.00") + ")");
+                if (!responsive) fail++;
+            }
+        }
+        catch (Exception e) { Console.WriteLine("FAIL embedded UI fit test: " + e); fail++; }
+
         // Native Display Manager (C#): every bundled EDID / DisplayID profile parses and decodes (240.000 Hz), all file formats round-trip
         try
         {
