@@ -200,11 +200,11 @@ static class Look
     sealed class Preset { public string Name, Sub; public string[] Kv; }
     static readonly Preset[] Builtin = new Preset[] {
         P("CuteOS Lavender", "the default CuteOS look", "accent.color=#BEA9C7", "accent.highlight=1", "accent.taskbar=0", "accent.sync_border=1", "theme.windows=1", "theme.dark=1", "theme.caption=#18161D", "theme.border=#BEA9C7", "theme.text=#F1EDF3",
-            "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#0C0B10", "theme.old_tools=1", "taskbar.style=glass", "taskbar.tint=#0C0B10", "taskbar.opacity=35", "focus.active_border=#BEA9C7", "focus.inactive_border=#2A2530"),
+            "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#0C0B10", "theme.old_tools=1", "taskbar.style=clear", "taskbar.tint=#0C0B10", "taskbar.opacity=35", "focus.active_border=#BEA9C7", "focus.inactive_border=#2A2530"),
         P("CuteOS Graphite", "quiet grey, less colour", "accent.color=#8A8794", "accent.highlight=1", "accent.sync_border=1", "theme.windows=1", "theme.dark=1", "theme.caption=#17161A", "theme.border=#8A8794", "theme.text=#E8E6EA",
-            "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#0F0F12", "theme.old_tools=1", "taskbar.style=glass", "taskbar.tint=#0F0F12", "taskbar.opacity=45", "focus.active_border=#8A8794", "focus.inactive_border=#26252B"),
+            "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#0F0F12", "theme.old_tools=1", "taskbar.style=clear", "taskbar.tint=#0F0F12", "taskbar.opacity=45", "focus.active_border=#8A8794", "focus.inactive_border=#26252B"),
         P("CuteOS Mono", "black and white", "accent.color=#E6E6E6", "accent.highlight=1", "accent.sync_border=1", "theme.windows=1", "theme.dark=1", "theme.caption=#101010", "theme.border=#E6E6E6", "theme.text=#F2F2F2",
-            "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#000000", "theme.old_tools=1", "taskbar.style=tint", "taskbar.tint=#000000", "taskbar.opacity=60", "focus.active_border=#E6E6E6", "focus.inactive_border=#2A2A2A"),
+            "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#000000", "theme.old_tools=1", "taskbar.style=clear", "taskbar.tint=#000000", "taskbar.opacity=60", "focus.active_border=#E6E6E6", "focus.inactive_border=#2A2A2A"),
         P("Windows default", "no CuteShell appearance changes", "accent.color=keep", "accent.highlight=0", "accent.taskbar=0", "theme.windows=0", "theme.classic_colors=0", "theme.explorer_bg=0", "theme.old_tools=0", "taskbar.style=windows",
             "focus.active_border=keep", "focus.inactive_border=keep", "terminal.scheme=0", "terminal.default_terminal=0", "terminal.console_colors=0")
     };

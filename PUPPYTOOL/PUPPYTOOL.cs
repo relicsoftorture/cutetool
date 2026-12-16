@@ -1000,6 +1000,20 @@ class SmoothScrollPanel : Panel
     }
     int MaxScroll { get { return Math.Max(0, DisplayRectangle.Height - ClientSize.Height); } }
     public bool CanScroll { get { return MaxScroll > 0; } }
+    // for the Hud's scroll rail: where the view is (0..1), how much of the content it shows (0..1), jump / step
+    public float ScrollRatio { get { int m = MaxScroll; return m <= 0 ? 0f : Math.Max(0f, Math.Min(1f, -AutoScrollPosition.Y / (float)m)); } }
+    public float ViewFraction { get { int d = Math.Max(1, DisplayRectangle.Height); return Math.Max(0.05f, Math.Min(1f, ClientSize.Height / (float)d)); } }
+    public void ScrollToRatio(float r)
+    {
+        int y = (int)Math.Round(Math.Max(0f, Math.Min(1f, r)) * MaxScroll);
+        motion.Stop(); targetY = y; AutoScrollPosition = new Point(0, y); HideNativeBars();
+    }
+    public void ScrollByPixels(int px)
+    {
+        int cur = Math.Max(0, -AutoScrollPosition.Y); if (!motion.Enabled) targetY = cur;
+        int next = Math.Max(0, Math.Min(MaxScroll, targetY + px)); if (next == targetY) return;
+        targetY = next; motion.Start();
+    }
 
     // Called by the HUD-level wheel router, regardless of which nested child owns focus.
     public void ScrollByWheel(int delta)

@@ -462,7 +462,7 @@ class Hud : Form, IMessageFilter
     readonly List<NavGroup> groups = new List<NavGroup>();
     readonly List<SearchEntry> entries = new List<SearchEntry>();
     readonly Stack<string> history = new Stack<string>();
-    ShellNav nav; ShellBar bar; Panel host; TransitionLayer layer; SearchPane search;
+    ShellNav nav; ShellBar bar; Panel host; TransitionLayer layer; SearchPane search; ScrollRail rail;
     Control current; string currentId = "";
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
@@ -485,7 +485,8 @@ class Hud : Form, IMessageFilter
 
         nav = new ShellNav(); nav.Version = version; bar = new ShellBar(); host = new Panel(); host.BackColor = Theme.Bg;
         layer = new TransitionLayer(); search = new SearchPane();
-        Controls.Add(host); Controls.Add(bar); Controls.Add(nav); Controls.Add(search);
+        rail = new ScrollRail(); rail.Find = delegate { return FindScroller(current); };
+        Controls.Add(host); Controls.Add(bar); Controls.Add(nav); Controls.Add(rail); Controls.Add(search);
         host.Controls.Add(layer); layer.BringToFront();
 
         grip = new Grip(); Controls.Add(grip); grip.BringToFront();
@@ -507,6 +508,7 @@ class Hud : Form, IMessageFilter
             if (e.Control && e.KeyCode == Keys.K) { OpenSearch(); e.Handled = true; }
             else if (e.KeyCode == Keys.Escape && !search.Visible) { if (history.Count > 0) Back(); else HideHud(); e.Handled = true; }
             else if (e.Alt && e.KeyCode == Keys.Left) { Back(); e.Handled = true; }
+            else if (!e.Control && !e.Alt && !(ActiveControl is TextBoxBase) && PageKey(e.KeyCode)) e.Handled = true;
         };
         cache["home"] = pages["home"].Build(); cache["rpc"] = pages["rpc"].Build();   // Refresh2 / RefreshRpc write to these
         LayoutShell();
@@ -862,6 +864,7 @@ class Hud : Form, IMessageFilter
         bar.SetBounds(navW, 0, cw - navW, barH);
         host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2 + Shell.S(8)), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)));
         if (layer.Visible) layer.Bounds = host.ClientRectangle;
+        if (rail != null) rail.SetBounds(host.Right + Shell.S(2), host.Top, Shell.S(12), host.Height);
         if (grip != null) { grip.SetBounds(cw - Shell.S(22), ch - Shell.S(22), Shell.S(22), Shell.S(22)); grip.BringToFront(); }
         if (search.Visible) search.Open(ClientRectangle);
     }
@@ -900,6 +903,97 @@ class Hud : Form, IMessageFilter
         int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xffff));
         if (!Wheel(Control.MousePosition, delta)) return false;
         m.Result = IntPtr.Zero; return true;
+    }
+    public static SmoothScrollPanel FindScroller(Control c)
+    {
+        if (c == null || !c.Visible) return null;
+        SmoothScrollPanel sp = c as SmoothScrollPanel; if (sp != null && sp.IsHandleCreated && sp.CanScroll) return sp;
+        foreach (Control k in c.Controls) { SmoothScrollPanel f = FindScroller(k); if (f != null) return f; }
+        return null;
+    }
+    bool PageKey(Keys k)
+    {
+        SmoothScrollPanel sp = FindScroller(current); if (sp == null) return false;
+        int page = Math.Max(60, sp.ClientSize.Height * 9 / 10);
+        switch (k)
+        {
+            case Keys.PageDown: sp.ScrollByPixels(page); return true;
+            case Keys.PageUp: sp.ScrollByPixels(-page); return true;
+            case Keys.Down: sp.ScrollByPixels(Shell.S(84)); return true;
+            case Keys.Up: sp.ScrollByPixels(-Shell.S(84)); return true;
+            case Keys.End: sp.ScrollToRatio(1f); return true;
+            case Keys.Home: sp.ScrollToRatio(0f); return true;
+        }
+        return false;
+    }
+    // a thin always-visible scroll bar in the margin right of the page: drag it, click the track, or use the wheel
+    sealed class ScrollRail : Control
+    {
+        public Func<SmoothScrollPanel> Find;
+        readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
+        SmoothScrollPanel t; float ratio, frac; bool drag; int dragOff;
+        public ScrollRail()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.Bg; TabStop = false;
+            tick.Interval = 120; tick.Tick += delegate { Poll(); };
+            VisibleChanged += delegate { if (Visible && IsHandleCreated) tick.Start(); else tick.Stop(); };
+            HandleCreated += delegate { tick.Start(); };
+        }
+        void Poll()
+        {
+            if (IsDisposed || !IsHandleCreated || !FindParentVisible()) return;
+            SmoothScrollPanel n = null; try { n = Find == null ? null : Find(); } catch { }
+            float r = n == null ? 0 : n.ScrollRatio, f = n == null ? 1 : n.ViewFraction;
+            if (n != t || Math.Abs(r - ratio) > 0.002f || Math.Abs(f - frac) > 0.002f) { t = n; ratio = r; frac = f; Invalidate(); }
+        }
+        bool FindParentVisible() { Control p = Parent; return p != null && p.Visible; }
+        RectangleF Thumb()
+        {
+            float h = Math.Max(Shell.S(36), Height * frac); float y = (Height - h) * ratio;
+            return new RectangleF(Shell.S(3), y, Width - Shell.S(6), h);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (t == null || frac >= 0.999f) return;
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            RectangleF th = Thumb();
+            using (SolidBrush tr = new SolidBrush(Color.FromArgb(40, Theme.Accent))) e.Graphics.FillRectangle(tr, Width / 2f - 1f, 0, 2f, Height);
+            using (System.Drawing.Drawing2D.GraphicsPath gp = Theme.Round(th, th.Width / 2f))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(drag ? 230 : 150, Theme.Accent))) e.Graphics.FillPath(b, gp);
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (t == null || e.Button != MouseButtons.Left) return;
+            RectangleF th = Thumb();
+            if (th.Contains(e.Location)) { drag = true; dragOff = (int)(e.Y - th.Y); Capture = true; Invalidate(); }
+            else t.ScrollByPixels((e.Y < th.Y ? -1 : 1) * Math.Max(60, t.ClientSize.Height * 9 / 10));
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (!drag || t == null) return;
+            RectangleF th = Thumb(); float span = Math.Max(1f, Height - th.Height);
+            t.ScrollToRatio((e.Y - dragOff) / span); ratio = t.ScrollRatio; Invalidate();
+        }
+        protected override void OnMouseUp(MouseEventArgs e) { drag = false; Capture = false; Invalidate(); }
+        protected override void OnMouseWheel(MouseEventArgs e) { if (t != null) t.ScrollByWheel(e.Delta); }
+        protected override void Dispose(bool disposing) { if (disposing) tick.Dispose(); base.Dispose(disposing); }
+    }
+    // keeps the window inside the usable area of the screen it is on (a window larger than the screen hides its bottom edge)
+    void FitToWorkArea()
+    {
+        try
+        {
+            if (!IsHandleCreated || WindowState != FormWindowState.Normal) return;
+            Rectangle wa = Screen.FromHandle(Handle).WorkingArea; RECT wr;
+            Rectangle b = Bounds; if (GetWindowRect(Handle, out wr)) b = new Rectangle(wr.L, wr.T, wr.R - wr.L, wr.B - wr.T);
+            int w = Math.Min(b.Width, wa.Width), h = Math.Min(b.Height, wa.Height);
+            int x = Math.Max(wa.Left, Math.Min(b.Left, wa.Right - w)), y = Math.Max(wa.Top, Math.Min(b.Top, wa.Bottom - h));
+            if (w != b.Width || h != b.Height || x != b.Left || y != b.Top) { SetBounds(x, y, w, h); LayoutShell(); Invalidate(true); }
+            RECT cr; int ncw = 0, nch = 0; if (GetClientRect(Handle, out cr)) { ncw = cr.R - cr.L; nch = cr.B - cr.T; }
+            Log.W("window geometry: window " + b.Width + "x" + b.Height + " at " + b.X + "," + b.Y + ", client(native) " + ncw + "x" + nch + ", client(WinForms) " + ClientSize.Width + "x" + ClientSize.Height + ", work area " + wa.Width + "x" + wa.Height + ", scale K=" + Shell.K.ToString("0.00") + ", system dpi scale " + DeviceDpiScale().ToString("0.00"));
+        }
+        catch (Exception ex) { Log.W("window fit: " + ex.Message); }
     }
     // scrolls the innermost scrollable area under a screen point (also used by the CI test)
     public bool Wheel(Point cursor, int delta)
@@ -974,6 +1068,7 @@ class Hud : Form, IMessageFilter
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
     public void ShowNearTray()
     {
@@ -989,7 +1084,7 @@ class Hud : Form, IMessageFilter
             shownAt = DateTime.Now;
             Show();
             try { if (IsHandleCreated && IsIconic(Handle)) ShowWindow(Handle, 9); } catch { }   // SW_RESTORE
-            LayoutShell(); Invalidate(true);
+            LayoutShell(); Invalidate(true); FitToWorkArea();
             Activate();
             try { if (IsHandleCreated) SetForegroundWindow(Handle); } catch { }
             Log.W("window shown " + Bounds.Width + "x" + Bounds.Height + " at " + Bounds.X + "," + Bounds.Y + " state=" + WindowState);
