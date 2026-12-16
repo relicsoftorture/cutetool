@@ -695,7 +695,9 @@ class PWindow : Form
     // Close / Escape tell the host to go back, and Complete() replaces DialogResult for forms that used ShowDialog.
     public bool Embedded; public DialogResult Result = DialogResult.None; public event EventHandler Completed;
     public int ChromeHeight { get { return (int)(HeadH * Dpi); } }
-    Size design;   // the form's own client size: embedded forms keep it (centred) and the window grows to fit
+    Size design;   // unscaled client size captured before the form is embedded
+    float embeddedScale = 1f; // horizontal fit factor; keeps labels readable while preventing right-edge clipping
+    public float EmbeddedScale { get { return embeddedScale; } }
     public Size DesignContent { get { return new Size(design.Width, Math.Max(100, design.Height - ChromeHeight)); } }
     public void EmbedInto(Control host)
     {
@@ -705,8 +707,20 @@ class PWindow : Form
     }
     public void Fit(Control host)
     {
-        int off = ChromeHeight, hw = host.ClientSize.Width;
-        SetBounds(Math.Max(0, (hw - design.Width) / 2), -off, design.Width, Math.Max(design.Height, host.ClientSize.Height + off));
+        if (host == null || design.Width <= 0) return;
+        int off = ChromeHeight, hw = Math.Max(1, host.ClientSize.Width);
+        // Embedded pages used to retain their design width even when the HUD was capped by the monitor's
+        // working area. WinForms then clipped the entire right-hand side. Scale the page horizontally as
+        // one unit when it cannot fit; this applies to every embedded tool, not just Power Plans.
+        float target = Math.Min(1f, hw / (float)design.Width);
+        if (Math.Abs(target - embeddedScale) > 0.001f)
+        {
+            Scale(new SizeF(target / embeddedScale, 1f));
+            embeddedScale = target;
+        }
+        int fw = Math.Min(hw, Math.Max(1, (int)Math.Round(design.Width * embeddedScale)));
+        int fh = Math.Max(design.Height, host.ClientSize.Height + off);
+        SetBounds(Math.Max(0, (hw - fw) / 2), -off, fw, fh);
     }
     public void Complete(DialogResult r) { if (Embedded) { Result = r; Close(); } else DialogResult = r; }
     protected override void OnFormClosed(FormClosedEventArgs e) { base.OnFormClosed(e); if (Embedded && Completed != null) Completed(this, EventArgs.Empty); }
