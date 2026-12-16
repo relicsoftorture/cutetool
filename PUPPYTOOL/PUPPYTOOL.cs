@@ -8596,7 +8596,10 @@ class CuteShellForm : PWindow
         Thread t = new Thread(delegate()
         {
             if (sets != null) foreach (KeyValuePair<string, string> kv in sets) Run("set " + kv.Key + " " + kv.Value);
+            bool restarting = args.IndexOf("--restart-explorer", StringComparison.Ordinal) >= 0;
+            List<string> openFolders = restarting ? ExplorerFolders.Capture() : null;   // reopened after Explorer is back
             string r = Run(args);
+            if (restarting) ExplorerFolders.Reopen(openFolders);
             bool restartHint = r.IndexOf("RESTART_EXPLORER_RECOMMENDED", StringComparison.Ordinal) >= 0;
             string shown = r.Replace("RESTART_EXPLORER_RECOMMENDED", "Restart Explorer to finish").Replace("\r\n", "  -  ");
             if (shown.Length > 420) shown = shown.Substring(0, 420) + "...";

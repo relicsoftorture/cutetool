@@ -582,6 +582,7 @@ class Hud : Form, IMessageFilter
         Page(win, "behaviour", "Snap, recents and previews", "Window snapping, recent items, taskbar previews", "snap layouts recent jump list thumbnail preview shake", delegate { return new WindowBehaviourPage(); }).NoCache = true;
         Page(win, "winactions", "Window actions", "Keep on top, opacity, picture-in-picture, force close", "window pin top opacity transparent picture pip force close kill frozen", delegate { return new WinActionsPage(); }).NoCache = true;
         Page(win, "desktopicons", "Desktop icons", "Save and restore icon positions", "desktop icons layout positions save restore resolution game scrambled", delegate { return new DesktopIconsPage(); }).NoCache = true;
+        Page(win, "taskbar", "Taskbar", "Size, seconds, clock format, show-desktop corner", "taskbar size small large clock seconds format date time corner badges", delegate { return new TaskbarPage(); }).NoCache = true;
         Page(win, "notify", "Notifications", "Per-app notification rules", "notifications banner silent off apps toast", delegate { return new NotificationsPage(); }).NoCache = true;
         Page(win, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
 

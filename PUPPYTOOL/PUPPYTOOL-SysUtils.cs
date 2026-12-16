@@ -518,3 +518,90 @@ class TrayIconsPage : ToolPage
         catch (Exception e) { Say("Could not change it: " + e.Message); }
     }
 }
+
+// ---- folders that were open before Explorer restarts (C15): captured through the shell's window list, reopened afterwards
+static class ExplorerFolders
+{
+    public static List<string> Capture()
+    {
+        List<string> l = new List<string>();
+        Thread t = new Thread(delegate()
+        {
+            try
+            {
+                Type ty = Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39")); object shell = Activator.CreateInstance(ty);
+                int n = Convert.ToInt32(shell.GetType().InvokeMember("Count", System.Reflection.BindingFlags.GetProperty, null, shell, null));
+                for (int i = 0; i < n && l.Count < 12; i++)
+                    try
+                    {
+                        object w = shell.GetType().InvokeMember("Item", System.Reflection.BindingFlags.InvokeMethod, null, shell, new object[] { i }); if (w == null) continue;
+                        string full = Convert.ToString(w.GetType().InvokeMember("FullName", System.Reflection.BindingFlags.GetProperty, null, w, null));
+                        if (full.IndexOf("explorer.exe", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        string url = Convert.ToString(w.GetType().InvokeMember("LocationURL", System.Reflection.BindingFlags.GetProperty, null, w, null));
+                        if (url.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) { string p = new Uri(url).LocalPath; if (Directory.Exists(p) && !l.Contains(p)) l.Add(p); }
+                    }
+                    catch { }
+            }
+            catch { }
+        });
+        t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); t.Join(4000);
+        return l;
+    }
+    public static void Reopen(List<string> folders)
+    {
+        if (folders == null || folders.Count == 0) return;
+        Thread.Sleep(3500);   // let the new Explorer come up
+        foreach (string f in folders) try { Process.Start("explorer.exe", "\"" + f + "\""); Thread.Sleep(350); } catch { }
+    }
+}
+
+// ---- taskbar settings Windows keeps in the registry (size, seconds, corner, badges, clock format)
+class TaskbarPage : ToolPage
+{
+    const string Adv = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", Intl = @"Control Panel\International";
+    static string BackupFile { get { return Path.Combine(Config.Root, "clock-format-backup.txt"); } }
+    readonly PInput timeFmt, dateFmt;
+    public TaskbarPage()
+    {
+        FlowCard s = Flow.Card("SIZE AND BUTTONS");
+        PSeg size = new PSeg(null, new string[] { "Small", "Default", "Large" }, Math.Max(0, Math.Min(2, RegUi.Get(Adv, "TaskbarSi", 1))), 0, 0, 100);
+        size.Changed += delegate { RegUi.Set(Adv, "TaskbarSi", size.Selected); Say("Size saved. The taskbar changes after Explorer restarts (Maintenance > Restart Explorer) or after you sign out."); };
+        s.Add(38, size);
+        s.Add(52, RegUi.Tile("Show seconds in the clock", "the taskbar clock counts seconds", Adv, "ShowSecondsInSystemClock", 1, 0, false, null), RegUi.Tile("Show desktop corner", "the thin button at the far right", Adv, "TaskbarSD", 1, 0, false, null));
+        s.Add(52, RegUi.Tile("Badges on taskbar buttons", "unread counts and flashing", Adv, "TaskbarBadges", 1, 0, true, null));
+        s.Add(30, LookUi.Note("Small and Large taskbar sizes and seconds in the clock are honoured by Windows 11 22H2 and newer. Alignment (left or centred) is under CuteShell."));
+
+        FlowCard c = Flow.Card("CLOCK FORMAT");
+        timeFmt = new PInput(null, Read("sShortTime", "HH:mm"), 0, 0, 100, 38, false); timeFmt.Cue = "Time, e.g. HH:mm or HH:mm:ss";
+        dateFmt = new PInput(null, Read("sShortDate", "dd/MM/yyyy"), 0, 0, 100, 38, false); dateFmt.Cue = "Date, e.g. ddd d MMM";
+        c.Add(44, timeFmt, dateFmt);
+        c.Add(46, Shell.Button("Use 24-hour time", false, delegate { timeFmt.Text = "HH:mm"; }), Shell.Button("Date like Wed 16", false, delegate { dateFmt.Text = "ddd d"; }), Shell.Button("Date like 16 Dec 2026", false, delegate { dateFmt.Text = "d MMM yyyy"; }));
+        c.Add(46, Shell.Button("Apply to Windows", true, delegate { Apply(); }), Shell.Button("Put the old format back", false, delegate { Restore(); }));
+        c.Add(54, LookUi.Note("The taskbar clock uses Windows' short time and short date formats, so this also changes how File Explorer and many programs show times and dates. Letters: HH hours, mm minutes, ss seconds, ddd weekday, d day, MMM month, yyyy year. A second time-zone line is not possible on the taskbar; Windows keeps extra clocks in the calendar pop-up."));
+        Flow.Card("STATE").Add(30, Status); Finish();
+    }
+    static string Read(string name, string def) { try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Intl)) { string v = k == null ? null : k.GetValue(name) as string; return string.IsNullOrEmpty(v) ? def : v; } } catch { return def; } }
+    void Apply()
+    {
+        string t = timeFmt.Text.Trim(), d = dateFmt.Text.Trim();
+        if (t.Length == 0 || d.Length == 0 || t.Length > 40 || d.Length > 40 || t.IndexOf('"') >= 0 || d.IndexOf('"') >= 0) { Say("Both formats are needed (up to 40 characters, no double quotes)."); return; }
+        try
+        {
+            if (!File.Exists(BackupFile)) { Directory.CreateDirectory(Config.Root); File.WriteAllLines(BackupFile, new string[] { Read("sShortTime", "HH:mm"), Read("sShortDate", "dd/MM/yyyy") }); }
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Intl)) { k.SetValue("sShortTime", t); k.SetValue("sShortDate", d); }
+            RegUi.BroadcastSetting("intl"); Say("Applied. The clock updates within a moment; programs already open may keep the old format until restarted.");
+        }
+        catch (Exception e) { Say("Could not apply: " + e.Message); }
+    }
+    void Restore()
+    {
+        try
+        {
+            if (!File.Exists(BackupFile)) { Say("No earlier format was saved."); return; }
+            string[] l = File.ReadAllLines(BackupFile); if (l.Length < 2) return;
+            using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Intl)) { k.SetValue("sShortTime", l[0]); k.SetValue("sShortDate", l[1]); }
+            File.Delete(BackupFile); timeFmt.Text = l[0]; dateFmt.Text = l[1]; RegUi.BroadcastSetting("intl"); Say("The earlier format is back.");
+        }
+        catch (Exception e) { Say("Could not restore: " + e.Message); }
+    }
+}
