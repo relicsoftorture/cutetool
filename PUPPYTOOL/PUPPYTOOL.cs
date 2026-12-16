@@ -517,29 +517,6 @@ class SectionTitle : Control
 }
 
 // status card on Home
-// Decorative artwork rail for editor windows, cropped from the embedded original illustration.
-class ArtSidebar : Control
-{
-    public ArtSidebar()
-    {
-        SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.UserPaint|ControlStyles.ResizeRedraw,true);
-        BackColor=Theme.Card;
-    }
-    protected override void OnPaint(PaintEventArgs e)
-    {
-        Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-        using(GraphicsPath p=Theme.Round(new RectangleF(.5f,.5f,Width-1,Height-1),14))
-        {
-            g.SetClip(p);
-            Theme.FillGradient(g, new Rectangle(0,0,Width,Height), 90f);
-            Theme.Sparkle(g,new RectangleF(20,Height-92,20,20),Theme.Accent2,Theme.Low,false);
-            using(Font f=Ui.Semi(13f))using(SolidBrush b=new SolidBrush(Theme.Text))g.DrawString("CuteTool",f,b,48,Height-98);
-            using(Font f=Ui.Reg(7.5f))using(SolidBrush b=new SolidBrush(Theme.Muted))g.DrawString("Fast. Cute.\nOptimized.",f,b,new RectangleF(48,Height-76,Width-56,32));
-            g.ResetClip();using(Pen pen=new Pen(Theme.Line,1f))g.DrawPath(pen,p);
-        }
-    }
-}
-
 // what Discord will show (roughly) - updated every 2 s
 class RpcPreview : Control
 {
@@ -1805,7 +1782,6 @@ class RpcForm : PWindow
     public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while CUTETOOL runs (Rich Presence, through the Discord app).   v" + TrayApp.VersionText + " \u2022 built " + RpcForm.ExeStamp(), 880, 612, false)
     {
         s = settings; TopMost = true;
-        ArtSidebar artRail = new ArtSidebar(); artRail.SetBounds(560, 84, 300, 464); Controls.Add(artRail); artRail.SendToBack();   // the Preview and Activity (Timer) cards sit on top of it
         tabs = new PSeg(this, new string[] { "Status", "Pictures", "Buttons", "Spotify" }, 0, 20, 84, 520);
         for (int i = 0; i < pages.Length; i++) { pages[i] = new Panel(); pages[i].BackColor = Theme.Bg; pages[i].SetBounds(20, 128, 520, 420); pages[i].Visible = i == 0; Controls.Add(pages[i]); }
         tabs.Changed += delegate { for (int i = 0; i < pages.Length; i++) pages[i].Visible = i == tabs.Selected; };

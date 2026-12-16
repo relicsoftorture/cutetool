@@ -462,27 +462,26 @@ static class SystemTools
         public SchedulerForm():base("CPU scheduler","Which cores Windows keeps free, and which cores it treats as small (E) cores. Applies after a restart.",1040,700,true)
         {
             int n=Math.Min(64,Environment.ProcessorCount);
-            ArtSidebar rail=new ArtSidebar(); rail.SetBounds(20,84,150,520); Controls.Add(rail);
-            content=new FormScrollPanel(); content.SetBounds(180,82,830,440); content.BackColor=Theme.Bg; Controls.Add(content);
+            content=new FormScrollPanel(); content.SetBounds(20,82,990,440); content.BackColor=Theme.Bg; Controls.Add(content);
             string[] names=CpuLabels(); bool[] ecore=ECores();
             Label(content,"KEEP THESE CORES FREE (ReservedCpuSets)",10,0,520,22,Theme.Text);
-            Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,700,28,Theme.Muted);
-            Ui.Button(content,"None",730,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);});
-            reserved=new CheckedListBox(); reserved.Location=new Point(10,60); reserved.Size=new Size(810,150); reserved.BackColor=Theme.Card; reserved.ForeColor=Theme.Text; reserved.CheckOnClick=true; reserved.BorderStyle=BorderStyle.FixedSingle;
+            Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,850,28,Theme.Muted);
+            Ui.Button(content,"None",880,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);});
+            reserved=new CheckedListBox(); reserved.Location=new Point(10,60); reserved.Size=new Size(960,150); reserved.BackColor=Theme.Card; reserved.ForeColor=Theme.Text; reserved.CheckOnClick=true; reserved.BorderStyle=BorderStyle.FixedSingle;
             reserved.MultiColumn=true; reserved.ColumnWidth=150;
             for(int i=0;i<n;i++)reserved.Items.Add(i<names.Length?names[i]:"CPU "+i,MaskHas(ReadReserved(),i)); content.Controls.Add(reserved);
             Label(content,"SMALL CORES (SmallProcessorMask)",10,230,520,22,Theme.Text);
             Label(content,"Tells Windows which cores are the small efficiency cores. \"Match E-cores\" ticks exactly your E-cores (read from the CPU).",10,256,600,36,Theme.Muted);
-            Ui.Button(content,"Match E-cores",620,252,110,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
-            Ui.Button(content,"None",740,252,80,30,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,false);});
-            small=new CheckedListBox(); small.Location=new Point(10,300); small.Size=new Size(810,150); small.BackColor=Theme.Card; small.ForeColor=Theme.Text; small.CheckOnClick=true; small.BorderStyle=BorderStyle.FixedSingle;
+            Ui.Button(content,"Match E-cores",770,252,110,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
+            Ui.Button(content,"None",890,252,80,30,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,false);});
+            small=new CheckedListBox(); small.Location=new Point(10,300); small.Size=new Size(960,150); small.BackColor=Theme.Card; small.ForeColor=Theme.Text; small.CheckOnClick=true; small.BorderStyle=BorderStyle.FixedSingle;
             uint mask=ReadSmall();
             small.MultiColumn=true; small.ColumnWidth=150;
             for(int i=0;i<n&&i<32;i++)small.Items.Add(i<names.Length?names[i]:"CPU "+i,((mask>>i)&1)!=0); content.Controls.Add(small);
-            info=Label(content,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",10,466,810,38,Theme.Muted);
-            Ui.Button(this,"Refresh",190,620,110,36,false,delegate{RefreshValues();});
-            Ui.Button(this,"Apply (reboot)",310,620,160,36,true,delegate{Apply();});
-            Ui.Button(this,"Restore previous",480,620,150,36,false,delegate{Restore();});
+            info=Label(content,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",10,466,960,38,Theme.Muted);
+            Ui.Button(this,"Refresh",30,620,110,36,false,delegate{RefreshValues();});
+            Ui.Button(this,"Apply (reboot)",150,620,160,36,true,delegate{Apply();});
+            Ui.Button(this,"Restore previous",320,620,150,36,false,delegate{Restore();});
             Ui.Button(this,"Done",906,620,104,36,true,delegate{Close();});
             Finish();
         }
