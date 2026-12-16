@@ -87,6 +87,8 @@ smooth_scroll = keep
 selection_fade = keep
 drag_contents = keep
 transparency = keep
+; Windows' own dark mode for apps and the system (Explorer's file list and command bar, Settings, context menus). keep | on | off
+system_dark = keep
 
 [fonts]
 ; keep | Face, size   e.g.  Segoe UI Variable Text, 10   (new XAML apps such as Settings ignore these)

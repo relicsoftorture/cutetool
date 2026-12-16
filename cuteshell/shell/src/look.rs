@@ -180,6 +180,20 @@ fn apply_effects(c: &Cfg, ch: &mut Vec<String>) {
         "off" => { if reg::tweak(HKCU, PERSONALIZE, "EnableTransparency", Val::Dword(0)) { changed = true; broadcast_setting("ImmersiveColorSet"); } }
         _ => { if reg::revert(HKCU, PERSONALIZE, "EnableTransparency") { changed = true; broadcast_setting("ImmersiveColorSet"); } }
     }
+    // Windows dark mode: what actually darkens File Explorer's file list, command bar and menus (apps read it when they start)
+    match c.s("effects.system_dark").as_str() {
+        "on" | "off" => {
+            let v = if c.s("effects.system_dark") == "on" { 0 } else { 1 };
+            let a = reg::tweak(HKCU, PERSONALIZE, "AppsUseLightTheme", Val::Dword(v));
+            let s = reg::tweak(HKCU, PERSONALIZE, "SystemUsesLightTheme", Val::Dword(v));
+            if a || s { changed = true; broadcast_setting("ImmersiveColorSet"); }
+        }
+        _ => {
+            let a = reg::revert(HKCU, PERSONALIZE, "AppsUseLightTheme");
+            let s = reg::revert(HKCU, PERSONALIZE, "SystemUsesLightTheme");
+            if a || s { changed = true; broadcast_setting("ImmersiveColorSet"); }
+        }
+    }
     bwrite(&b);
     if changed { ch.push("effects".into()); }
 }
