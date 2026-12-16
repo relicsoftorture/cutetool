@@ -571,6 +571,19 @@ class Hud : Form, IMessageFilter
         Page(files, "space", "Space map", "A map of what takes the space on a drive", "disk space treemap largest folders", delegate { return new SpacePage(); }).NoCache = true;
         Page(files, "dupes", "Duplicate finder", "Find identical files, keep the newest", "duplicate files copies hash recycle", delegate { return new DuplicatePage(); }).NoCache = true;
 
+        NavGroup win = Group("windows", "Windows");
+        Page(win, "power-timer", "Timers and keep awake", "Restart to BIOS, sleep and shutdown timer, keep awake", "bios uefi advanced startup sleep shutdown timer keep awake", delegate { return new PowerPage(); });
+        Page(win, "signin", "Sign-in", "Lock screen and automatic sign-in", "sign in lock screen autologon password", delegate { return new SignInPage(); }).NoCache = true;
+        Page(win, "env", "Path and variables", "Edit PATH and your environment variables safely", "path environment variables env", delegate { return new EnvPage(); }).NoCache = true;
+        Page(win, "hosts", "Hosts file", "Entries with switches and backups", "hosts dns block", delegate { return new HostsPage(); }).NoCache = true;
+        Page(win, "ports", "Port owners", "Which program listens on which port", "port netstat listening tcp udp", delegate { return new PortsPage(); }).NoCache = true;
+        Page(win, "regjump", "Registry jump", "Open Registry Editor at a key, favourites, export", "registry regedit favourites jump reg", delegate { return new RegistryPage(); }).NoCache = true;
+        Page(win, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
+        Page(win, "restore", "Restore points", "Create and roll back restore points", "restore point system restore rollback", delegate { return new RestorePage(); }).NoCache = true;
+        Page(win, "behaviour", "Snap, recents and previews", "Window snapping, recent items, taskbar previews", "snap layouts recent jump list thumbnail preview shake", delegate { return new WindowBehaviourPage(); }).NoCache = true;
+        Page(win, "notify", "Notifications", "Per-app notification rules", "notifications banner silent off apps toast", delegate { return new NotificationsPage(); }).NoCache = true;
+        Page(win, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
+
         NavGroup sys = Group("sys", "System");
         Tool(sys, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
         Page(sys, "apps", "Apps & tools", "Uninstaller, HWiNFO, Trinity", "uninstall hwinfo trinity", BuildApps);

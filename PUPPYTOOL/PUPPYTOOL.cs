@@ -7431,6 +7431,8 @@ class TrayApp : ApplicationContext
             Ps(prev, "-FromUpdate -Rollback", false);
         });
         Item(m, "Clean now", delegate { Action("clean"); });
+        ToolStripMenuItem awakeItem = Item(m, "Keep awake (no sleep)", delegate { if (PowerTimer.KeepingAwake) PowerTimer.AwakeOff(); else PowerTimer.AwakeOn(0); });
+        m.Opening += delegate { awakeItem.Checked = PowerTimer.KeepingAwake; };
         // Windows feature-update lock (3.40.49): stays on the installed version by default; a lock CuteTool didn't set is never changed
         ToolStripMenuItem pin = new ToolStripMenuItem("Windows version lock");
         ToolStripMenuItem pinOn = new ToolStripMenuItem("Stay on the installed version", null, delegate { Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "-FeaturePin installed", false); Balloon("Windows stays on the installed version (log: repair.log)."); });

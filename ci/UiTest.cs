@@ -158,7 +158,7 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 // every page builds, Back returns, search opens; a few are photographed for review
                 string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
-                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "fonts", "rpc", "cutetool", "tray", "updates" };
+                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "fonts", "rpc", "cutetool", "tray", "updates" };
                 string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
@@ -257,6 +257,18 @@ static class ToolsCheck
             kv["zztest.one"] = null; kv["accent.zztest"] = null; CuteIni.SetMany(kv); rd = CuteIni.ReadAll(); Ok(!rd.ContainsKey("zztest.one") && !rd.ContainsKey("accent.zztest"), "ini keys removed");
             // look file round trip
             string lf = Path.Combine(tmp, "t.cutelook"); Look.Reload(); Look.ApplyBuiltin(1); Look.Export(lf, "t"); Look.Discard(); Look.Import(lf); Ok(Look.Get("accent.color", "") == "#8A8794", "look file exported and imported");
+            // registry tiles
+            RegUi.Set(@"Software\CuteOS-Test", "v", 1); Ok(RegUi.Get(@"Software\CuteOS-Test", "v", 0) == 1, "registry value written and read"); try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\CuteOS-Test", false); } catch { }
+            // hosts parse keeps every line
+            using (HostsPage hp = new HostsPage())
+            {
+                string built = (string)typeof(HostsPage).GetMethod("Build", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(hp, null);
+                string hostsFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"drivers\etc\hosts");
+                Ok(built.Split(new string[] { "\r\n" }, StringSplitOptions.None).Length == File.ReadAllLines(hostsFile).Length + 1, "hosts editor rebuilds the same number of lines");
+            }
+            // power timer
+            PowerTimer.Schedule("Sleep", DateTime.Now.AddHours(1)); Ok(PowerTimer.Pending.StartsWith("Sleep"), "timer scheduled"); PowerTimer.Cancel(); Ok(PowerTimer.Pending.Length == 0, "timer cancelled");
+            PowerTimer.AwakeOn(5); Ok(PowerTimer.KeepingAwake, "keep awake on"); PowerTimer.AwakeOff(); Ok(!PowerTimer.KeepingAwake, "keep awake off");
             // wallpaper COM (vtable order is only right if this works)
             List<WpMonitor> mons = WallpaperCore.Monitors(); Console.WriteLine("wallpaper: " + mons.Count + " monitor(s)");
             if (mons.Count > 0)

@@ -17,21 +17,27 @@ using Microsoft.Win32;
 
 static class Elevated
 {
-    // runs reg.exe with the given arguments after a UAC prompt; returns "" on success
-    public static string Reg(params string[] argLines)
+    // runs the given cmd lines in one elevated cmd.exe after a Windows permission prompt; returns "" on success
+    public static string Run(params string[] lines)
     {
         try
         {
-            string bat = Path.Combine(Path.GetTempPath(), "cuteos-reg-" + Guid.NewGuid().ToString("N") + ".cmd");
+            string bat = Path.Combine(Path.GetTempPath(), "cuteos-admin-" + Guid.NewGuid().ToString("N") + ".cmd");
             StringBuilder sb = new StringBuilder("@echo off\r\n");
-            foreach (string a in argLines) sb.Append("reg.exe " + a + " >nul 2>&1\r\n");
+            foreach (string a in lines) sb.Append(a + "\r\n");
             File.WriteAllText(bat, sb.ToString());
             ProcessStartInfo i = new ProcessStartInfo("cmd.exe", "/c \"" + bat + "\""); i.Verb = "runas"; i.UseShellExecute = true; i.WindowStyle = ProcessWindowStyle.Hidden;
-            using (Process p = Process.Start(i)) { p.WaitForExit(30000); }
+            using (Process p = Process.Start(i)) { p.WaitForExit(120000); }
             try { File.Delete(bat); } catch { }
             return "";
         }
         catch (Exception e) { return e.Message.Contains("canceled") ? "You cancelled the Windows permission prompt." : e.Message; }
+    }
+    // reg.exe arguments (a percent sign is kept literally)
+    public static string Reg(params string[] argLines)
+    {
+        string[] l = new string[argLines.Length]; for (int i = 0; i < l.Length; i++) l[i] = "reg.exe " + argLines[i].Replace("%", "%%") + " >nul 2>&1";
+        return Run(l);
     }
 }
 
