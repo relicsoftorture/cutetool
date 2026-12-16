@@ -1,6 +1,6 @@
 #requires -Version 5.1
 [CmdletBinding()]
-param([switch]$Undo,[switch]$ValidateProfiles)
+param([switch]$Undo,[switch]$ValidateProfiles,[switch]$SelfTest)
 # Native EDID/DisplayID profile manager. Raw binary stays byte-for-byte; no CRU conversion.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -245,14 +245,14 @@ if($ValidateProfiles){
     exit 0
 }
 $principal=New-Object System.Security.Principal.WindowsPrincipal([System.Security.Principal.WindowsIdentity]::GetCurrent())
-if(-not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
+if(-not $SelfTest -and -not $principal.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){
     $elevatedArgs='-NoProfile -ExecutionPolicy Bypass -File "'+$PSCommandPath+'"'
     if($Undo){$elevatedArgs+=' -Undo'}
     Start-Process powershell.exe -Verb RunAs -ArgumentList $elevatedArgs
     exit 0
 }
 if($Undo){Invoke-Undo;exit 0}
-if(Test-Path $script:PendingPath){$p=Get-Content $script:PendingPath -Raw|ConvertFrom-Json;if([System.Windows.Forms.MessageBox]::Show("An unconfirmed change for $($p.InstanceId) is pending. Restore it now?",'Pending rollback','YesNo','Warning') -eq 'Yes'){Invoke-Undo}}
+if(-not $SelfTest -and (Test-Path $script:PendingPath)){$p=Get-Content $script:PendingPath -Raw|ConvertFrom-Json;if([System.Windows.Forms.MessageBox]::Show("An unconfirmed change for $($p.InstanceId) is pending. Restore it now?",'Pending rollback','YesNo','Warning') -eq 'Yes'){Invoke-Undo}}
 $script:Profiles=@(Get-Profiles);$script:Monitors=@(Get-Monitors)
 $form=New-Object System.Windows.Forms.Form;$form.Text='CuteTool Native Display Manager';$form.StartPosition='CenterScreen';$form.Size=New-Object System.Drawing.Size(760,520);$form.MinimumSize=New-Object System.Drawing.Size(680,460);$form.BackColor=[System.Drawing.Color]::FromArgb(24,18,34);$form.ForeColor=[System.Drawing.Color]::White
 $head=New-Object System.Windows.Forms.Label;$head.Text='DISPLAY PROFILES';$head.Font=New-Object System.Drawing.Font('Segoe UI',15,[System.Drawing.FontStyle]::Bold);$head.SetBounds(20,16,700,34);$form.Controls.Add($head)
@@ -287,4 +287,11 @@ $apply.Add_Click({
     try{$apply.Enabled=$false;Apply-Profile $m $p;$status.Text='Profile operation finished.'}catch{[System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Display Manager error','OK','Error')|Out-Null}finally{$apply.Enabled=$true}
 })
 Fill-Lists
+if($SelfTest){
+    # CI: the window must be fully built (every control created and filled) without being shown
+    if($form.Controls.Count -lt 1){throw 'Display Manager built an empty window.'}
+    if($script:Profiles.Count -lt 4){throw ("Display Manager found {0} profile(s); expected the four bundled XG270 profiles." -f $script:Profiles.Count)}
+    Write-Output ("SELFTEST OK: {0} control(s), {1} monitor(s), {2} profile(s)" -f $form.Controls.Count,$script:Monitors.Count,$script:Profiles.Count)
+    $form.Dispose();exit 0
+}
 [void]$form.ShowDialog()

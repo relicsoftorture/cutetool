@@ -110,6 +110,33 @@ jobs:
         shell: powershell
         run: |
           & .\PUPPYTOOL\DisplayManager.ps1 -ValidateProfiles
+      - name: Native Display Manager builds its whole window (headless self-test)
+        shell: powershell
+        run: |
+          & .\PUPPYTOOL\DisplayManager.ps1 -SelfTest
+      - name: No script variable shadows a switch parameter
+        shell: pwsh
+        run: |
+          # PowerShell names are case-insensitive: $undo = <object> inside a script with [switch]$Undo throws
+          # 'Cannot convert value to type SwitchParameter' (this stopped Display Manager from opening).
+          $bad = 0
+          Get-ChildItem -Recurse -Include *.ps1 | ForEach-Object {
+            $e = $null; $tk = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tk, [ref]$e)
+            if (-not $ast.ParamBlock) { return }
+            $switches = @($ast.ParamBlock.Parameters | Where-Object { $_.StaticType.Name -eq 'SwitchParameter' } | ForEach-Object { $_.Name.VariablePath.UserPath.ToLowerInvariant() })
+            if (-not $switches) { return }
+            $assigns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)
+            foreach ($a in $assigns) {
+              if ($a.Left -isnot [System.Management.Automation.Language.VariableExpressionAst]) { continue }
+              if ($switches -notcontains $a.Left.VariablePath.UserPath.ToLowerInvariant()) { continue }
+              $p = $a.Parent; $child = $false
+              while ($p) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { $child = $true; break }; $p = $p.Parent }
+              if ($child) { continue }
+              $bad++; Write-Host ('{0}:{1} assigns ${2}, which is also a [switch] parameter' -f $_.FullName, $a.Extent.StartLineNumber, $a.Left.VariablePath.UserPath)
+            }
+          }
+          if ($bad) { exit 1 }
       - name: Validate NVIDIA barebone installer package handling
         shell: pwsh
         run: |
