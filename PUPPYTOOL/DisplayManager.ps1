@@ -65,7 +65,7 @@ function Get-TimingSummary([byte[]]$b) {
         $vb=[int]$data[$o+6]+((([int]$data[$o+7])-band 15)*256)
         if($ha -gt 0 -and $va -gt 0 -and ($ha+$hb) -gt 0 -and ($va+$vb) -gt 0){
             $hz=($clock*10000.0)/(($ha+$hb)*($va+$vb))
-            $out.Add(("{0}: {1}x{2} @ {3:N3} Hz · total {4}x{5} · pixel clock {6:N2} MHz" -f $source,$ha,$va,$hz,($ha+$hb),($va+$vb),($clock/100.0)))
+            $out.Add(("{0}: {1}x{2} @ {3:N3} Hz, total {4}x{5}, pixel clock {6:N2} MHz" -f $source,$ha,$va,$hz,($ha+$hb),($va+$vb),($clock/100.0)))
         }
     }
     for($o=54;$o -le 108;$o+=18){Add-Dtd $b $o 'Base EDID'}
@@ -94,8 +94,8 @@ function Get-TimingSummary([byte[]]$b) {
                         $vf=1+[int]$b[$q+16]+(([int]$b[$q+17] -band 127)*256);$vs=1+[int]$b[$q+18]+([int]$b[$q+19]*256);$vback=$vb-$vf-$vs
                         if(($ha+$hb) -gt 0 -and ($va+$vb) -gt 0){
                             $hz=($clock*1000.0)/(($ha+$hb)*($va+$vb))
-                            $out.Add(("  {0}x{1} @ {2:N3} Hz · total {3}x{4} · pixel clock {5:N3} MHz" -f $ha,$va,$hz,($ha+$hb),($va+$vb),($clock/1000.0)))
-                            $out.Add(("    H front/sync/back: {0}/{1}/{2} px · V front/sync/back: {3}/{4}/{5} lines" -f $hf,$hs,$hback,$vf,$vs,$vback))
+                            $out.Add(("  {0}x{1} @ {2:N3} Hz, total {3}x{4}, pixel clock {5:N3} MHz" -f $ha,$va,$hz,($ha+$hb),($va+$vb),($clock/1000.0)))
+                            $out.Add(("    H front/sync/back: {0}/{1}/{2} px, V front/sync/back: {3}/{4}/{5} lines" -f $hf,$hs,$hback,$vf,$vs,$vback))
                         }
                     }
                 }
@@ -270,7 +270,7 @@ $apply=New-Object System.Windows.Forms.Button;$apply.Text='Apply profile';$apply
 function Fill-Lists {
     $mb.Items.Clear();foreach($m in $script:Monitors){[void]$mb.Items.Add(("{0} [{1}]" -f $m.Name,$m.InstanceId))};if($mb.Items.Count){$mb.SelectedIndex=0}
     $pb.Items.Clear();foreach($p in $script:Profiles){[void]$pb.Items.Add(("{0} ({1} blocks, {2} bytes)" -f $p.Name,$p.Blocks,$p.Length))};if($pb.Items.Count){$pb.SelectedIndex=0}
-    $status.Text=("{0} monitor(s) · {1} valid profile(s)." -f $script:Monitors.Count,$script:Profiles.Count)
+    $status.Text=("{0} monitor(s), {1} valid profile(s)." -f $script:Monitors.Count,$script:Profiles.Count)
     if(-not $script:Profiles.Count){$details.Text="No valid profiles found. Searched:"+[Environment]::NewLine+((Get-ProfileFolders)-join [Environment]::NewLine)}
 }
 $pb.Add_SelectedIndexChanged({if($pb.SelectedIndex -ge 0){$p=$script:Profiles[$pb.SelectedIndex];$details.Text=[string]::Join([Environment]::NewLine,@("File: $($p.Path)","Blocks: $($p.Blocks) including CTA / DisplayID extensions","Manufacturer: $($p.Manufacturer)","Product code: $($p.Product)","Size: $($p.Length) bytes","Timing modes:") + @($p.Timings) + @("All block checksums and extension counts passed."))}})
