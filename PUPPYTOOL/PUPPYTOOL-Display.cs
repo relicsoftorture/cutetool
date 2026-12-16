@@ -79,6 +79,48 @@ static class DisplayCore
         return list;
     }
 
+    // ---- raw EDID access (used by the CRU-style editor)
+    // overrideOnly: the EDID_OVERRIDE the driver is using now; otherwise the EDID Windows stored for the monitor.
+    public static byte[] ReadEdid(string instanceId, bool overrideOnly)
+    {
+        try
+        {
+            if (overrideOnly)
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(RegSub(instanceId)))
+                {
+                    if (k == null) return null;
+                    List<byte> all = new List<byte>();
+                    for (int n = 0; n < 16; n++) { byte[] blk = k.GetValue(n.ToString(CultureInfo.InvariantCulture)) as byte[]; if (blk == null || blk.Length != 128) break; all.AddRange(blk); }
+                    return all.Count >= 128 ? all.ToArray() : null;
+                }
+            }
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + instanceId + @"\Device Parameters"))
+            { byte[] b = k == null ? null : k.GetValue("EDID") as byte[]; return b != null && b.Length >= 128 ? b : null; }
+        }
+        catch (Exception ex) { Log("read EDID failed: " + ex.Message); return null; }
+    }
+    public static bool HasOverride(string instanceId) { try { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(RegSub(instanceId))) return k != null; } catch { return false; } }
+    // Applies edited EDID bytes exactly like a profile file (backup first, driver restart, 20 s revert guard).
+    public static bool ApplyBytes(DisplayMonitor m, string name, byte[] bytes, string mfg, int product)
+    {
+        DisplayProfile p = new DisplayProfile(); p.Name = name; p.Bytes = bytes; p.Length = bytes.Length; p.Blocks = bytes.Length / 128; p.Manufacturer = mfg; p.Product = product;
+        return Apply(m, p);
+    }
+    // text of a .reg file that installs the same override on this monitor (for sharing or a manual import)
+    public static string RegText(string instanceId, byte[] bytes)
+    {
+        StringBuilder sb = new StringBuilder();
+        sb.Append("Windows Registry Editor Version 5.00\r\n\r\n[HKEY_LOCAL_MACHINE\\" + RegSub(instanceId) + "]\r\n");
+        for (int n = 0; n < bytes.Length / 128; n++)
+        {
+            sb.Append("\"" + n + "\"=hex:");
+            for (int i = 0; i < 128; i++) { if (i > 0) sb.Append(','); sb.Append(bytes[n * 128 + i].ToString("x2")); }
+            sb.Append("\r\n");
+        }
+        return sb.ToString();
+    }
+
     // ---- profile files
     static readonly Regex HexByte = new Regex(@"(?<![0-9a-f])(?:0x)?([0-9a-f]{2})(?![0-9a-f])", RegexOptions.IgnoreCase);
     static byte[] FromInf(string p)
@@ -378,6 +420,25 @@ static class DisplayCore
                 }
             Log("Applied " + p.Name + " (" + p.Blocks + " blocks) to " + m.InstanceId);
             ArmGuard(90);   // long enough for the graphics driver to restart; shortened to the confirmation time right after
+            bool ok = Reload(m.InstanceId);
+            ArmGuard(20);
+            return ok;
+        }
+        catch
+        {
+            try { RestoreBackup(s); } catch (Exception ex) { Log("Emergency restore failed: " + ex.Message); }
+            Clear(); throw;
+        }
+    }
+    // Deletes the override so the monitor reports its own EDID again (backed up first, same revert guard as Apply).
+    public static bool RemoveOverride(DisplayMonitor m)
+    {
+        DisplayBackup s = SavePrevious(m.InstanceId); s.Profile = "Remove override"; WriteBackup(PendingPath, s);
+        try
+        {
+            try { Registry.LocalMachine.DeleteSubKeyTree(RegSub(m.InstanceId), false); } catch { }
+            Log("Removed the EDID override of " + m.InstanceId);
+            ArmGuard(90);
             bool ok = Reload(m.InstanceId);
             ArmGuard(20);
             return ok;

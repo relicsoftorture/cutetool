@@ -131,6 +131,17 @@ static class UiTest
             List<string> problems = DisplayCore.SelfCheck();
             foreach (string pr in problems) { Console.WriteLine("FAIL display manager: " + pr); fail++; }
             Console.WriteLine("display manager self-check: " + (problems.Count == 0 ? "OK" : problems.Count + " problem(s)"));
+            List<byte[]> edids = new List<byte[]>(); DisplayProfile hyyote = null;
+            foreach (DisplayProfile dp in DisplayCore.Profiles()) { edids.Add(dp.Bytes); if (dp.Name.ToLowerInvariant().IndexOf("hyyote") >= 0) hyyote = dp; }
+            List<string> ep = EdidCheck.Run(edids);
+            if (hyyote == null) ep.Add("the Hyyote profile was not found in the CRU folder");
+            else
+            {
+                List<EdidModel.TimingRef> ht = EdidModel.Parse(hyyote.Bytes).AllTimings();
+                if (ht.Count != 1 || ht[0].T.HActive != 1920 || ht[0].T.VActive != 1080 || Math.Abs(ht[0].T.RefreshHz - 240.0) > 0.0005) ep.Add("Hyyote did not decode to one 1920x1080 @ 240.000 Hz timing");
+            }
+            foreach (string pr in ep) { Console.WriteLine("FAIL edid codec: " + pr); fail++; }
+            Console.WriteLine("edid codec check: " + (ep.Count == 0 ? "OK (" + edids.Count + " profiles round-trip)" : ep.Count + " problem(s)"));
         }
         catch (Exception e) { Console.WriteLine("FAIL display manager self-check: " + e); fail++; }
 
@@ -189,10 +200,11 @@ static class UiTest
             using (Hud f = new Hud(null))
             {
                 Snap(f, "hud.png", null);
+                using (CruPage cp = new CruPage(f, null)) { List<string> cb = cp.SelfTest(); foreach (string x in cb) { Console.WriteLine("FAIL display editor: " + x); fail++; } Console.WriteLine("display editor self-test: " + (cb.Count == 0 ? "OK" : cb.Count + " problem(s)")); }
                 // every page builds, Back returns, search opens; a few are photographed for review
-                string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
+                string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "cru", "windisplay", "gpu", "firmware", "audio",
                     "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "winactions", "packs", "welcome", "taskbar", "desktopicons", "library", "clips", "streamer", "fonts", "rpc", "cutetool", "tray", "updates" };
-                string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
+                string[] photo = new string[] { "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
                     f.LastError = ""; f.Go(id); Pump(450);
