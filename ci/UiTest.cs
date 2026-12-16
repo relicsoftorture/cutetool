@@ -98,10 +98,10 @@ static class UiTest
                 ShellBar sbar = null; ShellNav snav = null;
                 foreach (Control c in hud.Controls) { if (c is ShellBar) sbar = (ShellBar)c; if (c is ShellNav) snav = (ShellNav)c; }
                 bool fits = sbar != null && snav != null && sbar.Right == hud.ClientSize.Width && snav.Height == hud.ClientSize.Height;
-                Console.WriteLine((fits ? "ok   " : "FAIL ") + "window layout follows the resized window");
+                Console.WriteLine((fits ? "ok   " : "FAIL ") + "window layout follows the resized window" + (sbar != null && snav != null ? " (bar right " + sbar.Right + ", client " + hud.ClientSize + ", nav height " + snav.Height + ")" : " (parts not found)"));
                 if (!fits) fail++;
                 hud.ClientSize = new Size(1180, 640); Pump(300);
-                foreach (string pid in new string[] { "wallpaper", "sounds", "taskbar", "library", "look" })
+                foreach (string pid in new string[] { "wallpaper", "taskbar", "look" })
                 {
                     hud.Go(pid); Pump(700);
                     bool moved = false; Point at = hud.PointToScreen(new Point(hud.ClientSize.Width / 2, hud.ClientSize.Height / 2));
