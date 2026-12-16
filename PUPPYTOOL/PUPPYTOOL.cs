@@ -7447,6 +7447,7 @@ class TrayApp : ApplicationContext
             Ui.StyleMenu(profMenu.DropDown);
         };
         m.Items.Add(profMenu);
+        ToolStripMenuItem strm = new ToolStripMenuItem("Streamer privacy mode", null, delegate { Balloon(Streamer.Set(!Streamer.On)); }); strm.ForeColor = Theme.Text; m.Opening += delegate { strm.Checked = Streamer.On; }; m.Items.Add(strm);
         m.Items.Add(WinMenu.Build(this, delegate(string t) { Balloon(t); }));
         ToolStripMenuItem awakeItem = Item(m, "Keep awake (no sleep)", delegate { if (PowerTimer.KeepingAwake) PowerTimer.AwakeOff(); else PowerTimer.AwakeOn(0); });
         m.Opening += delegate { awakeItem.Checked = PowerTimer.KeepingAwake; };
@@ -7593,6 +7594,8 @@ class TrayApp : ApplicationContext
         };
         string d, st; DateTime start;
         RpcSettings shown = rpc;
+        if (Streamer.On) { shown = rpc.Copy(); Streamer.Mask(shown); }
+        else
         if (rpc.AfkMinutes > 0 && !inGame && IdleSeconds() >= rpc.AfkMinutes * 60)
         { shown = rpc.Copy(); shown.Details = rpc.AfkDetails; shown.State = rpc.AfkState; shown.Timer = 0; shown.Rotate = ""; }   // away: the timer is left out, so it stops counting
         else if (rpc.Rotate.Trim().Length > 0)
@@ -7639,7 +7642,7 @@ class TrayApp : ApplicationContext
     public void SetMode(string m) { cfg.Mode = m; cfg.Save(); Log.W("mode -> " + m); Tick(); }
 
     // ------------------------------------------------ game mode: close apps, match report
-    string activeGame = "";
+    string activeGame = "", playPath = "";
     DateTime gameStart;
     readonly List<string> closedPaths = new List<string>();
     Process pmProc, smiProc;
@@ -7956,7 +7959,7 @@ class TrayApp : ApplicationContext
     void GameStarted(string g, int pid, bool auto)
     {
         if (pid == 0) { Process[] gp = Process.GetProcessesByName(g); if (gp.Length > 0) pid = gp[0].Id; foreach (Process x in gp) x.Dispose(); }   // 3.30.0: Thread boost needs it to spare the game's helpers
-        activeGame = g; activePid = pid; activeAuto = auto; gameStart = DateTime.Now;
+        activeGame = g; activePid = pid; activeAuto = auto; gameStart = DateTime.Now; playPath = pid > 0 ? GameDetect.PathOf(pid) : "";
         TrayHost.Game(true);   // sensor reads pause for the whole game
         if (auto) LastAutoGame = g;
         Log.W("game started: " + g + (auto ? " (auto-detected, pid " + pid + ")" : ""));
@@ -7980,6 +7983,7 @@ class TrayApp : ApplicationContext
         TimerRes.Release();
         MusicEq(false);
         Log.W("game ended: " + g);
+        try { TimeSpan pl = DateTime.Now - gameStart; string rec = PlayStats.Record(g, playPath, pl); if (rec.Length > 0 && pl.TotalMinutes >= 5) Balloon("Played " + GameTitle(g) + " for " + rec + (Config.LastFps.Length > 0 ? "  \u2022  last match " + Config.LastFps + " FPS" : "")); } catch { }
         if (pmProc != null || smiProc != null) FinishReport(g);
         if (cfg.ReopenApps && closedPaths.Count > 0)
         {
@@ -8178,6 +8182,7 @@ class TrayApp : ApplicationContext
     volatile bool rustBusy;   // EnsureRust is replacing the programs - the watchdog waits
     void Tick()
     {
+        try { CliCommands.Poll(this); } catch { }
         try { OsUpdate(); } catch (Exception ex) { Log.W("os update: " + ex.Message); osUpd = 2; }
         // watchdog: CuteShell (Start menu, Start button, taskbar look) must always run - restart it if it stopped
         if ((DateTime.Now - shellCheck).TotalSeconds >= 30)
@@ -8458,6 +8463,7 @@ static class Program
     static void Main(string[] args)
     {
         if (CopyPath.Handle(args)) return;   // right-click "Copy path as"
+        if (CliCommands.Handle(args)) return;   // PUPPYTOOL.exe --cmd rpc on
         bool created;
         using (Mutex mx = new Mutex(true, @"Global\PUPPYTOOL", out created))
         {

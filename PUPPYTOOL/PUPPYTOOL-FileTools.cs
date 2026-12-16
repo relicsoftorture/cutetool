@@ -24,7 +24,17 @@ class ToolPage : Panel
     protected readonly Label Status = LookUi.Note("");
     protected ToolPage() { BackColor = Theme.Bg; Controls.Add(Flow); }
     protected void Say(string s) { Status.Text = s; }
-    protected void Post(MethodInvoker a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch { } }
+    protected void Post(MethodInvoker a)
+    {
+        try
+        {
+            if (IsDisposed) return;
+            if (IsHandleCreated) { BeginInvoke(a); return; }
+            EventHandler h = null; h = delegate { HandleCreated -= h; try { BeginInvoke(a); } catch { } };   // the page is not on screen yet: run it once it is
+            HandleCreated += h;
+        }
+        catch { }
+    }
     protected void Run(MethodInvoker work) { Thread t = new Thread(delegate() { try { work(); } catch (Exception e) { Post(delegate { Say("Failed: " + e.Message); }); } }); t.IsBackground = true; t.Start(); }
     protected void Finish() { Flow.Relayout(); }
     protected override void OnResize(EventArgs e) { base.OnResize(e); Flow.SetBounds(0, 0, Width, Height); }

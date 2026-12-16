@@ -158,7 +158,7 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 // every page builds, Back returns, search opens; a few are photographed for review
                 string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
-                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "winactions", "fonts", "rpc", "cutetool", "tray", "updates" };
+                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "winactions", "library", "clips", "streamer", "fonts", "rpc", "cutetool", "tray", "updates" };
                 string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
@@ -295,6 +295,16 @@ static class ToolsCheck
                 OpacityRules.Set("cute-ci-app", 80); Ok(OpacityRules.All().ContainsKey("cute-ci-app") && OpacityRules.All()["cute-ci-app"] == 80, "opacity rule saved");
                 OpacityRules.Set("cute-ci-app", 100); Ok(!OpacityRules.All().ContainsKey("cute-ci-app"), "opacity rule removed");
                 Ok(WinTools.Windows() != null, "window list");
+            }
+            {
+                string rec = PlayStats.Record("cute-ci-game", @"C:\Games\ci\ci.exe", TimeSpan.FromMinutes(75));
+                Ok(rec == "1 h 15 min" && PlayStats.All().ContainsKey("cute-ci-game") && PlayStats.All()["cute-ci-game"].Seconds >= 4500, "play stats record (" + rec + ")");
+                Ok(GameLibrary.Scan() != null, "game library scan runs");
+            }
+            {
+                CliCommands.Handle(new string[] { "--cmd", "rpc", "on" });
+                string cd = Path.Combine(Config.Root, "commands"); Ok(Directory.Exists(cd) && Directory.GetFiles(cd, "*.cmd").Length > 0, "command line drops a command file");
+                foreach (string cf in Directory.GetFiles(cd, "*.cmd")) File.Delete(cf);
             }
         }
         catch (Exception e) { Ok(false, "tools check threw " + e); }
