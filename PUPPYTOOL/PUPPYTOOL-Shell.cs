@@ -56,6 +56,10 @@ static class Shell
             g.DrawImage(b, new Rectangle(x, y, b.Width, b.Height), 0, 0, b.Width, b.Height, GraphicsUnit.Pixel, ia);
         }
     }
+    public static VButton Button(string text, bool primary, EventHandler click)
+    {
+        VButton b = new VButton(); b.Text = text; b.Primary = primary; b.Compact = true; if (click != null) b.Click += click; return b;
+    }
     public static Color Mix(Color a, Color b, float t) { return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
 }
 
@@ -64,7 +68,9 @@ class FlowCard : PCard
 {
     sealed class FRow { public Control[] Items; public int H; public int MaxW; }
     readonly List<FRow> rows = new List<FRow>();
+    public bool Hidden;   // not laid out while true (a Control's own Visible is false for every card of a page that is not on screen)
     public FlowCard(string title) : base(null, title, 0, 0, 200, 100) { }
+    public void SetShown(bool on) { Hidden = !on; Visible = on; }
     public FlowCard Add(int h, params Control[] items) { return AddCapped(h, 0, items); }
     public FlowCard AddCapped(int h, int maxW, params Control[] items)
     {
@@ -97,7 +103,7 @@ class FlowPage : SmoothScrollPanel
     {
         if (cards.Count == 0 || ClientSize.Width < 120) return;
         int w = ClientSize.Width - Shell.S(4), gap = Shell.S(14), y = 0, off = AutoScrollPosition.Y;
-        foreach (FlowCard c in cards) { c.LayoutTo(w); c.Location = new Point(0, y + off); y += c.Height + gap; }
+        foreach (FlowCard c in cards) { if (c.Hidden) continue; c.LayoutTo(w); c.Location = new Point(0, y + off); y += c.Height + gap; }
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
 }
@@ -108,6 +114,7 @@ sealed class NavPage
     public string Id = "", Title = "", Hint = "", Group = "", Parent = "", Keys = "";
     public bool Hidden;            // reachable (search, tiles, Back) but not listed in the sidebar
     public bool Embedded;          // built from a PWindow form, rebuilt each visit
+    public bool NoCache;           // a normal page that is rebuilt on every visit (it reads live state)
     public Func<Control> Build;
 }
 sealed class NavGroup { public string Title = ""; public string Id = ""; public List<NavPage> Pages = new List<NavPage>(); public float Open; }
@@ -122,6 +129,7 @@ class EmbedHost : Panel
     {
         form = f; BackColor = Theme.Bg; SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
         AutoScroll = true;   // only matters on a screen too small for the tool's own size
+        HandleCreated += delegate { Ui.DarkScroll(this); };
         f.EmbedInto(this);
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); if (form != null && !form.IsDisposed) form.Fit(this); }
@@ -536,7 +544,7 @@ class Hud : Form, IMessageFilter
 
         NavGroup hw = Group("hw", "Hardware");
         Tool(hw, "hardware", "Hardware Hub", "Specs, health checks, tuning, BIOS advisor", "gpu ram cpu temps bios advisor", delegate { HardwareForm.RunTool = delegate(string t) { app.Tool(t); }; return new HardwareForm(); }, "");
-        Page(hw, "display", "Display", "Native Display Manager and monitor backups", "monitor resolution refresh edid cru", BuildDisplay);
+        Page(hw, "display", "Display", "Native Display Manager: EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
         Page(hw, "gpu", "NVIDIA & GPU", "Profiles, driver installer, Afterburner", "nvidia driver afterburner nvcleanstall inspector", BuildGpu);
         Page(hw, "firmware", "BIOS & firmware", "BIOS editor and hidden settings export", "bios scewin", BuildFirmware);
         Page(hw, "audio", "Audio", "Music EQ profile", "equalizer apo eq music", BuildAudio);
@@ -625,12 +633,6 @@ class Hud : Form, IMessageFilter
             .Add(50, Act("Match diary", "compare saved match results", "diary"), Link("Game settings", "games and background app rules", "games"));
         return p;
     }
-    Control BuildDisplay()
-    {
-        FlowPage p = new FlowPage();
-        p.Card("NATIVE DISPLAY MANAGER").Add(50, Tl("displaymanager", "Native Display Manager", "EDID / DisplayID profiles & rollback"), Tl("displayundo", "Restore display backup", "undo the last monitor change"));
-        return p;
-    }
     Control BuildGpu()
     {
         FlowPage p = new FlowPage();
@@ -687,8 +689,7 @@ class Hud : Form, IMessageFilter
     {
         FlowPage p = new FlowPage();
         p.Card("SETTINGS").Add(50, Link("Games & apps", "games and background app rules", "games"), Link("Tray customization", "media bar, sensors and placement", "tray"));
-        p.Card("UPDATES").Add(50, Link("GitHub updates", "version, token and update check", "updates"), Act("More options", "rollback, exit and utilities", "more"))
-            .Add(50, Act("Power plan editor", "inspect and edit Windows settings", "powerplans"));
+        p.Card("UPDATES").Add(50, Link("GitHub updates", "version, token and update check", "updates"), Act("More options", "rollback, exit and utilities", "more"));
         return p;
     }
 
@@ -741,12 +742,12 @@ class Hud : Form, IMessageFilter
     {
         bool grew = false;
         Control next = null;
-        if (!p.Embedded && cache.ContainsKey(p.Id)) next = cache[p.Id];
+        if (!p.Embedded && !p.NoCache && cache.ContainsKey(p.Id)) next = cache[p.Id];
         else
         {
             try { next = p.Build(); }
             catch (Exception ex) { LastError = p.Id + ": " + ex.Message; Log.W("page " + p.Id + ": " + ex.Message); Label l = Note("This page could not be built: " + ex.Message); l.Dock = DockStyle.Top; l.Height = Shell.S(80); next = l; }
-            if (!p.Embedded) cache[p.Id] = next;
+            if (!p.Embedded && !p.NoCache) cache[p.Id] = next;
         }
         Control old = current; string oldId = currentId;
         EmbedHost neh = next as EmbedHost;
@@ -764,7 +765,7 @@ class Hud : Form, IMessageFilter
         nav.Selected = sel;
         NavGroup grp = nav.GroupOf(sel); if (grp != null) nav.Expand(grp, Visible);
         bar.Crumb = p.Group; bar.Title = p.Title; bar.Sub = p.Hint; bar.CanBack = history.Count > 0; bar.Invalidate(); nav.Invalidate();
-        if (p.Id == "display" || p.Id == "gpu" || p.Id == "firmware" || p.Id == "apps") RefreshToolSubs();
+        if (p.Id == "gpu" || p.Id == "firmware" || p.Id == "apps") RefreshToolSubs();
         next.Visible = true;
         if (old == null) { next.BringToFront(); layer.SendToBack(); return; }
         if (animate && from != null)
@@ -789,12 +790,19 @@ class Hud : Form, IMessageFilter
     void Retire(Control old, NavPage page)
     {
         if (old == null || old == current) return;
+        if (page != null && page.NoCache) { try { host.Controls.Remove(old); old.Dispose(); } catch { } return; }
         if (page != null && page.Embedded)
         {
             EmbedHost eh = old as EmbedHost;
             try { if (eh != null && !eh.Form.IsDisposed) { eh.Form.Embedded = false; eh.Form.Close(); } } catch { }
             try { host.Controls.Remove(old); old.Dispose(); } catch { }
         }
+    }
+    // rebuild the current page from scratch (it re-reads live state)
+    public void Reload(string id)
+    {
+        NavPage p; if (!pages.TryGetValue(id, out p) || currentId != id) return;
+        currentId = ""; Open(p, 0);
     }
     public void ShowTool(string id) { Go(id); if (!Visible) ShowNearTray(); else Activate(); }
     void OpenSearch() { search.Open(ClientRectangle); }

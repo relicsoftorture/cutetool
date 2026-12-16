@@ -8302,6 +8302,7 @@ class TrayApp : ApplicationContext
     public Config Cfg { get { return cfg; } }
     public void Tool(string id)
     {
+        if (id == "displaymanager" || id == "displayundo") { hud.ShowTool("display"); return; }
         hud.Hide();
         if ((id == "restart64" || id == "displaymanager" || id == "displayundo") && activeGame.Length > 0) { Balloon("Close the game first - restarting the graphics driver would crash it."); return; }
         if (id == "trinity") { OpenTrinity(); return; }

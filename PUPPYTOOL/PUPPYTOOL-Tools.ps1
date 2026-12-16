@@ -229,20 +229,6 @@ switch ($Tool) {
         L 'Guide: CuteOS Manual\NVCleanstall\README.md' 'DarkGray'
         if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
     }
-    'displaymanager' {
-        $dm = Join-Path $PSScriptRoot 'DisplayManager.ps1'
-        if (-not (Test-Path -LiteralPath $dm)) { Fail 'DisplayManager.ps1 is missing' }
-        # Launch in a separate elevated process to isolate the script's parameter scope.
-        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $dm))
-        Done
-    }
-    'displayundo' {
-        $dm = Join-Path $PSScriptRoot 'DisplayManager.ps1'
-        if (-not (Test-Path -LiteralPath $dm)) { Fail 'DisplayManager.ps1 is missing' }
-        # Launch in a separate elevated process to isolate the script's parameter scope.
-        Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $dm),'-Undo')
-        Done
-    }
     'cru' {
         Update-Cru
         $e = Find-Exe 'cru' 'CRU.exe'; if (-not $e) { Fail 'CRU.exe not found' }

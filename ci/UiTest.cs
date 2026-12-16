@@ -88,6 +88,16 @@ static class UiTest
         }
         catch (Exception e) { Console.WriteLine("FAIL tray customization layout: " + e); fail++; }
 
+        // Native Display Manager (C#): every bundled EDID / DisplayID profile parses and decodes (240.000 Hz), all file formats round-trip
+        try
+        {
+            DisplayCore.ExtraFolders.Add(Path.GetFullPath("CRU"));
+            List<string> problems = DisplayCore.SelfCheck();
+            foreach (string pr in problems) { Console.WriteLine("FAIL display manager: " + pr); fail++; }
+            Console.WriteLine("display manager self-check: " + (problems.Count == 0 ? "OK" : problems.Count + " problem(s)"));
+        }
+        catch (Exception e) { Console.WriteLine("FAIL display manager self-check: " + e); fail++; }
+
         // Simple system-tool UI smoke tests: both windows must construct and render cleanly.
         try
         {
@@ -142,7 +152,7 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 // every page builds, Back returns, search opens; a few are photographed for review
                 string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "gpu", "firmware", "audio",
-                    "startup", "apps", "maintenance", "cuteshell", "look", "rpc", "cutetool", "tray", "updates" };
+                    "display", "startup", "apps", "maintenance", "cuteshell", "look", "rpc", "cutetool", "tray", "updates" };
                 string[] photo = new string[] { "diagnostics", "display", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell" };
                 foreach (string id in ids)
                 {
