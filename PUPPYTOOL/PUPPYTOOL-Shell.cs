@@ -129,6 +129,9 @@ class EmbedHost : SmoothScrollPanel
     public EmbedHost(PWindow f)
     {
         form = f; BackColor = Theme.Bg; SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
+        // Build at the form's design size first. Open() assigns the real host bounds immediately afterwards;
+        // starting at Panel's default 150x150 size would needlessly scale the form down and back up.
+        Size = f.Size;
         // SmoothScrollPanel scrolls with the wheel and hides the white native bars (only matters on a screen too small for the tool)
         f.EmbedInto(this);
     }
