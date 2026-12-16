@@ -216,6 +216,29 @@ static class Look
         Fire();
     }
 
+    // a look as plain values (for the schedule: nothing touches the session)
+    public static Dictionary<string, string> BuiltinMap(int i)
+    {
+        Dictionary<string, string> d = new Dictionary<string, string>();
+        foreach (string kv in Builtin[i].Kv) { int eq = kv.IndexOf('='); d[kv.Substring(0, eq)] = kv.Substring(eq + 1); }
+        return d;
+    }
+    public static Dictionary<string, string> FileMap(string path)
+    {
+        Dictionary<string, string> d = new Dictionary<string, string>();
+        try
+        {
+            foreach (string raw in File.ReadAllLines(path))
+            {
+                string l = raw.Trim(); if (l.Length == 0 || l.StartsWith(";") || l.StartsWith("#")) continue;
+                int eq = l.IndexOf('='); if (eq <= 0) continue;
+                string k = l.Substring(0, eq).Trim().ToLowerInvariant(), v = l.Substring(eq + 1).Trim();
+                if (InLook(k)) d[k] = v;
+            }
+        }
+        catch { }
+        return d;
+    }
     public static string LooksDir { get { string d = Path.Combine(Config.Root, "Looks"); try { Directory.CreateDirectory(d); } catch { } return d; } }
     public static string[] UserLooks() { try { string[] f = Directory.GetFiles(LooksDir, "*.cutelook"); Array.Sort(f); return f; } catch { return new string[0]; } }
 
@@ -613,6 +636,7 @@ class LooksPage : AppearanceHost
         ac.Add(52, LookUi.Switch("Window border follows it", "CuteShell window border = accent", "accent.sync_border"));
         ac.Add(30, LookUi.Note("Right-click a colour field to set it back to Keep (Windows' own value). Nothing is patched; every value can be undone with Undo or Windows default."));
 
+        LookSchedulePanel.AddTo(Flow);
         FlowCard more = Flow.Card("CURSORS, SOUNDS AND WALLPAPER");
         more.Add(52, Tile("CuteOS cursors, sounds and wallpaper", "applies the CuteOS set (sign out once to finish)", delegate { if (app != null) app.Action("cutelook"); }), Tile("CuteShell", "taskbar, Start menu, Explorer", delegate { hud.Go("cuteshell"); }));
         Flow.Relayout();

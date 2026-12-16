@@ -552,6 +552,11 @@ class Hud : Form, IMessageFilter
         NavGroup ap = Group("appearance", "Appearance");
         Page(ap, "look", "Looks", "Presets, live preview and accent colour", "appearance theme look preset accent colour color preview", delegate { return new LooksPage(this, app); }).NoCache = true;
         Page(ap, "colours", "Colours and windows", "Title bars, focus border, per-program rules, consoles, old tools", "window border focus rules terminal console regedit dark caption corner mica", delegate { return new WindowsPage(); });
+        Page(ap, "cursors", "Cursors", "Cursor packs, per-cursor files and pointer size", "cursor pointer mouse pack ani cur size", delegate { return new CursorPage(this); }).NoCache = true;
+        Page(ap, "sounds", "Sounds", "Every Windows event sound, packs, startup sound", "sound wav startup mute notification pack", delegate { return new SoundPage(this); }).NoCache = true;
+        Page(ap, "icons", "Icons", "Desktop, folder, file-type and drive icons", "icon ico recycle bin this pc folder drive pack", delegate { return new IconPage(this); }).NoCache = true;
+        Page(ap, "picker", "Colour picker", "Pick colours from the screen, palette and contrast check", "eyedropper colour color palette contrast hex", delegate { return new PalettePage(this); });
+        Page(ap, "lock", "Lock screen", "Lock screen picture and sign-in blur", "lock screen sign in blur picture", delegate { return new LockPage(this); });
         Page(ap, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
         Page(ap, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
 
