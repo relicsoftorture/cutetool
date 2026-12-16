@@ -554,7 +554,7 @@ static class SystemTools
         static bool Important(string n){return Regex.IsMatch(n??"",@"(?i)NVIDIA|Radeon|\bAMD\b|Intel.*(Arc|Graphics)|Ethernet|Network|Realtek|Wi-?Fi|Wireless|USB|xHCI|NVM|Audio|Thunderbolt");}
         public InterruptForm():base("Device affinity","Pick a device, tick the CPU it should use, press Apply. (Restart afterwards.)",1120,760,true)
         {
-            content=new FormScrollPanel(); content.SetBounds(20,82,1080,440); content.BackColor=Theme.Bg; Controls.Add(content);
+            content=new FormScrollPanel(); content.SetBounds(20,82,1080,484); content.BackColor=Theme.Bg; Controls.Add(content);
             grid=Grid(content,0,0,1080,238); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=26;
             AddCol(grid,"device","Device",270); AddCol(grid,"msi","MSI",65); AddCol(grid,"limit","Limit",85); AddCol(grid,"hwmax","HW max",85); AddCol(grid,"policy","CPU policy",175); AddCol(grid,"hwstatus","Support",240);
             grid.SelectionChanged+=delegate{LoadSelected();};
@@ -568,12 +568,12 @@ static class SystemTools
             policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});
             editCard.Controls.Add(policy);
             Label(editCard,"Logical processors",16,106,180,18,Theme.Muted);
-            cpus=new CoreGrid();cpus.ChipWidth=98;cpus.ChipHeight=26;cpus.Spacing=6;cpus.Location=new Point(16,128);cpus.Size=new Size(1048,76);
+            cpus=new CoreGrid();cpus.Fit=true;cpus.ChipWidth=98;cpus.ChipHeight=26;cpus.Spacing=6;cpus.Location=new Point(16,128);cpus.Size=new Size(1048,76);
             string[] cpuNames=CpuLabels();
             for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add(i<cpuNames.Length?cpuNames[i]:"CPU "+i);editCard.Controls.Add(cpus);
             // ticking a CPU means "use this CPU" - switch the policy to Specified processors automatically
             cpus.Toggled+=delegate{ if(!loading&&cpus.CheckedCount>0&&policy.SelectedIndex!=4)policy.SelectedIndex=4; };
-            info=Label(this,"Select a device.",20,536,1080,36,Theme.Muted);
+            info=Label(this,"Select a device.",20,572,1080,36,Theme.Muted);
             Ui.Button(this,"Rescan",20,646,112,40,false,delegate{Scan();});
             Ui.Button(this,"Safe max",144,646,130,40,true,delegate{SetVerifiedMaximums();});
             Ui.Button(this,"Apply",286,646,120,40,false,delegate{Apply();});
