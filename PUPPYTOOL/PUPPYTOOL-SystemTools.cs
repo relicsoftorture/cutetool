@@ -77,7 +77,7 @@ static class SystemTools
         g.ColumnHeadersDefaultCellStyle.SelectionBackColor=Theme.PanelHi; g.DefaultCellStyle.BackColor=Theme.Card; g.DefaultCellStyle.ForeColor=Theme.Text;
         g.DefaultCellStyle.SelectionBackColor=Theme.PanelHi; g.DefaultCellStyle.SelectionForeColor=Theme.Accent2; g.RowHeadersVisible=false;
         g.AllowUserToAddRows=false; g.AllowUserToDeleteRows=false; g.ReadOnly=true; g.MultiSelect=false; g.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
-        g.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill; g.Font=Ui.Reg(8f); p.Controls.Add(g); Ui.DarkScroll(g); return g;
+        g.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill; g.Font=Ui.Reg(8.5f); g.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal; g.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None; g.ColumnHeadersHeight=34; g.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing; g.ColumnHeadersDefaultCellStyle.ForeColor=Theme.Muted; g.ColumnHeadersDefaultCellStyle.Padding=new Padding(8,0,0,0); g.DefaultCellStyle.Padding=new Padding(8,0,0,0); g.RowTemplate.Height=30; g.DefaultCellStyle.SelectionForeColor=Theme.Text; p.Controls.Add(g); Ui.DarkScroll(g); return g;
     }
     // 3.40.51: "CPU 3 · P-core" / "CPU 12 · E-core" (EfficiencyClass from Windows' CPU sets; no hybrid CPU -> just "CPU n")
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetSystemCpuSetInformation(IntPtr info,uint len,out uint ret,IntPtr proc,uint flags);
@@ -151,20 +151,18 @@ static class SystemTools
     }
     sealed class AutorunsForm : PWindow
     {
-        DataGridView grid; FormScrollPanel taskViewport; List<AutorunItem> items=new List<AutorunItem>(); NoWheelComboBox category; TextBox search; Label status;
+        DataGridView grid; FormScrollPanel taskViewport; List<AutorunItem> items=new List<AutorunItem>(); DarkCombo category; PInput search; Label status;
         VButton toggleAction, openAction;
         static readonly string[] Categories=new string[]{"Apps that start with Windows","Tasks that run at sign-in","Advanced: program redirects","Everything"};
         const string DisabledSuffix=" [CuteTool disabled]";
         public AutorunsForm():base("Autoruns","Choose what starts with Windows. Double-click an app to turn it on or off.",1120,760,true)
         {
-            category=new NoWheelComboBox(); category.DropDownStyle=ComboBoxStyle.DropDownList; category.Location=new Point(20,84); category.Size=new Size(210,38);
+            category=new DarkCombo(); category.Location=new Point(20,84); category.Size=new Size(210,38);
             category.Items.AddRange(Categories); category.SelectedIndex=0;
             category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; category.Font=Ui.Reg(9.5f); Controls.Add(category);
             category.SelectedIndexChanged+=delegate{RenderRows();};
-            search=new TextBox(); search.Location=new Point(242,84); search.Size=new Size(858,38); search.BorderStyle=BorderStyle.FixedSingle;
-            search.BackColor=Theme.Panel; search.ForeColor=Theme.Text; search.Font=Ui.Reg(9.5f);
-            search.HandleCreated+=delegate{Ui.SendMessage(search.Handle,0x1501,new IntPtr(1),"Search apps or commands");};
-            Controls.Add(search); search.TextChanged+=delegate{RenderRows();};
+            search=new PInput(this,"",242,84,858,38,false); search.Cue="Search apps or commands";
+            search.Box.TextChanged+=delegate{RenderRows();};
             taskViewport=new FormScrollPanel(); taskViewport.SetBounds(20,136,1080,448); taskViewport.BackColor=Theme.Bg; Controls.Add(taskViewport);
             grid=Grid(taskViewport,0,0,1080,448); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=26;
             AddCol(grid,"name","App",300); AddCol(grid,"command","Runs",440); AddCol(grid,"category","Where",150); AddCol(grid,"state","At startup",110);
@@ -516,7 +514,7 @@ static class SystemTools
     }
     sealed class InterruptForm : PWindow
     {
-        DataGridView grid; FormScrollPanel content; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); CheckBox msi; NumericUpDown limit; ComboBox policy; CoreGrid cpus; Label info; CheckBox showAll; bool loading;
+        DataGridView grid; FormScrollPanel content; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); PSwitch msi; DarkSpin limit; DarkCombo policy; CoreGrid cpus; Label info; PSwitch showAll; bool loading;
         static bool Important(string n){return Regex.IsMatch(n??"",@"(?i)NVIDIA|Radeon|\bAMD\b|Intel.*(Arc|Graphics)|Ethernet|Network|Realtek|Wi-?Fi|Wireless|USB|xHCI|NVM|Audio|Thunderbolt");}
         public InterruptForm():base("Device affinity","Pick a device, tick the CPU it should use, press Apply. (Restart afterwards.)",1120,760,true)
         {
@@ -526,13 +524,13 @@ static class SystemTools
             grid.SelectionChanged+=delegate{LoadSelected();};
 
             editCard=new PCard(content,"SELECTED DEVICE",0,254,1080,224);
-            msi=new CheckBox();msi.Text="Enable MSI";msi.Location=new Point(16,54);msi.Size=new Size(180,28);msi.ForeColor=Theme.Text;msi.BackColor=Color.Transparent;editCard.Controls.Add(msi);
+            msi=new PSwitch(editCard,"Enable MSI",false,16,52,190);
             Label(editCard,"Message limit",230,42,150,18,Theme.Muted);
-            limit=new NumericUpDown();limit.Location=new Point(230,64);limit.Width=120;limit.Height=30;limit.Minimum=1;limit.Maximum=2048;limit.Increment=1;limit.BackColor=Theme.Panel;limit.ForeColor=Theme.Text;editCard.Controls.Add(limit);
+            limit=new DarkSpin();limit.Location=new Point(230,64);limit.Size=new Size(120,34);limit.Minimum=1;limit.Maximum=2048;limit.Increment=1;editCard.Controls.Add(limit);
             Label(editCard,"CPU policy",390,42,150,18,Theme.Muted);
-            policy=new ComboBox();policy.DropDownStyle=ComboBoxStyle.DropDownList;policy.Location=new Point(390,64);policy.Width=430;policy.Height=30;
+            policy=new DarkCombo();policy.Location=new Point(390,64);policy.Size=new Size(430,34);
             policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});
-            policy.BackColor=Theme.Panel;policy.ForeColor=Theme.Text;editCard.Controls.Add(policy);
+            editCard.Controls.Add(policy);
             Label(editCard,"Logical processors",16,106,180,18,Theme.Muted);
             cpus=new CoreGrid();cpus.ChipWidth=98;cpus.ChipHeight=26;cpus.Spacing=6;cpus.Location=new Point(16,128);cpus.Size=new Size(1048,76);
             string[] cpuNames=CpuLabels();
@@ -544,8 +542,8 @@ static class SystemTools
             Ui.Button(this,"Safe max",144,646,130,40,true,delegate{SetVerifiedMaximums();});
             Ui.Button(this,"Apply",286,646,120,40,false,delegate{Apply();});
             Ui.Button(this,"Restore",418,646,120,40,false,delegate{Restore();});
-            showAll=new CheckBox();showAll.Text="Show all PCI devices";showAll.Location=new Point(560,654);showAll.Size=new Size(220,26);showAll.ForeColor=Theme.Muted;showAll.BackColor=Color.Transparent;Controls.Add(showAll);
-            showAll.CheckedChanged+=delegate{Scan();};
+            showAll=new PSwitch(this,"Show all PCI devices",false,560,652,240);
+            showAll.Changed+=delegate{Scan();};
             Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
             Scan();Finish();
         }

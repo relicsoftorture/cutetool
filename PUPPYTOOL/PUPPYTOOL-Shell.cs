@@ -121,15 +121,14 @@ sealed class NavGroup { public string Title = ""; public string Id = ""; public 
 sealed class SearchEntry { public string Title = "", Hint = "", Keys = ""; public Action Run; }
 
 // Hosts one embedded tool form; follows the window size.
-class EmbedHost : Panel
+class EmbedHost : SmoothScrollPanel
 {
     readonly PWindow form;
     public PWindow Form { get { return form; } }
     public EmbedHost(PWindow f)
     {
         form = f; BackColor = Theme.Bg; SetStyle(ControlStyles.OptimizedDoubleBuffer, true);
-        AutoScroll = true;   // only matters on a screen too small for the tool's own size
-        HandleCreated += delegate { Ui.DarkScroll(this); };
+        // SmoothScrollPanel scrolls with the wheel and hides the white native bars (only matters on a screen too small for the tool)
         f.EmbedInto(this);
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); if (form != null && !form.IsDisposed) form.Fit(this); }
