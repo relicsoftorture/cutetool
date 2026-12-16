@@ -132,6 +132,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
                     a.catcher.update(want);
                     if a.ticks % 600 == 5 && !a.start.shown { a.start.refresh_apps(); }
                     if a.start.shown && a.start.refresh_search_if_updated() { a.start.render(); }
+                    if a.ticks % 3 == 1 { unsafe { a.theme.old_tools(); } }   // new Explorer / Registry Editor panes
                     if a.ticks % 60 == 7 { a.theme.sweep(); }   // safety net; new windows are coloured as they appear   // app list: at start, then every 10 min
                 });
             } else if w == 3 {

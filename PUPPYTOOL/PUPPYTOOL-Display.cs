@@ -79,6 +79,48 @@ static class DisplayCore
         return list;
     }
 
+    // ---- raw EDID access (used by the CRU-style editor)
+    // overrideOnly: the EDID_OVERRIDE the driver is using now; otherwise the EDID Windows stored for the monitor.
+    public static byte[] ReadEdid(string instanceId, bool overrideOnly)
+    {
+        try
+        {
+            if (overrideOnly)
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(RegSub(instanceId)))
+                {
+                    if (k == null) return null;
+                    List<byte> all = new List<byte>();
+                    for (int n = 0; n < 16; n++) { byte[] blk = k.GetValue(n.ToString(CultureInfo.InvariantCulture)) as byte[]; if (blk == null || blk.Length != 128) break; all.AddRange(blk); }
+                    return all.Count >= 128 ? all.ToArray() : null;
+                }
+            }
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\" + instanceId + @"\Device Parameters"))
+            { byte[] b = k == null ? null : k.GetValue("EDID") as byte[]; return b != null && b.Length >= 128 ? b : null; }
+        }
+        catch (Exception ex) { Log("read EDID failed: " + ex.Message); return null; }
+    }
+    public static bool HasOverride(string instanceId) { try { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(RegSub(instanceId))) return k != null; } catch { return false; } }
+    // Applies edited EDID bytes exactly like a profile file (backup first, driver restart, 20 s revert guard).
+    public static bool ApplyBytes(DisplayMonitor m, string name, byte[] bytes, string mfg, int product)
+    {
+        DisplayProfile p = new DisplayProfile(); p.Name = name; p.Bytes = bytes; p.Length = bytes.Length; p.Blocks = bytes.Length / 128; p.Manufacturer = mfg; p.Product = product;
+        return Apply(m, p);
+    }
+    // text of a .reg file that installs the same override on this monitor (for sharing or a manual import)
+    public static string RegText(string instanceId, byte[] bytes)
+    {
+        StringBuilder sb = new StringBuilder();
+        sb.Append("Windows Registry Editor Version 5.00\r\n\r\n[HKEY_LOCAL_MACHINE\\" + RegSub(instanceId) + "]\r\n");
+        for (int n = 0; n < bytes.Length / 128; n++)
+        {
+            sb.Append("\"" + n + "\"=hex:");
+            for (int i = 0; i < 128; i++) { if (i > 0) sb.Append(','); sb.Append(bytes[n * 128 + i].ToString("x2")); }
+            sb.Append("\r\n");
+        }
+        return sb.ToString();
+    }
+
     // ---- profile files
     static readonly Regex HexByte = new Regex(@"(?<![0-9a-f])(?:0x)?([0-9a-f]{2})(?![0-9a-f])", RegexOptions.IgnoreCase);
     static byte[] FromInf(string p)
@@ -294,6 +336,61 @@ static class DisplayCore
         return false;
     }
 
+    // The EDID override is only picked up by the graphics driver when it loads: restarting the monitor device alone leaves the
+    // driver with the old mode list (a screen with no resolution at all). CRU's own restart64.exe does exactly this restart.
+    static string FindRestart64()
+    {
+        List<string> roots = new List<string>();
+        roots.Add(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"PUPPYOS\Tools\cru"));
+        roots.Add(System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"CuteOS\Tools\cru"));
+        foreach (string r in roots)
+            try { if (Directory.Exists(r)) { string[] f = Directory.GetFiles(r, "restart64.exe", SearchOption.AllDirectories); if (f.Length > 0) return f[0]; } } catch { }
+        return null;
+    }
+    static List<string> DisplayAdapters()
+    {
+        List<string> ids = new List<string>();
+        try
+        {
+            using (System.Management.ManagementObjectSearcher q = new System.Management.ManagementObjectSearcher("SELECT PNPDeviceID FROM Win32_VideoController"))
+                foreach (System.Management.ManagementBaseObject o in q.Get())
+                {
+                    string id = Convert.ToString(o["PNPDeviceID"]);
+                    if (id.Length > 0 && id.StartsWith("PCI\\", StringComparison.OrdinalIgnoreCase) && !ids.Contains(id)) ids.Add(id);   // real adapters only, not remote or virtual ones
+                }
+        }
+        catch (Exception ex) { Log("adapter list failed: " + ex.Message); }
+        return ids;
+    }
+    public static bool RestartGraphics()
+    {
+        try
+        {
+            string cru = FindRestart64();
+            if (cru != null)
+                using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(cru) { UseShellExecute = false, CreateNoWindow = true }))
+                { p.WaitForExit(60000); Log("graphics driver restarted with CRU restart64 (exit " + p.ExitCode + ")"); Thread.Sleep(2500); return true; }
+            string pn = System.IO.Path.Combine(Environment.SystemDirectory, "pnputil.exe"); bool any = false;
+            if (File.Exists(pn))
+                foreach (string id in DisplayAdapters())
+                    using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(pn, "/restart-device \"" + id + "\"") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true }))
+                    {
+                        p.StandardOutput.ReadToEnd(); p.WaitForExit(60000);
+                        Log("graphics adapter restart " + id + " exit " + p.ExitCode); if (p.ExitCode == 0) any = true;
+                    }
+            if (any) Thread.Sleep(2500);
+            return any;
+        }
+        catch (Exception ex) { Log("graphics restart failed: " + ex.Message); return false; }
+    }
+    // makes Windows and the graphics driver read the monitor's EDID again
+    static bool Reload(string monitorId)
+    {
+        bool ok = RestartGraphics();
+        if (!ok) ok = RestartMonitor(monitorId);
+        return ok;
+    }
+
     // ---- apply / confirm / undo
     // Backstop: if nobody confirms (page closed, window hidden, black screen), the change still reverts by itself.
     static System.Threading.Timer guard;
@@ -322,8 +419,29 @@ static class DisplayCore
                     k.SetValue(n.ToString(CultureInfo.InvariantCulture), blk, RegistryValueKind.Binary);
                 }
             Log("Applied " + p.Name + " (" + p.Blocks + " blocks) to " + m.InstanceId);
+            ArmGuard(90);   // long enough for the graphics driver to restart; shortened to the confirmation time right after
+            bool ok = Reload(m.InstanceId);
             ArmGuard(20);
-            return RestartMonitor(m.InstanceId);
+            return ok;
+        }
+        catch
+        {
+            try { RestoreBackup(s); } catch (Exception ex) { Log("Emergency restore failed: " + ex.Message); }
+            Clear(); throw;
+        }
+    }
+    // Deletes the override so the monitor reports its own EDID again (backed up first, same revert guard as Apply).
+    public static bool RemoveOverride(DisplayMonitor m)
+    {
+        DisplayBackup s = SavePrevious(m.InstanceId); s.Profile = "Remove override"; WriteBackup(PendingPath, s);
+        try
+        {
+            try { Registry.LocalMachine.DeleteSubKeyTree(RegSub(m.InstanceId), false); } catch { }
+            Log("Removed the EDID override of " + m.InstanceId);
+            ArmGuard(90);
+            bool ok = Reload(m.InstanceId);
+            ArmGuard(20);
+            return ok;
         }
         catch
         {
@@ -340,7 +458,7 @@ static class DisplayCore
         string path = File.Exists(PendingPath) ? PendingPath : (File.Exists(LastPath) ? LastPath : null);
         if (path == null) return false;
         DisplayBackup s = ReadBackup(path);
-        RestoreBackup(s); RestartMonitor(s.InstanceId); Clear();
+        RestoreBackup(s); Reload(s.InstanceId); Clear();
         return true;
     }
     public static string PendingProfile() { try { return File.Exists(PendingPath) ? ReadBackup(PendingPath).Profile : ""; } catch { return ""; } }
@@ -486,7 +604,7 @@ class DisplayPage : FlowPage
     void Ask()
     {
         if (mode == 4) return;
-        if (GameRunning()) { status.Text = "Close the game first - restarting the monitor would crash it."; return; }
+        if (GameRunning()) { status.Text = "Close the game first - restarting the graphics driver would crash it."; return; }
         if (lbMon.Selected < 0 || lbMon.Selected >= monitors.Count) { status.Text = "Connect or enable a monitor first."; return; }
         if (lbProf.Selected < 0 || lbProf.Selected >= profiles.Count) { status.Text = "Place profiles in CuteOS Manual\\CRU first, then press Refresh."; return; }
         DisplayMonitor m = monitors[lbMon.Selected]; DisplayProfile p = profiles[lbProf.Selected];
@@ -509,7 +627,7 @@ class DisplayPage : FlowPage
     void Run()
     {
         DisplayMonitor m = monitors[lbMon.Selected]; DisplayProfile p = profiles[lbProf.Selected];
-        mode = 4; status.Text = "Applying " + p.Name + " - the screen may blink..."; confirm.SetShown(false); Relayout(); bApply.Enabled = false;
+        mode = 4; status.Text = "Applying " + p.Name + " - the graphics driver restarts, the screen goes dark for a few seconds..."; confirm.SetShown(false); Relayout(); bApply.Enabled = false;
         ThreadPool.QueueUserWorkItem(delegate
         {
             bool restarted = false; string err = "";
@@ -518,7 +636,7 @@ class DisplayPage : FlowPage
             {
                 bApply.Enabled = true;
                 if (err.Length > 0) { mode = 0; status.Text = "Display Manager error: " + err; return; }
-                if (!restarted) { mode = 0; status.Text = "The override was written, but Windows could not restart this monitor. Reboot to apply it; the backup is kept (Restore backup)."; return; }
+                if (!restarted) { mode = 0; status.Text = "The override was written, but Windows could not restart the graphics driver or this monitor. Reboot to apply it; the backup is kept (Restore backup)."; return; }
                 hud.ShowTool("display");   // make sure the prompt is on screen
                 mode = 2; left = 20; ShowConfirm(CountText(p.Name), "Keep changes", "Revert now"); StartClock(p.Name);
             });
@@ -549,7 +667,7 @@ class DisplayPage : FlowPage
     void UndoClick()
     {
         if (mode == 4) return;
-        if (GameRunning()) { status.Text = "Close the game first - restarting the monitor would crash it."; return; }
+        if (GameRunning()) { status.Text = "Close the game first - restarting the graphics driver would crash it."; return; }
         if (!DisplayCore.HasBackup) { status.Text = "No saved display backup is available."; return; }
         Revert();
     }

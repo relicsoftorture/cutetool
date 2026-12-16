@@ -8,7 +8,7 @@ pub const DEFAULT: &str = "\
 
 [taskbar]
 ; windows = Windows' own look | glass = dark see-through (CuteTool graphite) | clear = fully transparent | tint = solid colour at 'opacity'
-style = glass
+style = clear
 tint = #0C0B10
 opacity = 35
 ; hide the thin line along the top of the taskbar (1/0)
@@ -87,6 +87,8 @@ smooth_scroll = keep
 selection_fade = keep
 drag_contents = keep
 transparency = keep
+; Windows' own dark mode for apps and the system (Explorer's file list and command bar, Settings, context menus). keep | on | off
+system_dark = keep
 
 [fonts]
 ; keep | Face, size   e.g.  Segoe UI Variable Text, 10   (new XAML apps such as Settings ignore these)

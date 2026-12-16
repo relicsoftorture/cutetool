@@ -56,27 +56,29 @@ fn parse_hex(s: &str, def: u32) -> u32 {
 }
 
 thread_local! { static FOUND: std::cell::RefCell<Vec<HWND>> = const { std::cell::RefCell::new(Vec::new()) }; }
-thread_local! { static CTRLS: std::cell::RefCell<Vec<(HWND, bool)>> = const { std::cell::RefCell::new(Vec::new()) }; }   // (control, is a tree view)
+// control kinds: 1 tree view, 2 list view, 3 status bar, 4 list header, 5 edit / combo box / list box, 6 scroll bar
+thread_local! { static CTRLS: std::cell::RefCell<Vec<(HWND, u8)>> = const { std::cell::RefCell::new(Vec::new()) }; }
 unsafe extern "system" fn collect_ctrls(h: HWND, _l: isize) -> i32 {
-    let mut cls = [0u16; 32];
-    let n = GetClassNameW(h, cls.as_mut_ptr(), 32).max(0) as usize;
+    let mut cls = [0u16; 40];
+    let n = GetClassNameW(h, cls.as_mut_ptr(), 40).max(0) as usize;
     let c = String::from_utf16_lossy(&cls[..n]);
-    if c == "SysTreeView32" { CTRLS.with(|f| f.borrow_mut().push((h, true))); }
-    else if c == "SysListView32" { CTRLS.with(|f| f.borrow_mut().push((h, false))); }
+    let kind = match c.as_str() {
+        "SysTreeView32" => 1, "SysListView32" => 2, "msctls_statusbar32" => 3, "SysHeader32" => 4,
+        "Edit" | "ComboBox" | "ComboLBox" | "ListBox" | "RichEdit20W" | "RICHEDIT50W" => 5, "ScrollBar" => 6, _ => 0,
+    };
+    if kind != 0 { CTRLS.with(|f| f.borrow_mut().push((h, kind))); }
     1
+}
+// the programs whose tree / list panes are always themed (added to the list in the config)
+const OLD_DEFAULT: &[&str] = &["regedit", "regedt32", "mmc", "msinfo32", "resmon", "perfmon", "control", "odbcad32", "msconfig", "dxdiag", "charmap", "cleanmgr", "dfrgui", "mstsc", "netplwiz", "systempropertiesadvanced", "wbemtest", "eudcedit", "verifier"];
+fn theme_name(kind: u8, explorer: bool) -> Option<&'static str> {
+    match kind { 1 | 2 | 6 => Some("DarkMode_Explorer"), 4 => Some("DarkMode_ItemsView"), 5 => if explorer { None } else { Some("DarkMode_CFD") }, _ => None }
 }
 fn corner_value(s: &str) -> Option<u32> { match s { "default" => Some(0), "square" | "donotround" => Some(1), "round" => Some(2), "small" => Some(3), _ => None } }
 fn backdrop_value(s: &str) -> Option<u32> { match s { "default" | "auto" => Some(0), "none" => Some(1), "mica" => Some(2), "acrylic" => Some(3), "tabbed" => Some(4), _ => None } }
 fn focus_value(s: &str) -> Option<u32> {
     let t = s.trim().to_lowercase();
     if t == "none" { Some(COLOR_NONE) } else { crate::look::hex(&t).map(colorref) }
-}
-thread_local! { static TREES: std::cell::RefCell<Vec<HWND>> = std::cell::RefCell::new(Vec::new()); }
-unsafe extern "system" fn collect_trees(h: HWND, _l: isize) -> i32 {
-    let mut cls = [0u16; 32];
-    let n = GetClassNameW(h, cls.as_mut_ptr(), 32).max(0) as usize;
-    if String::from_utf16_lossy(&cls[..n]) == "SysTreeView32" { TREES.with(|f| f.borrow_mut().push(h)); }
-    1
 }
 unsafe extern "system" fn collect(h: HWND, _l: isize) -> i32 { FOUND.with(|f| f.borrow_mut().push(h)); 1 }
 
@@ -119,6 +121,7 @@ impl Theme {
         }
         self.old_on = c.on("theme.old_tools") && build >= 22000;
         self.old_apps = c.raw("theme.old_tools_apps").split(';').map(|s| s.trim().to_lowercase().trim_end_matches(".exe").to_string()).filter(|s| !s.is_empty()).collect();
+        for d in OLD_DEFAULT { if !self.old_apps.iter().any(|a| a == d) { self.old_apps.push(d.to_string()); } }
         self.old_bg = colorref(parse_hex(&c.raw("theme.old_tools_bg"), 0x18161D));
         self.done.clear(); self.wname.clear(); self.panes.clear();
         was && !self.on
@@ -179,26 +182,10 @@ impl Theme {
         if let Some(v) = rule.backdrop { DwmSetWindowAttribute(h, DWMWA_BACKDROP, &v as *const u32 as *const std::ffi::c_void, 4); }
         if self.wname.len() > 3000 { self.wname.clear(); }
         self.wname.insert(h, key);
-        if c == "CabinetWClass" { self.explorer_panes(h, name.as_str()); }
+        if c == "CabinetWClass" { self.panes_in(h, "explorer", true); }
         if self.logged < 40 { self.logged += 1; log(&format!("theme: {} coloured (result 0x{:08X}){}", name, hr as u32, if self.rules.contains_key(name.trim_end_matches(".exe")) { " with its window rule" } else { "" })); }
         if self.done.len() > 3000 { self.done.clear(); }
         self.done.insert(h);
-    }
-
-    /// File Explorer's folder tree (left pane) is an ordinary tree-view control: the documented TVM_SETBKCOLOR message
-    /// sets its background. A plain window message, nothing is loaded into Explorer. (The file list itself is drawn by
-    /// Explorer's own DirectUI and cannot be reached this way.)
-    unsafe fn explorer_panes(&mut self, h: HWND, name: &str) {
-        let col = match self.nav { Some(c) => c, None => return };
-        if name != "explorer" { return; }
-        TREES.with(|f| f.borrow_mut().clear());
-        EnumChildWindows(h, collect_trees, 0);
-        let list = TREES.with(|f| f.borrow().clone());
-        for t in list.iter() {
-            let mut out = 0usize;
-            SendMessageTimeoutW(*t, 0x111D, 0, col as isize, 0x0002, 200, &mut out);   // TVM_SETBKCOLOR, SMTO_ABORTIFHUNG
-        }
-        if self.logged < 40 { self.logged += 1; log(&format!("theme: Explorer folder tree background set on {} control(s)", list.len())); }
     }
 
     fn border_for(&self, rule: &Rule, active: bool) -> u32 {
@@ -219,37 +206,68 @@ impl Theme {
         }
     }
 
-    /// A19: old-style Windows tools (Registry Editor, MMC...). Their tree and list panes are ordinary controls: the documented
-    /// TVM_/LVM_ colour messages set background and text. Sent from outside, once per control; menus, scrollbars and headers stay as Windows draws them.
-    unsafe fn old_tools(&mut self) {
-        if !self.old_on || self.old_apps.is_empty() { return; }
+    /// Dark colours for the ordinary controls inside one program window, sent as plain window messages from outside
+    /// (TVM_ / LVM_ / SB_ colour messages) plus the dark control themes. Controls are remembered, so a pane that Explorer or a
+    /// tool creates later (the folder tree appears after the window) is picked up by the next scan. A refused message
+    /// (a program running as administrator while CuteShell is not: Windows blocks it) is written to the log once.
+    unsafe fn panes_in(&mut self, top: HWND, label: &str, explorer: bool) {
+        if explorer && self.nav.is_none() { return; }
+        CTRLS.with(|f| f.borrow_mut().clear());
+        EnumChildWindows(top, collect_ctrls, 0);
+        let list = CTRLS.with(|f| f.borrow().clone());
+        let (bg, fg) = (if explorer { self.nav.unwrap_or(self.old_bg) } else { self.old_bg } as isize, self.text as isize);
+        let mut themed = 0;
+        for (c, kind) in list {
+            if explorer && kind != 1 { continue; }   // Explorer's file list is drawn by its own DirectUI: Windows dark mode darkens that
+            if self.panes.contains(&c) { continue; }
+            let mut out = 0usize;
+            let mut sent = 1isize;
+            match kind {
+                1 => {
+                    sent = SendMessageTimeoutW(c, 0x111D, 0, bg, 0x0002, 200, &mut out);   // TVM_SETBKCOLOR
+                    SendMessageTimeoutW(c, 0x111E, 0, fg, 0x0002, 200, &mut out);          // TVM_SETTEXTCOLOR
+                    SendMessageTimeoutW(c, 0x1128, 0, 0x4A4452, 0x0002, 200, &mut out);    // TVM_SETLINECOLOR
+                }
+                2 => {
+                    sent = SendMessageTimeoutW(c, 0x1001, 0, bg, 0x0002, 200, &mut out);   // LVM_SETBKCOLOR
+                    SendMessageTimeoutW(c, 0x1026, 0, bg, 0x0002, 200, &mut out);          // LVM_SETTEXTBKCOLOR
+                    SendMessageTimeoutW(c, 0x1024, 0, fg, 0x0002, 200, &mut out);          // LVM_SETTEXTCOLOR
+                }
+                3 => { sent = SendMessageTimeoutW(c, 0x2001, 0, bg, 0x0002, 200, &mut out); }   // SB_SETBKCOLOR
+                _ => {}
+            }
+            if sent == 0 {
+                if self.logged < 60 { self.logged += 1; log(&format!("theme: {} control refused the colour message (error {}) - a program running as administrator cannot be coloured by a CuteShell that is not; start CuteShell as administrator", label, std::io::Error::last_os_error().raw_os_error().unwrap_or(0))); }
+            } else {
+                if self.dark { if let Some(t) = theme_name(kind, explorer) { let w = wide(t); SetWindowTheme(c, w.as_ptr(), std::ptr::null()); } }
+                InvalidateRect(c, std::ptr::null(), 1);
+                themed += 1;
+            }
+            if self.panes.len() > 3000 { self.panes.clear(); }
+            self.panes.insert(c);
+        }
+        if themed > 0 {
+            if self.dark && !explorer { let w = wide("DarkMode_Explorer"); SetWindowTheme(top, w.as_ptr(), std::ptr::null()); }
+            if self.logged < 60 { self.logged += 1; log(&format!("theme: {} - {} control(s) themed", label, themed)); }
+        }
+    }
+
+    /// File Explorer windows and the old-style tools (Registry Editor, MMC, System Information...): every scan themes the controls
+    /// that did not exist before. Menus and title buttons stay as Windows draws them.
+    pub unsafe fn old_tools(&mut self) {
+        if !self.on { return; }
         for h in Self::all_windows() {
             if IsWindowVisible(h) == 0 { continue; }
+            let mut cls = [0u16; 64];
+            let n = GetClassNameW(h, cls.as_mut_ptr(), 64).max(0) as usize;
+            let c = String::from_utf16_lossy(&cls[..n]);
             let mut pid = 0u32;
             GetWindowThreadProcessId(h, &mut pid);
             let name = self.name_of(pid);
-            let n = name.trim_end_matches(".exe");
-            if name.is_empty() || self.blocked(&name) || !self.old_apps.iter().any(|a| a == n) { continue; }
-            CTRLS.with(|f| f.borrow_mut().clear());
-            EnumChildWindows(h, collect_ctrls, 0);
-            let list = CTRLS.with(|f| f.borrow().clone());
-            for (c, tree) in list {
-                if self.panes.contains(&c) { continue; }
-                let mut out = 0usize;
-                let (bg, fg) = (self.old_bg as isize, self.text as isize);
-                if tree {
-                    SendMessageTimeoutW(c, 0x111D, 0, bg, 0x0002, 200, &mut out);   // TVM_SETBKCOLOR
-                    SendMessageTimeoutW(c, 0x111E, 0, fg, 0x0002, 200, &mut out);   // TVM_SETTEXTCOLOR
-                } else {
-                    SendMessageTimeoutW(c, 0x1001, 0, bg, 0x0002, 200, &mut out);   // LVM_SETBKCOLOR
-                    SendMessageTimeoutW(c, 0x1026, 0, bg, 0x0002, 200, &mut out);   // LVM_SETTEXTBKCOLOR
-                    SendMessageTimeoutW(c, 0x1024, 0, fg, 0x0002, 200, &mut out);   // LVM_SETTEXTCOLOR
-                }
-                InvalidateRect(c, std::ptr::null(), 1);
-                if self.panes.len() > 3000 { self.panes.clear(); }
-                self.panes.insert(c);
-                if self.logged < 40 { self.logged += 1; log(&format!("theme: {} pane themed ({})", n, if tree { "tree" } else { "list" })); }
-            }
+            if name.is_empty() || self.blocked(&name) { continue; }
+            let n = name.trim_end_matches(".exe").to_string();
+            if c == "CabinetWClass" && n == "explorer" { self.panes_in(h, "explorer", true); continue; }
+            if self.old_on && self.old_apps.iter().any(|a| *a == n) { self.panes_in(h, &n, false); }
         }
     }
 

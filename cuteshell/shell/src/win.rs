@@ -103,6 +103,10 @@ extern "system" {
 extern "system" {
     pub fn DwmSetWindowAttribute(h: HWND, attr: u32, v: *const c_void, cb: u32) -> i32;
 }
+#[link(name = "uxtheme")]
+extern "system" {
+    pub fn SetWindowTheme(h: HWND, sub_app: *const u16, sub_ids: *const u16) -> i32;
+}
 #[link(name = "gdi32")]
 extern "system" {
     pub fn CreateCompatibleDC(dc: HDC) -> HDC;

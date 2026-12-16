@@ -1,12 +1,14 @@
 # Native CuteTool Display Manager
 
+**CuteTool 3.43.0 adds a CRU-style editor** (Hardware > Display editor) that edits a monitor's own EDID directly: detailed, standard and established resolutions, a timing editor with CVT / reduced-blanking calculators, range limits, CTA-861 and DisplayID blocks (video modes, FreeSync range, HDMI, HDR), the device ID, import/export as .bin or .reg, and the same backup / driver restart / 20-second revert as the profile manager below. Hardware > Scaling & modes sets the Windows side: resolution, refresh rate, orientation, primary display, scaling and the GPU's scaling mode. The bundled profiles stay available under Hardware > Display.
+
 CuteTool now includes a native profile importer in Configuration → Display → Native Display Manager. It discovers profiles in this folder automatically and applies EDID / DisplayID bytes directly to the selected connected monitor. No profile conversion is performed.
 
 Supported inputs: raw .bin and .dat; hexadecimal .txt and .csv; and INF files containing HKR,EDID_OVERRIDE byte data. The manager validates the EDID header, declared extension count, complete 128-byte blocks, and checksums. CTA and DisplayID extension blocks are preserved byte-for-byte; Type I and Type VII detailed timings are displayed.
 
 Before applying, it checks the profile manufacturer/product against the selected monitor and warns on a mismatch. It then exports the monitor's existing EDID override. After the monitor restart, a 20-second confirmation window lets you keep the new mode; otherwise the previous override is restored automatically. Restore display backup can also undo the most recent kept change.
 
-The manager uses Windows PnPUtil to restart the selected monitor device. If Windows cannot restart it, save your work and reboot to apply the profile. Keep the legacy CRU utility and these profile files as a fallback until the native workflow has been verified on your actual display.
+After writing the override, the manager restarts the graphics driver the way CRU's restart64.exe does (using restart64.exe when it is installed, otherwise Windows PnPUtil on the display adapter), because the driver only reads a new EDID when it loads; the screen goes dark for a few seconds. If neither works it restarts the monitor device. If Windows cannot restart anything, save your work and reboot to apply the profile. Keep the legacy CRU utility and these profile files as a fallback until the native workflow has been verified on your actual display.
 
 ---
 
