@@ -223,7 +223,7 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 using (CruPage cp = new CruPage(f, null)) { List<string> cb = cp.SelfTest(); foreach (string x in cb) { Console.WriteLine("FAIL display editor: " + x); fail++; } Console.WriteLine("display editor self-test: " + (cb.Count == 0 ? "OK" : cb.Count + " problem(s)")); }
                 // every page builds, Back returns, search opens; a few are photographed for review
-                string[] ids = new string[] { "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "cru", "windisplay", "gpu", "firmware", "audio",
+                string[] ids = new string[] { "tweaks", "tweak-history", "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "cru", "windisplay", "gpu", "firmware", "audio",
                     "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "winactions", "packs", "welcome", "taskbar", "desktopicons", "library", "clips", "streamer", "fonts", "rpc", "cutetool", "tray", "updates" };
                 string[] photo = new string[] { "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
@@ -361,6 +361,32 @@ static class ToolsCheck
                 OpacityRules.Set("cute-ci-app", 80); Ok(OpacityRules.All().ContainsKey("cute-ci-app") && OpacityRules.All()["cute-ci-app"] == 80, "opacity rule saved");
                 OpacityRules.Set("cute-ci-app", 100); Ok(!OpacityRules.All().ContainsKey("cute-ci-app"), "opacity rule removed");
                 Ok(WinTools.Windows() != null, "window list");
+            }
+            {
+                // tweaks: catalog sanity, then a real HKCU apply / turn off / undo round trip on this Windows
+                System.Collections.Generic.Dictionary<string, bool> seenIds = new System.Collections.Generic.Dictionary<string, bool>(); bool idsOk = TweakCatalog.All.Count > 10;
+                foreach (Tweak tw in TweakCatalog.All) { if (seenIds.ContainsKey(tw.Id) || tw.Regs.Count == 0) idsOk = false; seenIds[tw.Id] = true; TweakEngine.State(tw); }
+                Ok(idsOk, "tweak catalog ids are unique and every tweak has values (" + TweakCatalog.All.Count + ")");
+                Tweak probe = new Tweak(); probe.Id = "ci-probe"; probe.Name = "CI probe"; probe.Category = "CI";
+                TwReg r1 = new TwReg(); r1.Hive = "HKCU"; r1.Path = "SOFTWARE\\CuteToolCI\\Tweaks"; r1.Name = "A"; r1.Kind = "dword"; r1.Data = "1";
+                TwReg r2 = new TwReg(); r2.Hive = "HKCU"; r2.Path = "SOFTWARE\\CuteToolCI\\Tweaks"; r2.Name = "B"; r2.Kind = "string"; r2.Data = "x y";
+                probe.Regs.Add(r1); probe.Regs.Add(r2);
+                try
+                {
+                    Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree("SOFTWARE\\CuteToolCI", false);
+                    Ok(TweakEngine.State(probe) == TwState.NotApplied, "tweak state: not applied at first");
+                    System.Collections.Generic.List<Tweak> onL = new System.Collections.Generic.List<Tweak>(); onL.Add(probe);
+                    string m1 = TweakEngine.Apply(onL, new System.Collections.Generic.List<Tweak>());
+                    Ok(TweakEngine.State(probe) == TwState.Applied, "tweak apply writes both values (" + m1 + ")");
+                    string m2 = TweakEngine.Apply(new System.Collections.Generic.List<Tweak>(), onL);
+                    Ok(TweakEngine.State(probe) == TwState.NotApplied, "tweak turn off removes them (" + m2 + ")");
+                    TweakEngine.Apply(onL, new System.Collections.Generic.List<Tweak>());
+                    System.Collections.Generic.List<TwLogEntry> hist = TweakEngine.ReadLog(); string lastBatch = "";
+                    for (int i = hist.Count - 1; i >= 0; i--) if (hist[i].TweakId == "ci-probe" && hist[i].Action == "on") { lastBatch = hist[i].Batch; break; }
+                    string m3 = TweakEngine.Undo(lastBatch);
+                    Ok(lastBatch.Length > 0 && TweakEngine.State(probe) == TwState.NotApplied && TweakEngine.IsUndone(TweakEngine.ReadLog(), lastBatch), "tweak undo puts the old values back (" + m3 + ")");
+                }
+                finally { try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree("SOFTWARE\\CuteToolCI", false); } catch { } }
             }
             {
                 string rec = PlayStats.Record("cute-ci-game", @"C:\Games\ci\ci.exe", TimeSpan.FromMinutes(75));
