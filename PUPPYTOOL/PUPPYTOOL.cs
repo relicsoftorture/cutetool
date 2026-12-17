@@ -570,15 +570,21 @@ static class Ui
     // control already there and every control added later. A no-op where the theme is not available.
     public static void Darken(Control root)
     {
+        try { DarkenCore(root); } catch { }   // theming is cosmetic: it must never be able to take a page down
+    }
+    static void DarkenCore(Control root)
+    {
         if (root == null) return;
         object seen; if (darkDone.TryGetValue(root, out seen)) return; darkDone.Add(root, "x");
-        bool native = root is ListBox || root is ListView || root is TreeView || root is TextBoxBase || root is ComboBox || root is DataGridView || (root is ScrollableControl && ((ScrollableControl)root).AutoScroll);
+        // Never the pages and tool bodies themselves (SmoothScrollPanel and everything built on it): they hide the native bars on purpose and
+        // draw their own scrolling, and re-theming them is what broke scrolling (and Hardware) in 3.46.0.
+        bool native = root is ListBox || root is ListView || root is TreeView || root is TextBoxBase || root is DataGridView;
         if (native)
         {
             if (root.IsHandleCreated) ApplyDark(root);
             root.HandleCreated += delegate { ApplyDark(root); };
         }
-        foreach (Control c in root.Controls) Darken(c);
+        foreach (Control c in root.Controls) DarkenCore(c);
         root.ControlAdded += delegate(object s, ControlEventArgs e) { Darken(e.Control); };
     }
     static void ApplyDark(Control c) { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { } }
@@ -595,14 +601,21 @@ static class Ui
         string r = string.Join(" ", w); return r.Length > 0 ? char.ToUpperInvariant(r[0]) + r.Substring(1) : r;
     }
     // does this control scroll itself in the direction of this wheel turn?
+    [StructLayout(LayoutKind.Sequential)] struct SCROLLINFO { public uint cbSize, fMask; public int nMin, nMax; public uint nPage; public int nPos, nTrackPos; }
+    [DllImport("user32.dll")] static extern bool GetScrollInfo(IntPtr h, int bar, ref SCROLLINFO si);
     public static bool OwnsWheel(Control c, int delta)
     {
-        IWheelOwner w = c as IWheelOwner; if (w != null) return w.WantsWheel(delta);
-        ListBox lb = c as ListBox; if (lb != null) return lb.Items.Count * lb.ItemHeight > lb.ClientSize.Height;
-        ListView lv = c as ListView; if (lv != null) return lv.Items.Count > 6;
-        TreeView tv = c as TreeView; if (tv != null) return tv.GetNodeCount(true) > 6;
-        TextBoxBase tb = c as TextBoxBase; if (tb != null) return tb.Multiline && tb.GetPositionFromCharIndex(Math.Max(0, tb.TextLength - 1)).Y > tb.ClientSize.Height;
-        return false;
+        try
+        {
+            IWheelOwner w = c as IWheelOwner; if (w != null) return w.WantsWheel(delta);
+            if (!(c is ListBox || c is ListView || c is TreeView || c is TextBoxBase) || !c.IsHandleCreated) return false;
+            // only a control whose own vertical scrollbar can still move in this direction keeps the wheel
+            SCROLLINFO si = new SCROLLINFO(); si.cbSize = (uint)Marshal.SizeOf(typeof(SCROLLINFO)); si.fMask = 0x17;   // SIF_RANGE | SIF_PAGE | SIF_POS
+            if (!GetScrollInfo(c.Handle, 1, ref si)) return false;
+            if (si.nMax - si.nMin + 1 <= (int)si.nPage) return false;
+            return delta > 0 ? si.nPos > si.nMin : si.nPos < si.nMax - (int)si.nPage + 1;
+        }
+        catch { return false; }
     }
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string id);
@@ -852,6 +865,7 @@ class PCard : Panel
     }
     protected override void OnPaint(PaintEventArgs e)
     {
+        if (Width < 4 || Height < 4) return;   // a gradient brush cannot be made for an empty rectangle
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         float k = Ui.K(g);
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
@@ -8649,7 +8663,8 @@ static class Program
             try { SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log.W("error: " + e.Exception.Message); };
+            Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log.W("error: " + e.Exception.Message + " | " + (e.Exception.StackTrace ?? "").Replace("\r\n", " > ")); };
+            AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.W("CRASH: " + e.ExceptionObject); };
             Application.Run(new TrayApp());
         }
     }
