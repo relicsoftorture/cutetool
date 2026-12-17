@@ -289,7 +289,9 @@ static class TweakEngine
         return prompt.Length > 0 ? prompt : failed + " value" + (failed == 1 ? "" : "s") + " did not change (the permission prompt may have been cancelled).";
     }
 
-    public static string NewBatch() { return DateTime.Now.ToString("yyyyMMddHHmmssfff"); }
+    static int batchSeq;
+    // unique even when two batches start in the same millisecond (CI caught two batches sharing an id, which made undo replay both)
+    public static string NewBatch() { return DateTime.Now.ToString("yyyyMMddHHmmssfff") + "-" + Interlocked.Increment(ref batchSeq); }
 
     public static string Apply(List<Tweak> on, List<Tweak> off)
     {
