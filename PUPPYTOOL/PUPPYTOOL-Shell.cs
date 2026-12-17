@@ -113,6 +113,7 @@ class FlowPage : SmoothScrollPanel
 sealed class NavPage
 {
     public string Id = "", Title = "", Hint = "", Group = "", Parent = "", Keys = "";
+    public string Badge = "";      // small text at the right of the sidebar entry (for example "17/19")
     public bool Hidden;            // reachable (search, tiles, Back) but not listed in the sidebar
     public bool Embedded;          // built from a PWindow form, rebuilt each visit
     public bool NoCache;           // a normal page that is rebuilt on every visit (it reads live state)
@@ -260,7 +261,13 @@ class ShellNav : Control
                     using (Font f = Ui.Reg(9.25f)) using (SolidBrush b = new SolidBrush(Color.FromArgb(al, sel ? Theme.Text : (ph ? Theme.Text : Theme.Muted))))
                     {
                         StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
-                        g.DrawString(pg.Title, f, b, new RectangleF(ir.X + 16 * k, ir.Y, ir.Width - 20 * k, ir.Height), sf);
+                        float bw = pg.Badge.Length > 0 ? 54 * k : 0;
+                        g.DrawString(pg.Title, f, b, new RectangleF(ir.X + 16 * k, ir.Y, ir.Width - 20 * k - bw, ir.Height), sf);
+                        if (pg.Badge.Length > 0)
+                        {
+                            StringFormat bf = new StringFormat(sf); bf.Alignment = StringAlignment.Far;
+                            using (Font bfnt = Ui.Reg(8f)) using (SolidBrush bb = new SolidBrush(Color.FromArgb(al, Theme.Accent))) g.DrawString(pg.Badge, bfnt, bb, new RectangleF(ir.Right - 12 * k - 50 * k, ir.Y, 50 * k, ir.Height), bf);
+                        }
                     }
                     iy += itemH;
                 }
@@ -542,6 +549,10 @@ class Hud : Form, IMessageFilter
         Page(home, "home", "Dashboard", "Power mode, game automation and quick actions", "controls modes thread boost timer music eq", BuildHome);
         Page(home, "welcome", "Welcome", "Four steps to set up CuteTool", "welcome setup first run start look games discord", delegate { return new WelcomePage(delegate(string id) { Go(id); }); }).NoCache = true;
 
+        NavGroup opt = Group("optimize", "Optimize");
+        Page(opt, "tweaks", "Windows tweaks", "Privacy, Explorer, sign-in and background settings: status, switch, undo", "tweaks optimize privacy telemetry ai copilot services registry policies status undo recommended", delegate { return new TweaksPage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(opt, "tweak-history", "Tweak history", "Every change from the tweaks list, with undo", "history undo revert tweaks batch log", delegate { return new TweakHistoryPage(); }).NoCache = true;
+
         NavGroup perf = Group("perf", "Performance");
         Tool(perf, "power", "Power plans", "Every Windows power setting in plain words", "power plan cpu boost", delegate { return new PowerForm(); }, "");
         Tool(perf, "scheduler", "CPU scheduler", "Processor sets and masks", "cores e-cores affinity cpu set", delegate { return SystemTools.NewScheduler(); }, "");
@@ -664,6 +675,7 @@ class Hud : Form, IMessageFilter
         bDesk = Tile("Desktop", "everyday", delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
         p.Card("POWER MODE").Add(104, bAuto, bLow, bDesk);
+        TweakDash.AddCards(p, delegate(string id) { Go(id); });
         bBoost = Sw("Thread boost", "game scheduling", delegate { app.ToggleBoost(); });
         bClose = Sw("Background apps", "close / lower apps", delegate { app.ToggleClose(); });
         bReport = Sw("Match report", "capture performance", delegate { app.ToggleReport(); });
@@ -786,6 +798,17 @@ class Hud : Form, IMessageFilter
         Location = loc; LayoutShell(); Invalidate(true); return true;
     }
     void RestoreWindow() { if (!baseClient.IsEmpty) { ClientSize = baseClient; baseClient = Size.Empty; LayoutShell(); } }
+    // sidebar badge on "Windows tweaks": how many of the tweaks that apply to this PC are on
+    void RefreshTweakBadge()
+    {
+        try
+        {
+            NavPage tp; if (!pages.TryGetValue("tweaks", out tp)) return;
+            int on = 0, n = 0; foreach (Tweak t in TweakCatalog.All) { if (t.Optional) continue; TwState st = TweakEngine.State(t); if (st == TwState.Unavailable) continue; n++; if (st == TwState.Applied) on++; }
+            tp.Badge = on + "/" + n;
+        }
+        catch { }
+    }
     void Open(NavPage p, int dir)
     {
         bool grew = false;
@@ -812,6 +835,7 @@ class Hud : Form, IMessageFilter
         string sel = p.Hidden && p.Parent.Length > 0 ? p.Parent : p.Id;
         nav.Selected = sel;
         NavGroup grp = nav.GroupOf(sel); if (grp != null) nav.Expand(grp, Visible);
+        RefreshTweakBadge();
         bar.Crumb = p.Group; bar.Title = p.Title; bar.Sub = p.Hint; bar.CanBack = history.Count > 0; bar.Invalidate(); nav.Invalidate();
         if (p.Id == "gpu" || p.Id == "firmware" || p.Id == "apps") RefreshToolSubs();
         next.Visible = true;
