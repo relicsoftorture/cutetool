@@ -165,6 +165,28 @@ static class TweakCatalog
         l.Add(T("prefer-ipv4", "Prefer IPv4 over IPv6", "Network", "moderate", "reboot", true, false,
             "Sets DisabledComponents = 32: Windows tries IPv4 first. IPv6 itself stays on.", "A few IPv6-only services connect a little slower. Restart needed.",
             D("HKLM", "SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters", "DisabledComponents", 32)));
+
+        // ---- display (the same values CuteOS sets; resolution, refresh rate and EDID live under the Display menu)
+        l.Add(T("hags", "Hardware-accelerated GPU scheduling on", "Display", "low", "reboot", true, false,
+            "The GPU schedules its own work (HwSchMode = 2). Needed for DLSS frame generation.", "A few older drivers or capture tools stutter with it; switch it off if a game does.",
+            D("HKLM", "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "HwSchMode", 2)));
+        l.Add(T("windowed-opt", "Optimizations for windowed games", "Display", "low", "none", true, false,
+            "Windowed and borderless games use the modern flip presentation path (SwapEffectUpgradeEnable).", "None known. Games that already use flip model are not affected.",
+            S("HKCU", "SOFTWARE\\Microsoft\\DirectX\\UserGpuPreferences", "DirectXUserGlobalSettings", "SwapEffectUpgradeEnable=1;")));
+        l.Add(T("fullscreen-opt", "Fullscreen optimizations off", "Display", "low", "none", true, false,
+            "Games run in true exclusive fullscreen when they ask for it instead of Windows' borderless emulation (GameConfigStore FSE values).", "Alt-Tab from an exclusive fullscreen game is a little slower, and the Game Bar overlay may not draw over it.",
+            D("HKCU", "System\\GameConfigStore", "GameDVR_DSEBehavior", 2), D("HKCU", "System\\GameConfigStore", "GameDVR_DXGIHonorFSEWindowsCompatible", 0),
+            D("HKCU", "System\\GameConfigStore", "GameDVR_FSEBehavior", 2), D("HKCU", "System\\GameConfigStore", "GameDVR_FSEBehaviorMode", 1),
+            D("HKCU", "System\\GameConfigStore", "GameDVR_HonorUserFSEBehaviorMode", 1)));
+        l.Add(T("dpi-100", "Fixed 100% display scaling base", "Display", "low", "signout", true, false,
+            "Sets the DPI base to 96 and uses the Windows 8 scaling mode (LogPixels = 96, Win8DpiScaling = 1).", "Per-monitor scaling set under Display > Scaling & modes still works, but the base for old apps is always 96 DPI.",
+            D("HKCU", "Control Panel\\Desktop", "LogPixels", 96), D("HKCU", "Control Panel\\Desktop", "Win8DpiScaling", 1)));
+        l.Add(T("tdr-delay", "Longer wait before Windows resets a stuck GPU", "Display", "low", "reboot", true, false,
+            "TdrDelay = 8 seconds (default 2) so a heavy shader compile does not trigger a driver reset.", "A real GPU hang takes up to 8 seconds to recover instead of 2.",
+            D("HKLM", "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "TdrDelay", 8)));
+        l.Add(T("miracast-off", "Wireless display (Miracast) off", "Display", "low", "reboot", true, false,
+            "Stops Windows offering wireless projection (MiracastForceDisable = 1).", "You cannot cast the screen to a wireless display or TV from Windows.",
+            D("HKLM", "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", "MiracastForceDisable", 1)));
         return l;
     }
 }

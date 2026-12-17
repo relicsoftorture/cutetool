@@ -580,11 +580,15 @@ class Hud : Form, IMessageFilter
         Tool(perf, "latency", "DPC / ISR latency", "Per-driver execution time and CPU map", "dpc isr stutter", delegate { return new LatencyForm(app); }, "diagnostics");
         Tool(perf, "intelligence", "CuteTool Intelligence", "System scan and recommendations", "scan advice", delegate { return new IntelligenceForm(app); }, "diagnostics");
 
+        NavGroup disp = Group("monitor", "Display");
+        Page(disp, "display", "Display profiles", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
+        Page(disp, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
+        Page(disp, "windisplay", "Scaling & modes", "Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
+        Page(disp, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
+        Page(disp, "desktopicons", "Desktop icons", "Save and restore icon positions", "desktop icons layout positions save restore resolution game scrambled", delegate { return new DesktopIconsPage(); }).NoCache = true;
+
         NavGroup hw = Group("hw", "Hardware");
         Tool(hw, "hardware", "Hardware Hub", "Specs, health checks, tuning, BIOS advisor", "gpu ram cpu temps bios advisor", delegate { HardwareForm.RunTool = delegate(string t) { app.Tool(t); }; return new HardwareForm(); }, "");
-        Page(hw, "display", "Display", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
-        Page(hw, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
-        Page(hw, "windisplay", "Scaling & modes", "Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
         Page(hw, "gpu", "NVIDIA & GPU", "Profiles, driver installer, Afterburner", "nvidia driver afterburner nvcleanstall inspector", BuildGpu);
         Page(hw, "firmware", "BIOS & firmware", "BIOS editor and hidden settings export", "bios scewin", BuildFirmware);
         Page(hw, "audio", "Audio", "Music EQ profile", "equalizer apo eq music", BuildAudio);
@@ -596,8 +600,6 @@ class Hud : Form, IMessageFilter
         Page(ap, "sounds", "Sounds", "Every Windows event sound, packs, startup sound", "sound wav startup mute notification pack", delegate { return new SoundPage(this); }).NoCache = true;
         Page(ap, "icons", "Icons", "Desktop, folder, file-type and drive icons", "icon ico recycle bin this pc folder drive pack", delegate { return new IconPage(this); }).NoCache = true;
         Page(ap, "picker", "Colour picker", "Pick colours from the screen, palette and contrast check", "eyedropper colour color palette contrast hex", delegate { return new PalettePage(this); });
-        Page(ap, "lock", "Lock screen", "Lock screen picture and sign-in blur", "lock screen sign in blur picture", delegate { return new LockPage(this); });
-        Page(ap, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
         Page(ap, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
 
         NavGroup files = Group("files", "Files");
@@ -614,15 +616,9 @@ class Hud : Form, IMessageFilter
         NavGroup win = Group("windows", "Windows");
         Page(win, "power-timer", "Timers and keep awake", "Restart to BIOS, sleep and shutdown timer, keep awake", "bios uefi advanced startup sleep shutdown timer keep awake", delegate { return new PowerPage(); });
         Page(win, "signin", "Sign-in", "Lock screen and automatic sign-in", "sign in lock screen autologon password", delegate { return new SignInPage(); }).NoCache = true;
-        Page(win, "env", "Path and variables", "Edit PATH and your environment variables safely", "path environment variables env", delegate { return new EnvPage(); }).NoCache = true;
-        Page(win, "hosts", "Hosts file", "Entries with switches and backups", "hosts dns block", delegate { return new HostsPage(); }).NoCache = true;
-        Page(win, "ports", "Port owners", "Which program listens on which port", "port netstat listening tcp udp", delegate { return new PortsPage(); }).NoCache = true;
-        Page(win, "regjump", "Registry jump", "Open Registry Editor at a key, favourites, export", "registry regedit favourites jump reg", delegate { return new RegistryPage(); }).NoCache = true;
-        Page(win, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
-        Page(win, "restore", "Restore points", "Create and roll back restore points", "restore point system restore rollback", delegate { return new RestorePage(); }).NoCache = true;
+        Page(win, "lock", "Lock screen", "Lock screen picture and sign-in blur", "lock screen sign in blur picture", delegate { return new LockPage(this); });
         Page(win, "behaviour", "Snap, recents and previews", "Window snapping, recent items, taskbar previews", "snap layouts recent jump list thumbnail preview shake", delegate { return new WindowBehaviourPage(); }).NoCache = true;
         Page(win, "winactions", "Window actions", "Keep on top, opacity, picture-in-picture, force close", "window pin top opacity transparent picture pip force close kill frozen", delegate { return new WinActionsPage(); }).NoCache = true;
-        Page(win, "desktopicons", "Desktop icons", "Save and restore icon positions", "desktop icons layout positions save restore resolution game scrambled", delegate { return new DesktopIconsPage(); }).NoCache = true;
         Page(win, "taskbar", "Taskbar", "Size, seconds, clock format, show-desktop corner", "taskbar size small large clock seconds format date time corner badges", delegate { return new TaskbarPage(); }).NoCache = true;
         Page(win, "notify", "Notifications", "Per-app notification rules", "notifications banner silent off apps toast", delegate { return new NotificationsPage(); }).NoCache = true;
         Page(win, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
@@ -633,6 +629,14 @@ class Hud : Form, IMessageFilter
         Page(sys, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
         Page(sys, "maintenance", "Maintenance", "Clean, check, repair, backup and logs", "clean dns repair backup restore logs manual", BuildMaintenance);
         Tool(sys, "cuteshell", "CuteShell", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu", delegate { return new CuteShellForm(); }, "");
+        Page(sys, "restore", "Restore points", "Create and roll back restore points", "restore point system restore rollback", delegate { return new RestorePage(); }).NoCache = true;
+        Page(sys, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
+
+        NavGroup dev = Group("dev", "Developer");
+        Page(dev, "env", "Path and variables", "Edit PATH and your environment variables safely", "path environment variables env", delegate { return new EnvPage(); }).NoCache = true;
+        Page(dev, "hosts", "Hosts file", "Entries with switches and backups", "hosts dns block", delegate { return new HostsPage(); }).NoCache = true;
+        Page(dev, "ports", "Port owners", "Which program listens on which port", "port netstat listening tcp udp", delegate { return new PortsPage(); }).NoCache = true;
+        Page(dev, "regjump", "Registry jump", "Open Registry Editor at a key, favourites, export", "registry regedit favourites jump reg", delegate { return new RegistryPage(); }).NoCache = true;
 
         NavGroup play = Group("play", "Play");
         Page(play, "library", "Game library", "Steam, Epic, Riot and Prism games, play time", "games library steam epic riot prism minecraft launch play time sessions recap", delegate { return new GameLibraryPage(); }).NoCache = true;

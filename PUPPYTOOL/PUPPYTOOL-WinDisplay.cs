@@ -231,7 +231,7 @@ class WinDisplayPage : ToolPage
         lbScreen.SelectedChanged += delegate { FillMode(); };
         RefreshScaling();
         if (screens.Count > 0) lbScreen.Selected = 0;
-        if (DisplayCore.HasPending) Say("A display-editor change is still waiting for confirmation: open Hardware > Display editor to keep or revert it.");
+        if (DisplayCore.HasPending) Say("A display-editor change is still waiting for confirmation: open Display > Display editor to keep or revert it.");
         else Say(screens.Count + " display(s).");
     }
     WinScreen Sel { get { int i = lbScreen.Selected; return i >= 0 && i < screens.Count ? screens[i] : null; } }
