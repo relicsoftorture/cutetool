@@ -135,12 +135,12 @@ if ((-not $Rollback) -and (Test-Path $privPs)) { try { & $privPs -Once } catch {
 # Copilot removal - every install / update (Windows Update can bring it back)
 $copPs = Join-Path $PT.Dir 'CuteOS-Copilot.ps1'
 if ((-not $Rollback) -and (Test-Path $copPs)) { try { & $copPs } catch { L ('CuteOS Copilot: ' + $_.Exception.Message) } }
-# 3.40.51: Hyyote's CRU timing (exactly 240.000 Hz, no 60 / 144 Hz) - once. Takes effect after the next
-# restart; at the next sign-in a keep/revert window appears (no click in 20 s -> fastscan-only -> previous).
+# 3.40.51: the XG270 CRU profile (since 3.46.0 fastscan-only; Hyyote's profile gave a black screen) - once.
+# Takes effect after the next restart; at the next sign-in a keep/revert window appears (no click in 20 s -> previous).
 $cruMark = Join-Path $PT.Root 'cru-hyyote-1.done'
 $cruPs = Join-Path $PT.Dir 'Apply-CRU-Profile.ps1'
 if ((-not $Rollback) -and (Test-Path $cruPs) -and -not (Test-Path $cruMark)) {
-    try { & $cruPs -Install | Out-Null; Set-Content -LiteralPath $cruMark -Value (Get-Date -Format s); L 'CRU: Hyyote 240.000 Hz profile staged (confirm window at next sign-in)' } catch { L ('CRU: ' + $_.Exception.Message) }
+    try { & $cruPs -Install | Out-Null; Set-Content -LiteralPath $cruMark -Value (Get-Date -Format s); L 'CRU: XG270 240 Hz profile staged (confirm window at next sign-in)' } catch { L ('CRU: ' + $_.Exception.Message) }
 }
 # music EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
 $eqs = Join-Path $PT.Dir 'PUPPYTOOL-MusicEQ.ps1'

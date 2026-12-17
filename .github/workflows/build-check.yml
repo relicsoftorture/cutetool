@@ -226,7 +226,7 @@ jobs:
       - name: Hyyote CRU profile decodes cleanly with edid-decode (exactly 240.000 Hz, no 60 / 144 Hz)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq edid-decode >/dev/null
-          for f in CRU/XG270-PUPPYOS-240-hyyote.bin CRU/XG270-PUPPYOS-240-fastscan-only.bin; do echo "== $f"; edid-decode "$f" | tee out.txt; done
+          for f in CRU/XG270-PUPPYOS-240-hyyote.bin CRU/XG270-PUPPYOS-240-fastscan-only.bin CRU/XG270-PUPPYOS-240-basetiming-test.bin; do echo "== $f"; edid-decode "$f" | tee out.txt; done
           edid-decode CRU/XG270-PUPPYOS-240-hyyote.bin > h.txt
           grep -E "1920x1080 +240\.000+ Hz" h.txt
           ! grep -E "1920x1080 +(60|144)\." h.txt

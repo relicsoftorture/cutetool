@@ -223,6 +223,7 @@ class ShellNav : Control
             Rectangle hr = new Rectangle((int)(10 * k), y, w - (int)(20 * k), rowH);
             hits.Add(new Hit { R = hr, G = grp, Kind = 1 });
             bool hh = hover != null && hover.Kind == 1 && hover.G == grp;
+            if (active) using (GraphicsPath p = Theme.Round(hr, 9 * k)) using (SolidBrush b = new SolidBrush(Color.FromArgb(34, Theme.Accent))) g.FillPath(b, p);
             if (hh) using (GraphicsPath p = Theme.Round(hr, 9 * k)) using (SolidBrush b = new SolidBrush(Color.FromArgb(70, Theme.PanelHi))) g.FillPath(b, p);
             using (Font f = Ui.Semi(9.5f)) using (SolidBrush b = new SolidBrush(active ? Theme.Accent2 : (hh ? Theme.Text : Theme.Muted)))
             {
@@ -477,7 +478,14 @@ class Hud : Form, IMessageFilter
     Control current; string currentId = "";
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
-    DateTime shownAt = DateTime.MinValue;
+    DateTime shownAt = DateTime.MinValue, lastNav = DateTime.MinValue; int navDepth;
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+    static bool OwnWindowInFront()
+    {
+        try { uint pid; IntPtr fg = GetForegroundWindow(); if (fg == IntPtr.Zero) return false; GetWindowThreadProcessId(fg, out pid); return pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id; }
+        catch { return false; }
+    }
     public bool Minimised { get { return WindowState == FormWindowState.Minimized; } }
     public string LastError = "";   // set when a page could not be built (checked by the CI UI test)
 
@@ -492,7 +500,7 @@ class Hud : Form, IMessageFilter
         try { Icon = Icon.FromHandle(Theme.SparkleBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
         Rectangle work = Screen.PrimaryScreen.WorkingArea;
         // wide enough for the widest embedded tool (Interrupt affinity, 1120 design px) so no page ever has to resize the window
-        int w = Math.Min(Shell.S(1424), work.Width - 32), h = Math.Min(Shell.S(840), work.Height - 32);
+        int w = Math.Min(Shell.S(1480), work.Width - 32), h = Math.Min(Shell.S(940), work.Height - 32);
         ClientSize = new Size(w, h); MinimumSize = new Size(Math.Min(Shell.S(940), w), Math.Min(Shell.S(620), h));
 
         nav = new ShellNav(); nav.Version = version; bar = new ShellBar(); host = new Panel(); host.BackColor = Theme.Bg;
@@ -514,7 +522,9 @@ class Hud : Form, IMessageFilter
         search.Chosen += delegate(SearchEntry s) { if (s.Run != null) s.Run(); };
         search.Closed += delegate { if (current != null) current.Focus(); };
 
-        Deactivate += delegate { if (WindowState != FormWindowState.Minimized && !(current is EmbedHost) && !search.Visible && Visible && (DateTime.Now - shownAt).TotalMilliseconds > 600) HideHud(); };
+        // The HUD hides when you click another program. It must NOT hide because one of CuteTool's own windows or dialogs took the focus
+        // (a tool page being built, the GitHub-updates page, a message box): that was the "GitHub updates closes CuteTool" bug.
+        Deactivate += delegate { if (WindowState != FormWindowState.Minimized && !(current is EmbedHost) && !search.Visible && Visible && navDepth == 0 && (DateTime.Now - shownAt).TotalMilliseconds > 600 && (DateTime.Now - lastNav).TotalMilliseconds > 900 && !OwnWindowInFront()) HideHud(); };
         KeyDown += delegate(object s, KeyEventArgs e)
         {
             if (e.Control && e.KeyCode == Keys.K) { OpenSearch(); e.Handled = true; }
@@ -580,11 +590,14 @@ class Hud : Form, IMessageFilter
         Tool(perf, "latency", "DPC / ISR latency", "Per-driver execution time and CPU map", "dpc isr stutter", delegate { return new LatencyForm(app); }, "diagnostics");
         Tool(perf, "intelligence", "CuteTool Intelligence", "System scan and recommendations", "scan advice", delegate { return new IntelligenceForm(app); }, "diagnostics");
 
+        NavGroup disp = Group("monitor", "Display");
+        Page(disp, "display", "Display profiles", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
+        Page(disp, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
+        Page(disp, "windisplay", "Scaling & modes", "Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
+        Page(disp, "desktopicons", "Desktop icons", "Save and restore icon positions", "desktop icons layout positions save restore resolution game scrambled", delegate { return new DesktopIconsPage(); }).NoCache = true;
+
         NavGroup hw = Group("hw", "Hardware");
         Tool(hw, "hardware", "Hardware Hub", "Specs, health checks, tuning, BIOS advisor", "gpu ram cpu temps bios advisor", delegate { HardwareForm.RunTool = delegate(string t) { app.Tool(t); }; return new HardwareForm(); }, "");
-        Page(hw, "display", "Display", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
-        Page(hw, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
-        Page(hw, "windisplay", "Scaling & modes", "Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
         Page(hw, "gpu", "NVIDIA & GPU", "Profiles, driver installer, Afterburner", "nvidia driver afterburner nvcleanstall inspector", BuildGpu);
         Page(hw, "firmware", "BIOS & firmware", "BIOS editor and hidden settings export", "bios scewin", BuildFirmware);
         Page(hw, "audio", "Audio", "Music EQ profile", "equalizer apo eq music", BuildAudio);
@@ -596,9 +609,12 @@ class Hud : Form, IMessageFilter
         Page(ap, "sounds", "Sounds", "Every Windows event sound, packs, startup sound", "sound wav startup mute notification pack", delegate { return new SoundPage(this); }).NoCache = true;
         Page(ap, "icons", "Icons", "Desktop, folder, file-type and drive icons", "icon ico recycle bin this pc folder drive pack", delegate { return new IconPage(this); }).NoCache = true;
         Page(ap, "picker", "Colour picker", "Pick colours from the screen, palette and contrast check", "eyedropper colour color palette contrast hex", delegate { return new PalettePage(this); });
-        Page(ap, "lock", "Lock screen", "Lock screen picture and sign-in blur", "lock screen sign in blur picture", delegate { return new LockPage(this); });
-        Page(ap, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
         Page(ap, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
+        Page(ap, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
+        Page(ap, "lock", "Lock screen", "Lock screen picture and sign-in blur", "lock screen sign in blur picture", delegate { return new LockPage(this); });
+        Page(ap, "taskbar", "Taskbar", "Size, seconds, clock format, show-desktop corner", "taskbar size small large clock seconds format date time corner badges", delegate { return new TaskbarPage(); }).NoCache = true;
+        Page(ap, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
+        Tool(ap, "cuteshell", "CuteShell", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu", delegate { return new CuteShellForm(); }, "");
 
         NavGroup files = Group("files", "Files");
         Page(files, "hash", "Hash and unblock", "Check a download's hash, remove the internet mark", "hash sha256 md5 verify unblock zone identifier download", delegate { return new HashPage(); }).NoCache = true;
@@ -610,29 +626,28 @@ class Hud : Form, IMessageFilter
         Page(files, "context", "Right-click menu", "Copy path, Terminal here, New templates, Send to", "context menu copy path terminal new template send to", delegate { return new ContextPage(); }).NoCache = true;
         Page(files, "space", "Space map", "A map of what takes the space on a drive", "disk space treemap largest folders", delegate { return new SpacePage(); }).NoCache = true;
         Page(files, "dupes", "Duplicate finder", "Find identical files, keep the newest", "duplicate files copies hash recycle", delegate { return new DuplicatePage(); }).NoCache = true;
+        Page(files, "downloads", "Archive downloads", "Move everything in Downloads to a folder named old on the Desktop", "downloads old archive move clean empty desktop folder", delegate { return new DownloadsArchivePage(); }).NoCache = true;
 
         NavGroup win = Group("windows", "Windows");
         Page(win, "power-timer", "Timers and keep awake", "Restart to BIOS, sleep and shutdown timer, keep awake", "bios uefi advanced startup sleep shutdown timer keep awake", delegate { return new PowerPage(); });
         Page(win, "signin", "Sign-in", "Lock screen and automatic sign-in", "sign in lock screen autologon password", delegate { return new SignInPage(); }).NoCache = true;
-        Page(win, "env", "Path and variables", "Edit PATH and your environment variables safely", "path environment variables env", delegate { return new EnvPage(); }).NoCache = true;
-        Page(win, "hosts", "Hosts file", "Entries with switches and backups", "hosts dns block", delegate { return new HostsPage(); }).NoCache = true;
-        Page(win, "ports", "Port owners", "Which program listens on which port", "port netstat listening tcp udp", delegate { return new PortsPage(); }).NoCache = true;
-        Page(win, "regjump", "Registry jump", "Open Registry Editor at a key, favourites, export", "registry regedit favourites jump reg", delegate { return new RegistryPage(); }).NoCache = true;
-        Page(win, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
-        Page(win, "restore", "Restore points", "Create and roll back restore points", "restore point system restore rollback", delegate { return new RestorePage(); }).NoCache = true;
         Page(win, "behaviour", "Snap, recents and previews", "Window snapping, recent items, taskbar previews", "snap layouts recent jump list thumbnail preview shake", delegate { return new WindowBehaviourPage(); }).NoCache = true;
         Page(win, "winactions", "Window actions", "Keep on top, opacity, picture-in-picture, force close", "window pin top opacity transparent picture pip force close kill frozen", delegate { return new WinActionsPage(); }).NoCache = true;
-        Page(win, "desktopicons", "Desktop icons", "Save and restore icon positions", "desktop icons layout positions save restore resolution game scrambled", delegate { return new DesktopIconsPage(); }).NoCache = true;
-        Page(win, "taskbar", "Taskbar", "Size, seconds, clock format, show-desktop corner", "taskbar size small large clock seconds format date time corner badges", delegate { return new TaskbarPage(); }).NoCache = true;
         Page(win, "notify", "Notifications", "Per-app notification rules", "notifications banner silent off apps toast", delegate { return new NotificationsPage(); }).NoCache = true;
-        Page(win, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
 
         NavGroup sys = Group("sys", "System");
         Tool(sys, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
         Page(sys, "apps", "Apps & tools", "Uninstaller, HWiNFO, Trinity", "uninstall hwinfo trinity", BuildApps);
         Page(sys, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
         Page(sys, "maintenance", "Maintenance", "Clean, check, repair, backup and logs", "clean dns repair backup restore logs manual", BuildMaintenance);
-        Tool(sys, "cuteshell", "CuteShell", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu", delegate { return new CuteShellForm(); }, "");
+        Page(sys, "restore", "Restore points", "Create and roll back restore points", "restore point system restore rollback", delegate { return new RestorePage(); }).NoCache = true;
+        Page(sys, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
+
+        NavGroup dev = Group("dev", "Developer");
+        Page(dev, "env", "Path and variables", "Edit PATH and your environment variables safely", "path environment variables env", delegate { return new EnvPage(); }).NoCache = true;
+        Page(dev, "hosts", "Hosts file", "Entries with switches and backups", "hosts dns block", delegate { return new HostsPage(); }).NoCache = true;
+        Page(dev, "ports", "Port owners", "Which program listens on which port", "port netstat listening tcp udp", delegate { return new PortsPage(); }).NoCache = true;
+        Page(dev, "regjump", "Registry jump", "Open Registry Editor at a key, favourites, export", "registry regedit favourites jump reg", delegate { return new RegistryPage(); }).NoCache = true;
 
         NavGroup play = Group("play", "Play");
         Page(play, "library", "Game library", "Steam, Epic, Riot and Prism games, play time", "games library steam epic riot prism minecraft launch play time sessions recap", delegate { return new GameLibraryPage(); }).NoCache = true;
@@ -640,7 +655,7 @@ class Hud : Form, IMessageFilter
         Page(play, "streamer", "Streamer privacy mode", "Hide icons, silence popups and mask Discord", "streamer privacy stream obs share screen hide icons notifications", delegate { return new StreamerPage(); }).NoCache = true;
         NavGroup dc = Group("discord", "Discord");
         Page(dc, "rpc-extras", "Presence extras", "Away status, rotating lines, profiles, conflict helper", "discord rpc afk away rotate profile placeholder conflict riot", delegate { return new RpcExtrasPage(app); }).NoCache = true;
-        Page(dc, "discord-input", "Discord input", "Pause Discord's keyboard and mouse watcher thread while you play", "discord input thread keybind overlay push to talk suspend pause polling", delegate { return new DiscordInputPage(app); }).NoCache = true;
+        Page(dc, "discord-input", "Discord input", "Part of Thread boost: pause Discord's keyboard and mouse watcher thread while you play", "discord input thread keybind overlay push to talk suspend pause polling", delegate { return new DiscordInputPage(app); }).NoCache = true;
         Page(dc, "rpc", "Rich Presence", "Status, preview and one-time setup", "discord rpc presence", BuildRpc);
         Tool(dc, "rpc-edit", "Customize presence", "Title, details, timer and buttons", "discord application id timer", delegate { return app.NewRpcEditor(); }, "rpc");
 
@@ -817,6 +832,12 @@ class Hud : Form, IMessageFilter
     }
     void Open(NavPage p, int dir)
     {
+        navDepth++;
+        try { OpenCore(p, dir); }
+        finally { navDepth--; lastNav = DateTime.Now; }
+    }
+    void OpenCore(NavPage p, int dir)
+    {
         Control next = null;
         if (!p.Embedded && !p.NoCache && cache.ContainsKey(p.Id)) next = cache[p.Id];
         else
@@ -825,6 +846,7 @@ class Hud : Form, IMessageFilter
             catch (Exception ex) { LastError = p.Id + ": " + ex.Message; Log.W("page " + p.Id + ": " + ex.Message); Label l = Note("This page could not be built: " + ex.Message); l.Dock = DockStyle.Top; l.Height = Shell.S(80); next = l; }
             if (!p.Embedded && !p.NoCache) cache[p.Id] = next;
         }
+        Ui.Darken(next);
         Control old = current; string oldId = currentId;
         host.SuspendLayout();
         next.Bounds = host.ClientRectangle; next.Dock = DockStyle.Fill;
@@ -1075,7 +1097,7 @@ class Hud : Form, IMessageFilter
         bAuto.Selected = mode == "Auto"; bLow.Selected = mode == "LowLatency"; bDesk.Selected = mode == "Desktop";
         bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps in close list";
         bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording match data" : "match capture disabled";
-        bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "game thread scheduling off" : (Booster.Active ? Booster.RestrainedCount + " placed · " + Booster.DemotedCount + " lowered" + (Booster.Spilling ? " · wide spill" : "") : (Core0.Set && !Core0Active ? "reboot needed for core 0" : "ready for a game"));
+        bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "game thread scheduling off" : (Booster.Active ? Booster.RestrainedCount + " placed · " + Booster.DemotedCount + " lowered" + (Booster.Spilling ? " · wide spill" : "") + (DiscordInput.PausedCount > 0 ? " · Discord input paused" : "") : (Core0.Set && !Core0Active ? "reboot needed for core 0" : "ready for a game"));
         bTimer.On = c.TimerOn && c.TimerRes > 0;
         bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "run the timer test first" : c.TimerRes == 0 ? "no measurable gain" : TimerRes.Ms(c.TimerRes) + " ms while gaming";
         if (bTray != null) bTray.Sub = "media bar, sensors · " + TrayHost.Summary();

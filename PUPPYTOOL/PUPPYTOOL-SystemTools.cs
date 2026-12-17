@@ -40,6 +40,8 @@ sealed class FormScrollPanel : SmoothScrollPanel, IMessageFilter
         }
         int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xffff));
         if (delta == 0) return false;
+        // a list that can still scroll itself in this direction gets the wheel (before, the panel took every wheel turn and such lists could not be scrolled)
+        for (Control t2 = Control.FromHandle(m.HWnd); t2 != null && t2 != this; t2 = t2.Parent) if (Ui.OwnsWheel(t2, delta)) return false;
         ScrollByWheel(delta);
         m.Result = IntPtr.Zero;
         return true;
@@ -73,11 +75,20 @@ static class SystemTools
     static DataGridView Grid(Control p, int x, int y, int w, int h)
     {
         DataGridView g = new DataGridView(); g.Location=new Point(x,y); g.Size=new Size(w,h); g.BackgroundColor=Theme.Bg; g.BorderStyle=BorderStyle.None;
-        g.GridColor=Theme.Line; g.EnableHeadersVisualStyles=false; g.ColumnHeadersDefaultCellStyle.BackColor=Theme.PanelHi; g.ColumnHeadersDefaultCellStyle.ForeColor=Theme.Text;
+        g.GridColor=Color.FromArgb(44,39,60); g.EnableHeadersVisualStyles=false; g.ColumnHeadersDefaultCellStyle.BackColor=Theme.Panel; g.ColumnHeadersDefaultCellStyle.ForeColor=Theme.Text;
         g.ColumnHeadersDefaultCellStyle.SelectionBackColor=Theme.PanelHi; g.DefaultCellStyle.BackColor=Theme.Card; g.DefaultCellStyle.ForeColor=Theme.Text;
-        g.DefaultCellStyle.SelectionBackColor=Theme.PanelHi; g.DefaultCellStyle.SelectionForeColor=Theme.Accent2; g.RowHeadersVisible=false;
+        g.DefaultCellStyle.SelectionBackColor=Color.FromArgb(66,50,98); g.DefaultCellStyle.SelectionForeColor=Theme.Text; g.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(24,21,35); g.RowHeadersVisible=false;
         g.AllowUserToAddRows=false; g.AllowUserToDeleteRows=false; g.ReadOnly=true; g.MultiSelect=false; g.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
-        g.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill; g.Font=Ui.Reg(8.5f); g.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal; g.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None; g.ColumnHeadersHeight=34; g.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing; g.ColumnHeadersDefaultCellStyle.ForeColor=Theme.Muted; g.ColumnHeadersDefaultCellStyle.Padding=new Padding(8,0,0,0); g.DefaultCellStyle.Padding=new Padding(8,0,0,0); g.RowTemplate.Height=30; g.DefaultCellStyle.SelectionForeColor=Theme.Text; p.Controls.Add(g); Ui.DarkScroll(g); return g;
+        g.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill; g.Font=Ui.Reg(8.5f); g.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal; g.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None; g.ColumnHeadersHeight=34; g.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing; g.ColumnHeadersDefaultCellStyle.ForeColor=Theme.Accent2; g.ColumnHeadersDefaultCellStyle.Font=Ui.Semi(8.5f); g.ColumnHeadersDefaultCellStyle.Padding=new Padding(12,0,0,0); g.DefaultCellStyle.Padding=new Padding(12,0,0,0); g.RowTemplate.Height=36; g.DefaultCellStyle.SelectionForeColor=Theme.Text; try{ typeof(DataGridView).GetProperty("DoubleBuffered",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(g,true,null); }catch{}
+            // status words get a colour so a table reads at a glance
+            g.CellFormatting+=delegate(object o,DataGridViewCellFormattingEventArgs e){
+                string v=e.Value as string; if(v==null||e.ColumnIndex==0)return;
+                string l=v.ToLowerInvariant();
+                if(l=="on"||l=="yes"||l=="enabled"||l.IndexOf("verified")>=0&&l.IndexOf("unverified")<0)e.CellStyle.ForeColor=Theme.Good;
+                else if(l=="off"||l=="no"||l=="disabled"||l.IndexOf("failed")>=0)e.CellStyle.ForeColor=l=="off"||l=="no"||l=="disabled"?Theme.Muted:Theme.Bad;
+                else if(l.IndexOf("unverified")>=0||l.IndexOf("line only")>=0)e.CellStyle.ForeColor=Theme.Warn;
+            };
+            p.Controls.Add(g); Ui.DarkScroll(g); return g;
     }
     // 3.40.51: "CPU 3 · P-core" / "CPU 12 · E-core" (EfficiencyClass from Windows' CPU sets; no hybrid CPU -> just "CPU n")
     [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetSystemCpuSetInformation(IntPtr info,uint len,out uint ret,IntPtr proc,uint flags);
@@ -165,7 +176,7 @@ static class SystemTools
             search=new PInput(this,"",242,84,858,38,false); search.Cue="Search apps or commands";
             search.Box.TextChanged+=delegate{RenderRows();};
             taskViewport=new FormScrollPanel(); taskViewport.SetBounds(20,136,1080,448); taskViewport.BackColor=Theme.Bg; Controls.Add(taskViewport);
-            grid=Grid(taskViewport,0,0,1080,448); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=26;
+            grid=Grid(taskViewport,0,0,1080,448); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=36;
             AddCol(grid,"name","App",270); AddCol(grid,"publisher","Publisher",170); AddCol(grid,"command","Runs",330); AddCol(grid,"category","Where",120); AddCol(grid,"state","At startup",90);
             grid.CellDoubleClick+=delegate(object o,DataGridViewCellEventArgs e){ if(e.RowIndex>=0)ToggleSelected(); };
             status=Label(this,"Scanning...",20,594,1080,24,Theme.Muted);
@@ -482,20 +493,27 @@ static class SystemTools
             int n=Math.Min(64,Environment.ProcessorCount);
             content=new FormScrollPanel(); content.SetBounds(20,82,990,520); content.BackColor=Theme.Bg; Controls.Add(content);
             string[] names=CpuLabels(); bool[] ecore=ECores();
-            Label(content,"KEEP THESE CORES FREE (ReservedCpuSets)",10,0,520,22,Theme.Text);
+            Label h1=Label(content,"KEEP THESE CORES FREE (ReservedCpuSets)",10,0,520,22,Theme.Text);
             Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,730,34,Theme.Muted);
             Ui.Button(content,"None",880,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);Advice();});
             Ui.Button(content,"Only E-cores",760,22,110,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,i<ecore.Length&&ecore[i]);Advice();});
-            reserved=new CoreGrid(); reserved.Location=new Point(10,60); reserved.Size=new Size(960,150);
+            reserved=new CoreGrid(); reserved.AutoHeight=true; reserved.Location=new Point(10,60); reserved.Size=new Size(960,150);
             ulong reservedMask=ReadReserved(); for(int i=0;i<n;i++)reserved.Items.Add(i<names.Length?names[i]:"CPU "+i,MaskHas(reservedMask,i)); content.Controls.Add(reserved);
-            Label(content,"SMALL CORES (SmallProcessorMask)",10,230,520,22,Theme.Text);
-            Label(content,"Tells Windows which cores are the small efficiency cores. \"Match E-cores\" ticks exactly your E-cores (read from the CPU).",10,256,600,36,Theme.Muted);
-            Ui.Button(content,"Match E-cores",770,252,110,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
-            Ui.Button(content,"None",890,252,80,30,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,false);});
-            small=new CoreGrid(); small.Location=new Point(10,300); small.Size=new Size(960,150);
+            Label h2=Label(content,"SMALL CORES (SmallProcessorMask)",10,230,520,22,Theme.Text);
+            Label d2=Label(content,"Tells Windows which cores are the small efficiency cores. \"Match E-cores\" ticks exactly your E-cores (read from the CPU).",10,256,600,36,Theme.Muted);
+            Control m1=Ui.Button(content,"Match E-cores",770,252,110,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
+            Control m2=Ui.Button(content,"None",890,252,80,30,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,false);});
+            small=new CoreGrid(); small.AutoHeight=true; small.Location=new Point(10,300); small.Size=new Size(960,150);
             uint mask=ReadSmall();
             for(int i=0;i<n&&i<32;i++)small.Items.Add(i<names.Length?names[i]:"CPU "+i,((mask>>i)&1)!=0); content.Controls.Add(small);
             info=Label(content,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",10,466,960,38,Theme.Muted);
+            // every row of both grids is shown (no inner scrollbars): the second block and the summary follow the first grid's real height
+            Action stack=delegate
+            {
+                int y=reserved.Bottom+20; h2.Top=y; d2.Top=y+26; m1.Top=y+22; m2.Top=y+22; small.Top=y+70; info.Top=small.Bottom+16;
+            };
+            reserved.SizeChanged+=delegate{stack();}; small.SizeChanged+=delegate{stack();};
+            reserved.FitNow(); small.FitNow(); stack();
             ecores=ecore; reserved.Toggled+=delegate{Advice();}; small.Toggled+=delegate{Advice();}; Advice();
             Ui.Button(this,"Refresh",30,620,110,36,false,delegate{RefreshValues();});
             Ui.Button(this,"Apply (reboot)",150,620,160,36,true,delegate{Apply();});

@@ -704,3 +704,149 @@ class DuplicatePage : ToolPage
         if (rc == 0) { List<RowItem> keep = new List<RowItem>(); foreach (RowItem r in list.Items) if (!(r.Checked && r.Tag != null)) keep.Add(r); list.SetItems(keep); Say(files.Count + " files sent to the Recycle Bin."); } else Say("Windows did not remove them all.");
     }
 }
+
+// =====================================================================  archive downloads
+// Moves everything in the Downloads folder into a folder named "old" on the Desktop (created on the first run, reused on every run after).
+// Nothing is deleted for good: items are moved, a name that already exists in "old" gets " (2)", and the last run can be undone.
+class DownloadsArchivePage : ToolPage
+{
+    readonly Label info = LookUi.Note("");
+    [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint flags, IntPtr token, out IntPtr path);
+    static string DownloadsDir()
+    {
+        try
+        {
+            IntPtr p; if (SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out p) == 0 && p != IntPtr.Zero)
+            { string s = Marshal.PtrToStringUni(p); Marshal.FreeCoTaskMem(p); if (!string.IsNullOrEmpty(s)) return s; }
+        }
+        catch { }
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+    }
+    static string OldDir() { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "old"); }
+    static string LastFile { get { return Path.Combine(CuteIni.Dir, "downloads-last-move.txt"); } }
+    // still being downloaded (browser temp files) or touched in the last half minute: left where it is
+    static bool Unfinished(string path, bool isDir)
+    {
+        string n = Path.GetFileName(path).ToLowerInvariant();
+        if (n == "desktop.ini") return true;
+        if (!isDir)
+        {
+            foreach (string x in new string[] { ".crdownload", ".part", ".partial", ".tmp", ".download", ".opdownload", ".!qb", ".aria2" }) if (n.EndsWith(x)) return true;
+        }
+        try { if ((DateTime.Now - (isDir ? Directory.GetLastWriteTime(path) : File.GetLastWriteTime(path))).TotalSeconds < 30) return true; } catch { }
+        return false;
+    }
+    static string Unique(string dir, string name, bool isDir)
+    {
+        string target = Path.Combine(dir, name); if (!File.Exists(target) && !Directory.Exists(target)) return target;
+        string stem = isDir ? name : Path.GetFileNameWithoutExtension(name), ext = isDir ? "" : Path.GetExtension(name);
+        for (int i = 2; i < 10000; i++) { target = Path.Combine(dir, stem + " (" + i + ")" + ext); if (!File.Exists(target) && !Directory.Exists(target)) return target; }
+        return Path.Combine(dir, stem + " (" + Guid.NewGuid().ToString("N").Substring(0, 6) + ")" + ext);
+    }
+    static void CopyDir(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (string f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), false);
+        foreach (string d in Directory.GetDirectories(from)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
+    }
+    // true = moved. A folder on another drive is copied first and only removed after the copy succeeded.
+    static bool MoveOne(string src, string dst, bool isDir)
+    {
+        try
+        {
+            if (!isDir) { File.Move(src, dst); return true; }
+            string a = Path.GetPathRoot(src), b = Path.GetPathRoot(dst);
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) { Directory.Move(src, dst); return true; }
+            try { CopyDir(src, dst); Directory.Delete(src, true); return true; }
+            catch { try { if (Directory.Exists(dst)) Directory.Delete(dst, true); } catch { } return false; }
+        }
+        catch { return false; }
+    }
+    public DownloadsArchivePage()
+    {
+        FlowCard c = Flow.Card("ARCHIVE DOWNLOADS");
+        c.Add(50, LookUi.Note("Moves everything in your Downloads folder into a folder named \"old\" on your Desktop, so Downloads is empty again. The folder is created the first time and reused every time after. Nothing is deleted for good, and a name that already exists in old gets \" (2)\" added."));
+        c.Add(60, info);
+        c.Add(46, Shell.Button("Move downloads to old", true, delegate { Start(); }), Shell.Button("Undo the last move", false, delegate { Undo(); }), Shell.Button("Open old", false, delegate { OpenOld(); }), Shell.Button("Refresh", false, delegate { Scan(); }));
+        c.Add(50, LookUi.Note("Files that are still downloading (.crdownload, .part, .tmp) and anything changed in the last 30 seconds stay where they are. A file another program has open is skipped and listed in the result. Only your own Downloads and Desktop folders are touched."));
+        Flow.Card("STATE").Add(30, Status); Finish(); Scan();
+    }
+    void Scan()
+    {
+        string dl = DownloadsDir(), old = OldDir();
+        Run(delegate
+        {
+            int files = 0, dirs = 0; long bytes = 0;
+            try
+            {
+                if (Directory.Exists(dl))
+                {
+                    foreach (string f in Directory.GetFiles(dl)) { if (Unfinished(f, false)) continue; files++; try { bytes += new FileInfo(f).Length; } catch { } }
+                    foreach (string d in Directory.GetDirectories(dl)) { if (!Unfinished(d, true)) dirs++; }
+                }
+            }
+            catch { }
+            string t = "Downloads: " + dl + "\r\nold: " + old + (Directory.Exists(old) ? " (exists, it will be reused)" : " (created on the first run)") + "\r\nReady to move: " + files + " file" + (files == 1 ? "" : "s") + (files > 0 ? " (" + FileLabel(bytes) + ")" : "") + " and " + dirs + " folder" + (dirs == 1 ? "" : "s") + ".";
+            Post(delegate { info.Text = t; });
+        });
+    }
+    void Start()
+    {
+        string dl = DownloadsDir(), old = OldDir();
+        if (!Directory.Exists(dl)) { Say("The Downloads folder was not found."); return; }
+        string desk = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        if (string.Equals(dl.TrimEnd('\\'), desk.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase) || string.Equals(Path.GetPathRoot(dl), dl, StringComparison.OrdinalIgnoreCase)) { Say("Downloads points at the Desktop or a drive root here, so nothing was moved."); return; }
+        if (MessageBox.Show(FindForm(), "Move everything in\r\n" + dl + "\r\nto\r\n" + old + " ?\r\n\r\nDownloads will be empty afterwards. You can undo the last move.", "Archive downloads", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+        Say("Moving...");
+        Run(delegate
+        {
+            int moved = 0, skipped = 0, busy = 0; List<string> log = new List<string>(); List<string> busyNames = new List<string>();
+            try { Directory.CreateDirectory(old); }
+            catch (Exception e) { Post(delegate { Say("Could not create the old folder: " + e.Message); }); return; }
+            List<string> items = new List<string>();
+            try { items.AddRange(Directory.GetFileSystemEntries(dl)); } catch { }
+            foreach (string src in items)
+            {
+                bool isDir = Directory.Exists(src);
+                if (Unfinished(src, isDir)) { skipped++; continue; }
+                string dst = Unique(old, Path.GetFileName(src), isDir);
+                if (MoveOne(src, dst, isDir)) { moved++; log.Add(src + "|" + dst); }
+                else { busy++; if (busyNames.Count < 3) busyNames.Add(Path.GetFileName(src)); }
+            }
+            try { Directory.CreateDirectory(CuteIni.Dir); File.WriteAllLines(LastFile, log.ToArray()); } catch { }
+            Log.W("archive downloads: " + moved + " moved to " + old + ", " + skipped + " left (unfinished), " + busy + " could not be moved");
+            string msg = moved + " item" + (moved == 1 ? "" : "s") + " moved to old." + (skipped > 0 ? " " + skipped + " still downloading or just changed: left in Downloads." : "") + (busy > 0 ? " " + busy + " could not be moved (in use?): " + string.Join(", ", busyNames.ToArray()) + (busy > busyNames.Count ? ", ..." : "") + "." : "");
+            Post(delegate { Say(msg); Scan(); });
+        });
+    }
+    void Undo()
+    {
+        if (!File.Exists(LastFile)) { Say("There is no earlier move to undo."); return; }
+        string dl = DownloadsDir();
+        Run(delegate
+        {
+            int back = 0, left = 0;
+            try
+            {
+                Directory.CreateDirectory(dl);
+                foreach (string l in File.ReadAllLines(LastFile))
+                {
+                    string[] p = l.Split('|'); if (p.Length != 2) continue;
+                    bool isDir = Directory.Exists(p[1]);
+                    if (!isDir && !File.Exists(p[1])) { left++; continue; }   // moved or deleted from old since
+                    string dst = Unique(dl, Path.GetFileName(p[0]), isDir);
+                    if (MoveOne(p[1], dst, isDir)) back++; else left++;
+                }
+                File.Delete(LastFile);
+            }
+            catch (Exception e) { Post(delegate { Say("Undo failed: " + e.Message); }); return; }
+            Post(delegate { Say(back + " item" + (back == 1 ? "" : "s") + " moved back to Downloads." + (left > 0 ? " " + left + " were no longer in old." : "")); Scan(); });
+        });
+    }
+    void OpenOld()
+    {
+        string old = OldDir();
+        try { if (!Directory.Exists(old)) { Say("The old folder does not exist yet. It is created by the first move."); return; } Process.Start("explorer.exe", "\"" + old + "\""); }
+        catch (Exception e) { Say("Could not open it: " + e.Message); }
+    }
+}
