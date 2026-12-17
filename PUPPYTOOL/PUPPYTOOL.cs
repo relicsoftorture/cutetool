@@ -570,6 +570,10 @@ static class Ui
     // control already there and every control added later. A no-op where the theme is not available.
     public static void Darken(Control root)
     {
+        try { DarkenCore(root); } catch { }   // theming is cosmetic: it must never be able to take a page down
+    }
+    static void DarkenCore(Control root)
+    {
         if (root == null) return;
         object seen; if (darkDone.TryGetValue(root, out seen)) return; darkDone.Add(root, "x");
         // Never the pages and tool bodies themselves (SmoothScrollPanel and everything built on it): they hide the native bars on purpose and
@@ -580,7 +584,7 @@ static class Ui
             if (root.IsHandleCreated) ApplyDark(root);
             root.HandleCreated += delegate { ApplyDark(root); };
         }
-        foreach (Control c in root.Controls) Darken(c);
+        foreach (Control c in root.Controls) DarkenCore(c);
         root.ControlAdded += delegate(object s, ControlEventArgs e) { Darken(e.Control); };
     }
     static void ApplyDark(Control c) { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { } }
@@ -861,6 +865,7 @@ class PCard : Panel
     }
     protected override void OnPaint(PaintEventArgs e)
     {
+        if (Width < 4 || Height < 4) return;   // a gradient brush cannot be made for an empty rectangle
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         float k = Ui.K(g);
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
