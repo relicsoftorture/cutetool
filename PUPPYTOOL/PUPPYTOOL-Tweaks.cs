@@ -132,6 +132,9 @@ static class TweakCatalog
         l.Add(T("restart-apps", "Do not reopen apps after a restart", "Sign-in", "low", "signout", true, false,
             "Settings > Accounts > Sign-in options: \"Automatically save my restartable apps\" off.", "Apps you had open do not come back after a restart.",
             D("HKCU", "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon", "RestartApps", 0)));
+        l.Add(T("lock-toast", "No notification pop-ups on the lock screen", "Sign-in", "low", "none", true, false,
+            "Notifications are not shown on the lock screen (PushNotifications > LockScreenToastEnabled = 0).", "Nothing shows on the lock screen. CuteOS already turns the notification service off, so this only matters if you turn that back on.",
+            D("HKCU", "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\PushNotifications", "LockScreenToastEnabled", 0)));
         l.Add(T("logon-animation", "No first sign-in animation", "Sign-in", "low", "none", true, false,
             "Skips the \"Hi / we're getting things ready\" animation on a user's first sign-in.", "None.",
             D("HKLM", "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System", "EnableFirstLogonAnimation", 0)));

@@ -297,6 +297,7 @@ class Config
     public List<string> CloseList = new List<string>(new string[] { "EpicGamesLauncher", "EpicWebHelper", "steam", "steamwebhelper" });
     public bool MatchReport = false;
     public bool ThreadBoost = true;
+    public int DiscordPause = 0;      // pause Discord's input thread: 0 off, 1 while a game runs, 2 always (see PUPPYTOOL-DiscordInput.cs)
     public List<string> HighGames = new List<string>();
     public List<string> NotGames = new List<string>();     // "Never a game": auto-detect skips these
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
@@ -328,6 +329,7 @@ class Config
             if (d.ContainsKey("games") && d["games"] is ArrayList) c.Games = Names(d["games"]);
             if (d.ContainsKey("closeList") && d["closeList"] is ArrayList) c.CloseList = Names(d["closeList"]);
             c.CloseApps = Flag(d, "closeApps", false); c.ReopenApps = Flag(d, "reopenApps", false); c.MatchReport = Flag(d, "matchReport", false); c.ThreadBoost = Flag(d, "threadBoost", true);
+            if (d.ContainsKey("discordPause") && d["discordPause"] != null) c.DiscordPause = Math.Max(0, Math.Min(2, Convert.ToInt32(d["discordPause"])));
             if (d.ContainsKey("highGames") && d["highGames"] is ArrayList) c.HighGames = Names(d["highGames"]);
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
@@ -359,7 +361,7 @@ class Config
             bool damaged = d == null && File.Exists(FilePath);   // keep the good .bak instead of rotating a damaged file into it
             if (d == null) d = Read(FilePath + ".bak") ?? new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
-            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
+            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["discordPause"] = DiscordPause; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(d));
@@ -713,6 +715,7 @@ class PWindow : Form
         // working area. WinForms then clipped the entire right-hand side. Scale the page horizontally as
         // one unit when it cannot fit; this applies to every embedded tool, not just Power Plans.
         float target = Math.Min(1f, hw / (float)design.Width);
+        SuspendLayout();
         if (Math.Abs(target - embeddedScale) > 0.001f)
         {
             Scale(new SizeF(target / embeddedScale, 1f));
@@ -720,7 +723,9 @@ class PWindow : Form
         }
         int fw = Math.Min(hw, Math.Max(1, (int)Math.Round(design.Width * embeddedScale)));
         int fh = Math.Max(design.Height, host.ClientSize.Height + off);
-        SetBounds(Math.Max(0, (hw - fw) / 2), -off, fw, fh);
+        Rectangle want = new Rectangle(Math.Max(0, (hw - fw) / 2), -off, fw, fh);
+        if (Bounds != want) SetBounds(want.X, want.Y, want.Width, want.Height);   // no relayout when nothing changed
+        ResumeLayout(false);
     }
     public void Complete(DialogResult r) { if (Embedded) { Result = r; Close(); } else DialogResult = r; }
     protected override void OnFormClosed(FormClosedEventArgs e) { base.OnFormClosed(e); if (Embedded && Completed != null) Completed(this, EventArgs.Empty); }
@@ -6701,6 +6706,45 @@ static class PowerCfg
         finally { F(pu); F(pg); }
     }
 
+    // Names and descriptions come from resource strings, which is the slow part (~150 settings). They are read once per plan;
+    // later opens only refresh the plugged-in / battery values. Safe to call from a worker thread.
+    static readonly Dictionary<Guid, List<PSub>> modelCache = new Dictionary<Guid, List<PSub>>();
+    public static List<PSub> Cached(Guid scheme) { lock (modelCache) { List<PSub> m; return modelCache.TryGetValue(scheme, out m) ? m : null; } }
+    public static List<PSub> ReadCached(Guid scheme)
+    {
+        List<PSub> m = Cached(scheme);
+        if (m == null) { m = Read(scheme); lock (modelCache) modelCache[scheme] = m; }
+        else RefreshValues(scheme, m);
+        return m;
+    }
+    public static void RefreshValues(Guid scheme, List<PSub> model)
+    {
+        IntPtr psc = P(scheme);
+        try
+        {
+            foreach (PSub sub in model)
+            {
+                IntPtr pu = P(sub.Id);
+                try
+                {
+                    foreach (PSetting s in sub.Settings)
+                    {
+                        IntPtr pg = P(s.Id);
+                        try
+                        {
+                            uint ac = s.Ac, dc = s.Dc;
+                            PowerReadACValueIndex(IntPtr.Zero, psc, pu, pg, ref ac); PowerReadDCValueIndex(IntPtr.Zero, psc, pu, pg, ref dc);
+                            s.Ac = ac; s.Dc = dc;
+                        }
+                        finally { F(pg); }
+                    }
+                }
+                finally { F(pu); }
+            }
+        }
+        finally { F(psc); }
+    }
+
     public static List<PSub> Read(Guid scheme)
     {
         List<PSub> subs = new List<PSub>();
@@ -6983,11 +7027,28 @@ class PowerForm : PWindow
     }
 
     string PlanName() { string n = Power.Name(scheme.ToString("D")); return (n.Length > 0 ? n : "plan") + "  \u00b7  " + scheme.ToString("D").Substring(0, 8); }
+    // warms the settings list in the background so the page opens instantly (called once after CuteTool starts)
+    public static void Prewarm() { try { PowerCfg.ReadCached(PickInitial()); } catch { } }
+    int loadTok;
     void LoadModel()
     {
-        model = PowerCfg.Read(scheme);
-        groups.Items.Clear();
+        int tok = ++loadTok; Guid sch = scheme;
+        List<PowerCfg.PSub> have = PowerCfg.Cached(sch);
+        if (have != null) { try { PowerCfg.RefreshValues(sch, have); } catch { } ApplyModel(have); return; }
+        statusL.Text = "Reading power settings...";
+        System.Threading.ThreadPool.QueueUserWorkItem(delegate
+        {
+            List<PowerCfg.PSub> r = null;
+            try { r = PowerCfg.ReadCached(sch); } catch { }
+            try { if (!IsDisposed && IsHandleCreated) BeginInvoke((MethodInvoker)delegate { if (tok == loadTok && !IsDisposed) ApplyModel(r ?? new List<PowerCfg.PSub>()); }); } catch { }
+        });
+    }
+    void ApplyModel(List<PowerCfg.PSub> m)
+    {
+        model = m;
+        groups.BeginUpdate(); groups.Items.Clear();
         foreach (PowerCfg.PSub s in model) groups.Items.Add(s.Name);
+        groups.EndUpdate();
         statusL.Text = PlanName();
         if (model.Count > 0) { groups.SelectedIndex = 0; }
     }
@@ -7489,7 +7550,7 @@ class TrayApp : ApplicationContext
         m.Items.Add(pin); Ui.StyleMenu(pin.DropDown);
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Exit CUTETOOL", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
-        Application.ApplicationExit += delegate { if (screenshotHotkey != null) screenshotHotkey.Dispose(); if (Booster.Active) Booster.Stop(); DiscordRpc.Shutdown(); };
+        Application.ApplicationExit += delegate { if (screenshotHotkey != null) screenshotHotkey.Dispose(); if (Booster.Active) Booster.Stop(); DiscordInput.Shutdown(); DiscordRpc.Shutdown(); };
         HookForeground();
         if (!hasDesk) { mAuto.Enabled = false; mDesk.Enabled = false; }
         EnsurePlans();
@@ -7498,7 +7559,7 @@ class TrayApp : ApplicationContext
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         WallpaperEngine.Start(delegate { return activeGame.Length > 0; });
-        OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); DesktopLayout.Delayed(4000, delegate { if (!Welcome.Shown) { Welcome.MarkShown(); hud.ShowTool("welcome"); } }); DesktopLayout.Start(delegate { return activeGame != null && activeGame.Length > 0; }); LookSchedule.Start(delegate { return activeGame.Length > 0; });
+        DiscordInput.Start(cfg.DiscordPause, delegate { return activeGame != null && activeGame.Length > 0; }); OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); DesktopLayout.Delayed(4000, delegate { if (!Welcome.Shown) { Welcome.MarkShown(); hud.ShowTool("welcome"); } }); DesktopLayout.Start(delegate { return activeGame != null && activeGame.Length > 0; }); LookSchedule.Start(delegate { return activeGame.Length > 0; });
         StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
         // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
         // afterwards the CuteOS cleanup runs, then the remaining program updates
@@ -7908,11 +7969,34 @@ class TrayApp : ApplicationContext
         catch (Exception ex) { Log.W("cuteshell winver: " + ex.Message); }
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string name);
+    // the agent (Start menu, taskbar) and the theme helper are both cuteshell.exe, so "is it running" asks for the agent's window
+    static bool ShellAgentRunning() { return FindWindowW("CuteShellAgent", null) != IntPtr.Zero; }
     void StartShell()
     {
         if (!File.Exists(ShellExe)) return;
-        try { if (Process.GetProcessesByName("cuteshell").Length > 0) return; StartUnelevated(ShellExe); }
+        // a second agent exits at once (mutex), so a start race is harmless
+        try { if (!ShellAgentRunning()) StartUnelevated(ShellExe); }
         catch (Exception ex) { Log.W("cuteshell: " + ex.Message); }
+        StartThemer();
+    }
+    static bool IsElevated()
+    {
+        try { return new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator); }
+        catch { return false; }
+    }
+    // Windows blocks a normal-rights CuteShell from colouring windows that run as administrator (Registry Editor, admin Terminal...).
+    // CuteTool is elevated, so it starts the theme-only helper (`cuteshell.exe themer`) with its own rights. The Start menu and
+    // taskbar stay in the normal agent so apps opened from them are not elevated.
+    void StartThemer()
+    {
+        try
+        {
+            if (!File.Exists(ShellExe) || !IsElevated() || FindWindowW("CuteShellThemer", null) != IntPtr.Zero) return;
+            ProcessStartInfo si = new ProcessStartInfo(ShellExe, "themer"); si.UseShellExecute = false; si.CreateNoWindow = true; si.WorkingDirectory = Dir;
+            using (Process p = Process.Start(si)) { }
+        }
+        catch (Exception ex) { Log.W("cuteshell theme helper: " + ex.Message); }
     }
     void MusicEq(bool game)
     {
@@ -8219,7 +8303,7 @@ class TrayApp : ApplicationContext
         if ((DateTime.Now - shellCheck).TotalSeconds >= 30)
         {
             shellCheck = DateTime.Now;
-            try { if (!rustBusy && File.Exists(ShellExe) && Process.GetProcessesByName("cuteshell").Length == 0) { Log.W("CuteShell was not running - restarted"); StartShell(); } } catch { }
+            try { if (!rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } } catch { }
         }
         try
         {

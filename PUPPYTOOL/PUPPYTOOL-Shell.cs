@@ -8,6 +8,7 @@ using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 
 // One 12 ms animation clock for the whole window. It only runs while something is moving, and animations
@@ -490,7 +491,8 @@ class Hud : Form, IMessageFilter
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
         try { Icon = Icon.FromHandle(Theme.SparkleBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
         Rectangle work = Screen.PrimaryScreen.WorkingArea;
-        int w = Math.Min(Shell.S(1180), work.Width - 32), h = Math.Min(Shell.S(840), work.Height - 32);
+        // wide enough for the widest embedded tool (Interrupt affinity, 1120 design px) so no page ever has to resize the window
+        int w = Math.Min(Shell.S(1424), work.Width - 32), h = Math.Min(Shell.S(840), work.Height - 32);
         ClientSize = new Size(w, h); MinimumSize = new Size(Math.Min(Shell.S(940), w), Math.Min(Shell.S(620), h));
 
         nav = new ShellNav(); nav.Version = version; bar = new ShellBar(); host = new Panel(); host.BackColor = Theme.Bg;
@@ -523,6 +525,23 @@ class Hud : Form, IMessageFilter
         cache["home"] = pages["home"].Build(); cache["rpc"] = pages["rpc"].Build();   // Refresh2 / RefreshRpc write to these
         LayoutShell();
         Go("home", false);
+        if (app != null) PrewarmPerformance();
+    }
+    // Reads the slow Performance-page data (power settings, WMI device names) once, in the background, a few seconds after start,
+    // so those pages open without waiting. Runs at low priority and only once per process.
+    static bool prewarmed;
+    static void PrewarmPerformance()
+    {
+        if (prewarmed) return; prewarmed = true;
+        try
+        {
+            Thread t = new Thread(delegate()
+            {
+                try { Thread.Sleep(4000); PowerForm.Prewarm(); SystemTools.Prewarm(); } catch { }
+            });
+            t.IsBackground = true; t.Priority = ThreadPriority.BelowNormal; t.Name = "perf-prewarm"; t.Start();
+        }
+        catch { }
     }
 
     // ---- page registry
@@ -621,6 +640,7 @@ class Hud : Form, IMessageFilter
         Page(play, "streamer", "Streamer privacy mode", "Hide icons, silence popups and mask Discord", "streamer privacy stream obs share screen hide icons notifications", delegate { return new StreamerPage(); }).NoCache = true;
         NavGroup dc = Group("discord", "Discord");
         Page(dc, "rpc-extras", "Presence extras", "Away status, rotating lines, profiles, conflict helper", "discord rpc afk away rotate profile placeholder conflict riot", delegate { return new RpcExtrasPage(app); }).NoCache = true;
+        Page(dc, "discord-input", "Discord input", "Pause Discord's keyboard and mouse watcher thread while you play", "discord input thread keybind overlay push to talk suspend pause polling", delegate { return new DiscordInputPage(app); }).NoCache = true;
         Page(dc, "rpc", "Rich Presence", "Status, preview and one-time setup", "discord rpc presence", BuildRpc);
         Tool(dc, "rpc-edit", "Customize presence", "Title, details, timer and buttons", "discord application id timer", delegate { return app.NewRpcEditor(); }, "rpc");
 
@@ -782,25 +802,11 @@ class Hud : Form, IMessageFilter
         }
         catch { return null; }
     }
-    Size baseClient = Size.Empty;   // window size before it grew for a tool (restored on leaving)
-    bool FitWindowTo(EmbedHost eh)
-    {
-        Rectangle wa = Screen.FromControl(this).WorkingArea;
-        int needW = Shell.S(248) + Shell.S(56) - Shell.S(8) + eh.Form.DesignContent.Width + Shell.S(6);
-        int needH = Shell.S(86) + Shell.S(36) + eh.Form.DesignContent.Height;
-        Size want = new Size(Math.Max(ClientSize.Width, Math.Min(needW, wa.Width - 24)), Math.Max(ClientSize.Height, Math.Min(needH, wa.Height - 24)));
-        if (want == ClientSize) return false;
-        if (baseClient.IsEmpty) baseClient = ClientSize;
-        ClientSize = want;
-        Point loc = Location; Rectangle b = Bounds;
-        if (b.Right > wa.Right) loc.X = Math.Max(wa.Left, wa.Right - b.Width);
-        if (b.Bottom > wa.Bottom) loc.Y = Math.Max(wa.Top, wa.Bottom - b.Height);
-        Location = loc; LayoutShell(); Invalidate(true); return true;
-    }
-    void RestoreWindow() { if (!baseClient.IsEmpty) { ClientSize = baseClient; baseClient = Size.Empty; LayoutShell(); } }
     // sidebar badge on "Windows tweaks": how many of the tweaks that apply to this PC are on
+    DateTime badgeAt = DateTime.MinValue;
     void RefreshTweakBadge()
     {
+        badgeAt = DateTime.Now;
         try
         {
             NavPage tp; if (!pages.TryGetValue("tweaks", out tp)) return;
@@ -811,7 +817,6 @@ class Hud : Form, IMessageFilter
     }
     void Open(NavPage p, int dir)
     {
-        bool grew = false;
         Control next = null;
         if (!p.Embedded && !p.NoCache && cache.ContainsKey(p.Id)) next = cache[p.Id];
         else
@@ -821,11 +826,10 @@ class Hud : Form, IMessageFilter
             if (!p.Embedded && !p.NoCache) cache[p.Id] = next;
         }
         Control old = current; string oldId = currentId;
-        EmbedHost neh = next as EmbedHost;
-        if (neh != null) grew = FitWindowTo(neh); else RestoreWindow();
         host.SuspendLayout();
         next.Bounds = host.ClientRectangle; next.Dock = DockStyle.Fill;
-        bool animate = old != null && Visible && !Motion.Off && !grew;
+        // tool pages host a whole form: drawing it to a bitmap twice per page change is what made switching feel slow, so they swap at once
+        bool animate = old != null && Visible && !Motion.Off && !(old is EmbedHost) && !(next is EmbedHost);
         Bitmap from = animate ? Snap(old) : null;
         if (next.Parent != host) host.Controls.Add(next);
         host.ResumeLayout(true);
@@ -835,7 +839,7 @@ class Hud : Form, IMessageFilter
         string sel = p.Hidden && p.Parent.Length > 0 ? p.Parent : p.Id;
         nav.Selected = sel;
         NavGroup grp = nav.GroupOf(sel); if (grp != null) nav.Expand(grp, Visible);
-        RefreshTweakBadge();
+        if ((DateTime.Now - badgeAt).TotalSeconds > 20 || oldId == "tweaks" || oldId == "tweak-history") RefreshTweakBadge();   // registry reads: not on every page change
         bar.Crumb = p.Group; bar.Title = p.Title; bar.Sub = p.Hint; bar.CanBack = history.Count > 0; bar.Invalidate(); nav.Invalidate();
         if (p.Id == "gpu" || p.Id == "firmware" || p.Id == "apps") RefreshToolSubs();
         next.Visible = true;

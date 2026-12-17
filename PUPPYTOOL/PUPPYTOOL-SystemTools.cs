@@ -138,6 +138,7 @@ static class SystemTools
     public static PWindow NewAutoruns() { return new AutorunsForm(); }
     public static PWindow NewScheduler() { return new SchedulerForm(); }
     public static PWindow NewInterrupts() { return new InterruptForm(); }
+    public static void Prewarm() { InterruptForm.Prewarm(); }
     public static void OpenAutoruns() { using(AutorunsForm f=new AutorunsForm()) f.ShowDialog(); }
     public static void OpenScheduler() { using(SchedulerForm f=new SchedulerForm()) f.ShowDialog(); }
     public static void OpenInterrupts() { using(InterruptForm f=new InterruptForm()) f.ShowDialog(); }
@@ -486,7 +487,7 @@ static class SystemTools
             Ui.Button(content,"None",880,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);Advice();});
             Ui.Button(content,"Only E-cores",760,22,110,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,i<ecore.Length&&ecore[i]);Advice();});
             reserved=new CoreGrid(); reserved.Location=new Point(10,60); reserved.Size=new Size(960,150);
-            for(int i=0;i<n;i++)reserved.Items.Add(i<names.Length?names[i]:"CPU "+i,MaskHas(ReadReserved(),i)); content.Controls.Add(reserved);
+            ulong reservedMask=ReadReserved(); for(int i=0;i<n;i++)reserved.Items.Add(i<names.Length?names[i]:"CPU "+i,MaskHas(reservedMask,i)); content.Controls.Add(reserved);
             Label(content,"SMALL CORES (SmallProcessorMask)",10,230,520,22,Theme.Text);
             Label(content,"Tells Windows which cores are the small efficiency cores. \"Match E-cores\" ticks exactly your E-cores (read from the CPU).",10,256,600,36,Theme.Muted);
             Ui.Button(content,"Match E-cores",770,252,110,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
@@ -574,14 +575,14 @@ static class SystemTools
             // ticking a CPU means "use this CPU" - switch the policy to Specified processors automatically
             cpus.Toggled+=delegate{ if(!loading&&cpus.CheckedCount>0&&policy.SelectedIndex!=4)policy.SelectedIndex=4; };
             info=Label(this,"Select a device.",20,572,1080,36,Theme.Muted);
-            Ui.Button(this,"Rescan",20,646,112,40,false,delegate{Scan();});
+            Ui.Button(this,"Rescan",20,646,112,40,false,delegate{Scan(true);});
             Ui.Button(this,"Safe max",144,646,130,40,true,delegate{SetVerifiedMaximums();});
             Ui.Button(this,"Apply",286,646,120,40,false,delegate{Apply();});
             Ui.Button(this,"Restore",418,646,120,40,false,delegate{Restore();});
             showAll=new PSwitch(this,"Show all PCI devices",false,560,652,240);
-            showAll.Changed+=delegate{Scan();};
+            showAll.Changed+=delegate{FillGrid(lastScanError);};
             Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
-            Scan();Finish();
+            Finish();Load+=delegate{Scan();};
         }
         static string PciLocationKey(string location)
         {
@@ -701,44 +702,79 @@ static class SystemTools
             if(value.StartsWith("@",StringComparison.Ordinal))return "PCI device";
             return value;
         }
-        void Scan()
+        List<DeviceRow> scanned=new List<DeviceRow>(); int scanToken; string pendingMsg, lastScanError;
+        // the scan (WMI + PCI registry + setupapi) runs on a worker thread so the page opens at once
+        void Scan(){Scan(false);}
+        void Scan(bool refreshNames)
         {
-            devices.Clear();grid.Rows.Clear();
-            Dictionary<string,HardwareInfo> hardware=ReadPciHardwareMaximums();
-            Dictionary<string,string> pnpNames=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-                        Dictionary<string,string> videoNames=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
-            string scanError=null;
-            // Resolve concise friendly names from PnP instead of raw registry resource tokens.
-            try {
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity")) {
-                    using(ManagementObjectCollection rows=q.Get()) {
-                        foreach(ManagementObject m in rows) {
-                            try {
-                                string id=Convert.ToString(m["PNPDeviceID"]);
-                                if(String.IsNullOrEmpty(id)||!id.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase))continue;
-                                string name=Convert.ToString(m["Name"]);
-                                if(!String.IsNullOrWhiteSpace(name))pnpNames[id]=name;
-                            } finally { m.Dispose(); }
+            int token=++scanToken;
+            info.Text="Scanning devices...";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<DeviceRow> found=new List<DeviceRow>(); string err=null;
+                try{err=CollectDevices(found,refreshNames);}catch(Exception ex){err="Device scan failed ("+ex.GetType().Name+"): "+ex.Message;}
+                try{ if(!IsDisposed&&IsHandleCreated) BeginInvoke((MethodInvoker)delegate{ if(token!=scanToken||IsDisposed)return; scanned=found; FillGrid(err); }); }catch{}
+            });
+        }
+        // PnP / video names come from WMI, which takes seconds: read once and keep them (Rescan fetches them again)
+        static Dictionary<string,string> pnpCache,videoCache; static readonly object nameLock=new object();
+        static string nameError="";
+        // WMI lookups (seconds): fills the static caches once. Worker thread only.
+        public static void EnsureNames(bool refresh,out Dictionary<string,string> pnpNames,out Dictionary<string,string> videoNames,out string err)
+        {
+            lock(nameLock)
+            {
+                if(refresh){pnpCache=null;videoCache=null;nameError="";}
+                if(pnpCache==null||videoCache==null)
+                {
+                    pnpNames=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                    videoNames=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+                    err=null;
+                    // Resolve concise friendly names from PnP instead of raw registry resource tokens.
+                    try {
+                        using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_PnPEntity")) {
+                            using(ManagementObjectCollection rows=q.Get()) {
+                                foreach(ManagementObject m in rows) {
+                                    try {
+                                        string id=Convert.ToString(m["PNPDeviceID"]);
+                                        if(String.IsNullOrEmpty(id)||!id.StartsWith("PCI\\",StringComparison.OrdinalIgnoreCase))continue;
+                                        string name=Convert.ToString(m["Name"]);
+                                        if(!String.IsNullOrWhiteSpace(name))pnpNames[id]=name;
+                                    } finally { m.Dispose(); }
+                                }
+                            }
                         }
+                    } catch(Exception ex) {
+                        err="PnP friendly-name lookup unavailable ("+ex.GetType().Name+"). ";
                     }
+                    // VideoController gives the cleanest source name for GPUs.
+                    try {
+                        using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_VideoController")) {
+                            using(ManagementObjectCollection rows=q.Get()) {
+                                foreach(ManagementObject m in rows) {
+                                    try {
+                                        string id=Convert.ToString(m["PNPDeviceID"]);
+                                        string name=Convert.ToString(m["Name"]);
+                                        if(!String.IsNullOrWhiteSpace(id)&&!String.IsNullOrWhiteSpace(name))videoNames[id]=name;
+                                    } finally { m.Dispose(); }
+                                }
+                            }
+                        }
+                    } catch { }
+                    nameError=err??"";
+                    pnpCache=pnpNames;videoCache=videoNames;
                 }
-            } catch(Exception ex) {
-                scanError="PnP friendly-name lookup unavailable ("+ex.GetType().Name+"). ";
+                pnpNames=pnpCache;videoNames=videoCache;err=nameError.Length>0?nameError:null;
             }
-            // VideoController gives the cleanest source name for GPUs.
-            try {
-                using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT Name, PNPDeviceID FROM Win32_VideoController")) {
-                    using(ManagementObjectCollection rows=q.Get()) {
-                        foreach(ManagementObject m in rows) {
-                            try {
-                                string id=Convert.ToString(m["PNPDeviceID"]);
-                                string name=Convert.ToString(m["Name"]);
-                                if(!String.IsNullOrWhiteSpace(id)&&!String.IsNullOrWhiteSpace(name))videoNames[id]=name;
-                            } finally { m.Dispose(); }
-                        }
-                    }
-                }
-            } catch { }
+        }
+        // called once after start-up so the Interrupt affinity page does not wait for WMI
+        public static void Prewarm(){ try{ Dictionary<string,string> a,b; string e; EnsureNames(false,out a,out b,out e); }catch{} }
+        // worker thread: reads every PCI device. Touches no controls.
+        string CollectDevices(List<DeviceRow> into,bool refreshNames)
+        {
+            Dictionary<string,HardwareInfo> hardware=ReadPciHardwareMaximums();
+            Dictionary<string,string> pnpNames,videoNames; string scanError;
+            EnsureNames(refreshNames,out pnpNames,out videoNames,out scanError);
             try {
                 List<Tuple<string,string,string>> pnpRows=new List<Tuple<string,string,string>>();
                 using(RegistryKey pciRoot=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI",false)) {
@@ -778,11 +814,17 @@ static class SystemTools
                         d.HardwareStatus=hw.Status;
                         if(hw.Verified)d.HardwareEligible=true;
                     } else d.HardwareStatus="No verified Windows PCI interrupt maximum";
-                    devices.Add(d);
+                    into.Add(d);
                 }
             } catch(Exception ex) {
                 scanError+="Device scan failed ("+ex.GetType().Name+"): "+ex.Message;
             }
+            return scanError;
+        }
+        // UI thread: puts the scanned devices in the grid
+        void FillGrid(string scanError)
+        {
+            devices=scanned;lastScanError=scanError;grid.Rows.Clear();
             int verified=0,eligible=0;
             foreach(DeviceRow d in devices) {
                 if(showAll!=null&&!showAll.Checked&&!Important(d.Name))continue;   // bridges, SMBus, etc. hidden unless asked
@@ -807,6 +849,7 @@ static class SystemTools
             else
                 info.Text=devices.Count+" devices · "+verified+" verified limits · "+eligible+" safe-max eligible";
             if(grid.Rows.Count>0)grid.Rows[0].Selected=true;
+            if(pendingMsg!=null){info.Text=pendingMsg;pendingMsg=null;}
         }
         void SetVerifiedMaximums()
         {
@@ -827,8 +870,8 @@ static class SystemTools
                     changed++;
                 }catch{failed++;}
             }
+            pendingMsg="Safe max · "+changed+" updated · "+unchanged+" unchanged · "+skipped+" skipped · "+failed+" failed";
             Scan();
-            info.Text="Safe max · "+changed+" updated · "+unchanged+" unchanged · "+skipped+" skipped · "+failed+" failed";
         }
         DeviceRow Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as DeviceRow:null;}
         void LoadSelected()
@@ -874,7 +917,7 @@ static class SystemTools
             try{
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){RestoreValue("MSI-"+Safe(d.Id),k,"MSISupported");RestoreValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");}
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){RestoreValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");RestoreValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");}
-                Scan();info.Text="Restored for "+d.Name+" · restart device or Windows to apply";
+                pendingMsg="Restored for "+d.Name+" · restart device or Windows to apply"; Scan();
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Restore failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }
     }

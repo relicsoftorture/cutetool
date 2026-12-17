@@ -6,6 +6,7 @@
 //   cuteshell.exe set taskbar.style clear      change one setting (then run apply)
 //   cuteshell.exe restore [--hard]             undo everything CuteShell changed (--hard: restart Explorer too)
 //   cuteshell.exe start | quit                 open the Start menu / stop the agent
+//   cuteshell.exe themer                       theme-only helper for windows that run as administrator (started by CuteTool, elevated)
 //   cuteshell.exe snapshot-start FILE.bmp      render the Start menu to a picture (CI)
 //
 // Never patches Windows files, no drivers, nothing in game processes. The taskbar look is applied by
@@ -342,6 +343,82 @@ unsafe fn run_agent() {
     log("agent stopped");
 }
 
+// ---------------------------------------------------------------- elevated theme helper
+// Windows (UIPI) stops a normal-rights program from colouring windows that run as administrator: Registry Editor,
+// Terminal or Explorer opened "as administrator". CuteTool is elevated already and starts this helper with `cuteshell.exe themer`.
+// It does the theming only. Start, the taskbar and the Windows key stay in the normal agent, so everything opened from the
+// Start menu keeps normal rights (an elevated Start menu would make every app it launches elevated).
+struct Themer { cfg: cfg::Cfg, theme: theme::Theme, ticks: u32, stamp: Option<std::time::SystemTime> }
+thread_local! { static THEMER: RefCell<Option<Themer>> = const { RefCell::new(None) }; }
+
+fn with_themer<R>(f: impl FnOnce(&mut Themer) -> R) -> Option<R> {
+    THEMER.with(|t| match t.try_borrow_mut() { Ok(mut g) => g.as_mut().map(f), Err(_) => None })
+}
+fn cfg_stamp() -> Option<std::time::SystemTime> { std::fs::metadata(cfg::path()).and_then(|m| m.modified()).ok() }
+fn is_elevated() -> bool {
+    unsafe {
+        let mut tok: isize = 0;
+        if OpenProcessToken(GetCurrentProcess(), 0x8, &mut tok) == 0 { return false; }   // TOKEN_QUERY
+        let mut elevated: u32 = 0;
+        let mut got: u32 = 0;
+        let ok = GetTokenInformation(tok, 20, &mut elevated as *mut u32 as *mut std::ffi::c_void, 4, &mut got);   // TokenElevation
+        CloseHandle(tok);
+        ok != 0 && elevated != 0
+    }
+}
+impl Themer {
+    fn reload(&mut self) {
+        self.cfg = cfg::Cfg::load();
+        let off_now = self.theme.load(&self.cfg, compat::detect().build);
+        unsafe { if off_now { self.theme.reset_all(); } else { self.theme.sweep(); } }
+        self.stamp = cfg_stamp();
+    }
+}
+
+unsafe extern "system" fn themer_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    match m {
+        0x0113 => {   // WM_TIMER, once a second
+            with_themer(|t| {
+                t.ticks += 1;
+                if cfg_stamp() != t.stamp { t.reload(); }                    // settings changed (CuteTool Apply)
+                if t.ticks % 3 == 1 { unsafe { t.theme.old_tools(); } }      // new Explorer / Registry Editor panes
+                if t.ticks % 60 == 7 { t.theme.sweep(); }                    // safety net
+            });
+            0
+        }
+        WM_APP_THEME => { with_themer(|t| t.theme.apply(w as HWND)); 0 }
+        WM_APP_FOREGROUND => { with_themer(|t| { let fg = GetForegroundWindow(); t.theme.apply(fg); t.theme.focus_changed(fg); }); 0 }
+        WM_APP_RELOAD => { with_themer(|t| t.reload()); 0 }
+        0x0010 => { win::PostQuitMessage(0); 0 }   // WM_CLOSE
+        _ => DefWindowProcW(h, m, w, l),
+    }
+}
+
+unsafe fn run_themer() {
+    if !is_elevated() { return; }   // a normal-rights copy would only repeat what the agent already does
+    let name = wide("Local\\CuteShellThemer");
+    let mtx = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+    if mtx == 0 || GetLastError() == 183 { return; }
+    SetPriorityClass(GetCurrentProcess(), 0x20);   // normal: colours a new admin window at once; the work is a few calls per window and it pauses during fullscreen apps
+    let cls = make_class("CuteShellThemer", themer_proc);
+    let t = wide("CuteShell theme helper");
+    let hwnd = CreateWindowExW(0x80, cls.as_ptr(), t.as_ptr(), 0x8000_0000, 0, 0, 0, 0, 0, 0, GetModuleHandleW(std::ptr::null()), std::ptr::null_mut());
+    if hwnd == 0 { return; }
+    AGENT_HWND = hwnd;   // the shared WinEvent callbacks post to this window
+    let c = cfg::Cfg::load();
+    let mut theme = theme::Theme::new();
+    theme.load(&c, compat::detect().build);
+    THEMER.with(|x| *x.borrow_mut() = Some(Themer { cfg: c, theme, ticks: 0, stamp: cfg_stamp() }));
+    SetWinEventHook(3, 3, 0, on_foreground, 0, 0, 0);        // EVENT_SYSTEM_FOREGROUND
+    SetWinEventHook(0x8002, 0x8002, 0, on_show, 0, 0, 0);    // EVENT_OBJECT_SHOW
+    SetTimer(hwnd, 1, 1000, std::ptr::null());
+    with_themer(|t| t.theme.sweep());
+    log("theme helper started (elevated)");
+    let mut msg: MSG = std::mem::zeroed();
+    while GetMessageW(&mut msg, 0, 0, 0) > 0 { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    log("theme helper stopped");
+}
+
 fn agent_window() -> HWND { let c = wide("CuteShellAgent"); unsafe { FindWindowW(c.as_ptr(), std::ptr::null()) } }
 
 fn cmd_status() -> i32 {
@@ -474,9 +551,10 @@ fn main() {
         let _ = std::fs::create_dir_all(root());
         SetProcessDpiAwarenessContext(-4);
         CoInitializeEx(std::ptr::null_mut(), 0x2);   // STA (shell COM)
-        if !cmd.is_empty() && cmd != "agent" { AttachConsole(0xFFFF_FFFF); }
+        if !cmd.is_empty() && cmd != "agent" && cmd != "themer" { AttachConsole(0xFFFF_FFFF); }
         let code = match cmd.as_str() {
             "" | "agent" => { run_agent(); 0 }
+            "themer" => { run_themer(); 0 }
             "status" => cmd_status(),
             "apply" => cmd_apply(flag("--restart-explorer")),
             "restore" => cmd_restore(flag("--hard")),
@@ -488,7 +566,7 @@ fn main() {
             "winver" if args.len() >= 2 => cmd_winver(&args[1]),
             "snapshot-panels" if args.len() >= 2 => { panels::snapshot(&args[1]); out(&["panels rendered".into()]); 0 }
             "snapshot-start" if args.len() >= 2 => cmd_snapshot(&args[1]),
-            _ => { out(&["usage: cuteshell [agent|status|apply [--restart-explorer]|set section.key value|restore [--hard]|start|quit]".into()]); 1 }
+            _ => { out(&["usage: cuteshell [agent|themer|status|apply [--restart-explorer]|set section.key value|restore [--hard]|start|quit]".into()]); 1 }
         };
         std::process::exit(code);
     }
