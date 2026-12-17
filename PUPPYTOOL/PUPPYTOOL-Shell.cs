@@ -626,6 +626,7 @@ class Hud : Form, IMessageFilter
         Page(files, "context", "Right-click menu", "Copy path, Terminal here, New templates, Send to", "context menu copy path terminal new template send to", delegate { return new ContextPage(); }).NoCache = true;
         Page(files, "space", "Space map", "A map of what takes the space on a drive", "disk space treemap largest folders", delegate { return new SpacePage(); }).NoCache = true;
         Page(files, "dupes", "Duplicate finder", "Find identical files, keep the newest", "duplicate files copies hash recycle", delegate { return new DuplicatePage(); }).NoCache = true;
+        Page(files, "downloads", "Archive downloads", "Move everything in Downloads to a folder named old on the Desktop", "downloads old archive move clean empty desktop folder", delegate { return new DownloadsArchivePage(); }).NoCache = true;
 
         NavGroup win = Group("windows", "Windows");
         Page(win, "power-timer", "Timers and keep awake", "Restart to BIOS, sleep and shutdown timer, keep awake", "bios uefi advanced startup sleep shutdown timer keep awake", delegate { return new PowerPage(); });
