@@ -14,6 +14,8 @@ After writing the override, the manager restarts the graphics driver the way CRU
 
 # CRU - custom resolution (Hyyote's method)
 
+> **3.46.0: the XG270 profile CuteOS applies by default is `fastscan-only`.** The `hyyote` profile (one DisplayID 2.0 timing, nothing in the base block) gave a black screen on the XG270, and CRU's main window shows nothing for it because DisplayID timings are only listed inside the block. The cause is not confirmed. Two suspects: the driver ignores a DisplayID-only EDID with no base timing, or the monitor cannot sync to the very short horizontal blanking (40 px; the numbers are from Hyyote's own monitor). To tell them apart, try `XG270-PUPPYOS-240-basetiming-test.bin` (Display > Display profiles): it holds the same timing in the DisplayID block **and** in the base block. If that works, the driver was the problem; if it also goes black, the monitor cannot do that timing. A black screen reverts by itself after 20 seconds.
+
 From Hyyote's in-depth-Windows-tweaking guide ("Display scaling and custom resolutions"), credited
 there to Proviise. The screenshot `CRU-Hyyote-example.png` is his.
 

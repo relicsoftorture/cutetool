@@ -11,18 +11,22 @@
                    sign-in instead
       -Confirm     only show the keep/revert window (used at that first sign-in)
       -Undo        remove the override (back to the monitor's own EDID)
-      -Profile hyyote       (default, 3.40.51) Hyyote's method: one DisplayID 2.0 timing, 1920x1080 at
-                            exactly 240.000 Hz (1960x1245 total, 585.648 MHz), no 60 / 144 Hz modes
-      -Profile fastscan-only  the earlier fastscan 240 Hz timing alone (60 / 144 Hz removed)
+      -Profile fastscan-only  (default since 3.46.0) the fastscan 240 Hz timing alone (60 / 144 Hz removed)
+      -Profile hyyote       Hyyote's method: one DisplayID 2.0 timing, 1920x1080 at exactly 240.000 Hz
+                            (1960x1245 total, 585.648 MHz), no 60 / 144 Hz modes. NOT the default: on
+                            the XG270 it has been reported to give a black screen (cause not confirmed)
+      -Profile basetiming-test  the Hyyote timing in the DisplayID block AND in the base block
+                            (240.0008 Hz there). A diagnostic: it tells apart "the driver ignores a
+                            DisplayID-only EDID" from "the monitor cannot sync to that timing"
       -Profile fastscan / standard   the older profiles that still keep 60 + 144 Hz fallbacks
-    Not kept (no click within 20 s - e.g. a black screen): hyyote falls back to fastscan-only (asks
+    Not kept (no click within 20 s - e.g. a black screen): hyyote / basetiming-test fall back to fastscan-only (asks
     again); if that isn't kept either, exactly the override you had before is put back.
 
     Backup of any earlier override: C:\ProgramData\PUPPYOS\cru-backup-*.reg   Log: cru.log
     Black screen and no way back? Plug the monitor into another port (that connection has no
     override), or boot Safe Mode, and run: PUPPYOS Manual\CRU\Undo-CRU-Profile.bat
 #>
-param([switch]$Install, [switch]$Confirm, [switch]$Undo, [ValidateSet('hyyote', 'fastscan-only', 'fastscan', 'standard')][string]$Profile = 'hyyote')
+param([switch]$Install, [switch]$Confirm, [switch]$Undo, [ValidateSet('hyyote', 'basetiming-test', 'fastscan-only', 'fastscan', 'standard')][string]$Profile = 'fastscan-only')
 $ErrorActionPreference = 'Continue'
 $Root = Join-Path $env:ProgramData 'PUPPYOS'
 function L($m) { $l = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m; Write-Host $l; Add-Content -LiteralPath (Join-Path $Root 'cru.log') -Value $l -ErrorAction SilentlyContinue }
@@ -109,10 +113,10 @@ function Show-KeepDialog {
 if ($Undo) { Remove-Override; [void](Restart-Driver); exit 0 }
 # not kept: hyyote -> fastscan-only (asks again) -> the override from before
 function Fallback {
-    if ($Profile -eq 'hyyote') {
+    if ($Profile -eq 'hyyote' -or $Profile -eq 'basetiming-test') {
         $fb = Load-Bin 'fastscan-only'
         if ($fb) {
-            L 'hyyote not kept - trying fastscan-only (240 Hz, no 60 / 144 Hz)'
+            L "$Profile not kept - trying fastscan-only (240 Hz, no 60 / 144 Hz)"
             [void](Write-Override $fb)
             if (Restart-Driver) { Start-Sleep -Seconds 2; if (Show-KeepDialog) { L 'fastscan-only kept by the user'; Remove-Item $PrevFile -Force -ErrorAction SilentlyContinue; return } }
             else { return }   # no restart64: Windows picks it up after the reboot
