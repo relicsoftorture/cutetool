@@ -227,6 +227,8 @@ class CoreGrid : Control
     public bool GetItemChecked(int i) { return i >= 0 && i < on.Count && on[i]; }
     public int CheckedCount { get { int n = 0; foreach (bool b in on) if (b) n++; return n; } }
     public int ChipWidth = 112, ChipHeight = 32, Spacing = 8;   // unscaled px
+    public bool AutoHeight;   // grow to show every row: no inner scrollbar (the page around it scrolls instead)
+    bool adjusting;
     public bool Fit;   // shrink the chips (down to a minimum) so every P-core row and E-core row fits on one line
     int ChipW
     {
@@ -251,7 +253,13 @@ class CoreGrid : Control
         cells.Clear(); int c = 0, r = 0, prev = int.MinValue, cols = Cols;
         for (int i = 0; i < labels.Count; i++) { int k = Cls(i); if (i > 0 && k != prev && c > 0) { c = 0; r++; } if (c >= cols) { c = 0; r++; } cells.Add(new Point(c, r)); c++; prev = k; }
         rowCount = cells.Count == 0 ? 0 : cells[cells.Count - 1].Y + 1;
+        if (AutoHeight && !adjusting && rowCount > 0)
+        {
+            int want = Gap + rowCount * (ChipH + Gap);
+            if (Height != want) { adjusting = true; try { Height = want; } finally { adjusting = false; } }
+        }
     }
+    public void FitNow() { Relayout(); Invalidate(); }
     int Rows { get { if (cells.Count != labels.Count) Relayout(); return rowCount; } }
     int Content { get { return Gap + Rows * (ChipH + Gap); } }
     int MaxScroll { get { return Math.Max(0, Content - Height); } }
@@ -290,8 +298,9 @@ class CoreGrid : Control
 sealed class RowItem { public string[] Cells; public object Tag; public bool Checked; public RowItem(object tag, params string[] cells) { Tag = tag; Cells = cells; } }
 
 // fully custom-painted list (header, rows, tick boxes, thin scrollbar): no native grid lines or white scrollbars
-class RowList : Control
+class RowList : Control, IWheelOwner
 {
+    public bool WantsWheel(int delta) { return MaxScroll > 0 && (delta > 0 ? scroll > 0 : scroll < MaxScroll); }
     public readonly List<RowItem> Items = new List<RowItem>();
     public bool Boxes;
     public event EventHandler SelectionChanged, RowActivated, CheckChanged;

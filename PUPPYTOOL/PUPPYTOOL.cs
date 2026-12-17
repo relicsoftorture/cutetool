@@ -21,17 +21,19 @@ using System.Windows.Forms;
 static class Theme
 {
     // CuteTool visual direction: near-black graphite with restrained dusty lavender and mauve-pink accents.
-    public static readonly Color Bg = Color.FromArgb(12, 11, 16);
-    public static readonly Color Panel = Color.FromArgb(24, 22, 29);
-    public static readonly Color PanelHi = Color.FromArgb(39, 36, 46);
-    public static readonly Color Accent = Color.FromArgb(190, 169, 199);
-    public static readonly Color Accent2 = Color.FromArgb(211, 174, 202);
-    public static readonly Color Text = Color.FromArgb(241, 237, 243);
-    public static readonly Color Muted = Color.FromArgb(171, 164, 177);
-    public static readonly Color Low = Color.FromArgb(165, 148, 178);
+    public static readonly Color Bg = Color.FromArgb(9, 8, 14);
+    public static readonly Color Panel = Color.FromArgb(31, 28, 43);
+    public static readonly Color PanelHi = Color.FromArgb(50, 44, 70);
+    public static readonly Color Accent = Color.FromArgb(204, 170, 236);
+    public static readonly Color Accent2 = Color.FromArgb(240, 170, 216);
+    public static readonly Color Text = Color.FromArgb(251, 248, 254);
+    public static readonly Color Muted = Color.FromArgb(192, 185, 208);
+    public static readonly Color Low = Color.FromArgb(178, 156, 208);
     public static readonly Color Desk = Color.FromArgb(190, 166, 187);
-    public static readonly Color Card = Color.FromArgb(17, 16, 22);
-    public static readonly Color Line = Color.FromArgb(76, 70, 82);
+    public static readonly Color Card = Color.FromArgb(18, 16, 27);
+    public static readonly Color Line = Color.FromArgb(92, 82, 118);
+    public static readonly Color Good = Color.FromArgb(128, 226, 170), Warn = Color.FromArgb(244, 200, 110), Bad = Color.FromArgb(246, 128, 140);   // status colours: on / careful / off or failed
+    public static readonly Color CardTop = Color.FromArgb(28, 24, 42);   // top of the card gradient
     // Restrained four-point sparkle mark, rendered natively so it stays crisp at every DPI.
     public static void Sparkle(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
     {
@@ -297,7 +299,8 @@ class Config
     public List<string> CloseList = new List<string>(new string[] { "EpicGamesLauncher", "EpicWebHelper", "steam", "steamwebhelper" });
     public bool MatchReport = false;
     public bool ThreadBoost = true;
-    public int DiscordPause = 0;      // pause Discord's input thread: 0 off, 1 while a game runs, 2 always (see PUPPYTOOL-DiscordInput.cs)
+    public bool DiscordInBoost = true;   // part of Thread boost: Discord's input thread is paused at all times while Thread boost is on (see PUPPYTOOL-DiscordInput.cs)
+    public int DiscordMode { get { return ThreadBoost && DiscordInBoost ? 2 : 0; } }   // engine mode: 0 off, 2 always
     public List<string> HighGames = new List<string>();
     public List<string> NotGames = new List<string>();     // "Never a game": auto-detect skips these
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
@@ -329,7 +332,7 @@ class Config
             if (d.ContainsKey("games") && d["games"] is ArrayList) c.Games = Names(d["games"]);
             if (d.ContainsKey("closeList") && d["closeList"] is ArrayList) c.CloseList = Names(d["closeList"]);
             c.CloseApps = Flag(d, "closeApps", false); c.ReopenApps = Flag(d, "reopenApps", false); c.MatchReport = Flag(d, "matchReport", false); c.ThreadBoost = Flag(d, "threadBoost", true);
-            if (d.ContainsKey("discordPause") && d["discordPause"] != null) c.DiscordPause = Math.Max(0, Math.Min(2, Convert.ToInt32(d["discordPause"])));
+            c.DiscordInBoost = Flag(d, "discordInBoost", true);
             if (d.ContainsKey("highGames") && d["highGames"] is ArrayList) c.HighGames = Names(d["highGames"]);
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
@@ -361,7 +364,7 @@ class Config
             bool damaged = d == null && File.Exists(FilePath);   // keep the good .bak instead of rotating a damaged file into it
             if (d == null) d = Read(FilePath + ".bak") ?? new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
-            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["discordPause"] = DiscordPause; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
+            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["discordInBoost"] = DiscordInBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(d));
@@ -559,8 +562,48 @@ class RpcPreview : Control
 }
 
 // ---------------------------------------------------------------- UI kit (3.34.0): PUPPYTOOL-styled windows, inputs, switches, menus
+interface IWheelOwner { bool WantsWheel(int delta); }   // a control that scrolls itself: the page behind it must leave the mouse wheel alone while it can still move
 static class Ui
 {
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, object> darkDone = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, object>();
+    // Native scrollbars (lists, tables, text boxes, scrolling panels) are white by default. This gives them Windows' dark scrollbar theme, for every
+    // control already there and every control added later. A no-op where the theme is not available.
+    public static void Darken(Control root)
+    {
+        if (root == null) return;
+        object seen; if (darkDone.TryGetValue(root, out seen)) return; darkDone.Add(root, "x");
+        bool native = root is ListBox || root is ListView || root is TreeView || root is TextBoxBase || root is ComboBox || root is DataGridView || (root is ScrollableControl && ((ScrollableControl)root).AutoScroll);
+        if (native)
+        {
+            if (root.IsHandleCreated) ApplyDark(root);
+            root.HandleCreated += delegate { ApplyDark(root); };
+        }
+        foreach (Control c in root.Controls) Darken(c);
+        root.ControlAdded += delegate(object s, ControlEventArgs e) { Darken(e.Control); };
+    }
+    static void ApplyDark(Control c) { try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { } }
+    // card titles are written in capitals in the code; show them in plain sentence case, keeping known acronyms
+    static readonly string[] acro = new string[] { "CRU", "EDID", "GPU", "NVIDIA", "BIOS", "DPC", "ISR", "MSI", "RPC", "CPU", "HDR", "DNS", "USB", "PCI", "DPI", "RAM", "NVMe", "SSD", "IPv4", "IPv6", "DWM", "UI", "OS", "PC", "GitHub", "Discord", "Windows", "CuteTool", "CuteShell", "CuteOS", "Hz", "AC", "DC" };
+    public static string Nice(string t)
+    {
+        if (string.IsNullOrEmpty(t) || t != t.ToUpperInvariant()) return t;
+        string[] w = t.ToLowerInvariant().Split(' ');
+        for (int i = 0; i < w.Length; i++)
+        {
+            foreach (string a in acro) if (string.Equals(w[i].Trim('(', ')', ',', ':'), a, StringComparison.OrdinalIgnoreCase)) { w[i] = w[i].ToLowerInvariant().Replace(a.ToLowerInvariant(), a); break; }
+        }
+        string r = string.Join(" ", w); return r.Length > 0 ? char.ToUpperInvariant(r[0]) + r.Substring(1) : r;
+    }
+    // does this control scroll itself in the direction of this wheel turn?
+    public static bool OwnsWheel(Control c, int delta)
+    {
+        IWheelOwner w = c as IWheelOwner; if (w != null) return w.WantsWheel(delta);
+        ListBox lb = c as ListBox; if (lb != null) return lb.Items.Count * lb.ItemHeight > lb.ClientSize.Height;
+        ListView lv = c as ListView; if (lv != null) return lv.Items.Count > 6;
+        TreeView tv = c as TreeView; if (tv != null) return tv.GetNodeCount(true) > 6;
+        TextBoxBase tb = c as TextBoxBase; if (tb != null) return tb.Multiline && tb.GetPositionFromCharIndex(Math.Max(0, tb.TextLength - 1)).Y > tb.ClientSize.Height;
+        return false;
+    }
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr h, string app, string id);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
@@ -704,6 +747,7 @@ class PWindow : Form
     public void EmbedInto(Control host)
     {
         design = ClientSize;
+        TopMost = false;   // an embedded page is a child window: a TopMost flag left from its own constructor stole the focus from the HUD while it was opening
         Embedded = true; TopLevel = false; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
         host.Controls.Add(this); Fit(host); Visible = true;
     }
@@ -730,7 +774,7 @@ class PWindow : Form
     public void Complete(DialogResult r) { if (Embedded) { Result = r; Close(); } else DialogResult = r; }
     protected override void OnFormClosed(FormClosedEventArgs e) { base.OnFormClosed(e); if (Embedded && Completed != null) Completed(this, EventArgs.Empty); }
     // call at the end of the constructor: the layout is in 96-dpi pixels, fonts already scale
-    protected void Finish() { float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f; if (k > 1.01f) Scale(new SizeF(k, k)); }
+    protected void Finish() { Ui.Darken(this); float k = 1f; using (Graphics g = CreateGraphics()) k = g.DpiX / 96f; if (k > 1.01f) Scale(new SizeF(k, k)); }
     float dpi = 0; protected float Dpi { get { if (dpi == 0) using (Graphics g = CreateGraphics()) dpi = Math.Max(1f, g.DpiX / 96f); return dpi; } }
     Rectangle CloseRect { get { float k = Dpi; int s = (int)(30 * k); return new Rectangle(ClientSize.Width - s - (int)(16 * k), (int)(18 * k), s, s); } }
     Rectangle MinRect { get { Rectangle c = CloseRect; return new Rectangle(c.X - c.Width - (int)(4 * Dpi), c.Y, c.Width, c.Height); } }
@@ -813,14 +857,17 @@ class PCard : Panel
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         using (GraphicsPath p = Theme.Round(r, 12 * k))
         {
-            using (SolidBrush fill = new SolidBrush(Theme.Card)) g.FillPath(fill, p);
+            using (LinearGradientBrush fill = new LinearGradientBrush(new RectangleF(0, 0, Width, Math.Max(2, Height)), Theme.CardTop, Theme.Card, 90f)) g.FillPath(fill, p);
             using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
         }
         if (Title.Length == 0) return;
-        Theme.Sparkle(g, new RectangleF(14 * k, 12 * k, 13 * k, 13 * k), Theme.Low, Theme.Accent, false);
-        string t = Title.ToUpperInvariant(); float tw;
-        using (Font f = Ui.Semi(8f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) { g.DrawString(t, f, b, 31 * k, 10 * k); tw = g.MeasureString(t, f).Width; }
-        if (Hint.Length > 0) using (Font f = Ui.Reg(8f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 33 * k + tw, 10 * k);
+        // header: a short accent bar, the title in plain case, a thin rule under it
+        using (GraphicsPath bar = Theme.Round(new RectangleF(14 * k, 12 * k, 4 * k, 17 * k), 2 * k))
+        using (LinearGradientBrush bb = new LinearGradientBrush(new RectangleF(14 * k, 12 * k, 4 * k, 17 * k), Theme.Accent2, Theme.Accent, 90f)) g.FillPath(bb, bar);
+        string t = Ui.Nice(Title); float tw;
+        using (Font f = Ui.Semi(10.5f)) using (SolidBrush b = new SolidBrush(Theme.Text)) { g.DrawString(t, f, b, 26 * k, 9 * k); tw = g.MeasureString(t, f).Width; }
+        if (Hint.Length > 0) using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 32 * k + tw, 12 * k);
+        using (Pen rule = new Pen(Color.FromArgb(70, Theme.Line), 1f)) g.DrawLine(rule, 14 * k, 36 * k, Width - 14 * k, 36 * k);
     }
 }
 
@@ -7559,12 +7606,13 @@ class TrayApp : ApplicationContext
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         WallpaperEngine.Start(delegate { return activeGame.Length > 0; });
-        DiscordInput.Start(cfg.DiscordPause, delegate { return activeGame != null && activeGame.Length > 0; }); OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); DesktopLayout.Delayed(4000, delegate { if (!Welcome.Shown) { Welcome.MarkShown(); hud.ShowTool("welcome"); } }); DesktopLayout.Start(delegate { return activeGame != null && activeGame.Length > 0; }); LookSchedule.Start(delegate { return activeGame.Length > 0; });
+        DiscordInput.Start(cfg.DiscordMode, delegate { return activeGame != null && activeGame.Length > 0; }); OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); DesktopLayout.Delayed(4000, delegate { if (!Welcome.Shown) { Welcome.MarkShown(); hud.ShowTool("welcome"); } }); DesktopLayout.Start(delegate { return activeGame != null && activeGame.Length > 0; }); LookSchedule.Start(delegate { return activeGame.Length > 0; });
         StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
         // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
         // afterwards the CuteOS cleanup runs, then the remaining program updates
         if (!RunNetTest(true)) { EnsureRust(); }
         ShowUpdateNotes();
+        ReopenHudAfterUpdate();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
         tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
         timer.Interval = 2000; timer.Tick += delegate { Tick(); }; timer.Start();
@@ -7787,6 +7835,7 @@ class TrayApp : ApplicationContext
             SyncCore0(); // remove a core-0 reservation created by an older PuppyTool version, if owned
             Balloon("Thread boost OFF: everything back to Windows defaults.");
         }
+        DiscordInput.Mode = cfg.DiscordMode;   // Discord's input thread follows Thread boost (the engine loop pauses or resumes it within 3 s)
         cfg.Save(); Tick();
     }
 
@@ -7881,6 +7930,7 @@ class TrayApp : ApplicationContext
                     found.Add(a.Name + " " + latest);
                     ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + inst + "\" -FromUpdate");
                     si.UseShellExecute = false; si.CreateNoWindow = true;
+                    try { File.WriteAllText(Path.Combine(Config.Root, "reopen-hud.txt"), "updates"); } catch { }   // after the restart the HUD opens again on this page
                     Process.Start(si);                                     // the PUPPYTOOL installer restarts PUPPYTOOL itself
                 }
                 catch (Exception ex) { Log.W("update " + a.Name + ": " + ex.Message); GitHub.Status = "Last check failed: " + ex.Message; }
@@ -7895,6 +7945,19 @@ class TrayApp : ApplicationContext
             };
             if (ui != null) ui.Post(done, null); else done(null);
         });
+    }
+    // an update restarts CuteTool; reopen the HUD on the page the update was started from (within 5 minutes of the restart)
+    void ReopenHudAfterUpdate()
+    {
+        try
+        {
+            string f = Path.Combine(Config.Root, "reopen-hud.txt"); if (!File.Exists(f)) return;
+            bool fresh = (DateTime.Now - File.GetLastWriteTime(f)).TotalMinutes < 5; string id = File.ReadAllText(f).Trim(); File.Delete(f);
+            if (!fresh || id.Length == 0) return;
+            System.Windows.Forms.Timer t = new System.Windows.Forms.Timer(); t.Interval = 2500;
+            t.Tick += delegate { t.Stop(); t.Dispose(); try { hud.ShowTool(id); } catch { } }; t.Start();
+        }
+        catch { }
     }
     void ShowUpdateNotes()
     {
