@@ -99,6 +99,11 @@ extern "system" {
     pub fn GetDpiForSystem() -> u32;
     pub fn InvalidateRect(h: HWND, r: *const RECT, erase: i32) -> i32;
 }
+#[link(name = "advapi32")]
+extern "system" {
+    pub fn OpenProcessToken(p: isize, access: u32, tok: *mut isize) -> i32;
+    pub fn GetTokenInformation(tok: isize, class: u32, info: *mut c_void, len: u32, ret: *mut u32) -> i32;
+}
 #[link(name = "dwmapi")]
 extern "system" {
     pub fn DwmSetWindowAttribute(h: HWND, attr: u32, v: *const c_void, cb: u32) -> i32;
