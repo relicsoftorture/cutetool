@@ -80,7 +80,7 @@ class HwSnapshot
     // Power plan (AC values; -1 unknown)
     public string Plan = ""; public int Boost = -1, MinState = -1, MaxState = -1, Epp = -1, Aspm = -1, UsbSuspend = -1;
     // Event log, last 30 days (-1 unknown)
-    public int Whea = -1, WheaMce = -1, WheaPcie = -1, WheaFatal = -1, Kp41 = -1, Tdr = -1;
+    public int Whea = -1, WheaMce = -1, WheaPcie = -1, WheaFatal = -1, Kp41 = -1, Tdr = -1, SysEvents = -1;
     public List<string> Errors = new List<string>();
 }
 
@@ -302,6 +302,7 @@ static class HwAdvisor
                 (cpu ? "Corrected machine checks on a 13th/14th gen CPU are an early sign of instability: overclock, undervolt, RAM overclock, or Vmin Shift. Undo the newest BIOS change first." : "PCIe errors are often a riser, slot, or ASPM issue."));
             x.Fix = "Open Event Viewer > Windows Logs > System, filter source WHEA-Logger to see which component."; f.Add(x);
         }
+        else if (s.Whea == 0 && s.SysEvents == 0) f.Add(new HwFinding("events.unavailable", HwSev.Info, "Stability", "Hardware errors can't be checked: the System event log is empty", "Logging is switched off (CuteOS does that), so no WHEA, unexpected-shutdown or GPU-reset events are recorded. A clean result here would mean nothing. Run Restore-Logging.ps1 if you want crashes recorded."));
         else if (s.Whea == 0) f.Add(new HwFinding("events.whea.none", HwSev.Good, "Stability", "No hardware errors (WHEA) in 30 days", "No corrected or fatal hardware errors logged."));
         if (s.Kp41 > 0) f.Add(new HwFinding("events.kp41", HwSev.Warn, "Stability", s.Kp41 + " unexpected shutdown(s) in 30 days", "Kernel-Power 41: Windows didn't shut down cleanly (crash, freeze, power loss or a hard reset)."));
         if (s.Tdr > 0) f.Add(new HwFinding("events.tdr", HwSev.Warn, "Stability", s.Tdr + " GPU driver reset(s) in 30 days", "Display event 4101: the GPU stopped responding and the driver recovered. Common causes: GPU overclock, driver issue, or power delivery."));
@@ -810,6 +811,8 @@ static class HwDiscovery
     static void Events(HwSnapshot s)
     {
         const string T = " and TimeCreated[timediff(@SystemTime) <= 2592000000]";
+        // Any System-log event at all in 30 days? CuteOS switches logging off, and an empty log must not read as "no errors".
+        s.SysEvents = Count("*[System[TimeCreated[timediff(@SystemTime) <= 2592000000]]]", null);
         int mce = 0, pcie = 0, fatal = 0;
         s.Whea = Count("*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger']" + T + "]]", delegate(EventRecord e)
         {
