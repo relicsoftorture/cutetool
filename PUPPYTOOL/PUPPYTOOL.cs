@@ -8160,7 +8160,8 @@ class TrayApp : ApplicationContext
             List<string> list = new List<string>(cfg.CloseList); string game = g;
             int gpid = pid;
             string gpath = gpid > 0 ? GameDetect.PathOf(gpid) : "";
-            ThreadPool.QueueUserWorkItem(delegate { CloseApps(game, list, gpath); });
+            SynchronizationContext uiCtx = SynchronizationContext.Current;
+            ThreadPool.QueueUserWorkItem(delegate { CloseApps(game, list, gpath, uiCtx); });
         }
         if (cfg.MatchReport) StartReport(g);
         if (cfg.ThreadBoost) BoostGame(g, pid);
@@ -8197,13 +8198,20 @@ class TrayApp : ApplicationContext
             });
         }
     }
-    void CloseApps(string game, List<string> list, string gamePath)
+    // A name in the close list is closed while a game runs, except launchers the game itself needs (Steam for a Steam
+    // game, ...). 3.46.4: put ! in front of a name (!steamwebhelper) to close it even then, and say in a balloon what
+    // was closed, kept or not running - before, a kept or missing app just did nothing, silently.
+    void CloseApps(string game, List<string> list, string gamePath, SynchronizationContext ui)
     {
-        foreach (string name in list)
+        List<string> closed = new List<string>(), kept = new List<string>(), notRunning = new List<string>();
+        foreach (string entry in list)
         {
-            if (Needed(game, name, gamePath)) { Log.W("kept " + name + " (needed by " + game + ")"); continue; }
+            bool force = entry.StartsWith("!");
+            string name = (force ? entry.Substring(1) : entry).Trim();
+            if (name.Length == 0) continue;
+            if (!force && Needed(game, name, gamePath)) { Log.W("kept " + name + " (needed by " + game + ")"); kept.Add(name); continue; }
             Process[] ps = Process.GetProcessesByName(name);
-            if (ps.Length == 0) continue;
+            if (ps.Length == 0) { notRunning.Add(name); continue; }
             string path = "";
             try { path = ps[0].MainModule.FileName; } catch { }
             string lower = name.ToLowerInvariant();
@@ -8215,10 +8223,18 @@ class TrayApp : ApplicationContext
             }
             else foreach (Process p in ps) try { p.CloseMainWindow(); } catch { }
             Thread.Sleep(1500);
-            foreach (Process p in Process.GetProcessesByName(name)) try { p.Kill(); } catch { }
+            int left = 0;
+            foreach (Process p in Process.GetProcessesByName(name)) { try { p.Kill(); } catch (Exception ex) { Log.W("could not close " + name + ": " + ex.Message); } try { if (!p.WaitForExit(2000)) left++; } catch { } }
+            if (left > 0) { Log.W(name + " is still running (probably started as administrator)"); kept.Add(name + " (would not close)"); continue; }
             if (path.Length > 0 && lower != "steamwebhelper" && lower != "epicwebhelper" && !closedPaths.Contains(path)) lock (closedPaths) closedPaths.Add(path);
             Log.W("closed " + name + " (game: " + game + ")");
+            closed.Add(name);
         }
+        Log.W("close apps for " + game + ": closed [" + string.Join(", ", closed.ToArray()) + "] kept [" + string.Join(", ", kept.ToArray()) + "] not running [" + string.Join(", ", notRunning.ToArray()) + "]");
+        if (closed.Count == 0 && kept.Count == 0) return;
+        string msg = "Game mode: " + (closed.Count > 0 ? "closed " + string.Join(", ", closed.ToArray()) : "nothing closed");
+        if (kept.Count > 0) msg += ". Kept " + string.Join(", ", kept.ToArray()) + " (the game needs it; write ! before the name in the close list to close it anyway)";
+        if (ui != null) ui.Post(delegate { Balloon(msg); }, null); else Balloon(msg);
     }
 
     string reportSettings = "";
@@ -8509,6 +8525,45 @@ class TrayApp : ApplicationContext
         });
         t.IsBackground = true; t.Start();
     }
+    // 3.46.4: Check / Repair used to hide CuteTool and run a hidden script - if the script was missing or failed,
+    // nothing happened at all. Now CuteTool stays open, says what is running, and reports a failure.
+    void RunReport(string label, string script, string args)
+    {
+        if (!File.Exists(script))
+        {
+            Log.W(label + ": script not found: " + script);
+            Balloon(label + ": " + Path.GetFileName(script) + " was not found. Update CuteTool or run the CuteOS installer again.");
+            return;
+        }
+        Balloon(label + " is running... the report opens in Notepad when it is done.");
+        Log.W(label + ": started " + script);
+        SynchronizationContext ui = SynchronizationContext.Current;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            string msg = "";
+            try
+            {
+                ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\" " + args);
+                si.UseShellExecute = false; si.CreateNoWindow = true;
+                DateTime t0 = DateTime.Now;
+                using (Process p = Process.Start(si))
+                {
+                    if (!p.WaitForExit(180000)) { Log.W(label + ": still running after 3 minutes"); msg = label + " is taking longer than 3 minutes - it may be waiting for something."; }
+                    else
+                    {
+                        Log.W(label + ": finished, exit code " + p.ExitCode + ", " + (int)(DateTime.Now - t0).TotalSeconds + " s");
+                        if (p.ExitCode != 0) msg = label + " failed (exit code " + p.ExitCode + "). Details are in puppytool.log.";
+                    }
+                }
+            }
+            catch (Exception ex) { Log.W(label + ": " + ex.Message); msg = label + " could not start: " + ex.Message; }
+            if (msg.Length > 0)
+            {
+                string m2 = msg;
+                if (ui != null) ui.Post(delegate { Balloon(m2); }, null); else Balloon(m2);
+            }
+        });
+    }
     static void Ps(string script, string args, bool visible)
     {
         if (!File.Exists(script)) return;
@@ -8602,11 +8657,17 @@ class TrayApp : ApplicationContext
         string manual = Path.Combine(pub, @"Desktop\CuteOS Manual");
         switch (id)
         {
-            case "repair": hud.Hide(); Balloon("Repairing CuteOS... the check report opens when done."); Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "", false); break;
+            case "repair": RunReport("Repair CuteOS", Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), ""); break;
             case "clean": Balloon("Cleaning temp files and caches in the background..."); Ps(Path.Combine(Dir, "PUPPYTOOL-Clean.ps1"), "-Now", false); break;
             case "backup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup", true); break;
             case "restore": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore", true); break;
-            case "check": hud.Hide(); Ps(Path.Combine(Config.Root, "Check-CuteOS.ps1"), "", false); break;
+            case "check":
+                {
+                    string chk = Path.Combine(Config.Root, "Check-CuteOS.ps1");
+                    if (!File.Exists(chk)) foreach (string alt in new string[] { Path.Combine(Dir, "Check-CuteOS.ps1"), Path.Combine(Dir, @"..\Check-CuteOS.ps1"), Path.Combine(Dir, @"..\Extras\Check-CuteOS.ps1") }) if (File.Exists(alt)) { chk = alt; break; }
+                    RunReport("CuteOS check", chk, "");
+                }
+                break;
             case "dns":
                 try { ProcessStartInfo si = new ProcessStartInfo("ipconfig.exe", "/flushdns"); si.CreateNoWindow = true; si.UseShellExecute = false; Process.Start(si).WaitForExit(5000); Balloon("DNS cache flushed."); } catch { }
                 break;
