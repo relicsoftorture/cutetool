@@ -4858,8 +4858,9 @@ class TrayForm : PWindow
 // ---------------------------------------------------------------- tray app
 // ---------------------------------------------------------------- thread optimizer
 // While a game runs: the game gets High priority (through Windows' own IFEO PerfOptions, applied by
-// Windows when the game starts - PUPPYTOOL never opens the game process, so anti-cheat isn't
-// involved). v2 (3.31.0): background programs in your session that use CPU (plus known background
+// Windows when the game starts; since 3.41.0 Thread boost also sets CPU sets / ideal processors on the
+// game's threads through ordinary Windows scheduling calls - it never reads or writes the game's memory).
+// v2 (3.31.0): background programs in your session that use CPU (plus known background
 // apps) get the E-cores as a soft CPU set (a preference, not a hard affinity). Only while one is
 // really busy is it also lowered (Below Normal CPU, low I/O, EcoQoS when it has no visible window);
 // after ~16 s quiet it gets its priority back. Voice / music apps are only placed, never lowered.
@@ -4944,8 +4945,8 @@ static class TimerRes
     }
 }
 
-// Core 0 isolation (part of Thread boost). PUPPYTOOL never touches a game process (anti-cheat), so
-// the game can't be moved off core 0 directly. Instead core 0 is reserved for the whole system
+// Core 0 isolation (part of Thread boost). Besides the per-process CPU-set rule on the game,
+// core 0 is also reserved for the whole system, which works even where the game can't be reached
 // (ReservedCpuSets): Windows schedules nothing there by default - games included - while
 // interrupts that are explicitly pinned to it (your GPU, pinned by the CuteOS driver tool) still run there.
 // Soft rule: a program that pins its own threads to core 0, or a full-CPU stress test, can still use it.

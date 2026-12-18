@@ -58,6 +58,13 @@ Row 'Vulnerable driver blocklist' $true $(if ($bl -eq 0) { 'OFF' } else { 'ON (b
 $vgk = Get-Service vgk
 Row 'Vanguard (Valorant) installed' $true $(if ($vgk) { 'yes - may also block the IMOD drivers' } else { 'no' })
 
+# Fortnite tournament requirements (Epic: Secure Boot, TPM and IOMMU must be on) - read-only
+$sb = $null; try { $sb = Confirm-SecureBootUEFI -ErrorAction Stop } catch { }
+Row 'Secure Boot (tournaments)' ($sb -eq $true) $(if ($sb -eq $true) { 'on' } elseif ($sb -eq $false) { 'OFF - turn it on in the BIOS before a tournament' } else { 'could not be read (legacy BIOS or no access)' })
+$tpmInfo = $null; try { $tpmInfo = Get-Tpm -ErrorAction Stop } catch { }
+Row 'TPM (tournaments)' ([bool]($tpmInfo -and $tpmInfo.TpmPresent)) $(if ($tpmInfo -and $tpmInfo.TpmPresent) { 'present' } elseif ($tpmInfo) { 'not present - enable it (fTPM / PTT) in the BIOS' } else { 'could not be read' })
+Row 'IOMMU / VT-d (tournaments)' $true 'not checked here - Epic wants it on: BIOS > VT-d. If Fortnite says "IOMMU is required to play", that is the setting'
+
 # misc
 # MMCSS: ThreadBoost asks DWM to participate with DwmEnableMMCSS; games must register their own time-sensitive worker threads.
 $mmcssService = Get-Service -Name 'MMCSS' -ErrorAction SilentlyContinue
