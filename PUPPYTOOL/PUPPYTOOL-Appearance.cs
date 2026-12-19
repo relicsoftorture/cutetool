@@ -640,6 +640,9 @@ class LooksPage : AppearanceHost
         LookSchedulePanel.AddTo(Flow);
         FlowCard more = Flow.Card("CURSORS, SOUNDS AND WALLPAPER");
         more.Add(52, Tile("CuteOS cursors, sounds and wallpaper", "applies the CuteOS set (sign out once to finish)", delegate { if (app != null) app.Action("cutelook"); }), Tile("CuteShell", "taskbar, Start menu, Explorer", delegate { hud.Go("cuteshell"); }));
+        FlowCard fm = Flow.Card("FILE MANAGER");
+        fm.Add(52, Tile("Files app, CuteOS look", "installs Files, makes it your file manager (Win+E too)", delegate { if (app != null) app.Action("files-on"); }), Tile("Back to File Explorer", "undo the default; Files stays installed", delegate { if (app != null) app.Action("files-off"); }));
+        fm.Add(30, LookUi.Note("Files is the open-source file manager with tabs and a dark sidebar. Some programs still open File Explorer. Needs internet the first time."));
         Flow.Relayout();
     }
     void Save()
