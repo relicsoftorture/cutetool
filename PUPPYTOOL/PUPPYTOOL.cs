@@ -1116,7 +1116,7 @@ class SettingsForm : PWindow
 {
     PInput games, apps, notGames; PSwitch reopen;
     string autoGame;
-    public SettingsForm(Config c, string lastAuto) : base("Games & apps", "Which programs are games, what closes while you play, and what never counts as a game.", 720, 678, false)
+    public SettingsForm(Config c, string lastAuto) : base("Games & apps", "Which programs are games, what closes while you play, and what never counts as a game.", 720, 728, false)
     {
         autoGame = lastAuto ?? ""; TopMost = true;
         string au = autoGame.Length > 16 ? autoGame.Substring(0, 16) + "\u2026" : autoGame;
@@ -1128,19 +1128,20 @@ class SettingsForm : PWindow
         Ui.Button(cg, "Add .exe file\u2026", 480, 110, 186, 32, false, delegate { PickExe(); });
         if (autoGame.Length > 0) Ui.Button(cg, "Add " + au, 480, 148, 186, 32, false, delegate { AddTo(games, autoGame); });
 
-        PCard ca = new PCard(this, "Close while a game runs", 20, 276, 680, 186); ca.Hint = "process name, one per line";
+        PCard ca = new PCard(this, "Close while a game runs", 20, 276, 680, 236); ca.Hint = "process name, one per line";
         apps = new PInput(ca, string.Join(Environment.NewLine, c.CloseList.ToArray()), 14, 40, 452, 100, true);
-        Ui.Wrap(ca, "Ideas: EADesktop, Battle.net, upc (Ubisoft), GalaxyClient, OneDrive, Widgets." + Environment.NewLine + Environment.NewLine +
-                    "Launchers a running game needs are never closed (Epic for Fortnite, Riot for Valorant).", 480, 40, 188, 100, Theme.Muted, 8f);
-        reopen = new PSwitch(ca, "Reopen the closed apps (minimised) after the game", c.ReopenApps, 14, 148, 652);
+        Ui.Button(ca, "Add running app\u2026", 480, 40, 186, 32, false, delegate { PickRunningApp(); });
+        Ui.Button(ca, "Add .exe file\u2026", 480, 78, 186, 32, false, delegate { PickExeApp(); });
+        Ui.Wrap(ca, "Ideas: EADesktop, Battle.net, upc (Ubisoft), GalaxyClient, OneDrive, Widgets. Launchers a running game needs are kept (Steam for a Steam-library game, Epic for Fortnite, Riot for Valorant) - write ! before a name (!steam) to close it anyway.", 14, 146, 652, 40, Theme.Muted, 8f);
+        reopen = new PSwitch(ca, "Reopen the closed apps (minimised) after the game", c.ReopenApps, 14, 194, 652);
 
-        PCard cn = new PCard(this, "Never a game", 20, 472, 680, 138);
+        PCard cn = new PCard(this, "Never a game", 20, 522, 680, 138);
         Ui.Wrap(cn, "Auto-detect skips these (CuteOS apps are always skipped).", 14, 34, 452, 20, Theme.Muted, 8f);
         notGames = new PInput(cn, string.Join(Environment.NewLine, c.NotGames.ToArray()), 14, 58, 452, 66, true);
         if (autoGame.Length > 0) Ui.Button(cn, "Ignore " + au, 480, 58, 186, 32, false, delegate { AddTo(notGames, autoGame); });
 
-        Ui.Button(this, "Cancel", 474, 626, 104, 36, false, delegate { Complete(DialogResult.Cancel); });
-        Ui.Button(this, "Save", 586, 626, 114, 36, true, delegate { Complete(DialogResult.OK); });
+        Ui.Button(this, "Cancel", 474, 676, 104, 36, false, delegate { Complete(DialogResult.Cancel); });
+        Ui.Button(this, "Save", 586, 676, 114, 36, true, delegate { Complete(DialogResult.OK); });
         Finish();
     }
     static void AddTo(PInput box, string n)
@@ -1149,12 +1150,14 @@ class SettingsForm : PWindow
         foreach (string l in Lines(box)) if (string.Equals(l, n, StringComparison.OrdinalIgnoreCase)) return;
         box.Text = (box.Text.TrimEnd() + Environment.NewLine + n).Trim();
     }
-    void PickExe()
+    void PickExe() { PickExeInto(games, "Pick the game's .exe"); }
+    void PickExeApp() { PickExeInto(apps, "Pick the app's .exe"); }
+    void PickExeInto(PInput box, string title)
     {
         using (OpenFileDialog d = new OpenFileDialog())
         {
-            d.Filter = "Game (*.exe)|*.exe"; d.Title = "Pick the game's .exe";
-            if (d.ShowDialog(this) == DialogResult.OK) AddTo(games, Path.GetFileNameWithoutExtension(d.FileName));
+            d.Filter = "Program (*.exe)|*.exe"; d.Title = title;
+            if (d.ShowDialog(this) == DialogResult.OK) AddTo(box, Path.GetFileNameWithoutExtension(d.FileName));
         }
     }
     // list of running programs with a window - pick the game
@@ -1167,8 +1170,34 @@ class SettingsForm : PWindow
             p.Dispose();
         }
         names.Sort(StringComparer.OrdinalIgnoreCase);
-        using (PickForm f = new PickForm(names))
+        using (PickForm f = new PickForm(names, "Pick the running game", "Programs that have a window right now."))
             if (f.ShowDialog(this) == DialogResult.OK && f.Picked.Length > 0) AddTo(games, f.Picked);
+    }
+    // programs to close while a game runs: everything with a window, plus background / tray programs of this
+    // sign-in that are not Windows itself (OneDrive, Discord in the tray, launchers) - those have no window
+    void PickRunningApp()
+    {
+        List<string> names = new List<string>();
+        string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows).ToLowerInvariant();
+        int me = Process.GetCurrentProcess().SessionId, self = Process.GetCurrentProcess().Id;
+        foreach (Process p in Process.GetProcesses())
+        {
+            try
+            {
+                string n = p.ProcessName, low = n.ToLowerInvariant();
+                if (p.Id != self && p.SessionId == me && !names.Contains(n) && low != "explorer" && !low.Contains("puppytool") && !low.Contains("cutetool") && !low.Contains("cuteshell"))
+                {
+                    bool windowed = p.MainWindowHandle != IntPtr.Zero && p.MainWindowTitle.Length > 0;
+                    string path = windowed ? "" : GameDetect.PathOf(p.Id).ToLowerInvariant();
+                    if (windowed || (path.Length > 0 && !path.StartsWith(win))) names.Add(n);
+                }
+            }
+            catch { }
+            p.Dispose();
+        }
+        names.Sort(StringComparer.OrdinalIgnoreCase);
+        using (PickForm f = new PickForm(names, "Pick a running app", "Programs running in your session right now."))
+            if (f.ShowDialog(this) == DialogResult.OK && f.Picked.Length > 0) AddTo(apps, f.Picked);
     }
     static List<string> Lines(PInput b)
     {
@@ -1189,7 +1218,7 @@ class PickForm : PWindow
 {
     public string Picked = "";
     readonly ListBox lb = new ListBox(); int hot = -1;
-    public PickForm(List<string> names) : base("Pick the running game", "Programs that have a window right now.", 380, 478, false)
+    public PickForm(List<string> names, string title, string sub) : base(title, sub, 380, 478, false)
     {
         TopMost = true; StartPosition = FormStartPosition.CenterParent;
         PCard card = new PCard(this, "", 20, 84, 340, 330);
@@ -1214,7 +1243,7 @@ class PickForm : PWindow
         lb.MouseLeave += delegate { hot = -1; lb.Invalidate(); };
         lb.DoubleClick += delegate { if (lb.SelectedItem != null) { Picked = lb.SelectedItem.ToString(); DialogResult = DialogResult.OK; } };
         card.Controls.Add(lb);
-        if (names.Count == 0) Ui.Wrap(card, "No program with a window is running.", 16, 16, 300, 40, Theme.Muted, 9f);
+        if (names.Count == 0) Ui.Wrap(card, "No matching program is running.", 16, 16, 300, 40, Theme.Muted, 9f);
         Ui.Button(this, "Cancel", 136, 426, 104, 36, false, delegate { DialogResult = DialogResult.Cancel; });
         Ui.Button(this, "Add", 248, 426, 112, 36, true, delegate { if (lb.SelectedItem != null) { Picked = lb.SelectedItem.ToString(); DialogResult = DialogResult.OK; } });
         Finish();
@@ -8527,7 +8556,7 @@ class TrayApp : ApplicationContext
     }
     // 3.46.4: Check / Repair used to hide CuteTool and run a hidden script - if the script was missing or failed,
     // nothing happened at all. Now CuteTool stays open, says what is running, and reports a failure.
-    void RunReport(string label, string script, string args)
+    void RunReport(string label, string script, string args, string doneMsg)
     {
         if (!File.Exists(script))
         {
@@ -8552,7 +8581,8 @@ class TrayApp : ApplicationContext
                     else
                     {
                         Log.W(label + ": finished, exit code " + p.ExitCode + ", " + (int)(DateTime.Now - t0).TotalSeconds + " s");
-                        if (p.ExitCode != 0) msg = label + " failed (exit code " + p.ExitCode + "). Details are in puppytool.log.";
+                        if (p.ExitCode != 0) msg = label + " failed (exit code " + p.ExitCode + "). Details are in the log in C:\\ProgramData\\PUPPYOS.";
+                        else if (doneMsg.Length > 0) msg = doneMsg;
                     }
                 }
             }
@@ -8657,15 +8687,17 @@ class TrayApp : ApplicationContext
         string manual = Path.Combine(pub, @"Desktop\CuteOS Manual");
         switch (id)
         {
-            case "repair": RunReport("Repair CuteOS", Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), ""); break;
+            case "repair": RunReport("Repair CuteOS", Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "", ""); break;
             case "clean": Balloon("Cleaning temp files and caches in the background..."); Ps(Path.Combine(Dir, "PUPPYTOOL-Clean.ps1"), "-Now", false); break;
             case "backup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup", true); break;
             case "restore": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore", true); break;
+            case "files-on": RunReport("Files file manager", Path.Combine(Dir, "PUPPYTOOL-Files.ps1"), "-Action Install", "Files is installed with the CuteOS look and is now your file manager (Win+E too). Close and reopen it if it was open."); break;
+            case "files-off": RunReport("File Explorer", Path.Combine(Dir, "PUPPYTOOL-Files.ps1"), "-Action Revert", "File Explorer is your file manager again. Files stays installed."); break;
             case "check":
                 {
                     string chk = Path.Combine(Config.Root, "Check-CuteOS.ps1");
                     if (!File.Exists(chk)) foreach (string alt in new string[] { Path.Combine(Dir, "Check-CuteOS.ps1"), Path.Combine(Dir, @"..\Check-CuteOS.ps1"), Path.Combine(Dir, @"..\Extras\Check-CuteOS.ps1") }) if (File.Exists(alt)) { chk = alt; break; }
-                    RunReport("CuteOS check", chk, "");
+                    RunReport("CuteOS check", chk, "", "");
                 }
                 break;
             case "dns":
