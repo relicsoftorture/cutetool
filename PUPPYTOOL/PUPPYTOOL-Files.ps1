@@ -45,7 +45,10 @@ $Colours = [ordered]@{
 }
 # Files starts with a tray icon by default (it keeps a background process). Off = nothing resident after you
 # close the window. (UNVERIFIED here: whether Files then exits its background process completely.)
-$Switches = [ordered]@{ ShowSystemTrayIcon = 'false' }
+# CuteOS runs with UAC off, so every program counts as 'administrator' and Files shows its 'running as administrator /
+# no drag and drop' notice on every start. That limit is inside Files (it turns drag and drop off for an administrator
+# token) and cannot be changed from outside without turning UAC on, so the notice is only hidden here.
+$Switches = [ordered]@{ ShowSystemTrayIcon = 'false'; ShowRunningAsAdminPrompt = 'false' }
 
 function Get-FilesPkg {
     foreach ($n in 'Files', 'FilesStable', '49306atecsolution.FilesUWP') {
