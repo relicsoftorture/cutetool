@@ -8527,7 +8527,7 @@ class TrayApp : ApplicationContext
     }
     // 3.46.4: Check / Repair used to hide CuteTool and run a hidden script - if the script was missing or failed,
     // nothing happened at all. Now CuteTool stays open, says what is running, and reports a failure.
-    void RunReport(string label, string script, string args)
+    void RunReport(string label, string script, string args, string doneMsg)
     {
         if (!File.Exists(script))
         {
@@ -8552,7 +8552,8 @@ class TrayApp : ApplicationContext
                     else
                     {
                         Log.W(label + ": finished, exit code " + p.ExitCode + ", " + (int)(DateTime.Now - t0).TotalSeconds + " s");
-                        if (p.ExitCode != 0) msg = label + " failed (exit code " + p.ExitCode + "). Details are in puppytool.log.";
+                        if (p.ExitCode != 0) msg = label + " failed (exit code " + p.ExitCode + "). Details are in the log in C:\\ProgramData\\PUPPYOS.";
+                        else if (doneMsg.Length > 0) msg = doneMsg;
                     }
                 }
             }
@@ -8657,15 +8658,17 @@ class TrayApp : ApplicationContext
         string manual = Path.Combine(pub, @"Desktop\CuteOS Manual");
         switch (id)
         {
-            case "repair": RunReport("Repair CuteOS", Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), ""); break;
+            case "repair": RunReport("Repair CuteOS", Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "", ""); break;
             case "clean": Balloon("Cleaning temp files and caches in the background..."); Ps(Path.Combine(Dir, "PUPPYTOOL-Clean.ps1"), "-Now", false); break;
             case "backup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup", true); break;
             case "restore": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore", true); break;
+            case "files-on": RunReport("Files file manager", Path.Combine(Dir, "PUPPYTOOL-Files.ps1"), "-Action Install", "Files is installed with the CuteOS look and is now your file manager (Win+E too). Close and reopen it if it was open."); break;
+            case "files-off": RunReport("File Explorer", Path.Combine(Dir, "PUPPYTOOL-Files.ps1"), "-Action Revert", "File Explorer is your file manager again. Files stays installed."); break;
             case "check":
                 {
                     string chk = Path.Combine(Config.Root, "Check-CuteOS.ps1");
                     if (!File.Exists(chk)) foreach (string alt in new string[] { Path.Combine(Dir, "Check-CuteOS.ps1"), Path.Combine(Dir, @"..\Check-CuteOS.ps1"), Path.Combine(Dir, @"..\Extras\Check-CuteOS.ps1") }) if (File.Exists(alt)) { chk = alt; break; }
-                    RunReport("CuteOS check", chk, "");
+                    RunReport("CuteOS check", chk, "", "");
                 }
                 break;
             case "dns":

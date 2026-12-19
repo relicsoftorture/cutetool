@@ -144,6 +144,11 @@ $ml = Join-Path $PD 'mtu.log'
 $mtuLine = if (Test-Path $ml) { @(Select-String -Path $ml -Pattern '-> MTU \d+|not changed' | Select-Object -Last 1) } else { @() }
 Row 'Auto MTU' ([bool]$mtuLine.Count) $(if ($mtuLine.Count) { ($mtuLine[0].Line -replace '^\S+\s+\S+\s+', '') } else { 'not run yet - runs once at first sign-in' })
 
+$filesPkg = $null
+foreach ($n in 'Files', 'FilesStable', '49306atecsolution.FilesUWP') { if (-not $filesPkg) { $filesPkg = Get-AppxPackage -Name $n -ErrorAction SilentlyContinue | Select-Object -First 1 } }
+$filesDef = ([string](Get-ItemProperty 'HKCU:\SOFTWARE\Classes\Folder\shell\open\command' -ErrorAction SilentlyContinue).'(default)') -like '*Files.App.Launcher.exe*'
+Row 'Files file manager' ([bool]($filesPkg -and $filesDef)) $(if (-not $filesPkg) { 'not installed - CuteTool > Appearance > Files app' } elseif (-not $filesDef) { "installed ($($filesPkg.Version)), File Explorer is still the default" } else { "installed ($($filesPkg.Version)), set as the default file manager" })
+
 $hdr = "CuteOS check - {0}`r`n[ OK ] = applied   [ -- ] = not applied`r`n" -f (Get-Date)
 $text = $hdr + ($out -join "`r`n")
 Write-Host $text
