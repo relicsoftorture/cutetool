@@ -4,7 +4,7 @@
 //   - Run lives in the agent (like the Start menu), so it gets keyboard focus the same way.
 use crate::gfx::{self, *};
 use crate::reg::{self, Val};
-use crate::start::{sparkle, ACCENT, BG, MUTED, PANEL_HI, TEXT};
+use crate::start::{ACCENT, BG, MUTED, PANEL_HI, TEXT};
 use crate::win::*;
 use std::cell::RefCell;
 
@@ -90,11 +90,10 @@ impl Panel {
 
     fn compose_about(&self, f: &mut [u32]) {
         let (w, h, s) = (self.w, self.h, self.s);
-        sparkle(f, w, h, self.u(70.0), self.u(78.0), self.u(30.0), rgb(ACCENT), 1.0);
         let t = label("CuteOS", 40.0, s, 600, TEXT);
-        draw_img(f, w, h, &t, self.u(118.0) as i32, self.u(40.0) as i32, 1.0);
+        draw_img(f, w, h, &t, self.u(36.0) as i32, self.u(40.0) as i32, 1.0);
         let t = label("Windows, made cute.", 14.0, s, 400, MUTED);
-        draw_img(f, w, h, &t, self.u(121.0) as i32, self.u(96.0) as i32, 1.0);
+        draw_img(f, w, h, &t, self.u(39.0) as i32, self.u(96.0) as i32, 1.0);
         fill_rrect(f, w, h, self.u(36.0), self.u(138.0), w as f32 - self.u(72.0), s.max(1.0), 0.0, rgb(PANEL_HI), 1.0);
         let mut y = self.u(160.0);
         for (k, v) in &self.rows {
@@ -116,11 +115,10 @@ impl Panel {
 
     fn compose_run(&self, f: &mut [u32]) {
         let (w, h, s) = (self.w, self.h, self.s);
-        sparkle(f, w, h, self.u(34.0), self.u(34.0), self.u(10.0), rgb(ACCENT), 1.0);
         let t = label("Run", 15.0, s, 600, TEXT);
-        draw_img(f, w, h, &t, self.u(54.0) as i32, self.u(23.0) as i32, 1.0);
+        draw_img(f, w, h, &t, self.u(24.0) as i32, self.u(23.0) as i32, 1.0);
         let t = label("Type the name of a program, folder, document or website.", 12.5, s, 400, MUTED);
-        draw_img(f, w, h, &t, self.u(54.0) as i32, self.u(46.0) as i32, 1.0);
+        draw_img(f, w, h, &t, self.u(24.0) as i32, self.u(46.0) as i32, 1.0);
         let (bx, by, bw, bh) = (self.u(24.0), self.u(76.0), w as f32 - self.u(48.0), self.u(42.0));
         fill_rrect(f, w, h, bx, by, bw, bh, self.u(10.0), rgb(ACCENT), 0.7);
         fill_rrect(f, w, h, bx + s, by + s, bw - 2.0 * s, bh - 2.0 * s, self.u(9.0), rgb(BG), 1.0);

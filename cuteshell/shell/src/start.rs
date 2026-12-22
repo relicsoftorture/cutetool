@@ -50,34 +50,6 @@ pub enum SearchResult { App(usize), File(usize) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit { Pinned(usize), Result(usize), All(usize), Shutdown, Restart, Search }
 
-pub fn sparkle(dst: &mut [u32], dw: i32, dh: i32, cx: f32, cy: f32, r: f32, c: [f32; 3], a: f32) {
-    // Supersampled Orbit emblem
-    for py in ((cy - r) as i32).max(0)..((cy + r) as i32 + 1).min(dh) {
-        for px in ((cx - r) as i32).max(0)..((cx + r) as i32 + 1).min(dw) {
-            let mut cov = 0.0; let mut gold = 0.0; let mut tone = 0.0;
-            for sy in 0..3 { for sx in 0..3 {
-                let x = ((px as f32 + (sx as f32 + 0.5) / 3.0) - cx) / r;
-                let y = ((py as f32 + (sy as f32 + 0.5) / 3.0) - cy) / r;
-                let angle=x.atan2(-y);
-                let radius=0.76+0.20*(5.0*angle).cos();
-                let d=x*x+y*y;
-                let dist=d.sqrt();
-                let petal=(5.0*angle).cos();
-                let edge=radius+0.07-0.09*petal.max(0.0).powi(10);
-                if dist <= edge {
-                    cov+=1.0/9.0;
-                    tone+=(0.56+0.49*dist+0.09*petal-0.1*y)/9.0;
-                    if d<0.022 || (r>8.0 && ((dist<0.40 && petal>0.966) ||
-                        ((dist-0.40).powi(2)+0.0128*(1.0-petal)<0.004))) { gold+=1.0/9.0; }
-                }
-            } }
-            if cov > 0.0 { let i = (py * dw + px) as usize; let mut ink=c;
-                for k in 0..3 { ink[k]=(c[k]*tone/cov).min(255.0)*(1.0-gold/cov)+rgb(ACCENT2)[k]*gold/cov; }
-                dst[i] = over(dst[i], pm(ink, a * cov)); }
-        }
-    }
-}
-
 impl Start {
     pub unsafe fn new(hwnd: HWND, cfg: &Cfg) -> Start {
         let mut st = Start {
@@ -163,7 +135,7 @@ impl Start {
         } }
         fill_rrect(&mut f, w, h, x0, y0, pw, ph, r, rgb(PANEL_HI), 1.0);                       // 1 px border
         fill_rrect(&mut f, w, h, x0 + s, y0 + s, pw - 2.0 * s, ph - 2.0 * s, r - s, rgb(PANEL), 0.98);
-        // Cache the silk lantern and flowering twig in the gap above pinned apps.
+        // Cache the silk lantern in the gap above pinned apps.
         let x=x0+pw-38.0*s;
         let y=y0+85.0*s;
         let h_px=h;
@@ -177,13 +149,6 @@ impl Start {
         stroke(-1.0,-8.0,2.0,16.0,TEXT);
         for dy in [-11.0,9.0] { stroke(-6.0,dy,12.0,2.0,ACCENT2); }
         stroke(-1.5,15.0,3.0,6.0,ACCENT);
-        for i in 0..72 {
-            let t=i as f32;
-            stroke(-88.0+t,6.0-0.19*t+(0.09*t).sin()*2.2,2.0,1.6,0xAD6751);
-        }
-        for (dx,dy,size) in [(-79.0,7.0,5.0),(-57.0,-1.0,11.0),(-42.0,-10.0,5.0),(-26.0,-6.0,7.0)] {
-            sparkle(&mut f,w,h,x+dx*s,y+dy*s,size*s,rgb(ACCENT),1.0);
-        }
         self.cache = Some((self.s, f.clone()));
         f
     }
@@ -232,9 +197,8 @@ impl Start {
         let focus = matches!(self.hover, Some(Hit::Search)) || !self.query.is_empty();
         fill_rrect(&mut f, w, h, sx, sy, sw, shh, self.u(10.0), rgb(if focus { ACCENT } else { PANEL_HI }), if focus { 0.55 } else { 1.0 });
         fill_rrect(&mut f, w, h, sx + self.s, sy + self.s, sw - 2.0 * self.s, shh - 2.0 * self.s, self.u(9.0), rgb(BG), 1.0);
-        sparkle(&mut f, w, h, sx + self.u(20.0), sy + shh / 2.0, self.u(6.5), rgb(ACCENT), 0.95);
-        let q = if self.query.is_empty() { self.label("Find apps and files", 14.0, 400, MUTED) } else { let t = self.query.clone() + "|"; self.fit(&t, 14.0, 400, TEXT, (sw - self.u(52.0)) as i32) };
-        draw_img(&mut f, w, h, &q, (sx + self.u(38.0)) as i32, (sy + (shh - q.h as f32) / 2.0) as i32, 1.0);
+        let q = if self.query.is_empty() { self.label("Find apps and files", 14.0, 400, MUTED) } else { let t = self.query.clone() + "|"; self.fit(&t, 14.0, 400, TEXT, (sw - self.u(28.0)) as i32) };
+        draw_img(&mut f, w, h, &q, (sx + self.u(14.0)) as i32, (sy + (shh - q.h as f32) / 2.0) as i32, 1.0);
 
         let icon_px = self.ui(36.0);
         if self.query.is_empty() {

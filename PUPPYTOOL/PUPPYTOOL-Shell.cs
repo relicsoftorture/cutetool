@@ -204,7 +204,6 @@ class ShellNav : Control
         if(current==null && Groups.Count>0) current=Groups[0];
         hits.Clear();
         using(SolidBrush b=new SolidBrush(Color.FromArgb(16,10,12)))g.FillRectangle(b,0,0,rail,Height);
-        Theme.Sparkle(g,new RectangleF((rail-Shell.S(35))/2,Shell.S(13),Shell.S(35),Shell.S(35)),Theme.Low,Theme.Accent,true);
         using(Font brand=Ui.Semi(13f))using(Font micro=Ui.Semi(7.5f))using(Font label=Ui.Reg(9f))using(Font bold=Ui.Semi(9f))
         using(Font icon=new Font("Segoe MDL2 Assets",13f))
         {
@@ -300,12 +299,9 @@ class OrbitBanner : Control
                 g.DrawLine(cord,-69,76,-69,85);
                 g.FillEllipse(gold,-72,78,6,6);
                 for(int j=-2;j<=2;j++)g.DrawLine(cord,-69+j,85,-69+j*2,98-Math.Abs(j));
-                Theme.Sparkle(g,new RectangleF(-80,39,22,22),Color.Firebrick,Theme.Text,true);
                 foreach(Point seed in new Point[]{new Point(-220,27),new Point(-153,63),new Point(-112,79),new Point(-31,54),new Point(-181,70)})
                     g.FillEllipse(gold,seed.X,seed.Y,2,2);
             }
-            foreach(RectangleF flower in new RectangleF[]{new RectangleF(-176,16,34,34),new RectangleF(-201,6,18,18),new RectangleF(-130,18,21,21),new RectangleF(-47,1,29,29),new RectangleF(-214,47,19,19)})
-                Theme.Sparkle(g,flower,flower.Width>25?Theme.Accent:Color.Firebrick,Theme.Accent2,true);
             g.Restore(state);
             int width=Math.Max(1,Width-Shell.S(256));
             using(Font f=Ui.Semi(8f))using(Font h=Ui.Semi(18f))using(Font v=Ui.Reg(9f))
@@ -537,7 +533,7 @@ class Hud : Form, IMessageFilter
         BackColor = Theme.Bg; ForeColor = Theme.Text; KeyPreview = true; AutoScaleMode = AutoScaleMode.None;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
-        try { Icon = Icon.FromHandle(Theme.SparkleBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
+        try { Icon = Icon.FromHandle(Theme.TrayBitmap(64, Theme.Accent).GetHicon()); } catch { }
         Rectangle work = Screen.PrimaryScreen.WorkingArea;
         // wide enough for the widest embedded tool (Interrupt affinity, 1120 design px) so no page ever has to resize the window
         int w = Math.Min(Shell.S(1480), work.Width - 32), h = Math.Min(Shell.S(940), work.Height - 32);
@@ -1020,7 +1016,7 @@ class Hud : Form, IMessageFilter
         p.Card("DISCORD RICH PRESENCE").Add(58, bRpcTab, Link("Customize", "edit title, details and buttons", "rpc-edit"), Link("Presence extras", "away, rotating lines, profiles", "rpc-extras")).Add(30, rpcStatus);
         preview = new RpcPreview();
         p.Card("LIVE PREVIEW").AddCapped(132, 560, preview);
-        Label setup = Note("Create a Discord application named CUTEOS, copy its Application ID into Customize,\nupload the sparkle artwork using your configured image key, and enable activity sharing in Discord privacy settings.");
+        Label setup = Note("Create a Discord application named CUTEOS, copy its Application ID into Customize,\nupload the exported icon using your configured image key, and enable activity sharing in Discord privacy settings.");
         p.Card("ONE-TIME SETUP").Add(54, Tile("Save Orbit artwork", "1024 px Discord image", delegate { app.ExportBlob(); }), Tile("Discord developer portal", "create or manage your application", delegate { app.OpenUrl("https://discord.com/developers/applications"); })).Add(44, setup);
         return p;
     }

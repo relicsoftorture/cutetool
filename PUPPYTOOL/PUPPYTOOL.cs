@@ -34,55 +34,17 @@ static class Theme
     public static readonly Color Line = Color.FromArgb(97,55,58);
     public static readonly Color Good = Color.FromArgb(128, 226, 170), Warn = Color.FromArgb(244, 200, 110), Bad = Color.FromArgb(246, 128, 140);   // status colours: on / careful / off or failed
     public static readonly Color CardTop = Color.FromArgb(44,26,29);   // top of the card gradient
-    // Orbit mark. Keep the public drawing API for all existing icon sizes.
-    public static void Sparkle(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
-    {
-        float d = Math.Min(box.Width, box.Height);
-        if (d <= 0) return;
-        GraphicsState saved = g.Save();
-        try {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TranslateTransform(box.X + box.Width / 2, box.Y + box.Height / 2);
-            g.ScaleTransform(d/100f,d/100f);
-            using(GraphicsPath petal=new GraphicsPath())
-            using(LinearGradientBrush silk=new LinearGradientBrush(new RectangleF(-24,-50,48,54),c1,Color.FromArgb(141,26,38),90f))
-            using(Pen rim=new Pen(Color.FromArgb(155,c1),1.6f))
-            using(Pen vein=new Pen(Color.FromArgb(110,c2),1.2f))
-            using(SolidBrush pollen=new SolidBrush(c2)){
-                petal.AddBezier(0,0,-36,-22,-17,-56,0,-43);
-                petal.AddBezier(0,-43,17,-56,36,-22,0,0);
-                for(int i=0;i<5;i++){
-                    g.RotateTransform(72);
-                    g.FillPath(silk,petal);
-                    g.DrawPath(rim,petal);
-                    if(edge && d>=22) for(int j=-1;j<=1;j++)
-                        g.DrawBezier(vein,0,-4,j*3,-16,j*10,-22,j*9,-34);
-                }
-                for(int i=0;i<10;i++){
-                    g.RotateTransform(36);
-                    int tip=i%2==0?20:14;
-                    if(d>=20) g.DrawLine(vein,0,0,0,-tip);
-                    if(d>=20 || i%2==0) g.FillEllipse(pollen,-2.8f,-tip-2.8f,5.6f,5.6f);
-                }
-                g.FillEllipse(pollen,-8,-8,16,16);
-            }
-        } finally { g.Restore(saved); }
-    }
-    public static Bitmap SparkleBitmap(int size,Color c1,Color c2)
-    {
-        Bitmap bmp=new Bitmap(size,size,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using(Graphics g=Graphics.FromImage(bmp)){g.Clear(Color.Transparent);Sparkle(g,new RectangleF(size*.06f,size*.06f,size*.88f,size*.88f),c1,c2,true);}
-        return bmp;
-    }
     public static Bitmap TrayBitmap(int size, Color tint)
     {
-        Bitmap bmp=new Bitmap(size,size,System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using(Graphics g=Graphics.FromImage(bmp))
+        Bitmap bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (Graphics g = Graphics.FromImage(bitmap))
+        using (SolidBrush brush = new SolidBrush(tint))
         {
-            g.Clear(Color.Transparent);g.SmoothingMode=SmoothingMode.AntiAlias;
-            Sparkle(g,new RectangleF(0,0,size,size),tint,Theme.Accent2,true);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Color.Transparent);
+            g.FillEllipse(brush, size*.09f, size*.09f, size*.82f, size*.82f);
         }
-        return bmp;
+        return bitmap;
     }
     // Resolution-independent replacement for the old raster hero image.
     public static void FillGradient(Graphics g, Rectangle r, float angle)
@@ -519,11 +481,10 @@ class SectionTitle : Control
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         float u = Height / 18f;
-        Theme.Sparkle(g, new RectangleF(1, 3 * u, 11 * u, 11 * u), Theme.Low, Theme.Accent, false);
         using (Font f = new Font("Segoe UI Semibold", 7.5f)) using (SolidBrush b = new SolidBrush(Theme.Accent2))
         {
-            g.DrawString(Text, f, b, 16 * u, 2 * u);
-            float w = g.MeasureString(Text, f).Width + 22 * u;
+            g.DrawString(Text, f, b, 0, 2 * u);
+            float w = g.MeasureString(Text, f).Width + 6 * u;
             using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, w, Height / 2f + 1, Width - 2, Height / 2f + 1);
         }
     }
@@ -547,10 +508,7 @@ class RpcPreview : Control
         }
         string head = Type == 2 ? "LISTENING TO" : Type == 3 ? "WATCHING" : Type == 5 ? "COMPETING IN" : "PLAYING";
         using (Font hf = new Font("Segoe UI Semibold", 7.5f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Shown ? head : "NOTHING SHOWN", hf, mb, 14 * u, 10 * u);
-        RectangleF img = new RectangleF(14 * u, 32 * u, 76 * u, 76 * u);
-        using (GraphicsPath ip = Theme.Round(img, 10 * u)) using (SolidBrush ib = new SolidBrush(Theme.PanelHi)) g.FillPath(ib, ip);
-        Theme.Sparkle(g, new RectangleF(img.X + 10 * u, img.Y + 10 * u, img.Width - 20 * u, img.Height - 20 * u), Theme.Low, Theme.Accent, true);
-        float x = 104 * u, w = Width - x - 12 * u;
+        float x = 14 * u, w = Width - x - 12 * u;
         StringFormat sf = new StringFormat(); sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
         using (Font tf = new Font("Segoe UI Semibold", 10f)) using (Font f = new Font("Segoe UI", 8.5f))
         using (SolidBrush tb = new SolidBrush(Theme.Text)) using (SolidBrush mb = new SolidBrush(Theme.Muted))
@@ -750,7 +708,7 @@ class PWindow : Form
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ShowInTaskbar = true; KeyPreview = true;
         BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "CUTETOOL - " + title;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
-        try { Icon = Icon.FromHandle(Theme.SparkleBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
+        try { Icon = Icon.FromHandle(Theme.TrayBitmap(64, Theme.Accent).GetHicon()); } catch { }
     }
     protected override CreateParams CreateParams
     {
@@ -810,9 +768,8 @@ class PWindow : Form
             using (PathGradientBrush pb = new PathGradientBrush(gp)) { pb.CenterColor = Color.FromArgb(7, Theme.Low); pb.SurroundColors = new Color[] { Color.FromArgb(0, Theme.Low) }; g.FillPath(pb, gp); }
         }
         using (SolidBrush top = new SolidBrush(Theme.Line)) g.FillRectangle(top, 0, 0, W, Math.Max(1, 1 * k));
-        Theme.Sparkle(g, new RectangleF(20 * k, 19 * k, 34 * k, 34 * k), Theme.Low, Theme.Accent, true);
-        using (Font f = Ui.Semi(14f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(title, f, b, 64 * k, 12 * k);
-        using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(sub, f, b, 66 * k, 41 * k);
+        using (Font f = Ui.Semi(14f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(title, f, b, 20 * k, 12 * k);
+        using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(sub, f, b, 22 * k, 41 * k);
         using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(20 * k, 0, W - 40 * k + 1, 2), Color.FromArgb(70, Theme.Accent), Color.FromArgb(0, Theme.Accent), 0f))
         using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 20 * k, (HeadH - 4) * k, W - 20 * k, (HeadH - 4) * k);
         DrawBtn(g, CloseRect, hoverBtn == 1, true);
@@ -1242,9 +1199,8 @@ class PickForm : PWindow
             RectangleF r = new RectangleF(e.Bounds.X + 2, e.Bounds.Y + 2, e.Bounds.Width - 4, e.Bounds.Height - 4);
             if (sel) using (GraphicsPath p = Theme.Round(r, 8)) using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width + 1, r.Height), Theme.Low, Theme.Accent, 0f)) g.FillPath(b, p);
             else if (e.Index == hot) using (GraphicsPath p = Theme.Round(r, 8)) using (SolidBrush b = new SolidBrush(Theme.PanelHi)) g.FillPath(b, p);
-            Theme.Sparkle(g, new RectangleF(r.X + 8, r.Y + r.Height / 2 - 6, 12, 12), sel ? Color.White : Theme.Low, sel ? Color.White : Theme.Accent, false);
             StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
-            using (SolidBrush tb = new SolidBrush(sel ? Color.White : Theme.Text)) g.DrawString(lb.Items[e.Index].ToString(), lb.Font, tb, new RectangleF(r.X + 28, r.Y, r.Width - 32, r.Height), sf);
+            using (SolidBrush tb = new SolidBrush(sel ? Color.White : Theme.Text)) g.DrawString(lb.Items[e.Index].ToString(), lb.Font, tb, new RectangleF(r.X + 10, r.Y, r.Width - 16, r.Height), sf);
         };
         lb.MouseMove += delegate(object s, MouseEventArgs e) { int i = lb.IndexFromPoint(e.Location); if (i != hot) { hot = i; lb.Invalidate(); } };
         lb.MouseLeave += delegate { hot = -1; lb.Invalidate(); };
@@ -2377,7 +2333,6 @@ class LatencyView : Control
             using (GraphicsPath p = Theme.Round(tr, 6)) using (SolidBrush b = new SolidBrush(Theme.Panel)) g.FillPath(b, p);
             RectangleF fr = new RectangleF(0, 4, Math.Max(12, (w - 1) * Progress / 100f), 12);
             using (GraphicsPath p = Theme.Round(fr, 6)) using (LinearGradientBrush lb = new LinearGradientBrush(tr, Theme.Low, Theme.Accent, 0f)) g.FillPath(lb, p);
-            Theme.Sparkle(g, new RectangleF(fr.Right - 6, 0, 20, 20), Theme.Low, Theme.Accent, true);
         }
         using (Font f = new Font("Segoe UI", 9f)) using (SolidBrush mb = new SolidBrush(Theme.Muted)) g.DrawString(Status, f, mb, new RectangleF(0, 22, w, 20));
         if (Rep == null) return;
@@ -7443,7 +7398,7 @@ class TrayApp : ApplicationContext
     {
         ToolStripMenuItem i = new ToolStripMenuItem(text); i.ForeColor = Theme.Text; if (click != null) i.Click += click; m.Items.Add(i); return i;
     }
-    // tray icon: the original eight-point sparkle, tinted subtly for the active power mode
+    // tray icon: solid power-mode indicator
     static Icon MakeIcon(Color c)
     {
         // drawn at 256 px and scaled down: smoother edges than drawing at 32 px
@@ -7491,11 +7446,11 @@ class TrayApp : ApplicationContext
     {
         try
         {
-            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CuteTool-sparkles.png");
-            using (Bitmap b = Theme.SparkleBitmap(1024, Theme.Low, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
+            string f = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CuteTool-icon.png");
+            using (Bitmap b = Theme.TrayBitmap(1024, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
             hud.Hide();
             Process.Start("explorer.exe", "/select,\"" + f + "\"");
-            Balloon("CuteTool-blob.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) using your chosen image key.");
+            Balloon("CuteTool-icon.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) using your chosen image key.");
         }
         catch (Exception ex) { Balloon("Could not save the blob image: " + ex.Message); }
     }
