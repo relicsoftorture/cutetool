@@ -108,10 +108,11 @@ unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
                     // Win+R: we swallowed the R, so Windows saw a lone Windows key and would open its removed Start
                     // ("Critical Error - Your Start menu isn't working").
                     if WIN_DOWN && ((!WIN_COMBO && start_key) || RUN_SWALLOWED) {
-                        if !MASKED && !mask_start() { PostMessageW(AGENT_HWND, 0x8006, 0, 0); }
+                        if !MASKED { MASKED = mask_start(); }
+                        PostMessageW(AGENT_HWND, 0x8006, if MASKED { 1 } else { 0 }, 0);
                     }
                     if WIN_DOWN && !WIN_COMBO && start_key {
-                        PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0);
+                        PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 1, 0);
                     }
                     RUN_SWALLOWED = false;
                     WIN_DOWN = false;
@@ -191,7 +192,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
             }
             0
         }
-        0x8006 => { log("Start key mask failed: check session and integrity level"); 0 }
+        0x8006 => { log(if w == 1 { "Start key mask accepted by SendInput (native suppression not confirmed)" } else { "Start key mask failed: check session and integrity level" }); 0 }
         WM_APP_RELOAD => { with(|a| a.reload()); SetTimer(h, 2, 50, std::ptr::null()); 0 }
         WM_APP_THEME => { with(|a| a.theme.apply(w as HWND)); 0 }
         WM_APP_RUN => { panels::show_run(); 0 }   // always our own Run box (also from a game), like the Start menu
@@ -207,6 +208,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
                 if !a.cfg.on("start.enabled") { return; }
                 if a.start.shown { a.start.hide(); } else { a.start.show(); }
                 a.catcher.raise();   // like Windows' Start: also from a game
+                if w == 1 { log(if a.start.shown { "Start key toggle processed: custom Start shown" } else { "Start key toggle processed: custom Start hidden" }); }
             });
             0
         }
@@ -407,19 +409,24 @@ unsafe fn run_agent() {
     let hwnd = CreateWindowExW(0x80, cls.as_ptr(), t.as_ptr(), 0x8000_0000, 0, 0, 0, 0, 0, 0, GetModuleHandleW(std::ptr::null()), std::ptr::null_mut());
     if hwnd == 0 { return; }
     AGENT_HWND = hwnd;
+    let c = cfg::Cfg::load();
+    let start_key = c.on("start.enabled") && c.on("start.win_key");
+    let run_key = c.on("system.run_box");
+    START_KEY.store(start_key, std::sync::atomic::Ordering::SeqCst);
+    RUN_KEY.store(run_key, std::sync::atomic::Ordering::SeqCst);
+    HOOK_WANTED.store(start_key || run_key, std::sync::atomic::Ordering::SeqCst);
+    hook_thread();
     let sw = start_window();
     let ccls = make_class("CuteShellStartButton", catcher_proc);
     let ct = wide("CuteShell Start button");
     // WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, WS_POPUP
     let cw = CreateWindowExW(0x0008_0000 | 0x80 | 0x8 | 0x0800_0000, ccls.as_ptr(), ct.as_ptr(), 0x8000_0000, 0, 0, 1, 1, 0, 0, GetModuleHandleW(std::ptr::null()), std::ptr::null_mut());
-    let c = cfg::Cfg::load();
     let tcm = wide("TaskbarCreated");
     let a = Agent { hwnd, start: start::Start::new(sw, &c), cfg: c, hook: 0, taskbar_created: RegisterWindowMessageW(tcm.as_ptr()), layout_until: None, ticks: 0, menu_busy: false, catcher: catcher::Catcher::new(cw), theme: theme::Theme::new() };
     let _ = a.hwnd;
     AGENT.with(|x| *x.borrow_mut() = Some(a));
     with(|a| a.manage_hook());
     with(|a| { a.theme.load(&a.cfg, compat::detect().build); });
-    hook_thread();
     with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); });
     SetWinEventHook(0x8002, 0x8003, 0, on_layout, 0, 0, 2); // SHOW/HIDE, skip our own windows
     SetWinEventHook(3, 3, 0, on_foreground, 0, 0, 0);
@@ -523,6 +530,7 @@ fn cmd_status() -> i32 {
     l.push(format!("Explorer module: {}", if pidf != 0 && pidf == taskbar::explorer_pid() { "loaded" } else { "not loaded" }));
     l.push(format!("Taskbar style: {} ({}% opacity), top line {}", c.s("taskbar.style"), c.n("taskbar.opacity", 0, 100, 35), if c.on("taskbar.hide_line") { "hidden" } else { "shown" }));
     l.push(format!("Start menu: {}", if c.on("start.enabled") { "CuteShell Start (Windows key)" } else { "Windows Start" }));
+    l.push(format!("Windows key interception configured: {}", c.on("start.enabled") && c.on("start.win_key")));
     l.push(format!("Window colours: {} (title bars + borders), Run box: {}, classic dark colours: {}", if c.on("theme.windows") { "on" } else { "off" }, if c.on("system.run_box") { "on" } else { "off" }, if c.on("theme.classic_colors") { "on" } else { "off" }));
     l.push(format!("Appearance: accent {}, focus borders {}, effects {}, fonts/metrics {}, Terminal scheme {}, old-tool panes {}",
         if look::hex(&c.raw("accent.color")).is_some() { "set" } else { "keep" },

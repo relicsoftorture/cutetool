@@ -131,13 +131,13 @@ function PT-EnsureDesktopPlan {
 # PUPPYTOOL logon task: native exe if it was built, otherwise the PowerShell tray version
 function PT-RegisterPuppytoolTask {
     $exe = Join-Path $PT.Dir 'PUPPYTOOL.exe'
-    if (Test-Path $exe) { PT-RegisterLogonTask 'PUPPYTOOL' $exe '' $PT.Dir 'PT8S' }
-    else { PT-RegisterLogonTask 'PUPPYTOOL' 'wscript.exe' ('"{0}"' -f (Join-Path $PT.Dir 'PUPPYTOOL.vbs')) $PT.Dir 'PT8S' }
+    if (Test-Path $exe) { PT-RegisterLogonTask 'PUPPYTOOL' $exe '' $PT.Dir 'PT0S' }
+    else { PT-RegisterLogonTask 'PUPPYTOOL' 'wscript.exe' ('"{0}"' -f (Join-Path $PT.Dir 'PUPPYTOOL.vbs')) $PT.Dir 'PT0S' }
 }
 function PT-RegisterLogonTask([string]$name, [string]$exe, [string]$arguments, [string]$workDir, [string]$delay = 'PT10S') {
     if ($arguments) { $act = New-ScheduledTaskAction -Execute $exe -Argument $arguments -WorkingDirectory $workDir }
     else { $act = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $workDir }
-    $trg = New-ScheduledTaskTrigger -AtLogOn; $trg.Delay = $delay
+    $trg = New-ScheduledTaskTrigger -AtLogOn; if ($delay -ne 'PT0S') { $trg.Delay = $delay }
     $prn = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel Highest
     $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName $name -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null

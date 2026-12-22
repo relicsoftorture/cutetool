@@ -23,7 +23,38 @@ $build=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
  EventLogService=(Get-Service -Name EventLog -ErrorAction SilentlyContinue).Status
 }
 $log=Join-Path $env:LOCALAPPDATA 'CuteOS\cuteshell.log'
-try { if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 150 | Select-String 'Start button|Windows-key hook|Start key mask|agent started' | Select-Object -Last 12} } catch { Write-Output 'CuteShell log unavailable.' }
+try { if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 1000 | Select-String 'Start button|Windows-key hook|Start key mask|Start key toggle processed|agent started|agent stopped' | Select-Object -Last 30} } catch { Write-Output 'CuteShell log unavailable.' }
+
+# Read only: record boot/login timing and the relevant configuration, with no keyboard capture.
+try {
+    $dir=Join-Path $env:ProgramData 'PUPPYOS\PUPPYTOOL'
+    $ver=Join-Path $dir 'version.txt'
+    if(Test-Path -LiteralPath $ver){ Write-Output ("Installed CuteTool: " + (Get-Content -LiteralPath $ver -Raw).Trim()) }
+    foreach($taskName in 'PUPPYTOOL','CuteShell Early Start'){
+        $task=Get-ScheduledTask -TaskName $taskName -TaskPath '\' -ErrorAction SilentlyContinue
+        if($task){
+            $info=Get-ScheduledTaskInfo -TaskName $taskName -TaskPath '\'
+            Write-Output ("Task {0}: state={1}; delay={2}; last={3}; result={4}" -f $taskName,$task.State,($task.Triggers.Delay -join ','),$info.LastRunTime,$info.LastTaskResult)
+        }else{ Write-Output "Task $taskName absent" }
+    }
+    foreach($p in @(Get-SessionProcesses 'cuteshell')){
+        try { Write-Output ("CuteShell process PID={0}, started={1:u}" -f $p.Id,$p.StartTime) } catch {}
+    }
+    $ini=Join-Path $env:LOCALAPPDATA 'CuteOS\cuteshell.ini'
+    if(Test-Path -LiteralPath $ini){
+        $section=''
+        foreach($line in Get-Content -LiteralPath $ini){
+            if($line -match '^\s*\[([^\]]+)\]'){ $section=$Matches[1] }
+            elseif($section -eq 'start' -and $line -match '^\s*(enabled|win_key|taskbar_button)\s*='){ Write-Output ("Start config: "+$line.Trim()) }
+        }
+    }
+    $shell=Join-Path $dir 'cuteshell.exe'
+    if(Test-Path -LiteralPath $shell){
+        Write-Output ("CuteShell SHA256: " + (Get-FileHash -LiteralPath $shell).Hash)
+    }
+} catch { Write-Output ("Startup details unavailable: " + $_.Exception.Message) }
+Write-Output 'For key diagnosis: after the error, dismiss it if possible without signing out, then rerun this report. If signing out is necessary, run it again after signing in; previous key events may still be in the log.'
+
 # A dormant Start host is normal. Look for actual failure events instead.
 try {
 $events=@(Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000,1001,1002;StartTime=(Get-Date).AddDays(-1)} -MaxEvents 300 -ErrorAction Stop |
