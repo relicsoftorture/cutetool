@@ -528,7 +528,7 @@ class ChoiceList : Control
             bool on = i == sel, h = i == hot;
             using (GraphicsPath p = Theme.Round(r, 10 * k))
             {
-                using (SolidBrush b = new SolidBrush(on ? Theme.PanelHi : (h ? Color.FromArgb(38, 35, 44) : Theme.Panel))) g.FillPath(b, p);
+                using (SolidBrush b = new SolidBrush(on ? Theme.PanelHi : (h ? Color.FromArgb(66,38,42) : Theme.Panel))) g.FillPath(b, p);
                 using (Pen pen = new Pen(on ? Theme.Accent2 : (h ? Color.FromArgb(150, Theme.Accent) : Theme.Line), on ? 1.3f : 1f)) g.DrawPath(pen, p);
             }
             // radio dot

@@ -7,16 +7,16 @@ use crate::gfx::{self, *};
 use crate::win::*;
 
 // CuteTool Theme.*
-pub const BG: u32 = 0x101018;
-pub const PANEL: u32 = 0x1B1B29;
-pub const PANEL_HI: u32 = 0x323149;
-pub const ACCENT: u32 = 0xC5B4FF;
+pub const BG: u32 = 0x160F11;
+pub const PANEL: u32 = 0x241719;
+pub const PANEL_HI: u32 = 0x4B282B;
+pub const ACCENT: u32 = 0xFF796D;
 #[allow(dead_code)]
-pub const ACCENT2: u32 = 0x99D8FF;
-pub const TEXT: u32 = 0xF6F4FF;
-pub const MUTED: u32 = 0xB6B5CC;
+pub const ACCENT2: u32 = 0xF5C47E;
+pub const TEXT: u32 = 0xFFF1D9;
+pub const MUTED: u32 = 0xD6B6AA;
 #[allow(dead_code)]
-pub const LINE: u32 = 0x414059;
+pub const LINE: u32 = 0x61373A;
 
 const COLS: usize = 6;
 const ROWS: usize = 3;
@@ -58,10 +58,10 @@ pub fn sparkle(dst: &mut [u32], dw: i32, dh: i32, cx: f32, cy: f32, r: f32, c: [
             for sy in 0..3 { for sx in 0..3 {
                 let x = ((px as f32 + (sx as f32 + 0.5) / 3.0) - cx) / r;
                 let y = ((py as f32 + (sy as f32 + 0.5) / 3.0) - cy) / r;
-                let u = 0.914*x - 0.407*y;
-                let v = 0.407*x + 0.914*y;
-                let ring = u*u + 9.0*v*v;
-                if x*x+y*y <= 0.36 || (0.65..=1.0).contains(&ring) { cov += 1.0 / 9.0; }
+                let angle=x.atan2(-y);
+                let radius=0.76+0.20*(5.0*angle).cos();
+                let d=x*x+y*y;
+                if d<=radius*radius && d>0.025 { cov+=1.0/9.0; }
             } }
             if cov > 0.0 { let i = (py * dw + px) as usize; dst[i] = over(dst[i], pm(c, a * cov)); }
         }

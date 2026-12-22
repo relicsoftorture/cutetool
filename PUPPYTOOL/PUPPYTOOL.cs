@@ -20,20 +20,20 @@ using System.Windows.Forms;
 
 static class Theme
 {
-    // CuteTool visual direction: near-black graphite with restrained dusty lavender and mauve-pink accents.
-    public static readonly Color Bg = Color.FromArgb(16, 16, 24);
-    public static readonly Color Panel = Color.FromArgb(36, 36, 55);
-    public static readonly Color PanelHi = Color.FromArgb(50, 49, 73);
-    public static readonly Color Accent = Color.FromArgb(197, 180, 255);
-    public static readonly Color Accent2 = Color.FromArgb(153, 216, 255);
-    public static readonly Color Text = Color.FromArgb(246, 244, 255);
-    public static readonly Color Muted = Color.FromArgb(182, 181, 204);
-    public static readonly Color Low = Color.FromArgb(167, 151, 228);
-    public static readonly Color Desk = Color.FromArgb(153, 216, 255);
-    public static readonly Color Card = Color.FromArgb(27, 27, 41);
-    public static readonly Color Line = Color.FromArgb(65, 64, 89);
+    // CuteTool visual direction: warm ink with cinnabar and lantern gold accents.
+    public static readonly Color Bg = Color.FromArgb(22,15,17);
+    public static readonly Color Panel = Color.FromArgb(50,32,35);
+    public static readonly Color PanelHi = Color.FromArgb(75,40,43);
+    public static readonly Color Accent = Color.FromArgb(255,121,109);
+    public static readonly Color Accent2 = Color.FromArgb(245,196,126);
+    public static readonly Color Text = Color.FromArgb(255,241,217);
+    public static readonly Color Muted = Color.FromArgb(214,182,170);
+    public static readonly Color Low = Color.FromArgb(219,117,103);
+    public static readonly Color Desk = Color.FromArgb(245,196,126);
+    public static readonly Color Card = Color.FromArgb(36,23,25);
+    public static readonly Color Line = Color.FromArgb(97,55,58);
     public static readonly Color Good = Color.FromArgb(128, 226, 170), Warn = Color.FromArgb(244, 200, 110), Bad = Color.FromArgb(246, 128, 140);   // status colours: on / careful / off or failed
-    public static readonly Color CardTop = Color.FromArgb(31, 31, 48);   // top of the card gradient
+    public static readonly Color CardTop = Color.FromArgb(44,26,29);   // top of the card gradient
     // Orbit mark. Keep the public drawing API for all existing icon sizes.
     public static void Sparkle(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
     {
@@ -43,13 +43,15 @@ static class Theme
         try {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TranslateTransform(box.X + box.Width / 2, box.Y + box.Height / 2);
-            g.RotateTransform(-24);
-            using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(-d/3,-d/3,2*d/3,2*d/3),c2,c1,80f))
-                g.FillEllipse(b,-d*.31f,-d*.31f,d*.62f,d*.62f);
-            using (Pen ring = new Pen(c2, Math.Max(1f,d*.062f)))
-                g.DrawEllipse(ring,-d*.46f,-d*.14f,d*.92f,d*.28f);
-            if (edge) using (SolidBrush moon = new SolidBrush(c2))
-                g.FillEllipse(moon,d*.28f,-d*.32f,d*.13f,d*.13f);
+            using (SolidBrush petal = new SolidBrush(c1))
+            for (int i=0;i<5;i++) {
+                g.RotateTransform(72f);
+                g.FillEllipse(petal,-.18f*d,-.47f*d,.36f*d,.41f*d);
+                if (edge) using (SolidBrush tip=new SolidBrush(c2))
+                    g.FillEllipse(tip,-.032f*d,-.25f*d,.064f*d,.064f*d);
+            }
+            using (SolidBrush center=new SolidBrush(c2))
+                g.FillEllipse(center,-.115f*d,-.115f*d,.23f*d,.23f*d);
         } finally { g.Restore(saved); }
     }
     public static Bitmap SparkleBitmap(int size,Color c1,Color c2)

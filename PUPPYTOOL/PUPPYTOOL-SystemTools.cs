@@ -75,9 +75,9 @@ static class SystemTools
     static DataGridView Grid(Control p, int x, int y, int w, int h)
     {
         DataGridView g = new DataGridView(); g.Location=new Point(x,y); g.Size=new Size(w,h); g.BackgroundColor=Theme.Bg; g.BorderStyle=BorderStyle.None;
-        g.GridColor=Color.FromArgb(44,39,60); g.EnableHeadersVisualStyles=false; g.ColumnHeadersDefaultCellStyle.BackColor=Theme.Panel; g.ColumnHeadersDefaultCellStyle.ForeColor=Theme.Text;
+        g.GridColor=Color.FromArgb(65,35,38); g.EnableHeadersVisualStyles=false; g.ColumnHeadersDefaultCellStyle.BackColor=Theme.Panel; g.ColumnHeadersDefaultCellStyle.ForeColor=Theme.Text;
         g.ColumnHeadersDefaultCellStyle.SelectionBackColor=Theme.PanelHi; g.DefaultCellStyle.BackColor=Theme.Card; g.DefaultCellStyle.ForeColor=Theme.Text;
-        g.DefaultCellStyle.SelectionBackColor=Color.FromArgb(66,50,98); g.DefaultCellStyle.SelectionForeColor=Theme.Text; g.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(24,21,35); g.RowHeadersVisible=false;
+        g.DefaultCellStyle.SelectionBackColor=Color.FromArgb(114,47,53); g.DefaultCellStyle.SelectionForeColor=Theme.Text; g.AlternatingRowsDefaultCellStyle.BackColor=Color.FromArgb(24,21,35); g.RowHeadersVisible=false;
         g.AllowUserToAddRows=false; g.AllowUserToDeleteRows=false; g.ReadOnly=true; g.MultiSelect=false; g.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
         g.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill; g.Font=Ui.Reg(8.5f); g.CellBorderStyle=DataGridViewCellBorderStyle.SingleHorizontal; g.ColumnHeadersBorderStyle=DataGridViewHeaderBorderStyle.None; g.ColumnHeadersHeight=34; g.ColumnHeadersHeightSizeMode=DataGridViewColumnHeadersHeightSizeMode.DisableResizing; g.ColumnHeadersDefaultCellStyle.ForeColor=Theme.Accent2; g.ColumnHeadersDefaultCellStyle.Font=Ui.Semi(8.5f); g.ColumnHeadersDefaultCellStyle.Padding=new Padding(12,0,0,0); g.DefaultCellStyle.Padding=new Padding(12,0,0,0); g.RowTemplate.Height=36; g.DefaultCellStyle.SelectionForeColor=Theme.Text; try{ typeof(DataGridView).GetProperty("DoubleBuffered",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(g,true,null); }catch{}
             // status words get a colour so a table reads at a glance

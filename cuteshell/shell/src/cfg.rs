@@ -9,7 +9,7 @@ pub const DEFAULT: &str = "\
 [taskbar]
 ; windows = Windows' own look | glass = dark see-through (CuteTool graphite) | clear = fully transparent | tint = solid colour at 'opacity'
 style = tint
-tint = #101018
+tint = #160F11
 opacity = 86
 ; hide the thin line along the top of the taskbar (1/0)
 hide_line = 1
@@ -40,20 +40,20 @@ pinned = File Explorer | %SystemRoot%\\explorer.exe ; Settings | ms-settings: ; 
 ; Windows call: nothing is loaded into other programs, nothing is touched while a game or fullscreen app is in front,
 ; and games, launchers and anti-cheat programs are never touched. Undo: cuteshell.exe restore
 windows = 1
-caption = #1B1B29
-border = #C5B4FF
-text = #F6F4FF
+caption = #241719
+border = #FF796D
+text = #FFF1D9
 dark = 1
 ; dark list / edit backgrounds in classic programs (Registry Editor, MMC...) by changing the system colours Window / WindowText / GrayText.
 ; A few old programs that paint their own white backgrounds can get unreadable text. Undo: set 0 and apply.
 classic_colors = 1
 ; Explorer's folder tree (left pane) background in the CuteTool colour (sent as a normal window message). Undo: set 0, then reopen the window.
 explorer_bg = 1
-explorer_bg_color = #101018
+explorer_bg_color = #160F11
 ; old-style Windows tools (Registry Editor, MMC, System Information...): their tree and list panes get the dark colours, sent as normal window messages from outside (1/0)
 old_tools = 1
 old_tools_apps = regedit;mmc;msinfo32;resmon;perfmon;control;odbcad32;msconfig;dxdiag;regedt32;charmap;cleanmgr;dfrgui;mstsc;netplwiz;systempropertiesadvanced;wbemtest;eudcedit;verifier
-old_tools_bg = #1B1B29
+old_tools_bg = #241719
 ; programs to leave alone, separated by ;  (names without .exe)
 skip =
 
@@ -63,7 +63,7 @@ run_box = 1
 
 [accent]
 ; keep | #RRGGBB  - one accent for Windows (title bars, Start, taskbar accent, selection) and the CuteShell window border
-color = #C5B4FF
+color = #FF796D
 ; use it for the selection / highlight colours in classic programs (1/0)
 highlight = 0
 ; Start and the taskbar use the accent colour (1/0)
@@ -74,7 +74,7 @@ sync_border = 1
 [focus]
 ; border colour of the focused / other windows (Windows 11). keep | #RRGGBB | none
 active_border = keep
-inactive_border = #303045
+inactive_border = #48282A
 
 [effects]
 ; keep | on | off  - Windows' own animation and transparency settings
@@ -147,7 +147,7 @@ console_colors = 1
 
 [rules]
 ; per-program window rules (Windows 11). One line per program, name without .exe:
-;   discord = caption=#1B1B29 border=#C5B4FF text=#F6F4FF corner=round backdrop=mica
+;   discord = caption=#241719 border=#FF796D text=#FFF1D9 corner=round backdrop=mica
 ; corner: default | round | small | square     backdrop: default | none | mica | acrylic | tabbed
 ; Games, launchers and anti-cheat programs are never touched, and nothing is touched while a fullscreen app is in front.
 

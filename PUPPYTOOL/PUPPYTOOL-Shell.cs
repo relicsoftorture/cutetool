@@ -203,7 +203,7 @@ class ShellNav : Control
         NavGroup current=GroupOf(Selected);
         if(current==null && Groups.Count>0) current=Groups[0];
         hits.Clear();
-        using(SolidBrush b=new SolidBrush(Color.FromArgb(14,14,23)))g.FillRectangle(b,0,0,rail,Height);
+        using(SolidBrush b=new SolidBrush(Color.FromArgb(16,10,12)))g.FillRectangle(b,0,0,rail,Height);
         Theme.Sparkle(g,new RectangleF((rail-Shell.S(35))/2,Shell.S(13),Shell.S(35),Shell.S(35)),Theme.Low,Theme.Accent,true);
         using(Font brand=Ui.Semi(13f))using(Font micro=Ui.Semi(7.5f))using(Font label=Ui.Reg(9f))using(Font bold=Ui.Semi(9f))
         using(Font icon=new Font("Segoe MDL2 Assets",13f))
@@ -261,17 +261,32 @@ class OrbitBanner : Control
         Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
         float k=Shell.K;
         using(GraphicsPath clip=Theme.Round(new RectangleF(0,0,Width,Height),14*k))
-        using(LinearGradientBrush bg=new LinearGradientBrush(ClientRectangle,Color.FromArgb(44,37,77),Color.FromArgb(24,22,44),20f))
+        using(LinearGradientBrush bg=new LinearGradientBrush(ClientRectangle,Color.FromArgb(90,28,30),Color.FromArgb(36,17,18),20f))
         {
             g.SetClip(clip);g.FillPath(bg,clip);
             GraphicsState state=g.Save();
-            g.TranslateTransform(Width-96*k,Height*.52f);g.RotateTransform(-18f);
-            using(Pen arc=new Pen(Color.FromArgb(85,Theme.Accent),1.2f*k))
-            for(int i=0;i<4;i++){float a=(106+i*22)*k; g.DrawEllipse(arc,-a,-a*.31f,2*a,.62f*a);}
-            using(LinearGradientBrush planet=new LinearGradientBrush(new RectangleF(-44*k,-44*k,88*k,88*k),Theme.Accent,Color.FromArgb(53,42,99),62f))
-                g.FillEllipse(planet,-43*k,-43*k,86*k,86*k);
-            using(Pen orbit=new Pen(Theme.Accent2,2*k))g.DrawArc(orbit,-82*k,-17*k,164*k,34*k,0,180);
-            using(SolidBrush star=new SolidBrush(Theme.Text))g.FillEllipse(star,67*k,-24*k,7*k,7*k);
+            g.TranslateTransform(Width,0);
+            g.ScaleTransform(k,k);
+            using(Pen branch=new Pen(Color.FromArgb(21,10,12),5f)){
+                g.DrawBezier(branch,5,0,-103,57,-113,1,-208,58);
+                branch.Width=2;
+                g.DrawBezier(branch,-119,28,-139,28,-166,9,-202,15);
+            }
+            using(Pen silk=new Pen(Theme.Accent2,1.3f)){
+                g.DrawLine(silk,-69,0,-69,95);
+                using(LinearGradientBrush lamp=new LinearGradientBrush(new Rectangle(-94,26,50,48),Color.DarkRed,Theme.Accent2,0f)){
+                    lamp.SetBlendTriangularShape(.5f);
+                    g.FillEllipse(lamp,-94,26,50,48);
+                }
+                g.DrawEllipse(silk,-84,26,30,48);
+                g.DrawEllipse(silk,-74,26,10,48);
+                silk.Width=4;
+                g.DrawLine(silk,-81,27,-57,27);
+                g.DrawLine(silk,-81,73,-57,73);
+                g.DrawLine(silk,-69,82,-69,96);
+            }
+            foreach(RectangleF flower in new RectangleF[]{new RectangleF(-176,16,34,34),new RectangleF(-201,6,18,18),new RectangleF(-130,18,21,21),new RectangleF(-47,1,29,29),new RectangleF(-214,47,19,19)})
+                Theme.Sparkle(g,flower,flower.Width>25?Theme.Accent:Color.Firebrick,Theme.Accent2,true);
             g.Restore(state);
             int width=Math.Max(1,Width-Shell.S(256));
             using(Font f=Ui.Semi(8f))using(Font h=Ui.Semi(18f))using(Font v=Ui.Reg(9f))
@@ -755,7 +770,7 @@ class Hud : Form, IMessageFilter
             Tile("Balanced", "Low effects and shadows", delegate { OrbitEdit("Balanced",true); }))
             .Add(52,Tile("Import profile", "Graphics keys only", delegate { OrbitEdit("Import",true); }),Tile("Restore", "Undo last save", delegate { OrbitEdit("Restore",true); }));
         p.Card("Roblox").Add(55,Tile("Competitive", "Quality 1", delegate { OrbitRoblox(1); }),Tile("Balanced", "Quality 5", delegate { OrbitRoblox(5); }),Tile("Restore", "Previous quality", delegate { OrbitRoblox(-1); }));
-        p.Card("KovaaK's").Add(58,Tile("Orbit theme", "Ice targets and violet sky", delegate { OrbitHelper("Kovaaks.py","orbit"); }),
+        p.Card("KovaaK's").Add(58,Tile("Orbit theme", "Ivory targets and crimson sky", delegate { OrbitHelper("Kovaaks.py","orbit"); }),
             Tile("Southtowne", "Full asset import", delegate { OrbitHelper("Kovaaks.py","full"); }),
             Tile("Undo import", "Choose backup", delegate { OrbitHelper("Kovaaks.py","undo"); }));
         p.Card("Other supported games").Add(48, Note("Close the game. Choose its existing GameUserSettings.ini (Unreal) or options.txt (Minecraft Java). Review the changes before saving."))

@@ -578,10 +578,10 @@ unsafe fn cmd_snapshot(path: &str) -> i32 {
     s.hover = Some(start::Hit::Restart);   // show the hover label on the power buttons
     let f = s.compose();
     s.hover = None;
-    write_bmp(&path.replace(".bmp", "-home.bmp"), s.w, s.h, &f, 0x303045);
+    write_bmp(&path.replace(".bmp", "-home.bmp"), s.w, s.h, &f, 0x48282A);
     s.set_query("no".into());
     let f = s.compose();
-    write_bmp(&path.replace(".bmp", "-search.bmp"), s.w, s.h, &f, 0x303045);
+    write_bmp(&path.replace(".bmp", "-search.bmp"), s.w, s.h, &f, 0x48282A);
     out(&[format!("{} apps found; {} match \"no\"; snapshots written", s.all.len(), s.results.len())]);
     0
 }

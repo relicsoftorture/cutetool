@@ -97,8 +97,8 @@ impl Catcher {
         // alpha 1/255 everywhere: invisible, but it still receives the mouse; a soft highlight on hover
         let mut f = vec![0x0100_0000u32; (w * h) as usize];
         let size = w.min(h) as f32;
-        fill_rrect(&mut f, w, h, 0.0, 0.0, w as f32, h as f32, size * 0.22, rgb(0x101018), 1.0);
-        crate::start::sparkle(&mut f, w, h, w as f32 * 0.5, h as f32 * 0.5, size * 0.34, rgb(0xC5B4FF), 1.0);
+        fill_rrect(&mut f, w, h, 0.0, 0.0, w as f32, h as f32, size * 0.22, rgb(0x160F11), 1.0);
+        crate::start::sparkle(&mut f, w, h, w as f32 * 0.5, h as f32 * 0.5, size * 0.34, rgb(0xFF796D), 1.0);
         if self.hover {
             let m = (h as f32 * 0.08).max(2.0);
             fill_rrect(&mut f, w, h, m, m, w as f32 - 2.0 * m, h as f32 - 2.0 * m, (h as f32) * 0.18, rgb(0xFFFFFF), 0.10);

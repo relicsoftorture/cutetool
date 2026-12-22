@@ -159,7 +159,7 @@ jobs:
           if (-not (Test-Path $s)) { Write-Host "notification sound missing: $s"; $bad++ }
           foreach ($w in Get-ChildItem (Join-Path $env:SystemRoot 'Media\CuteOS')) { try { (New-Object Media.SoundPlayer $w.FullName).Load() } catch { Write-Host "WAV FAIL $($w.Name)"; $bad++ } }
           $a = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM').AccentColor
-          if ((([int64]$a + 4294967296) % 4294967296) -ne 4294948037) { Write-Host "accent wrong: $a"; $bad++ }
+          if ((([int64]$a + 4294967296) % 4294967296) -ne 4285364735) { Write-Host "accent wrong: $a"; $bad++ }
           if (-not (Test-Path (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme'))) { Write-Host 'theme missing'; $bad++ }
           $wp = (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper
           if ($wp -notlike '*\Web\Wallpaper\CuteOS\CuteOS-Wallpaper.png' -or -not (Test-Path $wp)) { Write-Host "wallpaper not applied: $wp"; $bad++ } else { "wallpaper: $wp" }
@@ -348,7 +348,7 @@ jobs:
           CS @('set', 'terminal.console_colors', '0'); CS @('apply')
           $consoleBefore = (Get-ItemProperty 'HKCU:\Console' -ErrorAction SilentlyContinue).ColorTable00
           CS @('set', 'terminal.console_colors', '1'); CS @('apply')
-          Check 'console background colour' ((Get-ItemProperty 'HKCU:\Console').ColorTable00 -eq 0x181010)
+          Check 'console background colour' ((Get-ItemProperty 'HKCU:\Console').ColorTable00 -eq 0x110F16)
           CS @('set', 'terminal.console_colors', '0'); CS @('apply')
           Check 'console colours back' ((Get-ItemProperty 'HKCU:\Console' -ErrorAction SilentlyContinue).ColorTable00 -eq $consoleBefore)
           "== per-program window rule (agent + a real window)"

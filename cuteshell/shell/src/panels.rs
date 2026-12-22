@@ -129,7 +129,7 @@ impl Panel {
         let mut img = label(&shown, 15.0, s, 400, TEXT);
         while img.w > avail && shown.chars().count() > 2 { shown = shown.chars().skip(1).collect(); img = label(&shown, 15.0, s, 400, TEXT); }
         draw_img(f, w, h, &img, (bx + self.u(14.0)) as i32, (by + (bh - img.h as f32) / 2.0) as i32, 1.0);
-        let (msg, col) = if self.err.is_empty() { ("Enter to run   ·   Ctrl+Shift+Enter as administrator   ·   Esc to close".to_string(), MUTED) } else { (self.err.clone(), 0xE58FA8) };
+        let (msg, col) = if self.err.is_empty() { ("Enter to run   ·   Ctrl+Shift+Enter as administrator   ·   Esc to close".to_string(), MUTED) } else { (self.err.clone(), 0xF77570) };
         let t = label(&msg, 12.0, s, 400, col);
         draw_img(f, w, h, &t, self.u(26.0) as i32, (by + bh + self.u(14.0)) as i32, 1.0);
     }
@@ -371,7 +371,7 @@ pub unsafe fn snapshot(path: &str) {
     r.text = "winver".to_string();
     for (p, suffix) in [(&a, "-about"), (&r, "-run")] {
         let f = p.compose();
-        crate::write_bmp(&path.replace(".bmp", &format!("{}.bmp", suffix)), p.w, p.h, &f, 0x303045);
+        crate::write_bmp(&path.replace(".bmp", &format!("{}.bmp", suffix)), p.w, p.h, &f, 0x48282A);
     }
 }
 

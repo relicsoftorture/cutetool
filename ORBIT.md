@@ -65,3 +65,17 @@ Run .\\Check-Start.ps1 as the affected user in non-elevated Windows PowerShell. 
 
 The source changes address hook renewal gaps, Ctrl+Esc and stale Start-button detection after Explorer restarts. They cannot cover another desktop, a stopped agent or every route to a removed native Start. The optional removestartmenu actions in CuteOS are unchanged.
 
+
+## Orbit • Lantern
+
+The static wallpaper pairs red plum blossoms and butterflies with lantern light. Select Orbit to restore its defaults after using a custom palette.
+
+| Surface | Coverage |
+|---|---|
+| CuteShell | Start button and menu, taskbar styling, Run and the replacement About Windows panel |
+| Explorer | Dark-mode preference and supported navigation trees |
+| Classic utilities | Supported native controls in regedit, regedt32, mmc, msinfo32, resmon, perfmon, control, odbcad32, msconfig, dxdiag, charmap, cleanmgr, dfrgui, mstsc, netplwiz, systempropertiesadvanced, wbemtest, eudcedit and verifier |
+| CMD and PowerShell | Console defaults and Terminal scheme. Profiles and shortcuts can override colors |
+| Other eligible desktop apps | Standard window captions, borders and title text where supported |
+
+Coverage depends on settings, permissions and the Windows build. Exclusions apply to games, anti-cheat, shell classes and user exclusions. Custom-drawn interiors and every Settings page cannot be guaranteed.

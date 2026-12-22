@@ -76,17 +76,18 @@ pub fn sync_all_colors() {
 
 /// The accent colour in the shape the Start / taskbar / window code wants: 8 shades light -> dark.
 fn palette(base: u32) -> [u32; 8] {
+    if base == 0xFF796D { return [0xFFE8D8, 0xFFBFA8, 0xFF9886, 0xFF796D, 0xCC514A, 0x932F34, 0x602027, 0xF5C47E]; }
     [mix(base, 0xFFFFFF, 0.60), mix(base, 0xFFFFFF, 0.40), mix(base, 0xFFFFFF, 0.20), base, mix(base, 0x000000, 0.20), mix(base, 0x000000, 0.40), mix(base, 0x000000, 0.60), 0x4C4A48]
 }
 
 fn apply_colors(c: &Cfg, ch: &mut Vec<String>) -> bool {
     // lowest priority first: classic dark (when on), then the accent-derived selection colours, then explicit values
     let mut want: BTreeMap<&str, u32> = BTreeMap::new();
-    if c.on("theme.classic_colors") { want.insert("Window", 0x1B1B29); want.insert("WindowText", 0xF6F4FF); want.insert("GrayText", 0xB6B5CC); }
+    if c.on("theme.classic_colors") { want.insert("Window", 0x241719); want.insert("WindowText", 0xFFF1D9); want.insert("GrayText", 0xD6B6AA); }
     if let Some(a) = hex(&c.raw("accent.color")) {
         if c.on("accent.highlight") {
             want.insert("Hilight", a); want.insert("HotTrackingColor", a); want.insert("MenuHilight", a);
-            want.insert("HilightText", if lum(a) > 0.55 { 0x101018 } else { 0xFFFFFF });
+            want.insert("HilightText", if lum(a) > 0.55 { 0x160F11 } else { 0xFFFFFF });
         }
     }
     for (key, regname, _) in SYS_COLORS.iter() { if let Some(v) = hex(&c.raw(&format!("syscolors.{}", key))) { want.insert(regname, v); } }
@@ -283,8 +284,8 @@ fn apply_fonts(c: &Cfg, ch: &mut Vec<String>) {
 // ---------------------------------------------------------------- A18: every console in the CuteOS scheme
 // Windows Terminal scheme (names as in its settings.json) and the classic console colour table (Windows order: black, blue, green, cyan, red, magenta, yellow, white)
 const SCHEME: [(&str, u32); 16] = [
-    ("black", 0x1B1B29), ("red", 0xE58FA3), ("green", 0xA8D5A2), ("yellow", 0xE8D5A0), ("blue", 0x8FA8E5), ("purple", 0xC5B4FF), ("cyan", 0x8FD5D5), ("white", 0xD9D2DE),
-    ("brightBlack", 0x5C5666), ("brightRed", 0xF2A9BA), ("brightGreen", 0xBFE5B9), ("brightYellow", 0xF2E3B8), ("brightBlue", 0xA9BEF2), ("brightPurple", 0xD4C3DB), ("brightCyan", 0xA9E5E5), ("brightWhite", 0xF6F4FF),
+    ("black", 0x241719), ("red", 0xF77570), ("green", 0xA8D5BA), ("yellow", 0xF5C47E), ("blue", 0x9DB4E8), ("purple", 0xD3AECA), ("cyan", 0xA5D8E0), ("white", 0xECD7CB),
+    ("brightBlack", 0x61373A), ("brightRed", 0xFFABA0), ("brightGreen", 0xC0E6CE), ("brightYellow", 0xF5E8C4), ("brightBlue", 0xB8C9F2), ("brightPurple", 0xF0B2CB), ("brightCyan", 0xC2E8EE), ("brightWhite", 0xFFF1D9),
 ];
 const CONSOLE_ORDER: [usize; 16] = [0, 4, 2, 6, 1, 5, 3, 7, 8, 12, 10, 14, 9, 13, 11, 15];   // console colour i -> SCHEME index
 const BEGIN: &str = "// CuteOS-begin";
@@ -301,7 +302,7 @@ fn wt_settings() -> Vec<String> {
 /// One marked block (own lines, so it can be removed exactly): "\r\n<begin>\r\n<content>\r\n<end>\r\n"
 fn block(content: &str) -> String { format!("\r\n        {}\r\n{}\r\n        {}\r\n", BEGIN, content, END) }
 fn scheme_json(trailing: bool) -> String {
-    let mut s = String::from("        {\r\n            \"name\": \"CuteOS\",\r\n            \"background\": \"#101018\",\r\n            \"foreground\": \"#F6F4FF\",\r\n            \"cursorColor\": \"#C5B4FF\",\r\n            \"selectionBackground\": \"#303045\",\r\n");
+    let mut s = String::from("        {\r\n            \"name\": \"CuteOS\",\r\n            \"background\": \"#160F11\",\r\n            \"foreground\": \"#FFF1D9\",\r\n            \"cursorColor\": \"#FF796D\",\r\n            \"selectionBackground\": \"#48282A\",\r\n");
     for (i, (n, c)) in SCHEME.iter().enumerate() { s.push_str(&format!("            \"{}\": \"#{:06X}\"{}\r\n", n, c, if i == 15 { "" } else { "," })); }
     s.push_str(if trailing { "        }," } else { "        }" });
     s
@@ -396,8 +397,8 @@ fn apply_terminal(c: &Cfg, ch: &mut Vec<String>) {
     let names = ["ColorTable00", "ColorTable01", "ColorTable02", "ColorTable03", "ColorTable04", "ColorTable05", "ColorTable06", "ColorTable07", "ColorTable08", "ColorTable09", "ColorTable10", "ColorTable11", "ColorTable12", "ColorTable13", "ColorTable14", "ColorTable15"];
     let mut any = false;
     let mut vals: Vec<u32> = (0..16).map(|i| colorref(SCHEME[CONSOLE_ORDER[i]].1)).collect();
-    vals[0] = colorref(0x101018);   // colour 0 is the console background
-    vals[7] = colorref(0xE6E0EA);   // colour 7 is the default text
+    vals[0] = colorref(0x160F11);   // colour 0 is the console background
+    vals[7] = colorref(0xFFF1D9);   // colour 7 is the default text
     for (i, n) in names.iter().enumerate() {
         if c.on("terminal.console_colors") { if reg::tweak(HKCU, CONSOLE, n, Val::Dword(vals[i])) { any = true; } }
         else if reg::revert(HKCU, CONSOLE, n) { any = true; }
