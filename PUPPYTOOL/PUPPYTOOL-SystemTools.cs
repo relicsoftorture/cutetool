@@ -122,6 +122,7 @@ static class SystemTools
         try {
             string root=@"Software\PUPPYOS\SystemToolsBackup\"+id;
             using(RegistryKey b=Registry.LocalMachine.CreateSubKey(root)) {
+                if(b.GetValue(name+"__MISSING")!=null || b.GetValue(name+"__KIND")!=null) return;   // the first backup is the original: a second Apply must not replace it
                 object val=key.GetValue(name,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
                 if(val==null) { b.SetValue(name+"__MISSING",1,RegistryValueKind.DWord); return; }
                 RegistryValueKind kind=key.GetValueKind(name);
@@ -136,16 +137,29 @@ static class SystemTools
     static void RestoreValue(string id, RegistryKey key, string name)
     {
         try {
-            using(RegistryKey b=Registry.LocalMachine.OpenSubKey(@"Software\PUPPYOS\SystemToolsBackup\"+id,false)) {
+            using(RegistryKey b=Registry.LocalMachine.OpenSubKey(@"Software\PUPPYOS\SystemToolsBackup\"+id,true)) {
                 if(b==null) return;
-                if(b.GetValue(name+"__MISSING")!=null) { key.DeleteValue(name,false); return; }
+                if(b.GetValue(name+"__MISSING")!=null) { key.DeleteValue(name,false); b.DeleteValue(name+"__MISSING",false); return; }
                 int k=Convert.ToInt32(b.GetValue(name+"__KIND",1));
                 RegistryValueKind kind=(RegistryValueKind)k; object val=b.GetValue(name);
-                if(val!=null) key.SetValue(name,val,kind);
+                if(val!=null) { key.SetValue(name,val,kind); b.DeleteValue(name,false); b.DeleteValue(name+"__KIND",false); }
             }
         } catch { }
     }
     // 3.42: the CuteTool window hosts these as pages (NewX), the dialogs remain for any other caller
+    // device map: every interrupt setting changed with CuteTool goes back to what it was. Returns how many devices.
+    public static string DeviceKey(string s){using(System.Security.Cryptography.SHA256 h=System.Security.Cryptography.SHA256.Create()){byte[] b=h.ComputeHash(System.Text.Encoding.UTF8.GetBytes(s));return BitConverter.ToString(b).Replace("-","").Substring(0,16);}}
+    public static int RestoreAllInterrupts()
+    {
+        int n=0; string root=@"Software\PUPPYOS\SystemToolsBackup"; List<string> have=new List<string>(); using(RegistryKey b=Registry.LocalMachine.OpenSubKey(root)) if(b!=null) foreach(string s in b.GetSubKeyNames()) using(RegistryKey k=b.OpenSubKey(s)) if(k.ValueCount>0) have.Add(s);
+        using(RegistryKey pci=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI")) if(pci!=null) foreach(string dev in pci.GetSubKeyNames()) using(RegistryKey d=pci.OpenSubKey(dev)) foreach(string inst in d.GetSubKeyNames())
+        {
+            string id="PCI\\"+dev+"\\"+inst, key=DeviceKey(id), p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management"; bool irq=have.Contains("IRQ-"+key), msi=have.Contains("MSI-"+key); if(!irq&&!msi) continue; n++;
+            if(irq) using(RegistryKey k=Registry.LocalMachine.CreateSubKey(p+@"\Affinity Policy")){RestoreValue("IRQ-"+key,k,"DevicePolicy");RestoreValue("IRQ-"+key,k,"AssignmentSetOverride");}
+            if(msi) using(RegistryKey k=Registry.LocalMachine.CreateSubKey(p+@"\MessageSignaledInterruptProperties")){RestoreValue("MSI-"+key,k,"MSISupported");RestoreValue("MSI-"+key,k,"MessageNumberLimit");}
+        }
+        return n;
+    }
     public static PWindow NewAutoruns() { return new AutorunsForm(); }
     public static PWindow NewScheduler() { return new SchedulerForm(); }
     public static PWindow NewInterrupts() { return new InterruptForm(); }
