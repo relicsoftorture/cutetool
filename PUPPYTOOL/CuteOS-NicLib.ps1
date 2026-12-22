@@ -111,7 +111,7 @@ function Invoke-NicChange([string]$key, [string]$instanceId, [hashtable]$values,
         if ($was -and -not (& $connected)) { throw 'the connection did not come back' }
         Clear-NicPending; return @{ Changed = $todo.Count; RolledBack = $false; Skipped = $skipped; Snapshot = $snap }
     } catch {
-        $why = $_.Exception.Message; [void](Restore-NicSnapshot $snap $added); & $restart | Out-Null; $back = [bool](& $connected); Clear-NicPending
+        $why = $_.Exception.Message; [void](Restore-NicSnapshot $snap $added); try { & $restart | Out-Null } catch { $why += ' (and the adapter restart failed again: ' + $_.Exception.Message + ')' }; $back = [bool](& $connected); Clear-NicPending
         return @{ Changed = 0; RolledBack = $true; Why = $why; Recovered = $back; Skipped = $skipped; Snapshot = $snap }
     }
 }

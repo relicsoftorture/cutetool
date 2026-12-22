@@ -219,7 +219,7 @@ static class HwNet
 {
     const string NetClass = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}";
     // the values CuteOS-Network.ps1 writes (only where the driver has the setting; the network test can change some)
-    static readonly string[] Cute = { "*ReceiveBuffers=2048", "*TransmitBuffers=2048", "*EEE=0", "*FlowControl=0", "*InterruptModeration=0", "ITR=0", "*RSS=1", "*NumRssQueues=1",
+    public static readonly string[] Cute = { "*ReceiveBuffers=2048", "*TransmitBuffers=2048", "*EEE=0", "*FlowControl=0", "*InterruptModeration=0", "ITR=0", "*RSS=1", "*NumRssQueues=1",
         "EnableGreenEthernet=0", "PowerSavingMode=0", "AutoPowerSaveModeEnabled=0", "EEELinkAdvertisement=0", "EeePhyEnable=0", "GigaLite=0", "PowerDownPll=0", "ReduceSpeedOnPowerDown=0",
         "*SelectiveSuspend=0", "*DeviceSleepOnDisconnect=0", "*WakeOnMagicPacket=0", "*WakeOnPattern=0", "S5WakeOnLan=0", "WakeOnLink=0", "EnableAspm=0", "LatencyToleranceReporting=0",
         "*RscIPv4=0", "*RscIPv6=0", "*UdpRsc=0", "*UsoIPv4=0", "*UsoIPv6=0", "*LsoV2IPv4=0", "*LsoV2IPv6=0", "*TCPUDPChecksumOffloadIPv4=3", "*TCPUDPChecksumOffloadIPv6=3", "*IPChecksumOffloadIPv4=3" };
@@ -247,10 +247,13 @@ static class HwNet
                                     if (k == null || !guid.Equals(Convert.ToString(k.GetValue("NetCfgInstanceId", "")), StringComparison.OrdinalIgnoreCase)) continue;
                                     n.Key = NetClass + "\\" + sub; n.Driver = Convert.ToString(k.GetValue("DriverVersion", "")); n.Provider = Convert.ToString(k.GetValue("ProviderName", "")); n.Inf = Convert.ToString(k.GetValue("InfPath", ""));
                                     int major; int.TryParse(n.Driver.Split('.')[0], out major); n.Cx = major >= 11;
+                                    // only settings this driver offers count, and only with a value it accepts (3.48)
+                                    Dictionary<string, NicCap> caps = new Dictionary<string, NicCap>(StringComparer.OrdinalIgnoreCase); foreach (NicCap c in NicCaps.Read(n.Key)) caps[c.Name] = c;
                                     foreach (string kv in Cute)
                                     {
                                         int eq = kv.IndexOf('='); string name = kv.Substring(0, eq), want = kv.Substring(eq + 1);
                                         object now = k.GetValue(name); if (now == null) continue;
+                                        NicCap cap; if (caps.Count > 0) { if (!caps.TryGetValue(name, out cap)) continue; want = cap.Fit(want); if (want == null) continue; }
                                         n.Audit.Add(new string[] { name, Convert.ToString(now), want });
                                     }
                                     break;

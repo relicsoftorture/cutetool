@@ -1,7 +1,7 @@
 <#
     CuteOS-NetTest.ps1 - finds the lowest-latency setting for each disputed network value ON THIS PC.
     Run once by CuteTool at its first start after an install / update (nothing else is launched while it
-    runs), and again from the tray (Network test). Takes about 8 minutes; the connection drops for a few
+    runs), and again from the tray (Network test). Takes 10 to 20 minutes; the connection drops for a few
     seconds each time the adapter restarts. Don't game or download during it.
 
     How it decides: every candidate is compared with the CuteOS value in pairs, the order inside each pair is random.
@@ -154,8 +154,9 @@ try {
     $cands = @($cands | Where-Object { $c = $_; @($c.Alt.Keys | Where-Object { $c.Alt[$_] -ne $c.Base[$_] }).Count -gt 0 })
     R ("{0} candidate(s); download load: {1}" -f $cands.Count, $(if ($haveNet) { 'yes (Cloudflare)' } else { 'no internet - idle only' }))
 
-    $win = @{}; $rnd = New-Object Random
+    $win = @{}; $rnd = New-Object Random; $clock = [Diagnostics.Stopwatch]::StartNew()
     foreach ($c in $cands) {
+        if ($clock.Elapsed.TotalMinutes -gt 18) { R ('{0}: not tested, 18 minutes are over' -f $c.Label); continue }
         $sb = @(); $sa = @(); $lb = 0; $la = 0; $lines = @(); $out = ''
         for ($p = 1; $p -le 6; $p++) {
             $first = $rnd.Next(2)
