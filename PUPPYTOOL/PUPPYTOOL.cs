@@ -32,7 +32,7 @@ static class Theme
     public static readonly Color Desk = Color.FromArgb(245,196,126);
     public static readonly Color Card = Color.FromArgb(36,23,25);
     public static readonly Color Line = Color.FromArgb(97,55,58);
-    public static readonly Color Good = Color.FromArgb(128, 226, 170), Warn = Color.FromArgb(244, 200, 110), Bad = Color.FromArgb(246, 128, 140);   // status colours: on / careful / off or failed
+    public static readonly Color Good = Color.FromArgb(143, 216, 168), Warn = Color.FromArgb(244, 200, 110), Bad = Color.FromArgb(255, 156, 143);   // status colours: on / careful / off or failed
     public static readonly Color CardTop = Color.FromArgb(44,26,29);   // top of the card gradient
     // Orbit mark. Keep the public drawing API for all existing icon sizes.
     public static void Sparkle(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
@@ -482,13 +482,7 @@ class VButton : Control
         }
         if (Toggle)
         {
-            RectangleF tr = new RectangleF(Width - 44, Height / 2f - 8, 32, 16);
-            using (GraphicsPath tp = Theme.Round(tr, 8))
-            {
-                if (On) using (SolidBrush active = new SolidBrush(Theme.Accent2)) g.FillPath(active, tp);
-                else using (SolidBrush ob = new SolidBrush(Color.FromArgb(55, 51, 62))) g.FillPath(ob, tp);
-            }
-            using (SolidBrush kb = new SolidBrush(On ? Theme.Bg : Theme.Muted)) g.FillEllipse(kb, On ? tr.Right - 14 : tr.X + 2, tr.Y + 2, 12, 12);
+            float tk = Ui.K(g); Ui.DrawToggle(g, new RectangleF(Width - 46 * tk, Height / 2f - 9 * tk, 34 * tk, 18 * tk), On, Enabled, false);
         }
     }
 }
@@ -559,6 +553,17 @@ class RpcPreview : Control
 interface IWheelOwner { bool WantsWheel(int delta); }   // a control that scrolls itself: the page behind it must leave the mouse wheel alone while it can still move
 static class Ui
 {
+    /// The one switch picture: a filled track with a dark knob on the right = on, an empty track with a knob on the left = off (not only a colour difference).
+    public static void DrawToggle(Graphics g, RectangleF r, bool on, bool enabled, bool hover)
+    {
+        float k = r.Height / 18f, d = 12 * k, m = (r.Height - d) / 2;
+        using (GraphicsPath p = Theme.Round(new RectangleF(r.X, r.Y, r.Width - 1, r.Height - 1), (r.Height - 1) / 2f))
+        {
+            if (on) using (SolidBrush b = new SolidBrush(enabled ? hover ? Theme.Text : Theme.Accent2 : Theme.PanelHi)) g.FillPath(b, p);
+            else { using (SolidBrush b = new SolidBrush(hover && enabled ? Theme.PanelHi : Theme.Bg)) g.FillPath(b, p); using (Pen q = new Pen(enabled ? Theme.Muted : Theme.Line, 1.2f * k)) g.DrawPath(q, p); }
+        }
+        using (SolidBrush b = new SolidBrush(on ? enabled ? Theme.Bg : Theme.Muted : enabled ? Theme.Muted : Theme.Line)) g.FillEllipse(b, on ? r.Right - d - m - 0.5f : r.X + m, r.Y + m - 0.5f, d, d);
+    }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Control, object> darkDone = new System.Runtime.CompilerServices.ConditionalWeakTable<Control, object>();
     // Native scrollbars (lists, tables, text boxes, scrolling panels) are white by default. This gives them Windows' dark scrollbar theme, for every
     // control already there and every control added later. A no-op where the theme is not available.
@@ -734,7 +739,7 @@ class PWindow : Form
     {
         this.title = title; this.sub = sub; canMin = minimise;
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ShowInTaskbar = true; KeyPreview = true;
-        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "CUTETOOL - " + title;
+        BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "CuteTool - " + title;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
         try { Icon = Icon.FromHandle(Theme.SparkleBitmap(64, Theme.Low, Theme.Accent).GetHicon()); } catch { }
     }
@@ -943,13 +948,7 @@ class PSwitch : Control
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         float k = Ui.K(g);
         RectangleF tr = new RectangleF(1, Height / 2f - 9 * k, 34 * k, 18 * k);
-        using (GraphicsPath tp = Theme.Round(tr, 9 * k))
-        {
-            if (on && Enabled) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(tr.X, tr.Y, tr.Width + 1, tr.Height), Theme.Low, Theme.Accent2, 0f)) g.FillPath(lb, tp);
-            else using (SolidBrush ob = new SolidBrush(hover && Enabled ? Color.FromArgb(65, 58, 72) : Color.FromArgb(43, 40, 49))) g.FillPath(ob, tp);
-        }
-        float kn = 14 * k;
-        using (SolidBrush kb = new SolidBrush(on && Enabled ? Color.White : Theme.Muted)) g.FillEllipse(kb, on ? tr.Right - kn - 2 * k : tr.X + 2 * k, tr.Y + 2 * k, kn, kn);
+        Ui.DrawToggle(g, tr, on, Enabled, hover);
         StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
         using (Font f = Ui.Reg(9.5f)) using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(130, Theme.Muted) : hover ? Color.White : Theme.Text))
             g.DrawString(Text, f, b, new RectangleF(tr.Right + 10 * k, 0, Width - tr.Right - 10 * k, Height), sf);
@@ -985,7 +984,7 @@ class PSeg : Control
             RectangleF c = new RectangleF(3 + i * w, 3, w, Height - 7);
             if (i == sel) using (GraphicsPath p = Theme.Round(c, c.Height / 2)) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(c.X, c.Y, c.Width + 1, c.Height), Enabled ? Theme.Low : Theme.PanelHi, Enabled ? Theme.Accent : Theme.PanelHi, 0f)) g.FillPath(lb, p);
             else if (i == hover && Enabled) using (GraphicsPath p = Theme.Round(c, c.Height / 2)) using (SolidBrush hb = new SolidBrush(Theme.PanelHi)) g.FillPath(hb, p);
-            Color tc = !Enabled ? Color.FromArgb(130, Theme.Muted) : i == sel ? Color.White : i == hover ? Theme.Text : Theme.Muted;
+            Color tc = !Enabled ? Color.FromArgb(130, Theme.Muted) : i == sel ? Theme.Bg : i == hover ? Theme.Text : Theme.Muted;   // dark on the accent: white was too faint (2.7 : 1)
             using (Font f = i == sel ? Ui.Semi(9f) : Ui.Reg(9f)) using (SolidBrush b = new SolidBrush(tc)) g.DrawString(items[i], f, b, c, sf);
         }
     }
@@ -1741,126 +1740,6 @@ static class SpotifyApi
     }
 }
 
-// What Spotify plays, from Windows' media sessions (GlobalSystemMediaTransportControls) - the same
-// source as the volume flyout and the CuteOS media bar. Works with Spotify Free / SpotX, no login.
-// WinRT is reached by reflection (like the media bar's PowerShell does), so nothing extra to compile.
-// Polled every 3 s on its own thread while the RPC uses <spotify>.
-static class MediaSession
-{
-    static readonly object gate = new object();
-    static object mgr; static bool tried; static System.Reflection.MethodInfo asTask; static Type tMgr, tProps;
-    static string song = "", artist = ""; static DateTime fresh = DateTime.MinValue;
-    static Thread worker; static volatile bool want;
-    public static volatile string Status = "";
-    // 3.32.0: the media bar (any app, not only Spotify) - polled every 500 ms while the bar is on
-    public static volatile bool BarWanted;
-    static string bTitle = "", bArtist = ""; static bool bPlaying, bHas; static DateTime bFresh = DateTime.MinValue, rpcAt = DateTime.MinValue;
-    static readonly object initGate = new object();
-    public static bool Bar(out string t, out string a, out bool p)
-    {
-        if (BarWanted && worker == null) Poll(false);
-        lock (gate) { t = bTitle; a = bArtist; p = bPlaying; return bHas && (DateTime.Now - bFresh).TotalSeconds < 5; }
-    }
-    public static void Command(int z)
-    {
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            try
-            {
-                if (!Init()) return;
-                object se = M(mgr, "GetCurrentSession"); if (se == null) return;
-                M(se, z == 1 ? "TrySkipPreviousAsync" : z == 2 ? "TryTogglePlayPauseAsync" : "TrySkipNextAsync");
-            }
-            catch (Exception ex) { Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); }
-        });
-    }
-    static void BarPoll()
-    {
-        string t = "", a = ""; bool pl = false, has = false;
-        object se = M(mgr, "GetCurrentSession");
-        if (se != null)
-        {
-            object props = Await(M(se, "TryGetMediaPropertiesAsync"), tProps);
-            if (props != null)
-            {
-                t = Convert.ToString(P(props, "Title")).Trim(); a = Convert.ToString(P(props, "Artist")).Trim();
-                pl = Convert.ToString(P(M(se, "GetPlaybackInfo"), "PlaybackStatus")) == "Playing";
-                has = t.Length > 0;
-            }
-        }
-        lock (gate) { bTitle = t; bArtist = a; bPlaying = pl; bHas = has; bFresh = DateTime.Now; }
-    }
-    public static void Poll(bool on)
-    {
-        want = on;
-        if ((on || BarWanted) && worker == null) { worker = new Thread(Loop); worker.IsBackground = true; worker.Name = "Media session"; worker.Start(); }
-    }
-    // true = Windows answered in the last 15 s (song "" = Spotify isn't playing)
-    public static bool Current(out string so, out string ar) { lock (gate) { so = song; ar = artist; return (DateTime.Now - fresh).TotalSeconds < 15; } }
-    static object P(object o, string name) { return o == null ? null : o.GetType().GetProperty(name).GetValue(o, null); }
-    static object M(object o, string name) { return o == null ? null : o.GetType().GetMethod(name, Type.EmptyTypes).Invoke(o, null); }
-    static object Await(object op, Type t)
-    {
-        System.Threading.Tasks.Task task = (System.Threading.Tasks.Task)asTask.MakeGenericMethod(t).Invoke(null, new object[] { op });
-        if (!task.Wait(3000) || task.IsFaulted) return null;
-        return task.GetType().GetProperty("Result").GetValue(task, null);
-    }
-    static bool Init() { lock (initGate) return InitLocked(); }
-    static bool InitLocked()
-    {
-        if (tried) return mgr != null;
-        tried = true;
-        try
-        {
-            tMgr = Type.GetType("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType=WindowsRuntime", true);
-            tProps = Type.GetType("Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType=WindowsRuntime", true);
-            System.Reflection.Assembly wr = System.Reflection.Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
-            foreach (System.Reflection.MethodInfo m in wr.GetType("System.WindowsRuntimeSystemExtensions", true).GetMethods())
-            {
-                System.Reflection.ParameterInfo[] ps = m.GetParameters();
-                if (m.Name == "AsTask" && ps.Length == 1 && ps[0].ParameterType.Name == "IAsyncOperation`1") { asTask = m; break; }
-            }
-            if (asTask == null) throw new Exception("AsTask not found");
-            mgr = Await(tMgr.GetMethod("RequestAsync").Invoke(null, null), tMgr);
-            if (mgr == null) throw new Exception("Windows didn't hand out the media session manager");
-            Log.W("media session: ready");
-        }
-        catch (Exception ex) { mgr = null; Status = "Windows media sessions unavailable"; Log.W("media session: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); }
-        return mgr != null;
-    }
-    static void Loop()
-    {
-        while (true)
-        {
-            Thread.Sleep(BarWanted ? 500 : 3000);
-            if (!want && !BarWanted) continue;
-            if (!Init()) { Thread.Sleep(60000); tried = false; continue; }   // try again in a minute
-            try { if (BarWanted) BarPoll(); }
-            catch (Exception ex) { Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); Thread.Sleep(5000); }
-            if (!want || (DateTime.Now - rpcAt).TotalMilliseconds < 2900) continue;
-            rpcAt = DateTime.Now;
-            try
-            {
-                string so = "", ar = "";
-                object sessions = M(mgr, "GetSessions");
-                foreach (object se in (System.Collections.IEnumerable)sessions)
-                {
-                    string app = Convert.ToString(P(se, "SourceAppUserModelId"));
-                    if (app.IndexOf("spotify", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    object info = M(se, "GetPlaybackInfo");
-                    if (Convert.ToString(P(info, "PlaybackStatus")) != "Playing") break;
-                    object props = Await(M(se, "TryGetMediaPropertiesAsync"), tProps);
-                    so = Convert.ToString(P(props, "Title")).Trim(); ar = Convert.ToString(P(props, "Artist")).Trim();
-                    break;
-                }
-                lock (gate) { song = so; artist = ar; fresh = DateTime.Now; }
-                Status = "ok";
-            }
-            catch (Exception ex) { Status = "media session: " + ex.Message; Log.W("media session: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); Thread.Sleep(10000); }
-        }
-    }
-}
-
 // What Spotify is playing, read from the Spotify app's own window title ("Artist - Song") - no login,
 // no Spotify API. Fallback when you're not logged in (or the account doesn't answer). Paused / ads / closed = nothing.
 static class Spotify
@@ -1903,7 +1782,7 @@ class RpcForm : PWindow
     readonly Panel[] pages = new Panel[4]; RpcPreview pv;
     static readonly int[] Types = { 0, 2, 3, 5 };
     public static string ExeStamp() { try { return File.GetLastWriteTime(System.Windows.Forms.Application.ExecutablePath).ToString("yyyy-MM-dd HH:mm"); } catch { return "?"; } }
-    public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while CUTETOOL runs (Rich Presence, through the Discord app).   v" + TrayApp.VersionText + " \u2022 built " + RpcForm.ExeStamp(), 880, 612, false)
+    public RpcForm(RpcSettings settings) : base("Discord RPC", "What your Discord profile shows while CuteTool runs (Discord Status, through the Discord app).   v" + TrayApp.VersionText + " \u2022 built " + RpcForm.ExeStamp(), 880, 612, false)
     {
         s = settings; TopMost = true;
         tabs = new PSeg(this, new string[] { "Status", "Pictures", "Buttons", "Spotify" }, 0, 20, 84, 520);
@@ -1929,7 +1808,7 @@ class RpcForm : PWindow
         limg = Field(cl, "Art asset name or https:// image link", s.LargeImage, 14, 240); ltxt = Field(cl, "Hover text", s.LargeText, 266, 240);
         PCard cs = new PCard(p, "Small picture", 0, 114, 520, 104); cs.Hint = "the little badge on the big one";
         simg = Field(cs, "Art asset name or https:// image link", s.SmallImage, 14, 240); stxt = Field(cs, "Hover text", s.SmallText, 266, 240);
-        Ui.Wrap(p, "Art assets: discord.com/developers \u203a your app \u203a Rich Presence \u203a Art Assets \u2013 type the name you gave the picture. A new upload can take a few minutes to show up.", 4, 228, 512, 40, Theme.Muted, 8f);
+        Ui.Wrap(p, "Art assets: discord.com/developers \u203a your app \u203a Discord Status \u203a Art Assets \u2013 type the name you gave the picture. A new upload can take a few minutes to show up.", 4, 228, 512, 40, Theme.Muted, 8f);
 
         // ---- Buttons
         p = pages[2];
@@ -2080,7 +1959,7 @@ class LatencyReport
     {
         System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
         StringBuilder sb = new StringBuilder();
-        sb.AppendLine("CUTETOOL latency check - " + When.ToString("yyyy-MM-dd HH:mm") + ", " + Seconds + " s");
+        sb.AppendLine("CuteTool latency check - " + When.ToString("yyyy-MM-dd HH:mm") + ", " + Seconds + " s");
         if (Error.Length > 0) { sb.AppendLine("ERROR: " + Error); return sb.ToString(); }
         sb.AppendLine("Verdict: " + Verdict());
         sb.AppendLine(string.Format(ci, "Highest DPC {0:0} us ({1}), highest ISR {2:0} us ({3})", MaxDpcUs, MaxDpcDriver, MaxIsrUs, MaxIsrDriver));
@@ -2600,7 +2479,7 @@ static class PuppyIntelligence
     {
         StringBuilder sb = new StringBuilder();
         List<string> recommendations = new List<string>();
-        sb.AppendLine("CUTETOOL INTELLIGENCE");
+        sb.AppendLine("CuteTool INTELLIGENCE");
         sb.AppendLine("Read-only system scan · " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
         sb.AppendLine("No settings, priorities, affinities, services or drivers were changed.");
         sb.AppendLine();
@@ -2630,7 +2509,7 @@ static class PuppyIntelligence
         {
             sb.AppendLine("  " + errors.Count + " device(s) reported a non-zero configuration code:");
             foreach (string[] e in errors) sb.AppendLine("  • " + e[0] + " · code " + e[1]);
-            recommendations.Add("Review the listed device errors in Device Manager. PuppyTool will not reinstall or disable devices automatically.");
+            recommendations.Add("Review the listed device errors in Device Manager. CuteTool will not reinstall or disable devices automatically.");
         }
         sb.AppendLine();
         sb.AppendLine("CURRENT SESSION");
@@ -2674,10 +2553,10 @@ class IntelligenceForm : PWindow
     readonly TrayApp app;
     readonly TextBox report = new TextBox();
     readonly VButton scan, latency, copy, save;
-    public IntelligenceForm(TrayApp a) : base("CuteTool Intelligence", "Evidence-led diagnostics and recommendations · read-only scan", 820, 760, true)
+    public IntelligenceForm(TrayApp a) : base("System Scan", "Evidence-led diagnostics and recommendations · read-only scan", 820, 760, true)
     {
         app = a;
-        PCard intro = new PCard(this, "SYSTEM INTELLIGENCE", 20, 82, 780, 66);
+        PCard intro = new PCard(this, "System intelligence", 20, 82, 780, 66);
         Label note = new Label(); note.Text = "Scan hardware, device health, active processes, power mode and the latest latency evidence. Nothing is changed."; note.Location = new Point(14, 38); note.Size = new Size(748, 22); note.ForeColor = Theme.Muted; note.BackColor = Color.Transparent; note.Font = Ui.Reg(8.5f); intro.Controls.Add(note);
         report.Location = new Point(20, 160); report.Size = new Size(780, 510); report.Multiline = true; report.ReadOnly = true; report.WordWrap = true; report.ScrollBars = ScrollBars.Vertical;
         report.BackColor = Theme.Card; report.ForeColor = Theme.Text; report.BorderStyle = BorderStyle.FixedSingle; report.Font = Ui.Reg(8.5f); report.TabStop = false;
@@ -2708,7 +2587,7 @@ class IntelligenceForm : PWindow
     {
         using (SaveFileDialog d = new SaveFileDialog())
         {
-            d.Title = "Save CuteTool Intelligence report"; d.Filter = "Text report|*.txt"; d.DefaultExt = "txt"; d.FileName = "PUPPYTOOL-Intelligence.txt";
+            d.Title = "Save System Scan report"; d.Filter = "Text report|*.txt"; d.DefaultExt = "txt"; d.FileName = "PUPPYTOOL-Intelligence.txt";
             if (d.ShowDialog(this) != DialogResult.OK) return;
             try { File.WriteAllText(d.FileName, report.Text, Encoding.UTF8); }
             catch (Exception ex) { MessageBox.Show(this, "Could not save report:\r\n" + ex.Message, "CuteTool"); }
@@ -2716,13 +2595,15 @@ class IntelligenceForm : PWindow
     }
 }
 
-// ================================================================ tray customization (3.33.0)
-// The media bar and TraySense, built into PUPPYTOOL. The sensor bar is a C# port of TraySense 1.2
+// ================================================================ taskbar widgets: System Monitor and Now Playing
+// (Now Playing is in PUPPYTOOL-Media.cs, the host and the settings pages in PUPPYTOOL-Widgets.cs.)
+// System Monitor is TraySense, built into CuteTool. The sensor bar is a C# port of TraySense 1.2
 // (github.com/DMTWEAKS/traysense, AGPL-3.0, by DMTWEAKS): same readings, same drawing (GDI text in
 // Segoe UI Variable, Segoe Fluent Icons glyphs, 4x supersampled), same layout, graph, positions and
-// speed test. PUPPYTOOL stays private - the AGPL asks for the source to be published if a modified
-// version is ever shared, and TraySense's author asks for permission for closed-source use.
-// Differences on purpose: text is always white, and nothing is read while a game runs.
+// speed test. Its licence asks for the source of a modified version to be available to whoever gets it: this
+// repository is that source. TraySense's author asks for permission for closed-source use.
+// Differences on purpose: white text except on a light taskbar, order and look can be chosen, more readings,
+// only free taskbar space is used, and nothing is read while a game runs.
 class TraySettings
 {
     public static readonly string FilePath = Path.Combine(Config.Root, "tray.json");
@@ -2731,15 +2612,27 @@ class TraySettings
     // TraySense's own settings (same meaning, same defaults)
     public int Mask = 95, Interval = 2000, Mode = 0, Shift = 0, ShowOn = 0, Position = 0, Layout = 0;
     public bool SpeedTestOk = false;
+    // System Monitor (3.49): what each reading looks like
+    public string Order = ""; public int Show = 0, FontPct = 100, Spacing = 1, WarnTemp = 85, WarnUse = 95, Sampling = 1; public bool Graphs = false, Fahrenheit = false, Warn = true; public string PingHost = "1.1.1.1";
+    // Now Playing (3.49)
+    public bool MediaArt = true, MediaProgress = true, MediaSource = false, MediaScroll = true;
+    public int MediaLayout = 0, MediaPlace = 0, MediaZone = 0, MediaHide = 0, MediaShowOn = 0; public string MediaPin = "";
 
-    public static TraySettings Load()
+    /// Readings in the order chosen by dragging; new ones at the end.
+    public List<int> Ordered()
+    {
+        List<int> l = new List<int>(); foreach (string t in (Order ?? "").Split(',')) { int m; if (int.TryParse(t, out m) && m >= 0 && m < Ts.N && !l.Contains(m)) l.Add(m); }
+        foreach (int m in Ts.DefaultOrder) if (!l.Contains(m)) l.Add(m); return l;
+    }
+    public static TraySettings Load() { return Load(FilePath); }
+    public static TraySettings Load(string file)
     {
         TraySettings s = new TraySettings();
         try
         {
-            if (File.Exists(FilePath))
+            if (File.Exists(file))
             {
-                Dictionary<string, object> d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(FilePath));
+                Dictionary<string, object> d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
                 foreach (System.Reflection.FieldInfo f in typeof(TraySettings).GetFields())
                 {
                     if (f.IsStatic || !d.ContainsKey(f.Name) || d[f.Name] == null) continue;
@@ -2747,30 +2640,38 @@ class TraySettings
                     {
                         if (f.FieldType == typeof(bool)) f.SetValue(s, Convert.ToBoolean(d[f.Name]));
                         else if (f.FieldType == typeof(int)) f.SetValue(s, Convert.ToInt32(d[f.Name]));
+                        else if (f.FieldType == typeof(string)) f.SetValue(s, Convert.ToString(d[f.Name]));
                     }
                     catch { }
                 }
+                if (!d.ContainsKey("Sampling")) s.Sampling = s.Interval == 5000 ? 0 : s.Interval == 1000 ? 2 : 1;   // settings from before 3.49
             }
         }
         catch (Exception ex) { Log.W("tray settings: " + ex.Message); }
         s.Mask &= (1 << Ts.N) - 1; if (s.Mask == 0) s.Mask = 95;
-        if (s.Interval != 1000 && s.Interval != 5000) s.Interval = 2000;
+        s.Sampling = Math.Max(0, Math.Min(3, s.Sampling)); s.Interval = s.Sampling == 0 ? 5000 : s.Sampling == 1 ? 2000 : s.Sampling == 2 ? 1000 : Math.Max(1000, Math.Min(60000, s.Interval));
+        s.Show = Math.Max(0, Math.Min(2, s.Show)); s.FontPct = Math.Max(80, Math.Min(125, s.FontPct)); s.Spacing = Math.Max(0, Math.Min(2, s.Spacing)); s.WarnTemp = Math.Max(40, Math.Min(110, s.WarnTemp)); s.WarnUse = Math.Max(50, Math.Min(100, s.WarnUse));
+        s.MediaLayout = Math.Max(0, Math.Min(3, s.MediaLayout)); s.MediaPlace = Math.Max(0, Math.Min(2, s.MediaPlace)); s.MediaZone = Math.Max(0, Math.Min(2, s.MediaZone)); s.MediaHide = Math.Max(0, Math.Min(2, s.MediaHide)); s.MediaShowOn = Math.Max(0, Math.Min(2, s.MediaShowOn));
+        if (s.PingHost == null || s.PingHost.Trim().Length == 0 || s.PingHost.Length > 100) s.PingHost = "1.1.1.1"; if (s.MediaPin == null) s.MediaPin = "";
         if (s.Mode < 0 || s.Mode > 1) s.Mode = 0;
         if (s.ShowOn < 0 || s.ShowOn > 2) s.ShowOn = 0;
         if (s.Position < 0 || s.Position > 2) s.Position = 0;
         if (s.Layout < 0 || s.Layout > 2) s.Layout = 0;
         return s;
     }
-    public void Save()
+    public bool Save() { return Save(FilePath); }
+    public bool Save(string file)
     {
         try
         {
             Dictionary<string, object> d = new Dictionary<string, object>();
             foreach (System.Reflection.FieldInfo f in typeof(TraySettings).GetFields()) if (!f.IsStatic) d[f.Name] = f.GetValue(this);
-            Directory.CreateDirectory(Config.Root);
-            File.WriteAllText(FilePath, new JavaScriptSerializer().Serialize(d));
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            string tmp = file + ".new"; File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(d));   // written beside it first: a crash never leaves half a file
+            if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
+            return true;
         }
-        catch (Exception ex) { Log.W("tray settings save: " + ex.Message); }
+        catch (Exception ex) { Log.W("tray settings save: " + ex.Message); return false; }
     }
 }
 
@@ -2808,6 +2709,11 @@ class TaskbarWidget : Form
     [StructLayout(LayoutKind.Sequential)] struct MONINFO { public int cbSize; public WRECT rcMonitor; public WRECT rcWork; public uint dwFlags; }
 
     public bool Docked, Floating; IntPtr dockedTo; bool pushOk = true;
+    public IntPtr Tb = IntPtr.Zero;                        // the taskbar this widget belongs to (zero = the main one)
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
+    IntPtr Bar { get { return Tb != IntPtr.Zero ? Tb : Taskbar(); } }
+    protected int DpiOf() { uint d = 0; try { d = GetDpiForWindow(Bar); } catch { } if (d == 0) using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) d = (uint)g.DpiY; return d < 96 ? 96 : (int)d; }
+    protected bool BarSize(out int w, out int h) { w = h = 0; WRECT r; if (Bar == IntPtr.Zero || !GetWindowRect(Bar, out r)) return false; w = r.Right - r.Left; h = r.Bottom - r.Top; return w > 0 && h > 0 && h < w; }
     protected int BarW = 10, BarH = 10;
     public TaskbarWidget(string title)
     {
@@ -2823,7 +2729,7 @@ class TaskbarWidget : Form
     public static IntPtr Taskbar() { return FindWindow("Shell_TrayWnd", null); }
     public bool DockIn()
     {
-        IntPtr tb = Taskbar();
+        IntPtr tb = Bar;
         if (tb == IntPtr.Zero) return false;
         long style = GetWindowLongPtr(Handle, -16).ToInt64();
         style = (style & ~0x80000000L) | 0x40000000L;                  // -WS_POPUP +WS_CHILD
@@ -2833,7 +2739,7 @@ class TaskbarWidget : Form
         return Docked;
     }
     // Explorer restarted: our taskbar parent is gone
-    public bool DockLost() { return Docked && (!IsWindow(dockedTo) || Taskbar() != dockedTo); }
+    public bool DockLost() { return Docked && (!IsWindow(dockedTo) || Tb == IntPtr.Zero && Taskbar() != dockedTo); }
     public bool TaskbarVisible() { IntPtr tb = Taskbar(); return tb != IntPtr.Zero && IsWindowVisible(tb); }
 
     // taskbar size; false for a vertical or missing taskbar
@@ -2861,7 +2767,7 @@ class TaskbarWidget : Form
         BarW = w; BarH = h;
         if (Floating)
         {
-            WRECT t; IntPtr tb = Taskbar();
+            WRECT t; IntPtr tb = Bar;
             if (tb != IntPtr.Zero && GetWindowRect(tb, out t)) { x += t.Left; y += t.Top; }
             SetWindowPos(Handle, new IntPtr(-1), x, y, w, h, 0x0010);         // TOPMOST, NOACTIVATE
         }
@@ -2940,200 +2846,57 @@ class TaskbarWidget : Form
     }
 }
 
-// ---------------------------------------------------------------- media bar (was CuteOS-MediaBar.ps1)
-class MediaWidget : TaskbarWidget
-{
-    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-    public TraySettings S;
-    string title = "", artist = ""; bool playing, has;
-    int hover, zPrevL, zPrevR, zPlayR, zNextR;
-    readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
-    public MediaWidget(TraySettings s) : base("CUTETOOL Media Bar")
-    {
-        S = s;
-        t.Interval = 500; t.Tick += delegate { Poll(); };
-    }
-    public void Begin() { MediaSession.BarWanted = true; t.Start(); Poll(); }
-    protected override void Dispose(bool disposing) { if (disposing) { t.Stop(); t.Dispose(); MediaSession.BarWanted = false; } base.Dispose(disposing); }
-    void Poll()
-    {
-        string ti, ar; bool pl;
-        bool h = MediaSession.Bar(out ti, out ar, out pl);
-        bool changed = h != has || ti != title || ar != artist || pl != playing;
-        has = h; title = ti; artist = ar; playing = pl;
-        if (has && !BlockedByFullscreen() && Place()) { if (changed) Render(); if (!Visible) Show(); }
-        else if (Visible) Hide();
-    }
-    public override bool Place()
-    {
-        int tw, th; if (!TaskbarSize(out tw, out th)) return false;
-        // Use more of the taskbar height so the media title stays readable with StartAllBack.
-        int h = Math.Max(28, th - 4), w = Math.Max(260, h * 8);
-        MoveTo((tw - w) / 2, (th - h) / 2, w, h);
-        return true;
-    }
-    public override void Render()
-    {
-        int w = BarW, h = BarH; if (w < 20 || h < 10) return;
-        using (Bitmap bmp = Picture(w, h)) Push(bmp);
-    }
-    public void TestSet(string ti, string ar, bool pl) { title = ti; artist = ar; playing = pl; has = true; }   // CI
-    // crisp text on a transparent layered bitmap: hinted grayscale anti-aliasing, whole-pixel positions, 1 px shadow
-    // 3.40.51: Windows' own hinted text (GDI, like the taskbar) instead of GDI+ grayscale. GDI can't draw onto a
-    // see-through bitmap, so the text is drawn white-on-black once, its coverage becomes exact per-pixel alpha,
-    // and it is laid over the bar with a thin crisp halo + soft 1 px shadow (the old GDI+ rim made the edges muddy).
-    static void CrispText(Bitmap dst, Graphics g, string text, Font f, RectangleF r, StringFormat sf, int alpha)
-    {
-        if (string.IsNullOrEmpty(text)) return;
-        Rectangle rr = Rectangle.Round(r); rr.Intersect(new Rectangle(0, 0, dst.Width, dst.Height));
-        if (rr.Width <= 0 || rr.Height <= 1) return;
-        int w = rr.Width, h = rr.Height; byte[] cov = new byte[w * h];
-        using (Bitmap m = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format24bppRgb))
-        {
-            using (Graphics mg = Graphics.FromImage(m))
-            {
-                mg.Clear(Color.Black);
-                TextFormatFlags fl = TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-                fl |= sf.Alignment == StringAlignment.Center ? TextFormatFlags.HorizontalCenter : sf.Alignment == StringAlignment.Far ? TextFormatFlags.Right : TextFormatFlags.Left;
-                TextRenderer.DrawText(mg, text, f, new Rectangle(0, 0, w, h), Color.White, Color.Black, fl);
-            }
-            System.Drawing.Imaging.BitmapData d = m.LockBits(new Rectangle(0, 0, w, h), System.Drawing.Imaging.ImageLockMode.ReadOnly, System.Drawing.Imaging.PixelFormat.Format24bppRgb);
-            byte[] raw = new byte[d.Stride * h]; Marshal.Copy(d.Scan0, raw, 0, raw.Length); m.UnlockBits(d);
-            for (int y = 0; y < h; y++)
-                for (int x = 0; x < w; x++)
-                {
-                    int i = y * d.Stride + x * 3;
-                    int c = Math.Max(raw[i], Math.Max(raw[i + 1], raw[i + 2]));   // ClearType sub-pixels -> strongest channel = full stem coverage
-                    cov[y * w + x] = (byte)c;
-                }
-        }
-        g.Flush(FlushIntention.Sync);
-        System.Drawing.Imaging.BitmapData t = dst.LockBits(rr, System.Drawing.Imaging.ImageLockMode.ReadWrite, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        byte[] px = new byte[t.Stride * h]; Marshal.Copy(t.Scan0, px, 0, px.Length);
-        float ta = alpha / 255f;
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
-            {
-                int i = y * t.Stride + x * 4;
-                // thin crisp halo (strongest neighbour, 1 px around) keeps white text readable over light wallpapers;
-                // plus a soft 1 px drop shadow. Both come from the hinted glyph shape, so the edges stay sharp.
-                int halo = 0;
-                for (int dy = -1; dy <= 1; dy++)
-                    for (int dx = -1; dx <= 1; dx++)
-                    {
-                        int yy = y + dy, xx = x + dx;
-                        if (yy >= 0 && yy < h && xx >= 0 && xx < w && cov[yy * w + xx] > halo) halo = cov[yy * w + xx];
-                    }
-                int drop = y > 0 ? cov[(y - 1) * w + x] : 0;
-                Over(px, i, 0, Math.Max(halo / 255f * 0.40f, drop / 255f * 0.50f) * ta);
-                Over(px, i, 255, cov[y * w + x] / 255f * ta);
-            }
-        Marshal.Copy(px, 0, t.Scan0, px.Length); dst.UnlockBits(t);
-    }
-    // straight-alpha "source over" of a grey level v with opacity a
-    static void Over(byte[] p, int i, int v, float a)
-    {
-        if (a <= 0f) return;
-        float da = p[i + 3] / 255f, oa = a + da * (1f - a);
-        for (int c = 0; c < 3; c++) p[i + c] = (byte)Math.Min(255f, (v * a + p[i + c] * da * (1f - a)) / oa + 0.5f);
-        p[i + 3] = (byte)Math.Min(255f, oa * 255f + 0.5f);
-    }
-    public Bitmap Picture(int w, int h)
-    {
-        Bitmap bmp = new Bitmap(w, h, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        {
-            using (Graphics g = Graphics.FromImage(bmp))
-            {
-                g.Clear(Color.FromArgb(1, 0, 0, 0));
-                g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                float s = h / 40f, cy = h / 2f, gap = 30f * s, r0 = 13f * s, pad = 6f * s;
-                string ar = S.MediaArtist ? artist : "";
-                using (FontFamily famT = new FontFamily(FontName("Segoe UI Semibold", "Segoe UI")))
-                using (FontFamily famA = new FontFamily("Segoe UI"))
-                using (StringFormat sf = new StringFormat(StringFormatFlags.NoWrap))
-                {
-                    sf.Trimming = StringTrimming.EllipsisCharacter; sf.LineAlignment = StringAlignment.Center;
-                    float sizeT = (float)Math.Round(Math.Max(12f, 14.5f * s)), sizeA = (float)Math.Round(Math.Max(10.5f, 12f * s));   // ~15% smaller, whole pixel sizes
-                    float ctrlW = gap * 2 + r0 * 2, textMax = w - ctrlW - 14f * s - pad * 2, textW;
-                    using (Font ft = new Font(famT, sizeT, FontStyle.Regular, GraphicsUnit.Pixel))
-                    using (Font fa = new Font(famA, sizeA, FontStyle.Regular, GraphicsUnit.Pixel))
-                    {
-                        TextFormatFlags mf = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;   // same renderer as CrispText
-                        textW = TextRenderer.MeasureText(title, ft, Size.Empty, mf).Width;
-                        if (ar.Length > 0) textW = Math.Max(textW, TextRenderer.MeasureText(ar, fa, Size.Empty, mf).Width);
-                    }
-                    textW = Math.Min(textW + 4f, textMax);
-                    float x0 = (w - (ctrlW + 14f * s + textW)) / 2f + r0;
-                    float[] cx = new float[] { x0, x0 + gap, x0 + gap * 2 };
-                    zPrevL = (int)(cx[0] - r0); zPrevR = (int)(cx[0] + gap / 2); zPlayR = (int)(cx[1] + gap / 2); zNextR = (int)(cx[2] + r0);
-                    if (hover > 0) using (SolidBrush hb = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillEllipse(hb, cx[hover - 1] - r0, cy - r0, r0 * 2, r0 * 2);
-                    using (GraphicsPath p = new GraphicsPath())
-                    {
-                        float iw = 7f * s, ih = 11f * s;
-                        p.AddRectangle(new RectangleF(cx[0] - iw / 2 - 2f * s, cy - ih / 2, 2f * s, ih));
-                        p.AddPolygon(new PointF[] { new PointF(cx[0] + iw / 2, cy - ih / 2), new PointF(cx[0] + iw / 2, cy + ih / 2), new PointF(cx[0] - iw / 2, cy) });
-                        if (playing)
-                        {
-                            float bw = 3f * s, bh = 13f * s;
-                            p.AddRectangle(new RectangleF(cx[1] - bw - 1.5f * s, cy - bh / 2, bw, bh));
-                            p.AddRectangle(new RectangleF(cx[1] + 1.5f * s, cy - bh / 2, bw, bh));
-                        }
-                        else
-                        {
-                            float pw = 10f * s, ph = 14f * s;
-                            p.AddPolygon(new PointF[] { new PointF(cx[1] - pw / 2 + 1f * s, cy - ph / 2), new PointF(cx[1] - pw / 2 + 1f * s, cy + ph / 2), new PointF(cx[1] + pw / 2 + 1f * s, cy) });
-                        }
-                        p.AddPolygon(new PointF[] { new PointF(cx[2] - iw / 2, cy - ih / 2), new PointF(cx[2] - iw / 2, cy + ih / 2), new PointF(cx[2] + iw / 2, cy) });
-                        p.AddRectangle(new RectangleF(cx[2] + iw / 2, cy - ih / 2, 2f * s, ih));
-                        float tx = cx[2] + r0 + 14f * s;
-                        Outlined(g, p, s, Color.White);   // play / skip glyphs keep their outline
-                        using (Font ft = new Font(famT, sizeT, FontStyle.Regular, GraphicsUnit.Pixel))
-                        using (Font fa = new Font(famA, sizeA, FontStyle.Regular, GraphicsUnit.Pixel))
-                        {
-                            if (ar.Length > 0)
-                            {
-                                float lt = ft.GetHeight(g), la = fa.GetHeight(g), top = (h - lt - la + 1f) / 2f;
-                                CrispText(bmp, g, title, ft, new RectangleF(tx, top, textW, lt), sf, 255);
-                                CrispText(bmp, g, ar, fa, new RectangleF(tx, top + lt - 1f, textW, la), sf, 215);
-                            }
-                            else CrispText(bmp, g, title, ft, new RectangleF(tx, 0, textW, h), sf, 255);
-                        }
-                    }
-                }
-            }
-        }
-        return bmp;
-    }
-    int Zone(int x) { if (x >= zPrevL && x < zPrevR) return 1; if (x >= zPrevR && x < zPlayR) return 2; if (x >= zPlayR && x < zNextR) return 3; return 0; }
-    protected override void OnMouseMove(MouseEventArgs e) { int z = Zone(e.X); if (z != hover) { hover = z; Render(); } Cursor = z > 0 ? Cursors.Hand : Cursors.Default; base.OnMouseMove(e); }
-    protected override void OnMouseLeave(EventArgs e) { if (hover != 0) { hover = 0; Render(); } base.OnMouseLeave(e); }
-    protected override void OnMouseUp(MouseEventArgs e)
-    {
-        int z = Zone(e.X);
-        if (e.Button == MouseButtons.Left && z > 0) { if (z == 2) { playing = !playing; Render(); } MediaSession.Command(z); }
-        base.OnMouseUp(e);
-    }
-    protected override void OnMouseWheel(MouseEventArgs e)
-    {
-        byte vk = (byte)(e.Delta > 0 ? 0xAF : 0xAE);   // volume up / down
-        keybd_event(vk, 0, 0, UIntPtr.Zero); keybd_event(vk, 0, 2, UIntPtr.Zero);
-        base.OnMouseWheel(e);
-    }
-}
-
 // ---------------------------------------------------------------- TraySense readings (port of traysense.c sample())
 static class Ts
 {
-    public const int CPU = 0, CPUT = 1, RAM = 2, GPU = 3, GPUT = 4, VRAM = 5, DISKT = 6, CPUW = 7, GPUW = 8, DISKA = 9, GPUCLK = 10, MEMCLK = 11, N = 12, TRAYN = 7;
+    public const int CPU = 0, CPUT = 1, RAM = 2, GPU = 3, GPUT = 4, VRAM = 5, DISKT = 6, CPUW = 7, GPUW = 8, DISKA = 9, GPUCLK = 10, MEMCLK = 11, CPUCLK = 12, NETD = 13, NETU = 14, PING = 15, BATT = 16, FPS = 17, N = 18, TRAYN = 7;
     public static readonly string[] Names = { "CPU usage", "CPU temperature", "RAM usage", "GPU usage", "GPU temperature", "VRAM usage", "SSD temperature",
-                                              "CPU power", "GPU power", "Storage utilization", "GPU clock", "VRAM clock" };
+                                              "CPU power", "GPU power", "SSD activity", "GPU clock", "VRAM clock", "CPU clock", "Download", "Upload", "Network latency", "Battery", "Last match FPS" };
+    public static readonly string[] Short = { "CPU", "CPU", "RAM", "GPU", "GPU", "VRAM", "SSD", "CPU", "GPU", "SSD", "GPU", "VRAM", "CPU", "\u2193", "\u2191", "Ping", "Battery", "FPS" };
+    public static readonly int[] DefaultOrder = { CPU, CPUT, CPUW, CPUCLK, RAM, GPU, GPUT, GPUW, GPUCLK, VRAM, MEMCLK, DISKA, DISKT, NETD, NETU, PING, BATT, FPS };
+    // 0 %, 1 temperature, 2 watts, 3 MHz, 4 bytes per second, 5 ms, 6 plain number
+    static readonly int[] Kinds = { 0, 1, 0, 0, 1, 0, 1, 2, 2, 0, 3, 3, 3, 4, 4, 5, 0, 6 };
+    public static int Kind(int m) { return m == GPUW && GpuPowerPct ? 0 : Kinds[m]; }
+    public static readonly DateTime[] At = new DateTime[N]; public static readonly double[] Min = new double[N], Max = new double[N]; public static readonly bool[] Seen = new bool[N];
+    public static void ResetRange() { for (int m = 0; m < N; m++) Seen[m] = false; }
+    /// Read lately but not in the last round (a busy driver, a sleeping disk): shown dimmed for a while, then hidden.
+    public static bool Stale(int m) { return !Ok[m] && Seen[m] && (DateTime.UtcNow - At[m]).TotalMilliseconds < Math.Max(6000, Interval * 4); }
+    public static bool Usable(int m) { return Ok[m] || Stale(m); }
+    public static string Text(int m, double v, bool fahrenheit)
+    {
+        System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+        switch (Kind(m))
+        {
+            case 0: return Math.Round(v) + "%"; case 1: return Math.Round(fahrenheit ? v * 9 / 5 + 32 : v) + "\u00b0"; case 2: return Math.Round(v) + " W"; case 3: return v >= 1000 ? (v / 1000).ToString("0.0", ci) + " GHz" : Math.Round(v) + " MHz";
+            case 4: { double b = Math.Max(0, v) / 1024; return b >= 1048576 ? (b / 1048576).ToString("0.0", ci) + " GB/s" : b >= 1024 ? (b / 1024).ToString(b >= 102400 ? "0" : "0.0", ci) + " MB/s" : Math.Round(b) + " KB/s"; }
+            case 5: return Math.Round(v) + " ms"; default: return Math.Round(v).ToString(ci);
+        }
+    }
+    /// Why a reading is not there, in plain words ("" = it is there).
+    public static string Why(int m)
+    {
+        if (Usable(m)) return "";
+        if (m == GPU || m == VRAM || m == GPUT || m == GPUW || m == GPUCLK || m == MEMCLK) { if (th != null && !HasGpu && ready) return "No graphics card was found"; if (m == GPUW && ready && !GpuPowerSupported) return "This graphics card does not report its power"; }
+        if (m == CPUW || m == CPUT) { if (pioState == 6) return "This processor is not supported"; if (m == CPUW && pioState != 1) return "Needs the CPU sensor (PawnIO)"; if (m == CPUT && pioState != 1) return "Windows reports no CPU temperature; needs the CPU sensor (PawnIO)"; }
+        if (m == DISKT && ready && diskK > 0) return "This drive does not report its temperature"; if (m == BATT) return "This PC has no battery"; if (m == PING) return "No answer from the server"; if (m == NETD || m == NETU) return "No active network connection"; if (m == FPS) return "Turn on Match report and play a match";
+        return ((Mask >> m) & 1) == 0 ? "Off" : "No reading yet";
+    }
+    static volatile bool ready; public static string PingHost = "1.1.1.1";
     public static readonly double[] Val = new double[N];
     public static readonly bool[] Ok = new bool[N];
     public static double RamUsed, RamTotal, VramUsed; public static ulong VramTotal; public static string GpuName = "";
     public static bool GpuPowerPct, HasGpu;
-    public static volatile int Mask = 95, Interval = 2000;
-    public static volatile bool Wanted, Paused;
+    public static volatile int Mask = 95, Interval = 2000;     // Mask = everything somebody needs; BarMask = what the taskbar shows
+    public static volatile int BarMask = 95;
+    static readonly Dictionary<string, int> needs = new Dictionary<string, int>();
+    /// A part of CuteTool needs these readings (0 = not any more). Sampling stops when nobody needs any.
+    public static void Need(string who, int mask)
+    {
+        int all = 0; lock (needs) { if (mask == 0) needs.Remove(who); else needs[who] = mask; foreach (int v in needs.Values) all |= v; }
+        bool changed = all != Mask && all != 0; if (all != 0) Mask = all; bool on = all != 0, was = Wanted; Wanted = on; if (on) Start(); if (changed || on && !was) Wake(true);
+    }
+    public static volatile bool Wanted; static volatile bool paused;
+    public static bool Paused { get { return paused; } set { if (paused == value) return; paused = value; if (!value) { lastNetT = lastT = lastMjT = 0; Wake(false); } } }   // rates start fresh after a pause
     public static Action Sampled;                                  // called on the sampler thread
     static readonly AutoResetEvent wake = new AutoResetEvent(false);
     static volatile bool rebuild = true;
@@ -3146,7 +2909,11 @@ static class Ts
     public static int HPos, HCount;
     public static void HistPush()
     {
-        for (int m = 0; m < N; m++) { Hist[m, HPos] = (float)Val[m]; HistOk[m, HPos] = Ok[m]; }
+        for (int m = 0; m < N; m++)
+        {
+            Hist[m, HPos] = (float)Val[m]; HistOk[m, HPos] = Ok[m]; if (!Ok[m]) continue;
+            At[m] = DateTime.UtcNow; if (!Seen[m]) { Min[m] = Max[m] = Val[m]; Seen[m] = true; } else { if (Val[m] < Min[m]) Min[m] = Val[m]; if (Val[m] > Max[m]) Max[m] = Val[m]; }
+        }
         HPos = (HPos + 1) % HIST; if (HCount < HIST) HCount++;
     }
 
@@ -3161,7 +2928,7 @@ static class Ts
         try { InitGpu(); } catch (Exception ex) { Log.W("traysense: gpu init: " + ex.Message); }
         try { InitDisk(); } catch { }
         try { PioInit(); } catch (Exception ex) { Log.W("traysense: PawnIO: " + ex.Message); }
-        ReadCpu();
+        ReadCpu(); ready = true;
         while (true)
         {
             try
@@ -3174,7 +2941,7 @@ static class Ts
                 }
             }
             catch (Exception ex) { Log.W("traysense: " + ex.Message); }
-            wake.WaitOne(Wanted && !Paused ? Interval : 5000);
+            wake.WaitOne(Wanted && !Paused ? Interval : Timeout.Infinite);   // paused: asleep until somebody wakes it
         }
     }
     static bool On(int m) { return ((Mask >> m) & 1) != 0; }
@@ -3199,6 +2966,50 @@ static class Ts
         if (On(CPUW)) ReadCpuPower();
         if (On(GPUW)) ReadGpuPower();
         if (On(GPUCLK) || On(MEMCLK)) ReadGpuClocks();
+        if (cPerf != IntPtr.Zero) ReadCpuClock();
+        if (On(NETD) || On(NETU)) ReadNet(); if (On(PING)) ReadPing();
+        if (On(BATT)) { PowerStatus b = SystemInformation.PowerStatus; Ok[BATT] = (b.BatteryChargeStatus & BatteryChargeStatus.NoSystemBattery) == 0 && b.BatteryLifePercent <= 1; if (Ok[BATT]) Val[BATT] = b.BatteryLifePercent * 100; }
+        if (On(FPS)) { double f; Ok[FPS] = double.TryParse(System.Text.RegularExpressions.Regex.Match(Config.LastFps ?? "", @"\d+(\.\d+)?").Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out f) && f > 0; if (Ok[FPS]) Val[FPS] = f; }
+    }
+    // ---- CPU clock: Windows' own "% Processor Performance" times the base clock
+    static double baseMhz;
+    static void ReadCpuClock()
+    {
+        if (baseMhz == 0) { baseMhz = -1; try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0")) if (k != null) baseMhz = Convert.ToDouble(k.GetValue("~MHz")); } catch { } }
+        Ok[CPUCLK] = false; double mx = 0; foreach (PItem it in Items(cPerf)) if (it.Good && it.Name.IndexOf("_Total", StringComparison.OrdinalIgnoreCase) < 0 && it.V > mx) mx = it.V;   // the fastest core
+        if (mx > 0 && baseMhz > 0) { Val[CPUCLK] = baseMhz * mx / 100; Ok[CPUCLK] = true; }
+    }
+    // ---- network: the connection Windows uses for the internet
+    static System.Net.NetworkInformation.NetworkInterface net; static bool netHook; static volatile bool netDirty = true; static long lastRx, lastTx; static ulong lastNetT;
+    [DllImport("iphlpapi.dll")] static extern int GetBestInterface(uint dest, out uint index);
+    static void ReadNet()
+    {
+        if (!netHook) { netHook = true; System.Net.NetworkInformation.NetworkChange.NetworkAddressChanged += delegate { netDirty = true; }; }
+        if (netDirty)
+        {
+            netDirty = false; net = null; lastNetT = 0; uint ix; if (GetBestInterface(0x01010101, out ix) == 0)
+                foreach (System.Net.NetworkInformation.NetworkInterface n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()) try { System.Net.NetworkInformation.IPv4InterfaceProperties p = n.GetIPProperties().GetIPv4Properties(); if (p != null && p.Index == ix) { net = n; break; } } catch { }
+        }
+        if (net == null) { Ok[NETD] = Ok[NETU] = false; return; }
+        try
+        {
+            System.Net.NetworkInformation.IPv4InterfaceStatistics st = net.GetIPv4Statistics(); long rx = st.BytesReceived, tx = st.BytesSent; ulong now = NowMs();
+            if (lastNetT != 0 && now > lastNetT) { double sec = (now - lastNetT) / 1000.0; Val[NETD] = Delta(rx, lastRx) / sec; Val[NETU] = Delta(tx, lastTx) / sec; Ok[NETD] = Ok[NETU] = true; }
+            lastRx = rx; lastTx = tx; lastNetT = now;
+        }
+        catch { Ok[NETD] = Ok[NETU] = false; netDirty = true; }
+    }
+    public static long Delta(long now, long before) { long d = now - before; return d >= 0 ? d : d + 4294967296L >= 0 ? d + 4294967296L : 0; }   // this Windows counter starts over at 4 GB
+    static DateTime pingAt = DateTime.MinValue; static volatile bool pinging;
+    // one small ping every 10 seconds, and only while this reading is switched on
+    static void ReadPing()
+    {
+        if (pinging || (DateTime.UtcNow - pingAt).TotalSeconds < 10) return; pinging = true; pingAt = DateTime.UtcNow;
+        ThreadPool.QueueUserWorkItem(delegate
+        {
+            try { using (System.Net.NetworkInformation.Ping p = new System.Net.NetworkInformation.Ping()) { System.Net.NetworkInformation.PingReply r = p.Send(PingHost, 2000); Ok[PING] = r.Status == System.Net.NetworkInformation.IPStatus.Success; if (Ok[PING]) Val[PING] = r.RoundtripTime; } }
+            catch { Ok[PING] = false; } finally { pinging = false; }
+        });
     }
     static uint diskK;
 
@@ -3228,17 +3039,18 @@ static class Ts
     [DllImport("pdh.dll")] static extern int PdhCollectQueryData(IntPtr q);
     [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern int PdhGetFormattedCounterArrayW(IntPtr c, uint fmt, ref uint size, out uint count, IntPtr buf);
     [DllImport("pdh.dll")] static extern int PdhCloseQuery(IntPtr q);
-    static IntPtr q, cTherm, cEng, cMem, cDisk, pbuf; static uint pbufSz;
+    static IntPtr q, cTherm, cEng, cMem, cDisk, cPerf, pbuf; static uint pbufSz;
     static void BuildQuery()
     {
         if (q != IntPtr.Zero) { PdhCloseQuery(q); q = IntPtr.Zero; }
-        cTherm = cEng = cMem = cDisk = IntPtr.Zero;
-        if ((Mask & ((1 << CPUT) | (1 << GPU) | (1 << VRAM) | (1 << DISKA))) == 0) return;
+        cTherm = cEng = cMem = cDisk = cPerf = IntPtr.Zero;
+        if ((Mask & ((1 << CPUCLK) | (1 << CPUT) | (1 << GPU) | (1 << VRAM) | (1 << DISKA))) == 0) return;
         if (PdhOpenQueryW(null, IntPtr.Zero, out q) != 0) { q = IntPtr.Zero; return; }
         if (On(CPUT) && pioState != 1 && PdhAddEnglishCounterW(q, @"\Thermal Zone Information(*)\Temperature", IntPtr.Zero, out cTherm) != 0) cTherm = IntPtr.Zero;
         if (HasGpu && On(GPU) && PdhAddEnglishCounterW(q, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out cEng) != 0) cEng = IntPtr.Zero;
         if (HasGpu && On(VRAM) && PdhAddEnglishCounterW(q, @"\GPU Adapter Memory(*)\Dedicated Usage", IntPtr.Zero, out cMem) != 0) cMem = IntPtr.Zero;
         if (On(DISKA) && PdhAddEnglishCounterW(q, @"\PhysicalDisk(*)\% Idle Time", IntPtr.Zero, out cDisk) != 0) cDisk = IntPtr.Zero;
+        if (On(CPUCLK) && PdhAddEnglishCounterW(q, @"\Processor Information(*)\% Processor Performance", IntPtr.Zero, out cPerf) != 0) cPerf = IntPtr.Zero;
         PdhCollectQueryData(q);
     }
     struct PItem { public string Name; public bool Good; public double V; }
@@ -3792,22 +3604,25 @@ class TsBar : Form
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
 
     public IntPtr Tb; public bool Primary, Child, Vert, Compact; public int W, H, WideW;
-    int fontDpi; IntPtr font, small, ico; readonly bool[] icoOK = new bool[4];
+    int fontDpi; IntPtr font, small, ico; readonly bool[] icoOK = new bool[7];
+    public TraySettings S = new TraySettings();            // how the readings look (order, icons or names, size, warnings)
     string sig = ""; G.RECT lastPos;
     public readonly List<Rectangle> Grc = new List<Rectangle>(); public readonly List<int> Gid = new List<int>();
-    public Action<TsBar, int, int> Hover; public Action Leave; public Action<TsBar> Menu;
+    public Action<TsBar, int, int> Hover; public Action Leave; public Action<TsBar> Menu, Open;
     int dpi = 96;
     public int Dpi { get { return dpi; } }
     const int SS = 4;
-    public const int G_CPU = 0, G_RAM = 1, G_GPU = 2, G_DISK = 3, G_NET = 4;
-    static readonly char[] IcoCh = { '\ueea1', '\ueea0', '\0', '\ueda2' };
+    public const int G_CPU = 0, G_RAM = 1, G_GPU = 2, G_DISK = 3, G_NET = 4, G_BATT = 5, G_FPS = 6;
+    static readonly int[] GroupOf = { G_CPU, G_CPU, G_RAM, G_GPU, G_GPU, G_GPU, G_DISK, G_CPU, G_GPU, G_DISK, G_GPU, G_GPU, G_CPU, G_NET, G_NET, G_NET, G_BATT, G_FPS };
+    public static int Group(int m) { return GroupOf[m]; }
+    static readonly char[] IcoCh = { '\ueea1', '\ueea0', '\0', '\ueda2', '\0', '\ue83f', '\ue7fc' };
     static readonly byte[] lut = new byte[256];
     static TsBar() { for (int i = 0; i < 256; i++) lut[i] = (byte)(255.0 * Math.Pow(i / 255.0, 0.8) + 0.5); }
 
     public TsBar(IntPtr tb, bool primary)
     {
         Tb = tb; Primary = primary;
-        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Text = "CUTETOOL sensors"; Size = new Size(1, 1);
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual; Text = "CuteTool sensors"; Size = new Size(1, 1);
         IntPtr h = Handle;
         if (tb != IntPtr.Zero)
         {
@@ -3829,7 +3644,7 @@ class TsBar : Form
     {
         if (Leave != null) Leave();
         if (e.Button == MouseButtons.Right) { if (Menu != null) Menu(this); }
-        else if (e.Button == MouseButtons.Left) { try { Process.Start(Path.Combine(Environment.SystemDirectory, "taskmgr.exe")); } catch { } }
+        else if (e.Button == MouseButtons.Left && Open != null) Open(this);
         base.OnMouseUp(e);
     }
     protected override void Dispose(bool disposing)
@@ -3850,15 +3665,15 @@ class TsBar : Form
     }
     void Fonts(IntPtr dc)
     {
-        if (font != IntPtr.Zero && fontDpi == dpi) return;
+        int fkey = dpi * 1000 + S.FontPct; if (font != IntPtr.Zero && fontDpi == fkey) return;
         if (font != IntPtr.Zero) G.DeleteObject(font); if (small != IntPtr.Zero) G.DeleteObject(small); if (ico != IntPtr.Zero) G.DeleteObject(ico);
-        int tp = SC(14) * SS, sp = SC(12) * SS, ip = SC(16) * SS;
+        int tp = SC(14) * SS * S.FontPct / 100, sp = SC(12) * SS * S.FontPct / 100, ip = SC(16) * SS;
         font = G.MkFont(dc, "Segoe UI Variable Text", tp, 400); if (font == IntPtr.Zero) font = G.MkFont(dc, "Segoe UI", tp, 400);
         if (font == IntPtr.Zero) font = G.CreateFontW(-tp, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Tahoma");
         small = G.MkFont(dc, "Segoe UI Variable Text", sp, 400); if (small == IntPtr.Zero) small = G.MkFont(dc, "Segoe UI", sp, 400);
         if (small == IntPtr.Zero) small = G.CreateFontW(-sp, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 4, 0, "Tahoma");
         ico = G.MkFont(dc, "Segoe Fluent Icons", ip, 400); if (ico == IntPtr.Zero) ico = G.MkFont(dc, "Segoe MDL2 Assets", ip, 400);
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < icoOK.Length; k++)
         {
             icoOK[k] = false;
             if (ico == IntPtr.Zero || IcoCh[k] == '\0') continue;
@@ -3866,51 +3681,63 @@ class TsBar : Form
             if (G.GetGlyphIndicesW(dc, IcoCh[k].ToString(), 1, gi, 1) != 0xFFFFFFFF && gi[0] != 0xFFFF) icoOK[k] = true;
             G.SelectObject(dc, o);
         }
-        fontDpi = dpi;
+        fontDpi = fkey;
     }
 
-    class Seg { public bool Glyph; public int Sh, X, Y, Wd, Ht, Al = 255; public bool F; public string T = ""; public int C; }
-    static Seg Pct(int m) { Seg s = new Seg(); s.C = 0xFFFFFF; s.T = Ts.Ok[m] ? ((int)(Ts.Val[m] + 0.5)) + "%" : "--"; return s; }
-    static Seg Temp(int m) { Seg s = new Seg(); s.C = 0xFFFFFF; s.T = Ts.Ok[m] ? ((int)(Ts.Val[m] + 0.5)) + "\u00b0" : "--\u00b0"; return s; }   // always white (TraySense tints hot temps)
-    static Seg Label(string t) { Seg s = new Seg(); s.C = 0xFFFFFF; s.Al = 150; s.T = t; return s; }
-    static Seg Mhz(int m) { Seg s = new Seg(); s.C = 0xFFFFFF; s.T = ((int)(Ts.Val[m] + 0.5)) + " MHz"; return s; }
-    static Seg Watts(int m) { Seg s = new Seg(); s.C = 0xFFFFFF; s.T = ((int)(Ts.Val[m] + 0.5)) + "W"; return s; }
-    static Seg Glyph(int sh) { Seg s = new Seg(); s.Glyph = true; s.Sh = sh; return s; }
-    static bool On(int m) { return ((Ts.Mask >> m) & 1) != 0; }
-
+    class Seg { public bool Glyph, Lab, Head, F; public int Grp, Sh, X, Y, Wd, Ht, Al = 255, Graph = -1, C; public string T = ""; }
+    static bool On(int m) { return ((Ts.BarMask >> m) & 1) != 0; }
+    int fgc = 0xFFFFFF, warnC, badC;
+    Seg Make(int grp, string t) { Seg s = new Seg(); s.Grp = grp; s.T = t; s.C = fgc; return s; }
+    Seg Lab(int grp, string t) { Seg s = Make(grp, t); s.Lab = true; s.Al = 165; return s; }
+    Seg Value(int m)
+    {
+        double v = Ts.Val[m]; Seg s = Make(GroupOf[m], Ts.Text(m, v, S.Fahrenheit)); int k = Ts.Kind(m); if (k == 4) s.T = Ts.Short[m] + " " + s.T;
+        if (!Ts.Ok[m]) s.Al = 120;                                                     // an old value: dimmed until a new one arrives
+        if (S.Warn && Ts.Ok[m]) { double lim = k == 1 ? S.WarnTemp : m == Ts.BATT ? -1 : k == 0 ? S.WarnUse : double.MaxValue; if (m == Ts.BATT) { if (v <= 15) s.C = badC; } else if (v >= lim + (k == 1 ? 10 : 1000)) s.C = badC; else if (v >= lim) s.C = warnC; }
+        return s;
+    }
+    /// What is drawn, left to right: only readings that exist. A sensor this PC does not have is left out (the settings page says why).
+    List<Seg> Build()
+    {
+        List<Seg> sg = new List<Seg>(); int last = -1;
+        foreach (int m in S.Ordered())
+        {
+            if (!On(m) || !Ts.Usable(m)) continue; int g = GroupOf[m], n0 = sg.Count; bool first = g != last; last = g;
+            if (S.Show == 0) { if (first) { Seg i = Make(g, ""); i.Glyph = true; i.Sh = g; sg.Add(i); } if (m == Ts.VRAM || m == Ts.MEMCLK) sg.Add(Lab(g, "VRAM")); }
+            else if (S.Show == 1 && Ts.Kind(m) != 4 && (first || m == Ts.VRAM || m == Ts.MEMCLK || m == Ts.PING)) sg.Add(Lab(g, Ts.Short[m]));
+            sg.Add(Value(m)); if (S.Graphs && (Ts.Kind(m) == 0 && m != Ts.BATT || Ts.Kind(m) == 4)) { Seg q = Make(g, ""); q.Graph = m; sg.Add(q); }
+            if (first) sg[n0].Head = true;
+        }
+        if (Ts.StRunning || DateTime.Now < Ts.StShowUntil)
+        {
+            Seg i = Make(G_NET, ""); i.Glyph = true; i.Sh = G_NET; i.Head = true; sg.Add(i); System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+            if (Ts.StRunning) sg.Add(Lab(G_NET, "Testing...")); else if (Ts.StFailed) sg.Add(Lab(G_NET, "Test failed"));
+            else { sg.Add(Make(G_NET, "\u2193 " + (Ts.StDown / 1e6).ToString("0", ci))); sg.Add(Make(G_NET, "\u2191 " + (Ts.StUp / 1e6).ToString("0", ci) + " Mbps")); }
+        }
+        return sg;
+    }
+    int Gap(List<Seg> sg, int i, bool two)
+    {
+        if (i == 0) return 0; Seg a = sg[i - 1], b = sg[i]; int k = S.Spacing;
+        int g = b.Head ? (two ? 11 : 14) + (k - 1) * 5 : a.Glyph ? 6 : b.Lab ? 9 : a.Lab ? 4 : b.Graph >= 0 ? 6 : 6 + (k - 1) * 2; return SC(Math.Max(2, g)) * SS;
+    }
     int Layout(IntPtr dc, List<Seg> sg, bool compact, int HB)
     {
-        int gs = SC(16) * SS, top, h, d1, d2, X = SC(4) * SS; G.TEXTMETRIC tm;
-        if (!compact)
-        {
-            G.SelectObject(dc, font); G.Ink(dc, '0', out top, out h, out d1, out d2); G.GetTextMetricsW(dc, out tm);
-            for (int i = 0; i < sg.Count; i++)
-            {
-                if (sg[i].Glyph) { if (i > 0) X += SC(14) * SS; sg[i].Wd = sg[i].Ht = gs; sg[i].Y = HB / 2 - gs / 2; }
-                else
-                {
-                    X += (sg[i - 1].Glyph ? SC(6) : sg[i].Al < 255 || sg[i].T[0] == '\u2191' ? SC(9) : sg[i - 1].Al < 255 ? SC(4) : SC(5)) * SS;
-                    sg[i].Wd = G.TextW(dc, sg[i].T); sg[i].Ht = tm.tmHeight; sg[i].Y = HB / 2 - (top + h / 2); sg[i].F = false;
-                }
-                sg[i].X = X; X += sg[i].Wd;
-            }
-            return X + SC(4) * SS;
-        }
-        G.SelectObject(dc, small); G.Ink(dc, '0', out top, out h, out d1, out d2); G.GetTextMetricsW(dc, out tm);
+        int gs = SC(16) * SS, top, h, d1, d2, X = SC(6) * SS; G.TEXTMETRIC tm;
+        G.SelectObject(dc, compact ? small : font); G.Ink(dc, '0', out top, out h, out d1, out d2); G.GetTextMetricsW(dc, out tm);
         int gap = SC(3) * SS, yTop = HB / 2 - gap / 2 - h - top, yBot = HB / 2 + gap / 2 - top, yMid = HB / 2 - h / 2 - top;
         for (int i = 0; i < sg.Count; )
         {
-            if (sg[i].Glyph) { if (i > 0) X += SC(10) * SS; sg[i].X = X; sg[i].Wd = sg[i].Ht = gs; sg[i].Y = HB / 2 - gs / 2; X += gs; i++; continue; }
-            int a = i, b = (i + 1 < sg.Count && !sg[i + 1].Glyph && sg[i + 1].Al == 255) ? i + 1 : -1;
-            X += (sg[a - 1].Glyph ? SC(5) : SC(7)) * SS;
-            int wa = G.TextW(dc, sg[a].T), wb = b >= 0 ? G.TextW(dc, sg[b].T) : 0;
-            sg[a].X = X; sg[a].Wd = wa; sg[a].F = true; sg[a].Ht = tm.tmHeight;
-            if (b >= 0) { sg[a].Y = yTop; sg[b].X = X; sg[b].Wd = wb; sg[b].F = true; sg[b].Y = yBot; sg[b].Ht = tm.tmHeight; }
-            else sg[a].Y = yMid;
-            X += Math.Max(wa, wb);
-            i = b >= 0 ? b + 1 : a + 1;
+            Seg a = sg[i]; X += Gap(sg, i, compact); a.X = X; a.F = compact;
+            if (a.Glyph) { a.Wd = a.Ht = gs; a.Y = HB / 2 - gs / 2; X += gs; i++; continue; }
+            if (a.Graph >= 0) { a.Wd = SC(26) * SS; a.Ht = SC(14) * SS; a.Y = HB / 2 - a.Ht / 2; X += a.Wd; i++; continue; }
+            a.Wd = G.TextW(dc, a.T); a.Ht = tm.tmHeight; a.Y = yMid;
+            // two rows: the next text goes below this one when both belong together
+            Seg b = compact && i + 1 < sg.Count && !sg[i + 1].Glyph && sg[i + 1].Graph < 0 && !sg[i + 1].Head && !sg[i + 1].Lab ? sg[i + 1] : null;
+            if (b == null) { X += a.Wd; i++; continue; }
+            a.Y = yTop; b.F = true; b.X = X; b.Wd = G.TextW(dc, b.T); b.Ht = tm.tmHeight; b.Y = yBot; X += Math.Max(a.Wd, b.Wd); i += 2;
         }
-        return X + SC(4) * SS;
+        return X + SC(6) * SS;
     }
     int LayoutCol(IntPtr dc, List<Seg> sg, int WB)
     {
@@ -3918,26 +3745,30 @@ class TsBar : Form
         G.SelectObject(dc, small); G.Ink(dc, '0', out top, out h, out d1, out d2); G.GetTextMetricsW(dc, out tm);
         for (int i = 0; i < sg.Count; i++)
         {
-            sg[i].F = true;
-            if (sg[i].Glyph) { if (i > 0) Y += SC(10) * SS; sg[i].Wd = sg[i].Ht = gs; sg[i].X = (WB - gs) / 2; sg[i].Y = Y; Y += gs + SC(4) * SS; continue; }
-            sg[i].Wd = G.TextW(dc, sg[i].T); sg[i].Ht = tm.tmHeight; sg[i].X = (WB - sg[i].Wd) / 2; sg[i].Y = Y - top; Y += h + SC(4) * SS;
+            Seg a = sg[i]; a.F = true; if (i > 0 && a.Head) Y += SC(8) * SS;
+            if (a.Glyph) { a.Wd = a.Ht = gs; a.X = (WB - gs) / 2; a.Y = Y; Y += gs + SC(4) * SS; continue; }
+            if (a.Graph >= 0) { a.Wd = Math.Min(WB - SC(6) * SS, SC(26) * SS); a.Ht = SC(12) * SS; a.X = (WB - a.Wd) / 2; a.Y = Y; Y += a.Ht + SC(4) * SS; continue; }
+            a.Wd = G.TextW(dc, a.T); a.Ht = tm.tmHeight; a.X = (WB - a.Wd) / 2; a.Y = Y - top; Y += h + SC(4) * SS;
         }
         return Y + SC(2) * SS;
     }
     void FindGroups(List<Seg> sg)
     {
         Grc.Clear(); Gid.Clear();
-        for (int i = 0; i < sg.Count && Grc.Count < 8; i++)
+        for (int i = 0; i < sg.Count && Grc.Count < 12; )
         {
-            if (!sg[i].Glyph) continue;
-            int l = sg[i].X / SS, t = sg[i].Y / SS, r = (sg[i].X + sg[i].Wd) / SS, b = (sg[i].Y + sg[i].Ht) / SS;
-            for (int k = i + 1; k < sg.Count && !sg[k].Glyph; k++)
-            {
-                l = Math.Min(l, sg[k].X / SS); t = Math.Min(t, sg[k].Y / SS);
-                r = Math.Max(r, (sg[k].X + sg[k].Wd) / SS); b = Math.Max(b, (sg[k].Y + sg[k].Ht) / SS);
-            }
-            Grc.Add(Rectangle.FromLTRB(l - SC(5), t - SC(4), r + SC(5), b + SC(4))); Gid.Add(sg[i].Sh);
+            int g = sg[i].Grp, l = int.MaxValue, t = int.MaxValue, r = 0, b = 0;
+            for (int k = i; ; k++) { if (k >= sg.Count || k > i && sg[k].Head) { i = k; break; } l = Math.Min(l, sg[k].X / SS); t = Math.Min(t, sg[k].Y / SS); r = Math.Max(r, (sg[k].X + sg[k].Wd) / SS); b = Math.Max(b, (sg[k].Y + sg[k].Ht) / SS); }
+            Grc.Add(Rectangle.FromLTRB(l - SC(5), t - SC(4), r + SC(5), b + SC(4))); Gid.Add(g);
         }
+    }
+    // the last 26 readings as a small line
+    void DrawLine(IntPtr dc, Seg s)
+    {
+        int m = s.Graph, n = Math.Min(26, Ts.HCount); if (n < 2) return; double mx = Ts.Kind(m) == 0 ? 100 : 1024; List<G.POINT> pts = new List<G.POINT>();
+        for (int i = 0; i < n; i++) { int ix = (Ts.HPos + Ts.HIST - n + i) % Ts.HIST; if (Ts.HistOk[m, ix] && Ts.Hist[m, ix] > mx) mx = Ts.Hist[m, ix]; }
+        for (int i = 0; i < n; i++) { int ix = (Ts.HPos + Ts.HIST - n + i) % Ts.HIST; if (!Ts.HistOk[m, ix]) continue; pts.Add(new G.POINT(s.X + (int)((long)(26 - n + i) * s.Wd / 25), s.Y + s.Ht - SS - (int)((s.Ht - 2 * SS) * Math.Max(0, Math.Min(1, Ts.Hist[m, ix] / mx))))); }
+        if (pts.Count < 2) return; IntPtr pen = G.CreatePen(0, Math.Max(2, SC(5) * SS / 4), 0xFFFFFF), o = G.SelectObject(dc, pen); G.Polyline(dc, pts.ToArray(), pts.Count); G.SelectObject(dc, o); G.DeleteObject(pen);
     }
     static void DrawNet(IntPtr dc, int x0, int y0, int sz)
     {
@@ -3976,46 +3807,17 @@ class TsBar : Form
         int Hh = vert ? 0 : tr.bottom - tr.top, VW = tr.right - tr.left;
         if (!vert && Hh < 16) Hh = 16; if (Hh > 400) Hh = 400; if (VW > 400) VW = 400;
         Vert = vert; GetDpi();
-        int fg = 0xFFFFFF;                                                            // white, always (also on a light taskbar)
-
-        List<Seg> sg = new List<Seg>();
-        bool cpuT = On(Ts.CPUT) && Ts.Ok[Ts.CPUT], cpuW = On(Ts.CPUW) && Ts.Ok[Ts.CPUW];
-        if (On(Ts.CPU) || cpuT || cpuW) { sg.Add(Glyph(G_CPU)); if (On(Ts.CPU)) sg.Add(Pct(Ts.CPU)); if (cpuT) sg.Add(Temp(Ts.CPUT)); if (cpuW) sg.Add(Watts(Ts.CPUW)); }
-        if (On(Ts.RAM)) { sg.Add(Glyph(G_RAM)); sg.Add(Pct(Ts.RAM)); }
-        bool gpuT = On(Ts.GPUT) && Ts.Ok[Ts.GPUT], gpuW = On(Ts.GPUW) && Ts.Ok[Ts.GPUW], gpuC = On(Ts.GPUCLK) && Ts.Ok[Ts.GPUCLK], memC = On(Ts.MEMCLK) && Ts.Ok[Ts.MEMCLK];
-        if (On(Ts.GPU) || On(Ts.VRAM) || gpuT || gpuW || gpuC || memC)
-        {
-            sg.Add(Glyph(G_GPU));
-            if (On(Ts.GPU)) sg.Add(Pct(Ts.GPU));
-            if (gpuT) sg.Add(Temp(Ts.GPUT));
-            if (gpuW && Ts.GpuPowerPct) { sg.Add(Label("TDP")); sg.Add(Pct(Ts.GPUW)); } else if (gpuW) sg.Add(Watts(Ts.GPUW));
-            if (gpuC) sg.Add(Mhz(Ts.GPUCLK));
-            if (On(Ts.VRAM)) { sg.Add(Label("VRAM")); sg.Add(Pct(Ts.VRAM)); }
-            if (memC) { sg.Add(Label("Mem")); sg.Add(Mhz(Ts.MEMCLK)); }
-        }
-        if (Ts.StRunning || DateTime.Now < Ts.StShowUntil)
-        {
-            sg.Add(Glyph(G_NET));
-            if (Ts.StRunning) sg.Add(Label("Testing..."));
-            else if (Ts.StFailed) sg.Add(Label("Test failed"));
-            else
-            {
-                Seg d = new Seg(), u = new Seg(); d.C = u.C = fg;
-                d.T = "\u2193 " + (Ts.StDown / 1e6).ToString("0", System.Globalization.CultureInfo.InvariantCulture);
-                u.T = "\u2191 " + (Ts.StUp / 1e6).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " Mbps";
-                sg.Add(d); sg.Add(u);
-            }
-        }
-        bool diskT = On(Ts.DISKT) && Ts.Ok[Ts.DISKT], diskA = On(Ts.DISKA) && Ts.Ok[Ts.DISKA];
-        if (diskT || diskA) { sg.Add(Glyph(G_DISK)); if (diskA) sg.Add(Pct(Ts.DISKA)); if (diskT) sg.Add(Temp(Ts.DISKT)); }
+        // white, except on a light taskbar that shows Windows' own light look (white would vanish there)
+        fgc = Light ? G.RGB(22, 15, 17) : 0xFFFFFF; warnC = Light ? G.RGB(140, 84, 0) : G.RGB(245, 196, 126); badC = Light ? G.RGB(176, 32, 28) : G.RGB(255, 128, 116); int fg = fgc;
+        List<Seg> sg = Build();
 
         StringBuilder sb = new StringBuilder();
-        sb.Append(vert ? VW : Hh).Append('|').Append(vert).Append('|').Append(dpi).Append('|').Append(sg.Count).Append('|').Append(Compact).Append('|');
-        foreach (Seg x in sg) if (!x.Glyph) sb.Append(x.T).Append('|');
+        sb.Append(vert ? VW : Hh).Append('|').Append(vert).Append('|').Append(dpi).Append('|').Append(sg.Count).Append('|').Append(Compact).Append('|').Append(Light).Append(S.Show).Append(S.FontPct).Append(S.Spacing).Append('|');
+        foreach (Seg x in sg) if (!x.Glyph) sb.Append(x.T).Append(x.C).Append(x.Al).Append('|'); if (S.Graphs) sb.Append(Ts.HPos);
         string ns = sb.ToString();
         if (!force && ns == sig) { Place(); return; }
         sig = ns;
-        if (sg.Count == 0) { ShowWindow(Handle, 0); return; }
+        if (sg.Count == 0) { W = 0; LastPx = null; ShowWindow(Handle, 0); return; }
 
         IntPtr mdc = G.CreateCompatibleDC(IntPtr.Zero);
         try
@@ -4042,8 +3844,8 @@ class TsBar : Form
             for (int i = 0; i < sg.Count; i++)
             {
                 if (sg[i].Glyph) continue;
-                G.SelectObject(mdc, sg[i].F ? small : font);
-                G.TextOutW(mdc, sg[i].X, sg[i].Y, sg[i].T, sg[i].T.Length);
+                if (sg[i].Graph >= 0) DrawLine(mdc, sg[i]);
+                else { G.SelectObject(mdc, sg[i].F ? small : font); G.TextOutW(mdc, sg[i].X, sg[i].Y, sg[i].T, sg[i].T.Length); }
                 int x0 = sg[i].X / SS - 1, x1 = (sg[i].X + sg[i].Wd) / SS + 1, y0 = sg[i].Y / SS, y1 = (sg[i].Y + sg[i].Ht) / SS + 1;
                 for (int y = Math.Max(0, y0); y < y1 && y < Hh; y++) for (int x = Math.Max(0, x0); x < x1 && x < Wd; x++) segmap[y * Wd + x] = (byte)(i + 1);
             }
@@ -4072,14 +3874,14 @@ class TsBar : Form
             int gsz = Math.Min(64, SC(16));
             foreach (Seg s in sg)
             {
-                if (!s.Glyph || s.Sh == G_GPU || s.Sh == G_NET || icoOK[s.Sh]) continue;
+                if (!s.Glyph || s.Sh == G_GPU || s.Sh == G_NET || s.Sh >= G_BATT || icoOK[s.Sh]) continue;
                 byte[] cov = Coverage(s.Sh == G_CPU ? G.SH_CPU : G.SH_RAM, gsz);
                 int X0 = s.X / SS;
                 for (int y = 0; y < gsz; y++) for (int xx = 0; xx < gsz; xx++)
                 {
                     int a = cov[y * gsz + xx], Xp = X0 + xx, Y = s.Y / SS + y;
                     if (a == 0 || Xp >= Wd || Y < 0 || Y >= Hh) continue;
-                    px[Y * Wd + Xp] = (a << 24) | (a << 16) | (a << 8) | a;
+                    px[Y * Wd + Xp] = (a << 24) | ((G.R(fg) * a / 255) << 16) | ((G.Gc(fg) * a / 255) << 8) | (G.B(fg) * a / 255);
                 }
             }
             Marshal.Copy(px, 0, pxp, px.Length);
@@ -4128,43 +3930,30 @@ class TsBar : Form
     }
     public void ResetPos() { lastPos = new G.RECT(); }
 
-    // scan result from UI Automation (TrayHost), -1 = none
-    public int ScanTrayL = -1, ScanAppsR, ScanLeftL, ScanLeftR;
-    public Action CompactChanged;
+    /// Free stretches of the taskbar, left to right, in screen pixels (BarSpace, from the real positions of everything on it).
+    public List<int[]> Gaps = new List<int[]>(); public int AppsAt;   // AppsAt = where the app buttons begin
+    public bool Light; public Rectangle Taken = Rectangle.Empty; public Action CompactChanged;
     public void Place()
     {
         if (!IsHandleCreated || IsDisposed) return;
         G.RECT tr, nr;
-        if (Tb == IntPtr.Zero || !GetWindowRect(Tb, out tr)) { ShowWindow(Handle, 0); return; }
+        if (Tb == IntPtr.Zero || W <= 0 || !GetWindowRect(Tb, out tr)) { ShowWindow(Handle, 0); Taken = Rectangle.Empty; return; }
         GetDpi();
         if (tr.bottom - tr.top > tr.right - tr.left)
         {
             IntPtr tn = FindWindowExW(Tb, IntPtr.Zero, Primary ? "TrayNotifyWnd" : "ClockButton", null);
             int bottom = tn != IntPtr.Zero && GetWindowRect(tn, out nr) && nr.bottom > nr.top ? nr.top : tr.bottom - SC(120);
-            int vx = tr.left, vy = Math.Max(tr.top, bottom - SC(10) - H + SC(Shift));
-            Apply(vx, vy, W, H);
+            Apply(tr.left, Math.Max(tr.top, bottom - SC(10) - H + SC(Shift)), W, H);
             return;
         }
-        int trayL, appsR, leftL = ScanLeftL, leftR = ScanLeftR; bool scan = ScanTrayL >= 0;
-        if (scan) { trayL = ScanTrayL; appsR = ScanAppsR; }
-        else
-        {
-            IntPtr tn = FindWindowExW(Tb, IntPtr.Zero, Primary ? "TrayNotifyWnd" : "ClockButton", null);
-            if (tn != IntPtr.Zero && GetWindowRect(tn, out nr) && nr.right > nr.left) trayL = nr.left;
-            else trayL = tr.right - (Primary ? SC(280) : SC(12));
-            appsR = tr.left;
-        }
-        int pos = Pos;
-        if (!scan && pos != 0) pos = 0;
-        if (pos == 2 && leftR - leftL < SC(60)) pos = 0;
-        int gapL = scan ? appsR + SC(10) : tr.left, gapR = trayL - SC(10);
-        int avail = pos == 2 ? leftR - leftL - SC(20) : gapR - gapL;
+        int pad = SC(8), g = BarSpace.Choose(Gaps, Pos, AppsAt, W + 2 * pad); int[] gap = g < 0 ? null : Gaps[g];
+        // one row if it fits where the bar belongs, otherwise two
+        int[] home = Gaps.Count == 0 ? null : Gaps[Math.Max(0, BarSpace.Choose(Gaps, Pos, AppsAt, 0))]; int avail = home == null ? 0 : home[1] - home[0] - 2 * pad;
         bool compact = Rows == 2 ? true : Rows == 1 ? false : Compact ? WideW > avail - SC(10) : WideW > avail;
         if (compact != Compact) { Compact = compact; sig = ""; if (CompactChanged != null) CompactChanged(); }
-        if (pos != 0 && W > avail) pos = 0;
-        int x = pos == 2 ? leftL + SC(10) : pos == 1 ? gapL : gapR - W;
-        x += SC(Shift);
-        Apply(x, tr.top, W, tr.bottom - tr.top);
+        if (gap == null) { ShowWindow(Handle, 0); lastPos = new G.RECT(); Taken = Rectangle.Empty; return; }      // no room: hidden, never on top of something else
+        int lo = gap[0] + pad, hi = gap[1] - pad - W, x = Pos == 0 ? hi : lo; x = Math.Max(lo, Math.Min(hi, x + SC(Shift)));
+        Taken = new Rectangle(x, tr.top, W, tr.bottom - tr.top); Apply(x, tr.top, W, tr.bottom - tr.top);
     }
     void Apply(int x, int y, int w, int h)
     {
@@ -4192,27 +3981,14 @@ class TsGraph : Form
     protected override CreateParams CreateParams { get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x00080000 | 0x00000080 | 0x00000008 | 0x08000000 | 0x00000020; return cp; } }
     protected override bool ShowWithoutActivation { get { return true; } }
     class Series { public int M, Kind; public string Name; public Color Col; }
-    static bool On(int m) { return ((Ts.Mask >> m) & 1) != 0; }
+    static bool On(int m) { return ((Ts.BarMask >> m) & 1) != 0 && Ts.Usable(m); }
     static List<Series> GroupSeries(int gid)
     {
         List<Series> o = new List<Series>();
         Action<int, int, string, Color> add = delegate(int m, int k, string n, Color c) { if (On(m)) { Series s = new Series(); s.M = m; s.Kind = k; s.Name = n; s.Col = c; o.Add(s); } };
-        Color hot = Theme.Desk, pw = Theme.Accent2, clk = Theme.Desk;
-        if (gid == TsBar.G_CPU) { add(Ts.CPU, 0, "CPU usage", Theme.Accent); add(Ts.CPUT, 1, "CPU temperature", hot); add(Ts.CPUW, 2, "CPU power", pw); }
-        else if (gid == TsBar.G_RAM) add(Ts.RAM, 0, "RAM usage", Theme.Low);
-        else if (gid == TsBar.G_GPU)
-        {
-            add(Ts.GPU, 0, "GPU usage", Theme.Accent2); add(Ts.GPUT, 1, "GPU temperature", hot);
-            add(Ts.GPUW, Ts.GpuPowerPct ? 0 : 2, Ts.GpuPowerPct ? "GPU power (TDP)" : "GPU power", pw); add(Ts.GPUCLK, 3, "GPU clock", clk);
-            add(Ts.VRAM, 0, "VRAM usage", Theme.Accent2); add(Ts.MEMCLK, 3, "VRAM clock", clk);
-        }
-        else if (gid == TsBar.G_DISK) { add(Ts.DISKA, 0, "Storage utilization", Theme.Accent2); add(Ts.DISKT, 1, "SSD temperature", hot); }
+        Color[] cs = { Theme.Accent, Theme.Accent2, Theme.Low, Theme.Good, Theme.Muted, Theme.Text }; int c0 = 0;
+        foreach (int m in Ts.DefaultOrder) if (TsBar.Group(m) == gid && On(m)) { add(m, Ts.Kind(m), Ts.Names[m], cs[c0 % cs.Length]); c0++; }
         return o;
-    }
-    static string ValueText(int kind, double v)
-    {
-        int i = (int)(v + 0.5);
-        return kind == 0 ? i + "%" : kind == 1 ? i + "\u00b0C" : kind == 2 ? i + " W" : i + " MHz";
     }
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr h, IntPtr dst, ref G.POINT pDst, ref G.SIZE sz, IntPtr src, ref G.POINT pSrc, int key, ref G.BLEND bl, int fl);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out G.RECT r);
@@ -4230,24 +4006,24 @@ class TsGraph : Form
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-                using (GraphicsPath bg = Theme.Round(new RectangleF(0, 0, W, H), 8 * s)) using (SolidBrush bb = new SolidBrush(Color.FromArgb(38, 38, 38))) g.FillPath(bb, bg);
+                using (GraphicsPath bg = Theme.Round(new RectangleF(0, 0, W, H), 8 * s)) using (SolidBrush bb = new SolidBrush(Theme.Card)) g.FillPath(bb, bg);
                 using (Font fn = new Font("Segoe UI", 12 * s, FontStyle.Regular, GraphicsUnit.Pixel)) using (Font fb = new Font("Segoe UI Semibold", 12 * s, FontStyle.Regular, GraphicsUnit.Pixel))
-                using (SolidBrush dim = new SolidBrush(Color.FromArgb(160, 160, 160))) using (SolidBrush fg = new SolidBrush(Color.FromArgb(240, 240, 240)))
-                using (Pen grid = new Pen(Color.FromArgb(62, 62, 62)))
+                using (SolidBrush dim = new SolidBrush(Theme.Muted)) using (SolidBrush fg = new SolidBrush(Theme.Text))
+                using (Pen grid = new Pen(Theme.Line))
                 {
                     int last = (Ts.HPos + Ts.HIST - 1) % Ts.HIST;
                     for (int k = 0; k < sr.Count; k++)
                     {
                         int y0 = pad + k * row, gy = y0 + lh;
-                        string val = Ts.HCount > 0 && Ts.HistOk[sr[k].M, last] ? ValueText(sr[k].Kind, Ts.Hist[sr[k].M, last]) : "--";
+                        string val = Ts.HCount > 0 && Ts.HistOk[sr[k].M, last] ? Ts.Text(sr[k].M, Ts.Hist[sr[k].M, last], Bar.S.Fahrenheit) : "no reading";
                         g.DrawString(sr[k].Name, fn, dim, pad - 2, y0 - 2);
                         SizeF vs = g.MeasureString(val, fb);
                         g.DrawString(val, fb, fg, pad + gw - vs.Width + 2, y0 - 2);
                         g.DrawLine(grid, pad, gy + gh - 1, pad + gw, gy + gh - 1);
-                        using (Pen dash = new Pen(Color.FromArgb(62, 62, 62))) { dash.DashPattern = new float[] { 3, 3 }; g.DrawLine(dash, pad, gy + gh / 2, pad + gw, gy + gh / 2); }
+                        using (Pen dash = new Pen(Theme.Line)) { dash.DashPattern = new float[] { 3, 3 }; g.DrawLine(dash, pad, gy + gh / 2, pad + gw, gy + gh / 2); }
                         double mx = 0; int cnt = Ts.HCount;
                         for (int i = 0; i < cnt; i++) { int idx = (Ts.HPos + Ts.HIST - cnt + i) % Ts.HIST; if (Ts.HistOk[sr[k].M, idx] && Ts.Hist[sr[k].M, idx] > mx) mx = Ts.Hist[sr[k].M, idx]; }
-                        double lo = 0, hi = sr[k].Kind == 0 ? 100 : sr[k].Kind == 1 ? Math.Max(100, mx) : (mx > 0 ? mx * 1.15 : 1);
+                        double lo = 0, hi = sr[k].Kind == 0 ? 100 : sr[k].Kind == 1 ? Math.Max(100, mx) : (sr[k].Kind == 6 ? Math.Max(60, mx * 1.15) : mx > 0 ? mx * 1.15 : 1);
                         List<PointF> pts = new List<PointF>();
                         for (int i = 0; i < cnt; i++)
                         {
@@ -4405,7 +4181,7 @@ class TsTrayIcons : IDisposable
     {
         for (int m = 0; m < Ts.TRAYN; m++)
         {
-            bool want = on && ((Ts.Mask >> m) & 1) != 0;
+            bool want = on && ((Ts.BarMask >> m) & 1) != 0 && (Ts.Usable(m) || icons[m] == null && !Ts.Seen[m] && m < 3 && m != Ts.CPUT);   // no icon for a sensor this PC does not have
             if (!want) { if (icons[m] != null) { icons[m].Visible = false; icons[m].Dispose(); icons[m] = null; } if (hico[m] != IntPtr.Zero) { G.DestroyIcon(hico[m]); hico[m] = IntPtr.Zero; } continue; }
             string t = !Ts.Ok[m] ? "--" : Math.Max(0, Math.Min(999, (int)(Ts.Val[m] + 0.5))).ToString();
             if (!force && icons[m] != null && t == txt[m]) { icons[m].Text = Tip(m); continue; }
@@ -4421,487 +4197,6 @@ class TsTrayIcons : IDisposable
         }
     }
     public void Dispose() { Refresh(false, true); }
-}
-
-// ---------------------------------------------------------------- tray host: media bar + TraySense bars, menus, UI Automation scan
-static class TrayHost
-{
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string name);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowExW(IntPtr p, IntPtr after, string cls, string name);
-    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out G.RECT r);
-    [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
-    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
-    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
-    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int i);
-    delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
-    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint tid, uint flags);
-
-    public static TraySettings S;
-    static TrayApp app; static SynchronizationContext ui;
-    static MediaWidget media; static readonly List<TsBar> bars = new List<TsBar>(); static TsGraph graph; static TsTrayIcons trayIcons;
-    static readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
-    static bool game; static DateTime retryAt = DateTime.MinValue;
-    static TrayForm form; static WinEventProc hookProc;
-    static volatile bool scanDirty = true, scanning; static DateTime lastScan = DateTime.MinValue;
-    static readonly Dictionary<IntPtr, int[]> scan = new Dictionary<IntPtr, int[]>();
-
-    public static void Start(TrayApp a)
-    {
-        app = a; ui = SynchronizationContext.Current;
-        S = TraySettings.Load();
-        Cleanup332();
-        Ts.Sampled = delegate { ui.Post(delegate { OnSampled(); }, null); };
-        graph = new TsGraph();
-        t.Interval = 1000; t.Tick += delegate { Check(); };
-        // a window appeared / disappeared on the taskbar: scan the layout again (like TraySense)
-        hookProc = new WinEventProc(delegate(IntPtr hk, uint ev, IntPtr hwnd, int obj, int child, uint th, uint time)
-        {
-            if (obj != 0 || child != 0 || hwnd == IntPtr.Zero || GetAncestor(hwnd, 2) != hwnd) return;
-            long ex = GetWindowLongPtr(hwnd, -20).ToInt64();
-            if ((ex & 0x40000) != 0 || ((ex & 0x80) == 0 && GetWindow(hwnd, 4) == IntPtr.Zero)) scanDirty = true;
-        });
-        SetWinEventHook(0x8002, 0x8003, IntPtr.Zero, hookProc, 0, 0, 0x0002);   // EVENT_OBJECT_SHOW..HIDE, skip own process
-        Apply(); t.Start();
-    }
-    // 3.32.0 leftovers (battery reader removed in 3.33.0)
-    static void Cleanup332()
-    {
-        foreach (string f in new string[] { Path.Combine(Config.Root, @"tools\headsetcontrol.exe"), Path.Combine(Config.Root, "battery-history.json"), Path.Combine(Config.Root, @"pawnio\IntelMSR.bin") })
-            try { if (File.Exists(f)) File.Delete(f); } catch { }
-    }
-    public static void Game(bool running) { game = running; Ts.Paused = running; if (!running) Ts.Wake(false); }
-    public static string Summary()
-    {
-        if (S == null) return "";
-        List<string> on = new List<string>();
-        if (S.MediaOn) on.Add("media bar"); if (S.SensorsOn) on.Add("sensors");
-        return on.Count == 0 ? "all off" : string.Join(", ", on.ToArray());
-    }
-    public static void OpenForm()
-    {
-        if (form == null || form.IsDisposed) form = new TrayForm();
-        form.Show(); form.Activate();
-    }
-    public static void Changed() { S.Save(); Apply(); }
-
-    public static void Apply()
-    {
-        try
-        {
-            Retire();
-            Ts.Mask = S.Mask; Ts.Interval = S.Interval; Ts.Wanted = S.SensorsOn;
-            if (S.SensorsOn) { Ts.Start(); Ts.Wake(true); }
-            if (S.MediaOn && media == null && TaskbarWidget.Taskbar() != IntPtr.Zero)
-            {
-                media = new MediaWidget(S); IntPtr h = media.Handle;
-                if (!media.DockIn()) { Log.W("tray: media bar could not dock into the taskbar"); media.Dispose(); media = null; } else media.Begin();
-            }
-            else if (!S.MediaOn && media != null) { media.Dispose(); media = null; }
-            if (media != null) { media.S = S; media.Render(); }
-            Refresh(true);
-        }
-        catch (Exception ex) { Log.W("tray: apply: " + ex.Message); }
-    }
-    static void OnSampled()
-    {
-        Ts.HistPush();
-        Refresh(false);
-        if (graph != null && graph.Visible) graph.Redraw();
-        if (S.SensorsOn && S.Mode == 0 && !scanning && (scanDirty || (DateTime.Now - lastScan).TotalSeconds >= 15)) StartScan();
-    }
-    static List<IntPtr> Taskbars()
-    {
-        List<IntPtr> l = new List<IntPtr>();
-        IntPtr p = FindWindowW("Shell_TrayWnd", null), s = IntPtr.Zero;
-        if (p != IntPtr.Zero) l.Add(p);
-        while (l.Count < 8 && (s = FindWindowExW(IntPtr.Zero, s, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) l.Add(s);
-        return l;
-    }
-    static bool Wanted(IntPtr tb, IntPtr main, bool others)
-    {
-        if (S.ShowOn == 1) return true;
-        if (S.ShowOn == 2 && others) return tb != main;
-        return tb == main;
-    }
-    public static void Refresh(bool force)
-    {
-        if (S == null) return;
-        bool sensors = S.SensorsOn;
-        if (S.Mode == 1 && sensors) { if (trayIcons == null) { trayIcons = new TsTrayIcons(); trayIcons.Menu = delegate(Point p) { ShowMenu(null, p); }; } trayIcons.Refresh(true, force); }
-        else if (trayIcons != null) { trayIcons.Dispose(); trayIcons = null; }
-        if (!sensors || S.Mode != 0) { foreach (TsBar b in bars) b.Dispose(); bars.Clear(); if (graph != null) graph.Hide(); return; }
-        List<IntPtr> tbs = Taskbars(); IntPtr main = tbs.Count > 0 ? tbs[0] : IntPtr.Zero;
-        bool others = tbs.Count > (main != IntPtr.Zero ? 1 : 0);
-        for (int i = bars.Count - 1; i >= 0; i--)
-            if (!bars[i].Alive || !tbs.Contains(bars[i].Tb) || !Wanted(bars[i].Tb, main, others)) { if (graph.Bar == bars[i]) graph.Hide(); bars[i].Dispose(); bars.RemoveAt(i); }
-        foreach (IntPtr tb in tbs)
-        {
-            if (!Wanted(tb, main, others)) continue;
-            bool have = false; foreach (TsBar b in bars) if (b.Tb == tb) have = true;
-            if (have) continue;
-            TsBar nb = new TsBar(tb, tb == main);
-            nb.Hover = Hover; nb.Leave = delegate { graph.Gid = -1; graph.Bar = null; graph.Hide(); };
-            nb.Menu = delegate(TsBar b) { ShowMenu(b, Cursor.Position); };
-            nb.CompactChanged = delegate { ui.Post(delegate { Refresh(true); }, null); };
-            bars.Add(nb);
-        }
-        foreach (TsBar b in bars)
-        {
-            b.Rows = S.Layout; b.Pos = S.Position; b.Shift = S.Shift;
-            int[] r; lock (scan) { if (!scan.TryGetValue(b.Tb, out r)) r = null; }
-            if (r != null) { b.ScanTrayL = r[0]; b.ScanAppsR = r[1]; b.ScanLeftL = r[2]; b.ScanLeftR = r[3]; } else b.ScanTrayL = -1;
-            try { b.Draw(force); } catch (Exception ex) { Log.W("traysense: draw: " + ex.Message); }
-        }
-    }
-    static void Hover(TsBar b, int x, int y)
-    {
-        int gid = -1;
-        for (int i = 0; i < b.Grc.Count; i++) if (b.Grc[i].Contains(x, y)) gid = b.Gid[i];
-        if (gid < 0) { graph.Gid = -1; graph.Bar = null; graph.Hide(); return; }
-        if (graph.Bar == b && graph.Gid == gid && graph.Visible) return;
-        graph.Bar = b; graph.Gid = gid; graph.Redraw();
-    }
-    static void Check()
-    {
-        try
-        {
-            if (media != null && media.DockLost()) { Log.W("tray: Explorer restarted - docking again"); media.Dispose(); media = null; Apply(); return; }
-            if (S.MediaOn && media == null && DateTime.Now > retryAt && TaskbarWidget.Taskbar() != IntPtr.Zero) { retryAt = DateTime.Now.AddSeconds(15); Apply(); return; }
-            bool hidden = game || TaskbarWidget.FullscreenActive();
-            Ts.Paused = hidden;
-            MediaSession.BarWanted = media != null && !hidden;
-            if (S.SensorsOn && S.Mode == 0) foreach (TsBar b in bars) if (!b.Alive || !IsWindow(b.Tb)) { Refresh(true); break; }
-        }
-        catch (Exception ex) { Log.W("tray: " + ex.Message); }
-    }
-
-    // ---- UI Automation scan (where the app buttons end and the tray starts), on a worker thread
-    static void StartScan()
-    {
-        scanning = true; scanDirty = false;
-        List<IntPtr> tbs = Taskbars(); IntPtr main = tbs.Count > 0 ? tbs[0] : IntPtr.Zero;
-        HashSet<IntPtr> ours = new HashSet<IntPtr>(); foreach (TsBar b in bars) if (b.IsHandleCreated) ours.Add(b.Handle); if (media != null && media.IsHandleCreated) ours.Add(media.Handle);
-        Thread th = new Thread(delegate()
-        {
-            Dictionary<IntPtr, int[]> res = new Dictionary<IntPtr, int[]>();
-            foreach (IntPtr tb in tbs)
-            {
-                int a, b, c, d;
-                try { if (ScanOne(tb, tb == main, ours, out a, out b, out c, out d)) res[tb] = new int[] { a, b, c, d }; }
-                catch (Exception ex) { Log.W("traysense: UI Automation scan: " + ex.Message); }
-            }
-            lock (scan) { scan.Clear(); foreach (KeyValuePair<IntPtr, int[]> kv in res) scan[kv.Key] = kv.Value; }
-            lastScan = DateTime.Now; scanning = false;
-            ui.Post(delegate { Refresh(false); }, null);
-        });
-        th.IsBackground = true; th.SetApartmentState(ApartmentState.MTA); th.Start();
-    }
-    static bool ScanOne(IntPtr tb, bool primary, HashSet<IntPtr> ours, out int outTray, out int outApps, out int outLeftL, out int outLeftR)
-    {
-        outTray = outApps = outLeftL = outLeftR = 0;
-#if UIA
-        G.RECT tr;
-        if (!GetWindowRect(tb, out tr) || FindWindowExW(tb, IntPtr.Zero, "Windows.UI.Composition.DesktopWindowContentBridge", null) == IntPtr.Zero) return false;
-        System.Windows.Automation.AutomationElement root = System.Windows.Automation.AutomationElement.FromHandle(tb);
-        System.Windows.Automation.CacheRequest cr = new System.Windows.Automation.CacheRequest();
-        cr.Add(System.Windows.Automation.AutomationElement.ClassNameProperty);
-        cr.Add(System.Windows.Automation.AutomationElement.BoundingRectangleProperty);
-        cr.Add(System.Windows.Automation.AutomationElement.IsOffscreenProperty);
-        cr.Add(System.Windows.Automation.AutomationElement.NativeWindowHandleProperty);
-        cr.AutomationElementMode = System.Windows.Automation.AutomationElementMode.None;
-        System.Windows.Automation.AutomationElementCollection all;
-        using (cr.Activate()) all = root.FindAll(System.Windows.Automation.TreeScope.Descendants, System.Windows.Automation.Condition.TrueCondition);
-        int tbw = tr.right - tr.left;
-        List<Rectangle> rc = new List<Rectangle>(); List<bool> app = new List<bool>();
-        foreach (System.Windows.Automation.AutomationElement e in all)
-        {
-            if (rc.Count >= 256) break;
-            string cls = e.GetCachedPropertyValue(System.Windows.Automation.AutomationElement.ClassNameProperty) as string;
-            object ro = e.GetCachedPropertyValue(System.Windows.Automation.AutomationElement.BoundingRectangleProperty);
-            if (!(ro is System.Windows.Rect)) continue;
-            System.Windows.Rect r = (System.Windows.Rect)ro; if (r.IsEmpty) continue;
-            object oo = e.GetCachedPropertyValue(System.Windows.Automation.AutomationElement.IsOffscreenProperty);
-            bool off = oo is bool && (bool)oo;
-            object ho = e.GetCachedPropertyValue(System.Windows.Automation.AutomationElement.NativeWindowHandleProperty);
-            if (ho is int && ours.Contains(new IntPtr((int)ho))) continue;
-            if (cls != null && cls.StartsWith("WindowsForms10.")) continue;                    // our own bars
-            int l = (int)r.Left, t = (int)r.Top, rr = (int)r.Right, b = (int)r.Bottom, w = rr - l;
-            if (!off && w > 0 && b > t && w < tbw / 3 && t < tr.bottom && b > tr.top)
-            {
-                rc.Add(Rectangle.FromLTRB(l, t, rr, b));
-                app.Add(cls != null && (cls.StartsWith("Taskbar.") || cls.StartsWith("StartButton") || cls.StartsWith("SearchBox")));
-            }
-        }
-        int appsR = tr.left, trayL = tr.right; bool apps = false;
-        for (int i = 0; i < rc.Count; i++) if (app[i] && rc[i].Right > appsR) { appsR = rc[i].Right; apps = true; }
-        for (int i = 0; i < rc.Count; i++) if (!app[i] && rc[i].Left >= appsR && rc[i].Left < trayL) trayL = rc[i].Left;
-        IntPtr tn = FindWindowExW(tb, IntPtr.Zero, "TrayNotifyWnd", null); G.RECT nr;
-        if (tn != IntPtr.Zero && GetWindowRect(tn, out nr) && nr.right > nr.left && nr.left < trayL) trayL = nr.left;
-        if ((primary && !apps) || trayL <= appsR) return false;
-        bool[] used = new bool[rc.Count];
-        int cur = tr.left, mid = tr.left + tbw / 2, bestL = 0, bestR = 0;
-        while (true)
-        {
-            int k = -1;
-            for (int i = 0; i < rc.Count; i++) if (!used[i] && rc[i].Left < appsR && (k < 0 || rc[i].Left < rc[k].Left)) k = i;
-            if (k < 0) break;
-            used[k] = true;
-            if (cur < mid && rc[k].Left - cur > bestR - bestL) { bestL = cur; bestR = rc[k].Left; }
-            if (rc[k].Right > cur) cur = rc[k].Right;
-        }
-        outTray = trayL; outApps = appsR; outLeftL = bestL; outLeftR = bestR;
-        return true;
-#else
-        return false;
-#endif
-    }
-
-    // ---- TraySense's right-click menu (minus its own autostart / updates / exit - PUPPYTOOL does those)
-    static ToolStripMenuItem Item(ToolStripItemCollection c, string text, bool chk, EventHandler click)
-    {
-        ToolStripMenuItem i = new ToolStripMenuItem(text); i.Checked = chk; i.ForeColor = Theme.Text; if (click != null) i.Click += click; c.Add(i); return i;
-    }
-    public static void ShowMenu(TsBar b, Point at)
-    {
-        ContextMenuStrip m = new ContextMenuStrip(); m.ShowImageMargin = false; m.ShowCheckMargin = true;
-        for (int i = 0; i < Ts.N; i++)
-        {
-            int mm = i;
-            if (mm >= Ts.TRAYN && S.Mode == 1) continue;
-            string lbl = Ts.Names[mm]; bool on = ((S.Mask >> mm) & 1) != 0;
-            if (mm == Ts.CPUT && Ts.pioState == 1) lbl += "  (CPU sensor)";
-            else if (mm == Ts.CPUW && Ts.pioState != 1) lbl += "  (needs CPU sensor)";
-            else if (mm == Ts.GPUW && !Ts.GpuPowerSupported) { ToolStripMenuItem g = Item(m.Items, lbl + "  (not supported by this GPU)", false, null); g.Enabled = false; continue; }
-            else if ((mm == Ts.CPUT || mm == Ts.GPUT || mm == Ts.DISKT) && on && !Ts.Ok[mm]) lbl += "  (no sensor found)";
-            Item(m.Items, lbl, on, delegate
-            {
-                int nm = S.Mask ^ (1 << mm); if (nm == 0) return;
-                S.Mask = nm;
-                if (mm == Ts.CPUW && ((nm >> mm) & 1) != 0 && Ts.pioState != 1) CpuTempSetup();
-                Changed();
-            });
-        }
-        System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
-        if (Ts.StRunning) Item(m.Items, "Speed test running...", false, null).Enabled = false;
-        else Item(m.Items, Ts.StDown > 0 ? "Run speed test  (last: \u2193" + Speed(Ts.StDown) + "  \u2191" + Speed(Ts.StUp) + ")" : "Run speed test", false, delegate { SpeedTest(); });
-        if (Ts.pioState != 1 && Ts.pioState != 6) Item(m.Items, "Turn on CPU temperature...", false, delegate { CpuTempSetup(); });
-        m.Items.Add(new ToolStripSeparator());
-        Item(m.Items, "Big labels on taskbar", S.Mode == 0, delegate { S.Mode = S.Mode == 0 ? 1 : 0; Changed(); });
-        if (S.Mode == 0)
-        {
-            ToolStripMenuItem on = Item(m.Items, "Show on", false, null);
-            string[] wn = { "Main taskbar", "All taskbars", "Other monitors only" };
-            for (int i = 0; i < 3; i++) { int v = i; Item(on.DropDownItems, wn[i], S.ShowOn == i, delegate { S.ShowOn = v; Changed(); }); }
-            ToolStripMenuItem ps = Item(m.Items, "Position", false, null);
-            string[] pn = { "Next to tray", "After apps", "Left side" };
-            for (int i = 0; i < 3; i++) { int v = i; Item(ps.DropDownItems, pn[i], S.Position == i, delegate { S.Position = v; S.Shift = 0; Changed(); }); }
-            ToolStripMenuItem rw = Item(m.Items, "Layout", false, null);
-            string[] rn = { "Auto", "One row", "Two rows" };
-            for (int i = 0; i < 3; i++) { int v = i; Item(rw.DropDownItems, rn[i], S.Layout == i, delegate { S.Layout = v; Changed(); }); }
-            bool vert = false; foreach (TsBar x in bars) if (x.Vert) vert = true;
-            Item(m.Items, vert ? "Move up" : "Move left", false, delegate { Move(-10); });
-            Item(m.Items, vert ? "Move down" : "Move right", false, delegate { Move(10); });
-            Item(m.Items, "Reset position", false, delegate { Move(0); });
-        }
-        ToolStripMenuItem rr = Item(m.Items, "Refresh rate", false, null);
-        int[] iv = { 1000, 2000, 5000 }; string[] ivn = { "1 second", "2 seconds", "5 seconds (lowest power)" };
-        for (int i = 0; i < 3; i++) { int v = iv[i]; Item(rr.DropDownItems, ivn[i], S.Interval == v, delegate { S.Interval = v; Changed(); }); }
-        m.Items.Add(new ToolStripSeparator());
-        Item(m.Items, "Tray customization...", false, delegate { OpenForm(); });
-        Item(m.Items, "Hide the sensors", false, delegate { S.SensorsOn = false; Changed(); });
-        foreach (ToolStripItem it in m.Items) { ToolStripMenuItem mi = it as ToolStripMenuItem; if (mi != null) foreach (ToolStripItem d in mi.DropDownItems) d.ForeColor = Theme.Text; }
-        Ui.StyleMenu(m);
-        m.Show(at);
-    }
-    static string Speed(double bits) { return bits >= 1e9 ? (bits / 1e9).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " Gbps" : (bits / 1e6).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " Mbps"; }
-    static void Move(int d)
-    {
-        S.Shift = d == 0 ? 0 : S.Shift + d; S.Save();
-        foreach (TsBar b in bars) { b.Shift = S.Shift; b.ResetPos(); b.Place(); }
-    }
-    public static void SpeedTest()
-    {
-        if (Ts.StRunning) return;
-        if (!S.SpeedTestOk)
-        {
-            if (MessageBox.Show("The speed test downloads and uploads throwaway data from Cloudflare's speed test server (speed.cloudflare.com) for a few seconds." + Environment.NewLine + Environment.NewLine +
-                "On a fast connection that can be a few hundred MB, and games or downloads will slow down while it runs." + Environment.NewLine + Environment.NewLine + "Run it now?",
-                "CUTETOOL - Speed test", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            S.SpeedTestOk = true; S.Save();
-        }
-        Ts.SpeedTest(delegate { ui.Post(delegate { Refresh(false); }, null); });
-        Refresh(false);
-    }
-    public static void CpuTempSetup()
-    {
-        Ts.PioInit(); Ts.Wake(true);
-        switch (Ts.pioState)
-        {
-            case 1: MessageBox.Show("CPU temperature is on.", "CuteTool"); return;
-            case 3: case 5: case 6: MessageBox.Show("CPU temperature isn't supported on this processor (Intel Core or AMD Ryzen / EPYC are supported).", "CuteTool"); return;
-            case 4: MessageBox.Show("Reading the CPU temperature sensor needs administrator rights - restart CuteTool as administrator.", "CuteTool"); return;
-        }
-        if (MessageBox.Show("Show CPU temperature?" + Environment.NewLine + Environment.NewLine +
-            "Windows doesn't let apps read the CPU's temperature sensor on its own, so CuteTool installs PawnIO: a small, signed, open-source driver (the one LibreHardwareMonitor uses). It's verified before it runs and can be removed any time from Settings > Apps.",
-            "CUTETOOL - CPU temperature", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-        Thread th = new Thread(delegate()
-        {
-            string err = Ts.InstallPawnIo();
-            ui.Post(delegate { if (err.Length > 0) MessageBox.Show(err, "CUTETOOL - CPU temperature", MessageBoxButtons.OK, MessageBoxIcon.Warning); else app.Notify("CPU temperature is on."); }, null);
-        });
-        th.IsBackground = true; th.Start();
-    }
-
-    // the standalone apps this replaces: stop and remove their autostart (their files stay; PawnIO stays installed)
-    static bool rMedia, rSensors;
-    static void Retire()
-    {
-        string startup = Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup);
-        try
-        {
-            if (S.MediaOn && !rMedia)
-            {
-                rMedia = true;
-                string lnk = Path.Combine(startup, "PUPPYOS Media Bar.lnk");
-                if (File.Exists(lnk)) { File.Delete(lnk); Log.W("tray: old media bar autostart removed"); }
-                KillByCommandLine("PUPPYOS-MediaBar");
-            }
-            if (S.SensorsOn && !rSensors)
-            {
-                rSensors = true;
-                string lnk = Path.Combine(startup, "TraySense.lnk");
-                if (File.Exists(lnk)) { File.Delete(lnk); Log.W("tray: TraySense autostart removed"); }
-                RemoveRun("TraySense");
-                foreach (Process p in Process.GetProcessesByName("TraySense")) { try { p.Kill(); Log.W("tray: TraySense closed"); } catch { } p.Dispose(); }
-                try { ProcessStartInfo si = new ProcessStartInfo("schtasks.exe", "/Delete /F /TN TraySense"); si.UseShellExecute = false; si.CreateNoWindow = true; si.RedirectStandardOutput = true; si.RedirectStandardError = true; using (Process p = Process.Start(si)) p.WaitForExit(10000); } catch { }
-            }
-        }
-        catch (Exception ex) { Log.W("tray: retire: " + ex.Message); }
-    }
-    static void RemoveRun(string match)
-    {
-        foreach (Microsoft.Win32.RegistryKey root in new Microsoft.Win32.RegistryKey[] { Microsoft.Win32.Registry.CurrentUser, Microsoft.Win32.Registry.LocalMachine })
-            try
-            {
-                using (Microsoft.Win32.RegistryKey k = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
-                {
-                    if (k == null) continue;
-                    foreach (string n in k.GetValueNames())
-                        if (n.IndexOf(match, StringComparison.OrdinalIgnoreCase) >= 0 || Convert.ToString(k.GetValue(n)).IndexOf(match, StringComparison.OrdinalIgnoreCase) >= 0)
-                        { k.DeleteValue(n, false); Log.W("tray: autostart '" + n + "' removed"); }
-                }
-            }
-            catch { }
-    }
-    static void KillByCommandLine(string part)
-    {
-        try
-        {
-            using (ManagementObjectSearcher q = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name = 'powershell.exe' OR Name = 'wscript.exe'"))
-                foreach (ManagementObject o in q.Get())
-                {
-                    string cl = Convert.ToString(o["CommandLine"]);
-                    if (cl.IndexOf(part, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    try { using (Process p = Process.GetProcessById(Convert.ToInt32(o["ProcessId"]))) p.Kill(); Log.W("tray: old media bar closed"); } catch { }
-                }
-        }
-        catch { }
-    }
-}
-
-// ---------------------------------------------------------------- Tray customization window
-class TrayForm : PWindow
-{
-    readonly TraySettings s; Label pawn; VButton ip, st;
-    readonly PSwitch[] sens = new PSwitch[Ts.N]; PSeg layout, position, showOn; VButton ml, mr, rp;
-    public TrayForm() : base("Tray customization", "The media bar and the sensors (TraySense) on your taskbar. Changes apply right away.", 720, 678, true)
-    {
-        s = TrayHost.S;
-        // ---- left: media bar + sensors
-        PCard cm = new PCard(this, "Media bar", 20, 84, 336, 112);
-        Sw(cm, "Media bar in the middle of the taskbar", s.MediaOn, 14, 40, 308, delegate(bool v) { s.MediaOn = v; });
-        Sw(cm, "Artist under the song", s.MediaArtist, 14, 72, 308, delegate(bool v) { s.MediaArtist = v; });
-
-        PCard cs = new PCard(this, "Sensors", 20, 206, 336, 310); cs.Hint = "TraySense";
-        PSwitch on = Sw(cs, "Show the sensors on the taskbar", s.SensorsOn, 14, 40, 308, delegate(bool v) { s.SensorsOn = v; });
-        for (int i = 0; i < Ts.N; i++)
-        {
-            int m = i;
-            PSwitch sw = new PSwitch(cs, Short(Ts.Names[m]), ((s.Mask >> m) & 1) != 0, i < 6 ? 14 : 172, 80 + (i % 6) * 28, 152);
-            sw.Changed += delegate
-            {
-                int nm = sw.Checked ? s.Mask | (1 << m) : s.Mask & ~(1 << m);
-                if (nm == 0) { sw.Force(true); return; }                      // at least one reading stays on
-                s.Mask = nm;
-                if (m == Ts.CPUW && sw.Checked && Ts.pioState != 1) TrayHost.CpuTempSetup();
-                TrayHost.Changed();
-            };
-            sens[m] = sw;
-        }
-        Ui.Wrap(cs, "On the taskbar: hover a group for its graph, left-click opens Task Manager, right-click has the same options.", 14, 256, 308, 44, Theme.Muted, 8f);
-        on.Changed += delegate { Enable(); };
-
-        // ---- right: look + placement
-        PCard cl = new PCard(this, "Look", 366, 84, 334, 218);
-        Ui.Text(cl, "Show as", 14, 36, Theme.Muted, 8f, false);
-        PSeg mode = Seg(cl, new string[] { "Big labels", "Tray icons" }, s.Mode, 54, delegate(int i) { s.Mode = i; });
-        mode.Changed += delegate { Enable(); };
-        Ui.Text(cl, "Layout", 14, 94, Theme.Muted, 8f, false);
-        layout = Seg(cl, new string[] { "Auto", "One row", "Two rows" }, s.Layout, 112, delegate(int i) { s.Layout = i; });
-        Ui.Text(cl, "Refresh  (5 s = lowest power)", 14, 152, Theme.Muted, 8f, false);
-        Seg(cl, new string[] { "1 s", "2 s", "5 s" }, s.Interval == 1000 ? 0 : s.Interval == 2000 ? 1 : 2, 170, delegate(int i) { s.Interval = i == 0 ? 1000 : i == 1 ? 2000 : 5000; });
-
-        PCard cp = new PCard(this, "Placement", 366, 312, 334, 204);
-        Ui.Text(cp, "Position", 14, 36, Theme.Muted, 8f, false);
-        position = Seg(cp, new string[] { "Next to tray", "After apps", "Left side" }, s.Position, 54, delegate(int i) { s.Position = i; s.Shift = 0; });
-        Ui.Text(cp, "Show on", 14, 94, Theme.Muted, 8f, false);
-        showOn = Seg(cp, new string[] { "Main taskbar", "All taskbars", "Other screens" }, s.ShowOn, 112, delegate(int i) { s.ShowOn = i; });
-        ml = Ui.Button(cp, "\u2190  Move", 14, 158, 98, 32, false, delegate { s.Shift -= 10; TrayHost.Changed(); });
-        mr = Ui.Button(cp, "Move  \u2192", 118, 158, 98, 32, false, delegate { s.Shift += 10; TrayHost.Changed(); });
-        rp = Ui.Button(cp, "Reset", 222, 158, 98, 32, false, delegate { s.Shift = 0; TrayHost.Changed(); });
-
-        // ---- bottom: CPU sensor + speed test
-        PCard cc = new PCard(this, "CPU sensor & speed test", 20, 526, 680, 86);
-        pawn = Ui.Wrap(cc, "", 14, 36, 352, 40, Theme.Text, 8.5f);
-        ip = Ui.Button(cc, "Turn on CPU temperature", 372, 38, 196, 34, true, delegate { TrayHost.CpuTempSetup(); });
-        st = Ui.Button(cc, "Speed test", 576, 38, 90, 34, false, delegate { TrayHost.SpeedTest(); });
-
-        Ui.Wrap(this, "Readings pause while a game runs. Text on the taskbar stays white.", 22, 634, 520, 20, Theme.Muted, 8f);
-        Ui.Button(this, "Done", 588, 626, 112, 36, true, delegate { Close(); });
-        Enable(); PawnText();
-        System.Windows.Forms.Timer rt = new System.Windows.Forms.Timer(); rt.Interval = 2000; rt.Tick += delegate { PawnText(); }; rt.Start();
-        FormClosed += delegate { rt.Dispose(); };
-        Finish();
-    }
-    static string Short(string n) { return n == "Storage utilization" ? "Storage use" : n; }
-    // tray icons only have the first readings; layout / position / screen are for the big labels
-    void Enable()
-    {
-        bool big = s.Mode == 0;
-        for (int i = 0; i < Ts.N; i++) sens[i].Enabled = s.SensorsOn && (big || i < Ts.TRAYN);
-        foreach (Control c in new Control[] { layout, position, showOn, ml, mr, rp }) c.Enabled = s.SensorsOn && big;
-    }
-    void PawnText()
-    {
-        pawn.Text = Ts.pioState == 1 ? (Ts.Ok[Ts.CPUT] ? "CPU sensor working: " + ((int)(Ts.Val[Ts.CPUT] + 0.5)) + " \u00b0C" : "CPU sensor ready.") :
-                    Ts.pioState == 2 ? "PawnIO isn't installed \u2013 CPU temperature uses Windows' thermal zone (often wrong)." :
-                    Ts.pioState == 6 ? "This CPU isn't supported for the CPU sensor." : "CPU sensor not available (state " + Ts.pioState + ").";
-        pawn.ForeColor = Ts.pioState == 1 ? Theme.Text : Theme.Muted;
-        ip.Enabled = Ts.pioState != 1 && Ts.pioState != 6;
-        st.Enabled = !Ts.StRunning;
-    }
-    PSwitch Sw(Control card, string text, bool v, int x, int y, int w, Action<bool> set)
-    {
-        PSwitch c = new PSwitch(card, text, v, x, y, w);
-        c.Changed += delegate { set(c.Checked); TrayHost.Changed(); };
-        return c;
-    }
-    PSeg Seg(Control card, string[] items, int sel, int y, Action<int> set)
-    {
-        PSeg c = new PSeg(card, items, sel, 14, y, 306);
-        c.Changed += delegate { set(c.Selected); TrayHost.Changed(); };
-        return c;
-    }
 }
 
 // ---------------------------------------------------------------- tray app
@@ -5492,7 +4787,7 @@ class GitHubForm : PWindow
         // Clear any error left in memory by an older build that still checked INCA Control.
         GitHub.Status = "";
         app = a; TopMost = true;
-        PCard access = new PCard(this, "UPDATE ACCESS", 20, 88, 520, 214);
+        PCard access = new PCard(this, "Update access", 20, 88, 520, 214);
         Ui.Wrap(access, "CuteTool and Trinity update from private GitHub repositories. Grant access to relicsoftorture/cuteos with Contents: Read and write (power-plan publishing), and relicsoftorture/cutetool and /trinity with Contents: Read-only (updates). The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
         Ui.Text(access, "GitHub fine-grained token", 16, 118, Theme.Text, 8.5f, true);
         tok = new PInput(access, "", 16, 142, 486, 38, false); tok.Box.UseSystemPasswordChar = true;
@@ -6345,7 +5640,7 @@ static class Booster
     public static string DirectorStatus()
     {
         System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture; StringBuilder sb = new StringBuilder(); CpuTopology t = CpuTopology.Current;
-        sb.AppendLine("CUTETOOL Thread Director"); sb.AppendLine("Mode: " + SchedMode.Name(Mode) + ". Soft ideal-processor hints only; Windows and Intel Thread Director keep control.");
+        sb.AppendLine("CuteTool Thread Director"); sb.AppendLine("Mode: " + SchedMode.Name(Mode) + ". Soft ideal-processor hints only; Windows and Intel Thread Director keep control.");
         sb.AppendLine("CPU: " + t.Summary() + (t.Trusted ? "" : " (" + t.Why + ")"));
         sb.AppendLine("Game: " + (Active ? gameName + " (PID " + gamePid + ")" : "not active")); sb.AppendLine("State: " + StateText());
         if (Active) { sb.AppendLine("Core 0: " + (Core0.Active() ? "reserved for the whole system" : gameCpuSetsCaptured ? "the game prefers other cores" : "available to the game") + ", interrupt load " + core0Rule.Pressure.ToString("0.0", inv) + "%"); if (CostText().Length > 0) sb.AppendLine("ThreadBoost's own cost: " + CostText()); }
@@ -7237,7 +6532,7 @@ static class PuppyScreenshot
                 g.CopyFromScreen(bounds.Location, Point.Empty, bounds.Size, CopyPixelOperation.SourceCopy);
             new SelectForm(shot).Show();
         }
-        catch (Exception ex) { MessageBox.Show("CuteTool could not capture the screen:\\r\\n" + ex.Message, "CUTETOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+        catch (Exception ex) { MessageBox.Show("CuteTool could not capture the screen:\\r\\n" + ex.Message, "CuteTool Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error); }
     }
 
     sealed class SelectForm : Form
@@ -7279,7 +6574,7 @@ static class PuppyScreenshot
                 catch (Exception ex)
                 {
                     Log.W("screenshot clipboard: " + ex.Message);
-                    MessageBox.Show("CuteTool could not copy the screenshot to the clipboard:\r\n" + ex.Message, "CUTETOOL Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show("CuteTool could not copy the screenshot to the clipboard:\r\n" + ex.Message, "CuteTool Screenshot", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 finally { crop.Dispose(); }
             };
@@ -7358,7 +6653,7 @@ class TrayApp : ApplicationContext
         HwRamTuner.Startup(delegate(string msg) { if (hwUi != null) hwUi.Post(delegate { Balloon(msg); }, null); }, delegate { return activeGame.Length > 0; });
         ContextMenuStrip m = new ContextMenuStrip();
         m.ForeColor = Theme.Text; m.ShowImageMargin = false; m.ShowCheckMargin = true;   // the tick shows the current mode
-        mStatus = Item(m, "CUTETOOL", null); mStatus.Enabled = false;
+        mStatus = Item(m, "CuteTool", null); mStatus.Enabled = false;
         m.Items.Add(new ToolStripSeparator());
         mAuto = Item(m, "Auto - Low Latency while a game runs", delegate { SetMode("Auto"); });
         mLow = Item(m, "Always Low Latency", delegate { SetMode("LowLatency"); });
@@ -7366,7 +6661,7 @@ class TrayApp : ApplicationContext
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Power plans...", delegate { new PowerForm().Show(); });
         m.Items.Add(new ToolStripSeparator());
-        Item(m, "Open CUTETOOL", delegate { ShowHud(); });
+        Item(m, "Open CuteTool", delegate { ShowHud(); });
         Item(m, "Screenshot  (Win + Shift + S)", delegate { PuppyScreenshot.Capture(); });
         Item(m, "Repair CuteOS", delegate { Action("repair"); });
         Item(m, "Re-test timer resolution", delegate { RunTimerTest(); });
@@ -7379,12 +6674,12 @@ class TrayApp : ApplicationContext
             Ps(prev, "-FromUpdate -Rollback", false);
         });
         Item(m, "Clean now", delegate { Action("clean"); });
-        ToolStripMenuItem profMenu = new ToolStripMenuItem("Discord presence profile"); profMenu.ForeColor = Theme.Text;
+        ToolStripMenuItem profMenu = new ToolStripMenuItem("Discord Status profile"); profMenu.ForeColor = Theme.Text;
         profMenu.DropDownOpening += delegate
         {
             profMenu.DropDownItems.Clear();
             foreach (string pn in RpcProfiles.Names()) { string name = pn; ToolStripMenuItem it = new ToolStripMenuItem(name, null, delegate { RpcProfiles.Apply(rpc, name); SaveRpc(); Balloon("Presence profile: " + name); }); it.Checked = rpc.Profile == name; it.ForeColor = Theme.Text; profMenu.DropDownItems.Add(it); }
-            if (profMenu.DropDownItems.Count == 0) { ToolStripMenuItem none = new ToolStripMenuItem("No profiles yet (Discord > Presence extras)"); none.Enabled = false; profMenu.DropDownItems.Add(none); }
+            if (profMenu.DropDownItems.Count == 0) { ToolStripMenuItem none = new ToolStripMenuItem("No profiles yet (Discord Status > Status Options)"); none.Enabled = false; profMenu.DropDownItems.Add(none); }
             Ui.StyleMenu(profMenu.DropDown);
         };
         m.Items.Add(profMenu);
@@ -7400,17 +6695,18 @@ class TrayApp : ApplicationContext
         pin.DropDownOpening += delegate { string v = Config.Extra("windowsPin"); bool off = v == "off"; pinOff.Checked = off; pinOn.Checked = !off; };
         m.Items.Add(pin); Ui.StyleMenu(pin.DropDown);
         m.Items.Add(new ToolStripSeparator());
-        Item(m, "Exit CUTETOOL", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
+        Item(m, "Exit CuteTool", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
         Application.ApplicationExit += delegate { if (screenshotHotkey != null) screenshotHotkey.Dispose(); if (Booster.Active) Booster.Stop(); DiscordInput.Shutdown(); DiscordRpc.Shutdown(); };
         HookForeground();
         if (!hasDesk) { mAuto.Enabled = false; mDesk.Enabled = false; }
         EnsurePlans();
         Ui.StyleMenu(m);
         menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
-        tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
+        tray.Icon = icoLow; tray.Text = "CuteTool"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         WallpaperEngine.Start(delegate { return activeGame.Length > 0; });
         DiscordInput.Start(cfg.DiscordMode, delegate { return activeGame != null && activeGame.Length > 0; }); OpacityRules.Paused = delegate { return activeGame != null && activeGame.Length > 0; }; OpacityRules.Start(); DesktopLayout.Delayed(4000, delegate { if (!Welcome.Shown) { Welcome.MarkShown(); hud.ShowTool("welcome"); } }); DesktopLayout.Start(delegate { return activeGame != null && activeGame.Length > 0; }); LookSchedule.Start(delegate { return activeGame.Length > 0; });
+        CliCommands.Listen(this, hud); ShellGuard.Tell = delegate(string say) { try { if (hud.IsHandleCreated) hud.BeginInvoke((MethodInvoker)delegate { Balloon(say); }); } catch { } };
         StartShell();   // CuteShell always (without it the taskbar Start button shows Windows' error)
         // 3.40.51: first start after an install / update -> network test first, nothing else launched meanwhile;
         // afterwards the CuteOS cleanup runs, then the remaining program updates
@@ -7481,7 +6777,7 @@ class TrayApp : ApplicationContext
             using (Bitmap b = Theme.SparkleBitmap(1024, Theme.Low, Theme.Accent)) b.Save(f, System.Drawing.Imaging.ImageFormat.Png);
             hud.Hide();
             Process.Start("explorer.exe", "/select,\"" + f + "\"");
-            Balloon("CuteTool-blob.png saved on your desktop - upload it in your Discord app (Rich Presence > Art Assets) using your chosen image key.");
+            Balloon("CuteTool-blob.png saved on your desktop - upload it in your Discord app (Discord Status > Art Assets) using your chosen image key.");
         }
         catch (Exception ex) { Balloon("Could not save the blob image: " + ex.Message); }
     }
@@ -7556,7 +6852,7 @@ class TrayApp : ApplicationContext
                         (spSrc == "app window" && rpc.SpotifyClientId.Length > 0 && SpotifyApi.Status.Length > 0 && SpotifyApi.Status != "Logged in" ? "  \u2022  " + SpotifyApi.Status : "");
         hud.RefreshRpc(rpc.On, DiscordRpc.Status + spLine, json != null, d, st, start, rpc.Type);
     }
-    void Balloon(string t) { tray.ShowBalloonTip(2500, "CUTETOOL", t, ToolTipIcon.Info); }
+    void Balloon(string t) { tray.ShowBalloonTip(2500, "CuteTool", t, ToolTipIcon.Info); }
     public void Notify(string t) { Balloon(t); }
     // the Thread boost lines of puppytool.log, newest last
     void OpenBoostLog()
@@ -7569,7 +6865,7 @@ class TrayApp : ApplicationContext
                 foreach (string l in File.ReadAllLines(src))
                     if (l.IndexOf("thread boost", StringComparison.OrdinalIgnoreCase) >= 0 || l.IndexOf("core 0", StringComparison.OrdinalIgnoreCase) >= 0) keep.Add(l);
             if (keep.Count > 400) keep.RemoveRange(0, keep.Count - 400);
-            if (keep.Count == 0) keep.Add("Nothing yet - Thread boost writes here while a game runs.");
+            if (keep.Count == 0) keep.Add("Nothing yet - ThreadBoost writes here while a game runs.");
             keep.Add(""); keep.Add(Booster.DirectorStatus());
             string dst = Path.Combine(Config.Root, "thread-boost-log.txt");
             File.WriteAllLines(dst, keep.ToArray());
@@ -7639,7 +6935,7 @@ class TrayApp : ApplicationContext
             foreach (string g in cfg.HighGames) Booster.SetGameHigh(g, false);
             cfg.HighGames.Clear();
             SyncCore0(); // remove a core-0 reservation created by an older PuppyTool version, if owned
-            Balloon("Thread boost OFF: everything back to Windows defaults.");
+            Balloon("ThreadBoost OFF: everything back to Windows defaults.");
         }
         DiscordInput.Mode = cfg.DiscordMode;   // Discord's input thread follows Thread boost (the engine loop pauses or resumes it within 3 s)
         cfg.Save(); Tick();
@@ -7805,9 +7101,9 @@ class TrayApp : ApplicationContext
             {
                 try
                 {
-                    rustBusy = true;
+                    ShellGuard.Hold = true;
                     string err;
-                    try { err = GitHub.FetchRust(want, Dir); } finally { rustBusy = false; }
+                    try { err = GitHub.FetchRust(want, Dir); } finally { ShellGuard.Hold = false; }
                     if (err == null) { Log.W("CuteShell " + want + " downloaded from the release"); EnsureWinver(want); StartShell(); return; }
                     Log.W("CuteShell: " + err);
                 }
@@ -7847,6 +7143,7 @@ class TrayApp : ApplicationContext
         // a second agent exits at once (mutex), so a start race is harmless
         try { if (!ShellAgentRunning()) StartUnelevated(ShellExe); }
         catch (Exception ex) { Log.W("cuteshell: " + ex.Message); }
+        ShellGuard.Watch("CuteShellAgent", StartShell);   // started again the moment it ends (before: noticed after up to 30 s)
         StartThemer();
     }
     static bool IsElevated()
@@ -7864,6 +7161,7 @@ class TrayApp : ApplicationContext
             if (!File.Exists(ShellExe) || !IsElevated() || FindWindowW("CuteShellThemer", null) != IntPtr.Zero) return;
             ProcessStartInfo si = new ProcessStartInfo(ShellExe, "themer"); si.UseShellExecute = false; si.CreateNoWindow = true; si.WorkingDirectory = Dir;
             using (Process p = Process.Start(si)) { }
+            ShellGuard.Watch("CuteShellThemer", StartThemer);
         }
         catch (Exception ex) { Log.W("cuteshell theme helper: " + ex.Message); }
     }
@@ -8183,18 +7481,11 @@ class TrayApp : ApplicationContext
         }
         else if (osUpd == 1 && File.Exists(marker)) { osUpd = 2; Balloon("CuteOS 3.32.0 changes applied - reboot once to finish (services, boot, VBS, HDCP)."); }
     }
-    DateTime shellCheck = DateTime.Now;
-    volatile bool rustBusy;   // EnsureRust is replacing the programs - the watchdog waits
+    // EnsureRust is replacing the programs: ShellGuard must not start them meanwhile
     void Tick()
     {
         try { CliCommands.Poll(this); } catch { }
         try { OsUpdate(); } catch (Exception ex) { Log.W("os update: " + ex.Message); osUpd = 2; }
-        // watchdog: CuteShell (Start menu, Start button, taskbar look) must always run - restart it if it stopped
-        if ((DateTime.Now - shellCheck).TotalSeconds >= 30)
-        {
-            shellCheck = DateTime.Now;
-            try { if (!rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } } catch { }
-        }
         try
         {
             if (File.Exists(Config.FilePath) && File.GetLastWriteTimeUtc(Config.FilePath) != cfg.Stamp) cfg = Config.Load();
@@ -8234,8 +7525,8 @@ class TrayApp : ApplicationContext
             string plan = low ? "Low Latency" : (cur == Power.DeskGuid ? "Quiet Desktop" : "Other plan");
             string why = running.Length > 0 ? "Game running: " + running + (activeAuto ? " (auto-detected)" : "") : (cfg.Mode == "Auto" ? (low ? "Game just closed - switching soon" : "No game running") : "Fixed mode");
             tray.Icon = low ? icoLow : icoDesk;
-            string tip = "CUTETOOL: " + plan; if (tip.Length > 63) tip = tip.Substring(0, 63); tray.Text = tip;
-            mStatus.Text = "CUTETOOL - " + plan;
+            string tip = "CuteTool: " + plan; if (tip.Length > 63) tip = tip.Substring(0, 63); tray.Text = tip;
+            mStatus.Text = "CuteTool - " + plan;
             mAuto.Checked = cfg.Mode == "Auto"; mLow.Checked = cfg.Mode == "LowLatency"; mDesk.Checked = cfg.Mode == "Desktop";
             BoostTick();
             LiveAB.Tick(); { FrameTail ft = tail; if (ft != null && activeGame.Length > 0 && !LiveAB.Running) ThreadPool.QueueUserWorkItem(delegate { double p = ft.Next(); if (!double.IsNaN(p)) Booster.FrameWindow(p); }); }
@@ -8387,7 +7678,7 @@ class TrayApp : ApplicationContext
         bool have = File.Exists(Trinity.Exe(cfg));
         if (!GitHub.HasToken)
         {
-            if (have) { try { Trinity.Launch(cfg); } catch (Exception ex) { Balloon("PUPPYTRINITY could not start: " + ex.Message); } }
+            if (have) { try { Trinity.Launch(cfg); } catch (Exception ex) { Balloon("Trinity could not start: " + ex.Message); } }
             else { Balloon("Trinity downloads from your private GitHub repo - save a token first."); new GitHubForm(this).Show(); }
             return;
         }
@@ -8403,7 +7694,7 @@ class TrayApp : ApplicationContext
             {
                 if (msg.Length > 0) Balloon(msg);
                 if (!File.Exists(Trinity.Exe(cfg))) return;
-                try { Trinity.Launch(cfg); } catch (Exception ex) { Balloon("PUPPYTRINITY could not start: " + ex.Message); }
+                try { Trinity.Launch(cfg); } catch (Exception ex) { Balloon("Trinity could not start: " + ex.Message); }
             };
             if (ui != null) ui.Post(go, null); else go(null);
         });
@@ -8450,6 +7741,7 @@ class TrayApp : ApplicationContext
         });
     }
 
+    public void Page(string id) { hud.ShowTool(id); }
     public void Action(string id)
     {
         string pub = Environment.GetEnvironmentVariable("PUBLIC");
@@ -8470,7 +7762,7 @@ class TrayApp : ApplicationContext
             case "dns":
                 try { ProcessStartInfo si = new ProcessStartInfo("ipconfig.exe", "/flushdns"); si.CreateNoWindow = true; si.UseShellExecute = false; Process.Start(si).WaitForExit(5000); Balloon("DNS cache flushed."); } catch { }
                 break;
-            case "tray": hud.ShowTool("tray"); break;
+            case "tray": hud.ShowTool("monitor"); break;
             case "logs": hud.Hide(); try { Process.Start("explorer.exe", "\"" + Config.Root + "\""); } catch { } break;
             case "manual": hud.Hide(); try { Process.Start("explorer.exe", "\"" + manual + "\""); } catch { } break;
             case "github": hud.ShowTool("updates"); break;
@@ -8533,151 +7825,5 @@ static class Program
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.W("CRASH: " + e.ExceptionObject); };
             Application.Run(new TrayApp());
         }
-    }
-}
-
-// CuteShell settings (taskbar, Start, Explorer, right-click menu). The engine is the separate Rust program
-// cuteshell.exe; this window only edits %LOCALAPPDATA%\CuteOS\cuteshell.ini through its command line.
-class CuteShellForm : PWindow
-{
-    static string Exe { get { return Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "cuteshell.exe"); } }
-    static string Ini { get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "CuteOS"), "cuteshell.ini"); } }
-    readonly Dictionary<string, string> cur = new Dictionary<string, string>();
-    readonly Dictionary<string, string> changed = new Dictionary<string, string>();
-    Label status; VButton applyBtn; bool busy;
-
-    public CuteShellForm() : base("CuteShell", "Taskbar, Start menu, Explorer and right-click menu. Keep = leave Windows' own setting alone.", 1000, 772, true)
-    {
-        if (!File.Exists(Ini)) Run("status");
-        LoadIni();
-        PCard tb = new PCard(this, "Taskbar", 20, 86, 470, 512); tb.Hint = "  look needs the Windows 11 taskbar";
-        int y = 42;
-        Seg(tb, "Look", "taskbar.style", new string[] { "windows", "glass", "clear", "tint" }, new string[] { "Windows", "Glass", "Clear", "Tint" }, ref y);
-        Seg(tb, "Opacity (glass / tint)", "taskbar.opacity", new string[] { "20", "35", "50", "75" }, new string[] { "20%", "35%", "50%", "75%" }, ref y);
-        Seg(tb, "Alignment", "taskbar.alignment", new string[] { "keep", "left", "center" }, new string[] { "Keep", "Left", "Center" }, ref y);
-        Seg(tb, "App names", "taskbar.labels", new string[] { "keep", "combine", "when_full", "never" }, new string[] { "Keep", "Icons only", "When full", "Always" }, ref y);
-        Seg(tb, "Auto-hide", "taskbar.autohide", new string[] { "keep", "on", "off" }, new string[] { "Keep", "On", "Off" }, ref y);
-        Seg(tb, "Other monitors", "taskbar.multimon", new string[] { "keep", "off", "all", "open" }, new string[] { "Keep", "Off", "All apps", "Where open" }, ref y);
-        PSwitch line = new PSwitch(tb, "Hide the thin line on top of the taskbar", On("taskbar.hide_line"), 16, y + 2, 430);
-        line.Changed += delegate { Mark("taskbar.hide_line", line.Checked ? "1" : "0"); };
-        Ui.Wrap(tb, "Icon size, icon spacing and moving the taskbar to the top are not offered: Windows 11 lays those out in native code, so they would need Explorer to be patched.", 18, y + 44, 430, 52, Theme.Muted, 8.5f);
-
-        PCard st = new PCard(this, "Start menu", 510, 86, 470, 160);
-        PSwitch se = new PSwitch(st, "CuteShell Start (Windows key opens it)", On("start.enabled"), 16, 44, 430);
-        se.Changed += delegate { Mark("start.enabled", se.Checked ? "1" : "0"); };
-        Ui.Wrap(st, "The key hook pauses while a fullscreen game runs. Windows' own Start stays installed; turn this off to use it again.", 18, 76, 430, 36, Theme.Muted, 8.5f);
-        VButton pin = new VButton(); pin.Text = "Edit pinned apps"; pin.Sub = "opens cuteshell.ini"; pin.SetBounds(16, 112, 220, 40); pin.Compact = true; st.Controls.Add(pin);
-        pin.Click += delegate { try { Process.Start("notepad.exe", "\"" + Ini + "\""); } catch { } };
-
-        PCard ex = new PCard(this, "Explorer & right-click menu", 510, 258, 470, 340);
-        y = 42;
-        Seg(ex, "Right-click menu", "explorer.context_menu", new string[] { "keep", "classic", "modern" }, new string[] { "Keep", "Classic", "Windows 11" }, ref y);
-        Seg(ex, "File extensions", "explorer.extensions", new string[] { "keep", "show", "hide" }, new string[] { "Keep", "Show", "Hide" }, ref y);
-        Seg(ex, "Hidden files", "explorer.hidden_files", new string[] { "keep", "show", "hide" }, new string[] { "Keep", "Show", "Hide" }, ref y);
-        Seg(ex, "Compact view", "explorer.compact", new string[] { "keep", "on", "off" }, new string[] { "Keep", "On", "Off" }, ref y);
-        Seg(ex, "Opens to", "explorer.launch_to", new string[] { "keep", "thispc", "home" }, new string[] { "Keep", "This PC", "Home" }, ref y);
-        Seg(ex, "Gallery in sidebar", "explorer.gallery", new string[] { "keep", "show", "hide" }, new string[] { "Keep", "Show", "Hide" }, ref y);
-
-        PCard ap = new PCard(this, "Appearance & safety", 20, 610, 960, 96);
-        Button2(ap, "CuteOS look", "wallpaper, colours, cursors, sounds", 16, delegate { Ps(Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "CuteOS-Look.ps1")); Say("Applying the CuteOS look..."); });
-        Button2(ap, "Check support", "what this Windows build can do", 252, delegate { RunAsync("status", null); });
-        Button2(ap, "Restart Explorer", "finish menu / sidebar changes", 488, delegate { RunAsync("apply --restart-explorer", null); });
-        Button2(ap, "Undo everything", "back to Windows' settings", 724, delegate {
-            if (MessageBox.Show(this, "Put every Windows setting CuteShell changed back the way it was and remove the taskbar look? Explorer restarts (open folders close).", "CuteShell", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) RunAsync("restore --hard", null);
-        });
-
-        applyBtn = new VButton(); applyBtn.Text = "Apply"; applyBtn.Primary = true; applyBtn.SetBounds(820, 718, 160, 42); Controls.Add(applyBtn);
-        applyBtn.Click += delegate { ApplyChanges(); };
-        status = Ui.Wrap(this, File.Exists(Exe) ? "Pick settings, then Apply. Every change can be undone." : "CuteShell is still downloading (CuteTool fetches it from the release after an update - needs the GitHub token). Try again in a few minutes.", 22, 722, 780, 40, Theme.Muted, 8.5f);
-        Finish();
-    }
-
-    void LoadIni()
-    {
-        cur.Clear();
-        try
-        {
-            string sec = "";
-            foreach (string raw in File.ReadAllLines(Ini))
-            {
-                string l = raw.Trim();
-                if (l.Length == 0 || l.StartsWith(";") || l.StartsWith("#")) continue;
-                if (l.StartsWith("[") && l.EndsWith("]")) { sec = l.Substring(1, l.Length - 2).Trim().ToLowerInvariant(); continue; }
-                int eq = l.IndexOf('='); if (eq <= 0) continue;
-                cur[sec + "." + l.Substring(0, eq).Trim().ToLowerInvariant()] = l.Substring(eq + 1).Trim();
-            }
-        }
-        catch { }
-    }
-    string Get(string k, string def) { string v; return cur.TryGetValue(k, out v) ? v.ToLowerInvariant() : def; }
-    bool On(string k) { string v = Get(k, "0"); return v == "1" || v == "on" || v == "true"; }
-    void Mark(string k, string v) { changed[k] = v; Say("Changed - press Apply."); }
-
-    void Seg(Control p, string label, string key, string[] values, string[] names, ref int y)
-    {
-        Ui.Text(p, label, 18, y + 8, Theme.Text, 9f, false);
-        int sel = Array.IndexOf(values, Get(key, values[0])); if (sel < 0) sel = 0;
-        PSeg s = new PSeg(p, names, sel, 186, y, p.Width - 204);
-        s.Changed += delegate { Mark(key, values[s.Selected]); };
-        y += 40;
-    }
-
-    void Button2(Control p, string text, string sub, int x, EventHandler click)
-    {
-        VButton b = new VButton(); b.Text = text; b.Sub = sub; b.SetBounds(x, 40, 220, 46); b.Click += click; p.Controls.Add(b);
-    }
-
-    void Say(string t) { if (status != null) status.Text = t; }
-
-    static void Ps(string script)
-    {
-        try { ProcessStartInfo i = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\""); i.CreateNoWindow = true; i.UseShellExecute = false; Process.Start(i); } catch { }
-    }
-
-    static string Run(string args)
-    {
-        try
-        {
-            if (!File.Exists(Exe)) return "cuteshell.exe is missing";
-            ProcessStartInfo i = new ProcessStartInfo(Exe, args); i.UseShellExecute = false; i.CreateNoWindow = true;
-            using (Process p = Process.Start(i)) { p.WaitForExit(60000); }
-            string last = Path.Combine(Path.GetDirectoryName(Ini), "cuteshell-last.txt");
-            return File.Exists(last) ? File.ReadAllText(last).Trim() : "";
-        }
-        catch (Exception e) { return e.Message; }
-    }
-
-    void RunAsync(string args, Dictionary<string, string> sets)
-    {
-        if (busy) return; busy = true; Say("Working...");
-        Thread t = new Thread(delegate()
-        {
-            if (sets != null) foreach (KeyValuePair<string, string> kv in sets) Run("set " + kv.Key + " " + kv.Value);
-            bool restarting = args.IndexOf("--restart-explorer", StringComparison.Ordinal) >= 0;
-            List<string> openFolders = restarting ? ExplorerFolders.Capture() : null;   // reopened after Explorer is back
-            string r = Run(args);
-            if (restarting) ExplorerFolders.Reopen(openFolders);
-            bool restartHint = r.IndexOf("RESTART_EXPLORER_RECOMMENDED", StringComparison.Ordinal) >= 0;
-            string shown = r.Replace("RESTART_EXPLORER_RECOMMENDED", "Restart Explorer to finish").Replace("\r\n", "  -  ");
-            if (shown.Length > 420) shown = shown.Substring(0, 420) + "...";
-            try
-            {
-                BeginInvoke((MethodInvoker)delegate
-                {
-                    busy = false; LoadIni(); Say(shown.Length > 0 ? shown : "Done.");
-                    if (restartHint && MessageBox.Show(this, "The right-click menu / sidebar change finishes after Explorer restarts (your open folders close). Restart Explorer now?", "CuteShell", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                        RunAsync("apply --restart-explorer", null);
-                });
-            }
-            catch { busy = false; }
-        });
-        t.IsBackground = true; t.Start();
-    }
-
-    void ApplyChanges()
-    {
-        Dictionary<string, string> sets = new Dictionary<string, string>(changed);
-        changed.Clear();
-        RunAsync("apply", sets);
     }
 }

@@ -64,6 +64,27 @@ static class Shell
     public static Color Mix(Color a, Color b, float t) { return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t)); }
 }
 
+// ---- forgiving text search: exact, start of title, start of a word, anywhere, old names and descriptions, then one or two typing errors
+static class Find
+{
+    public const int Typo = 60;
+    /// Lower is better, -1 = no match.
+    public static int Score(string title, string more, string q)
+    {
+        string t = title.ToLowerInvariant(), m = more.ToLowerInvariant(); if (t == q) return 0; if (t.StartsWith(q)) return 5; if ((" " + t).Contains(" " + q)) return 10;
+        string[] w = q.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries); bool all = w.Length > 0, inTitle = all; foreach (string x in w) { if ((t + " " + m).IndexOf(x, StringComparison.Ordinal) < 0) all = false; if (t.IndexOf(x, StringComparison.Ordinal) < 0) inTitle = false; }
+        if (inTitle) return 20; if (all) return (" " + m).Contains(" " + q) ? 30 : 40; if (q.Length < 3) return -1;
+        int max = q.Length <= 5 ? 1 : 2, best = 99; foreach (string x in (t + " " + m).Split(new char[] { ' ', ',', '/', '&' }, StringSplitOptions.RemoveEmptyEntries)) if (x[0] == q[0] || q.Length > 4) best = Math.Min(best, Distance(q, x, max)); return best <= max ? Typo + best * 5 : -1;
+    }
+    // edits that turn q into the beginning of w; swapping two neighbours counts as one
+    public static int Distance(string q, string w, int max)
+    {
+        if (w.Length + max < q.Length) return 99; if (w.Length > q.Length + max) w = w.Substring(0, q.Length + max); int[,] d = new int[q.Length + 1, w.Length + 1]; for (int j = 0; j <= w.Length; j++) d[0, j] = j;
+        for (int i = 1; i <= q.Length; i++) { d[i, 0] = i; for (int j = 1; j <= w.Length; j++) { int v = Math.Min(Math.Min(d[i - 1, j], d[i, j - 1]) + 1, d[i - 1, j - 1] + (q[i - 1] == w[j - 1] ? 0 : 1)); if (i > 1 && j > 1 && q[i - 1] == w[j - 2] && q[i - 2] == w[j - 1]) v = Math.Min(v, d[i - 2, j - 2] + 1); d[i, j] = v; } }
+        int best = 99; for (int j = 0; j <= w.Length; j++) best = Math.Min(best, d[q.Length, j]); return best;
+    }
+}
+
 // ---- page layout kit: a card holds rows, a row holds one or more controls sharing the width
 class FlowCard : PCard
 {
@@ -145,7 +166,7 @@ class ShellNav : Control
 {
     public List<NavGroup> Groups = new List<NavGroup>();
     public string Selected = "", Version = "";
-    public event Action<NavPage> PageClick; public event Action<NavGroup> GroupClick; public event Action SearchClick;
+    public event Action<NavPage> PageClick; public event Action<NavGroup> GroupClick; public event Action SearchClick; public event Action<NavPage> PageMenu; public Func<string, bool> IsFav;
     sealed class Hit { public Rectangle R; public NavGroup G; public NavPage P; public int Kind; }
     readonly List<Hit> hits = new List<Hit>(); Hit hover;
     public ShellNav()
@@ -177,6 +198,7 @@ class ShellNav : Control
     protected override void OnMouseUp(MouseEventArgs e)
     {
         Hit h=At(e.Location);
+        if (e.Button==MouseButtons.Right && h!=null && h.P!=null && PageMenu!=null) PageMenu(h.P);
         if (e.Button==MouseButtons.Left && h!=null) {
             if (h.P!=null) { if(PageClick!=null) PageClick(h.P); }
             else if(h.G!=null) { if(GroupClick!=null) GroupClick(h.G); }
@@ -206,10 +228,10 @@ class ShellNav : Control
         using(SolidBrush b=new SolidBrush(Color.FromArgb(16,10,12)))g.FillRectangle(b,0,0,rail,Height);
         Theme.Sparkle(g,new RectangleF((rail-Shell.S(35))/2,Shell.S(13),Shell.S(35),Shell.S(35)),Theme.Low,Theme.Accent,true);
         using(Font brand=Ui.Semi(13f))using(Font micro=Ui.Semi(7.5f))using(Font label=Ui.Reg(9f))using(Font bold=Ui.Semi(9f))
-        using(Font icon=new Font("Segoe MDL2 Assets",13f))
+        using(Font icon=new Font("Segoe MDL2 Assets",13f))using(Font star=new Font("Segoe MDL2 Assets",8f))
         {
             Caption(g,new Rectangle(rail+pad,Shell.S(10),Width-rail-pad,Shell.S(25)),"CuteTool",brand,Theme.Text,false);
-            Caption(g,new Rectangle(rail+pad,Shell.S(34),Width-rail-pad,Shell.S(18)),String.IsNullOrEmpty(Version)?"ORBIT":"ORBIT   /   "+Version,micro,Theme.Muted,false);
+            Caption(g,new Rectangle(rail+pad,Shell.S(34),Width-rail-pad,Shell.S(18)),String.IsNullOrEmpty(Version)?"Orbit":"Orbit "+Version,micro,Theme.Muted,false);
             Fill(g,new Rectangle(pad,top+(int)(row*marker)+2,rail-pad*2,row-4),Theme.Accent,Shell.S(13));
             for(int i=0;i<Groups.Count;i++) {
                 NavGroup group=Groups[i]; bool sel=group==current;
@@ -229,7 +251,7 @@ class ShellNav : Control
             Caption(g,new Rectangle(sr.Right-Shell.S(51),top,Shell.S(48),sr.Height),"Ctrl K",micro,Theme.Accent,true);
             if(current==null)return;
             int y=sr.Bottom+Shell.S(20);
-            Caption(g,new Rectangle(x+4,y,w,Shell.S(18)),current.Title.ToUpperInvariant()+"   /   "+current.Pages.Count.ToString("00"),micro,Theme.Accent2,false);
+            Caption(g,new Rectangle(x+4,y,w,Shell.S(18)),current.Title,micro,Theme.Accent2,false);
             y+=Shell.S(26);
             int step=Math.Min(Shell.S(39),Math.Max(1,(Height-y-Shell.S(8))/Math.Max(1,current.Pages.Count)));
             foreach(NavPage p in current.Pages) {
@@ -239,6 +261,7 @@ class ShellNav : Control
                 if(active)Fill(g,new Rectangle(x,y+r.Height/4,Shell.S(3),r.Height/2),Theme.Accent,2);
                 int badge=p.Badge.Length==0?0:Shell.S(43);
                 Caption(g,new Rectangle(x+pad,y,w-pad-3-badge,r.Height),p.Title,active?bold:label,active?Theme.Text:Theme.Muted,false);
+                if (IsFav!=null && IsFav(p.Id)) Caption(g,new Rectangle(r.Right-badge-Shell.S(24),y,Shell.S(20),r.Height),"\uE735",star,Theme.Accent2,true);
                 if (badge>0) Caption(g,new Rectangle(r.Right-badge,y,badge,r.Height),p.Badge,micro,Theme.Accent,true);
                 y+=step;
             }
@@ -360,7 +383,7 @@ class ShellBar : Control
                 g.DrawLines(ap, new PointF[] { new PointF(cx - d * 0.2f, cy - d * 0.8f), new PointF(cx - d, cy), new PointF(cx - d * 0.2f, cy + d * 0.8f) });
             }
         }
-        if (Crumb.Length > 0) using (Font f = Ui.Semi(7.75f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) g.DrawString(Crumb.ToUpperInvariant(), f, b, tx, 13 * k);
+        if (Crumb.Length > 0) using (Font f = Ui.Semi(7.75f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) g.DrawString(Crumb, f, b, tx, 13 * k);
         using (Font f = Ui.Semi(15.5f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(Title, f, b, tx - 1, 26 * k);
         if (Sub.Length > 0) using (Font f = Ui.Reg(8.75f))
             TextRenderer.DrawText(g,Sub,f,new Rectangle((int)tx,Shell.S(54),Math.Max(1,Width-(int)tx-Shell.S(28)),Shell.S(24)),Theme.Muted,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
@@ -428,20 +451,17 @@ class SearchPane : Control
         SetBounds(area.X + (area.Width - w) / 2, area.Y + Shell.S(70), w, h);
         box.SetBounds(Shell.S(54), Shell.S(24), Width - Shell.S(78), Shell.S(28));
     }
+    public List<SearchEntry> Begin = new List<SearchEntry>();   // shown while nothing is typed
     void Filter()
     {
         string q = box.Text.Trim().ToLowerInvariant(); found = new List<SearchEntry>(); sel = 0;
-        string[] words = q.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
-        List<SearchEntry> starts = new List<SearchEntry>(), rest = new List<SearchEntry>();
-        foreach (SearchEntry s in all)
+        if (q.Length == 0) { found.AddRange(Begin); foreach (SearchEntry s in all) { if (found.Count >= 8) break; bool have = false; foreach (SearchEntry f in found) if (f.Title == s.Title) have = true; if (!have) found.Add(s); } }
+        else
         {
-            string hay = (s.Title + " " + s.Hint + " " + s.Keys).ToLowerInvariant(); bool ok = true;
-            foreach (string w in words) if (hay.IndexOf(w, StringComparison.Ordinal) < 0) { ok = false; break; }
-            if (!ok) continue;
-            if (words.Length == 0 || s.Title.ToLowerInvariant().StartsWith(words[0])) starts.Add(s); else rest.Add(s);
+            List<KeyValuePair<int, SearchEntry>> l = new List<KeyValuePair<int, SearchEntry>>(); bool good = false;
+            foreach (SearchEntry s in all) { int r = Find.Score(s.Title, s.Keys + " " + s.Hint, q); if (r >= 0) { l.Add(new KeyValuePair<int, SearchEntry>(r * 1000 + l.Count, s)); if (r < Find.Typo) good = true; } }
+            l.Sort(delegate(KeyValuePair<int, SearchEntry> x, KeyValuePair<int, SearchEntry> y) { return x.Key.CompareTo(y.Key); }); foreach (KeyValuePair<int, SearchEntry> k in l) if (found.Count < 8 && (!good || k.Key < Find.Typo * 1000)) found.Add(k.Value);
         }
-        found.AddRange(starts); found.AddRange(rest);
-        if (found.Count > 8) found.RemoveRange(8, found.Count - 8);
         if (Parent != null) Place(Parent.ClientRectangle);
         Invalidate();
     }
@@ -514,7 +534,7 @@ class Hud : Form, IMessageFilter
     {
         app = a;
         using (Graphics g0 = Graphics.FromHwnd(IntPtr.Zero)) Shell.K = Math.Max(1f, g0.DpiX / 96f);
-        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = true; StartPosition = FormStartPosition.Manual; Text = "CUTETOOL";
+        FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = true; StartPosition = FormStartPosition.Manual; Text = "CuteTool";
         BackColor = Theme.Bg; ForeColor = Theme.Text; KeyPreview = true; AutoScaleMode = AutoScaleMode.None;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
@@ -534,6 +554,7 @@ class Hud : Form, IMessageFilter
         BuildPages();
         nav.Groups = groups;
         nav.PageClick += delegate(NavPage p) { Go(p.Id); };
+        nav.IsFav = IsFavourite; nav.PageMenu += delegate(NavPage p) { ContextMenuStrip m = new ContextMenuStrip(); m.ShowImageMargin = false; ToolStripMenuItem i = new ToolStripMenuItem(IsFavourite(p.Id) ? "Remove from favourites" : "Add to favourites"); i.ForeColor = Theme.Text; i.Click += delegate { Favourite(p.Id); }; m.Items.Add(i); Ui.StyleMenu(m); m.Closed += delegate { BeginInvoke((MethodInvoker)delegate { m.Dispose(); }); }; m.Show(Cursor.Position); };
         nav.GroupClick += delegate(NavGroup gr) { if (nav.GroupOf(currentId) != gr || gr.Pages[0].Id != currentId) { NavPage first = gr.Pages.Count > 0 ? gr.Pages[0] : null; if (first != null) Go(first.Id); } else nav.Expand(gr, true); };
         nav.SearchClick += delegate { OpenSearch(); };
         bar.BackClick += delegate { Back(); };
@@ -555,6 +576,8 @@ class Hud : Form, IMessageFilter
                 if(i<groups.Count) { Go(groups[i].Pages[0].Id); e.SuppressKeyPress=true; }
             }
             else if (e.Alt && e.KeyCode == Keys.Left) { Back(); e.Handled = true; }
+            else if (e.Alt && e.KeyCode == Keys.Right) { Forward(); e.Handled = true; }
+            else if (e.Control && e.KeyCode == Keys.D && currentId.Length > 0) { Favourite(currentId); e.Handled = true; e.SuppressKeyPress = true; }
             else if (!e.Control && !e.Alt && !(ActiveControl is TextBoxBase) && PageKey(e.KeyCode)) e.Handled = true;
         };
         cache["home"] = pages["home"].Build(); cache["rpc"] = pages["rpc"].Build();   // Refresh2 / RefreshRpc write to these
@@ -600,89 +623,95 @@ class Hud : Form, IMessageFilter
     void BuildPages()
     {
         NavGroup area0 = Group("home", "Home");
-        Page(area0, "home", "Overview", "Power, shortcuts and game automation", "controls modes thread boost timer music eq Dashboard", BuildHome);
-        Page(area0, "welcome", "Welcome", "Four steps to set up CuteTool", "welcome setup first run start look games discord", delegate { return new WelcomePage(delegate(string id) { Go(id); }); }).NoCache = true;
-        Tool(area0, "intelligence", "System scan", "System scan and recommendations", "scan advice CuteTool Intelligence", delegate { return new IntelligenceForm(app); }, "diagnostics");
-        Page(area0, "maintenance", "Maintenance", "Clean, check, repair, backup and logs", "clean dns repair backup restore logs manual", BuildMaintenance);
-        Page(area0, "restore", "Restore points", "Create and roll back restore points", "restore point system restore rollback", delegate { return new RestorePage(); }).NoCache = true;
-        Page(area0, "packs", "Settings packs", "Add your own switches from a JSON file", "packs json registry tweaks custom settings", delegate { return new PacksPage(); }).NoCache = true;
-        Page(area0, "cutetool", "Settings", "Games, tray, GitHub updates, rollback", "update github rollback exit Settings & updates", BuildCuteTool);
-        Tool(area0, "updates", "Updates", "Version, token and update check", "update token GitHub updates", delegate { return new GitHubForm(app); }, "cutetool");
+        Page(area0, "home", "Overview", "Modes, shortcuts and automation", "controls modes thread boost timer music eq Dashboard Power, shortcuts and game automation", BuildHome);
+        Tool(area0, "intelligence", "System Scan", "Checks this PC and suggests fixes", "scan advice CuteTool Intelligence System scan and recommendations", delegate { return new IntelligenceForm(app); }, "diagnostics");
+        Tool(area0, "updates", "Updates", "Version and update check", "update token GitHub updates Version, token and update check", delegate { return new GitHubForm(app); }, "cutetool");
+        Page(area0, "cutetool", "Settings", "CuteTool itself", "update github rollback exit Settings & updates Games, tray, GitHub updates, rollback", BuildCuteTool);
+        Page(area0, "packs", "Settings Packs", "Your own switches from a file", "packs json registry tweaks custom settings Add your own switches from a JSON file", delegate { return new PacksPage(); }).NoCache = true;
+        Page(area0, "welcome", "Welcome", "Four steps to set up CuteTool", "welcome setup first run start look games discord Four steps to set up CuteTool", delegate { return new WelcomePage(delegate(string id) { Go(id); }); }).NoCache = true;
         NavGroup area1 = Group("play", "Play");
-        Page(area1, "gameprofiles", "Game profiles", "Fortnite, Roblox and KovaaK's", "graphics competitive balanced import orbit southtowne roblox fortnite kovaaks", OrbitGames);
-        Page(area1, "library", "Game library", "Steam, Epic, Riot and Prism games, play time", "games library steam epic riot prism minecraft launch play time sessions recap", delegate { return new GameLibraryPage(); }).NoCache = true;
-        Tool(area1, "games", "Game rules", "Which programs are games, what closes while you play", "games close list Games & apps", delegate { return app==null ? new SettingsForm(new Config(),"") : app.NewGamesEditor(); }, "cutetool");
-        Page(area1, "clips", "Clip organizer", "Sort NVIDIA, Medal and Game Bar clips by game", "clips medal nvidia shadowplay game bar recordings sort organize", delegate { return new ClipPage(); }).NoCache = true;
-        Page(area1, "streamer", "Stream privacy", "Hide icons, silence popups and mask Discord", "streamer privacy stream obs share screen hide icons notifications Streamer privacy mode", delegate { return new StreamerPage(); }).NoCache = true;
-        Page(area1, "discord-input", "Discord input", "Part of Thread boost: pause Discord's keyboard and mouse watcher thread while you play", "discord input thread keybind overlay push to talk suspend pause polling", delegate { return new DiscordInputPage(app); }).NoCache = true;
+        Tool(area1, "games", "Games", "Which programs are games, what closes while you play", "games close list Games & apps Game rules Which programs are games, what closes while you play", delegate { return app==null ? new SettingsForm(new Config(),"") : app.NewGamesEditor(); }, "cutetool");
+        Page(area1, "library", "Game Library", "Launch games, play time", "games library steam epic riot prism minecraft launch play time sessions recap Steam, Epic, Riot and Prism games, play time", delegate { return new GameLibraryPage(); }).NoCache = true;
+        Page(area1, "gameprofiles", "Game Settings", "Fortnite, Roblox and KovaaK's", "graphics competitive balanced import orbit southtowne roblox fortnite kovaaks Game profiles Fortnite, Roblox and KovaaK's", OrbitGames);
+        Page(area1, "threadboost", "ThreadBoost", "How game threads are placed", "thread boost scheduler e-cores core 0 adaptive thread director game threads diagnostics How game threads are placed, live view, anti-cheat choice", delegate { return new ThreadBoostPage(app, delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area1, "compare", "Benchmarks", "Test a setting in a match, compare matches", "benchmark compare ab test presentmon regression history frame times 1% low Compare Test a setting in a match, compare matches, history", delegate { return new ComparePage(app); }).NoCache = true;
+        Page(area1, "clips", "Clips", "Sort recordings by game", "clips medal nvidia shadowplay game bar recordings sort organize Clip organizer Sort NVIDIA, Medal and Game Bar clips by game", delegate { return new ClipPage(); }).NoCache = true;
+        Page(area1, "streamer", "Stream Privacy", "Hide icons, popups and Discord details", "streamer privacy stream obs share screen hide icons notifications Streamer privacy mode Hide icons, silence popups and mask Discord", delegate { return new StreamerPage(); }).NoCache = true;
+        Page(area1, "discord-input", "Discord Input", "Pause Discord's key watcher while you play", "discord input thread keybind overlay push to talk suspend pause polling Part of Thread boost: pause Discord's keyboard and mouse watcher thread while you play", delegate { return new DiscordInputPage(app); }).NoCache = true;
         NavGroup area2 = Group("tune", "Tune");
-        Page(area2, "diagnostics", "Diagnostics", "Latency, scan, thread log, timer test, match history", "dpc isr latency intelligence thread director timer diary", BuildDiagnostics);
-        Page(area2, "threadboost", "ThreadBoost", "How game threads are placed, live view, anti-cheat choice", "thread boost scheduler e-cores core 0 adaptive thread director game threads diagnostics", delegate { return new ThreadBoostPage(app, delegate(string id) { Go(id); }); }).NoCache = true;
-        Page(area2, "compare", "Compare", "Test a setting in a match, compare matches, history", "benchmark compare ab test presentmon regression history frame times 1% low", delegate { return new ComparePage(app); }).NoCache = true;
-        Page(area2, "optimizations", "Optimizations", "Every performance setting: evidence, conflicts, restore", "optimizations inventory evidence conflicts registry tweak audit restore default", delegate { return new OptimizationsPage(); }).NoCache = true;
-        Tool(area2, "latency", "Driver latency", "Per-driver execution time and CPU map", "dpc isr stutter DPC / ISR latency", delegate { return new LatencyForm(app); }, "diagnostics");
-        Tool(area2, "power", "Power plans", "Every Windows power setting in plain words", "power plan cpu boost", delegate { return new PowerForm(); }, "");
-        Tool(area2, "scheduler", "CPU scheduler", "Processor sets and masks", "cores e-cores affinity cpu set", delegate { return SystemTools.NewScheduler(); }, "");
-        Tool(area2, "interrupts", "Interrupts", "MSI and device CPU policy", "msi irq device affinity Interrupt affinity", delegate { return SystemTools.NewInterrupts(); }, "");
-        Page(area2, "tweaks", "Windows tweaks", "Privacy, Explorer, sign-in and background settings: status, switch, undo", "tweaks optimize privacy telemetry ai copilot services registry policies status undo recommended", delegate { return new TweaksPage(delegate(string id) { Go(id); }); }).NoCache = true;
-        Page(area2, "tweak-history", "Tweak history", "Every change from the tweaks list, with undo", "history undo revert tweaks batch log", delegate { return new TweakHistoryPage(); }).NoCache = true;
+        Page(area2, "diagnostics", "Diagnostics", "Latency, timer, match history", "dpc isr latency intelligence thread director timer diary Latency, scan, thread log, timer test, match history", BuildDiagnostics);
+        Page(area2, "optimizations", "Optimizations", "Every setting, its evidence and its undo", "optimizations inventory evidence conflicts registry tweak audit restore default Every performance setting: evidence, conflicts, restore", delegate { return new OptimizationsPage(); }).NoCache = true;
+        Tool(area2, "power", "Power Plans", "Windows power settings in plain words", "power plan cpu boost Every Windows power setting in plain words", delegate { return new PowerForm(); }, "");
+        Page(area2, "network", "Network", "Adapter settings, tests, recovery", "network ethernet realtek nic interrupt moderation rss buffers latency jitter udp Network tuning Adapter settings, tests, recovery", delegate { return new NetworkPage(app); }).NoCache = true;
+        Tool(area2, "latency", "Driver Latency", "Which driver takes how long", "dpc isr stutter DPC / ISR latency Per-driver execution time and CPU map", delegate { return new LatencyForm(app); }, "diagnostics");
+        Tool(area2, "interrupts", "Interrupts", "Which CPU handles which device", "msi irq device affinity Interrupt affinity MSI and device CPU policy", delegate { return SystemTools.NewInterrupts(); }, "");
+        Tool(area2, "scheduler", "CPU Scheduler", "Which cores programs use", "cores e-cores affinity cpu set Processor sets and masks", delegate { return SystemTools.NewScheduler(); }, "");
+        Page(area2, "tweaks", "Windows Tweaks", "Privacy, background and Explorer switches", "tweaks optimize privacy telemetry ai copilot services registry policies status undo recommended Privacy, Explorer, sign-in and background settings: status, switch, undo", delegate { return new TweaksPage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area2, "tweak-history", "Tweak History", "Every change, with undo", "history undo revert tweaks batch log Every change from the tweaks list, with undo", delegate { return new TweakHistoryPage(); }).NoCache = true;
         NavGroup area3 = Group("devices", "Devices");
-        Tool(area3, "hardware", "Hardware Hub", "Specs, health checks, tuning, BIOS advisor", "gpu ram cpu temps bios advisor", delegate { HardwareForm.RunTool = delegate(string t) { app.Tool(t); }; return new HardwareForm(); }, "");
-        Page(area3, "gpu", "NVIDIA & GPU", "Profiles, driver installer, Afterburner", "nvidia driver afterburner nvcleanstall inspector", BuildGpu);
-        Page(area3, "gputune", "GPU tuning", "Clocks, scheduling, preemption, low latency", "gpu tuning hags preemption pstate clocks reflex low latency shader cache", delegate { return new GpuTunePage(delegate(string id) { Go(id); }); }).NoCache = true;
-        Page(area3, "drivers", "Driver manager", "Install, compare and go back", "nvidia driver install rollback physx hd audio control panel dependencies footprint", delegate { return new DriverPage(app); }).NoCache = true;
-        Page(area3, "network", "Network tuning", "Adapter settings, tests, recovery", "network ethernet realtek nic interrupt moderation rss buffers latency jitter udp", delegate { return new NetworkPage(app); }).NoCache = true;
-        Page(area3, "devicemap", "Device map", "Interrupts, controllers and what depends on what", "device map topology interrupts msi msi-x usb controller parent affinity dependencies", delegate { return new DeviceMapPage(delegate(string id) { Go(id); }); }).NoCache = true;
-        Page(area3, "windisplay", "Screen modes", "Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display Scaling & modes", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
-        Page(area3, "display", "Display profiles", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
-        Page(area3, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
-        Page(area3, "firmware", "Firmware", "BIOS editor and hidden settings export", "bios scewin BIOS & firmware", BuildFirmware);
+        Tool(area3, "hardware", "Hardware", "Specs, health, tuning, BIOS advice", "gpu ram cpu temps bios advisor Hardware Hub Specs, health checks, tuning, BIOS advisor", delegate { HardwareForm.RunTool = delegate(string t) { app.Tool(t); }; return new HardwareForm(); }, "");
+        Page(area3, "gpu", "GPU", "NVIDIA profiles and tools", "nvidia driver afterburner nvcleanstall inspector NVIDIA & GPU Profiles, driver installer, Afterburner", BuildGpu);
+        Page(area3, "gputune", "GPU Tuning", "Clocks, scheduling, low latency", "gpu tuning hags preemption pstate clocks reflex low latency shader cache Clocks, scheduling, preemption, low latency", delegate { return new GpuTunePage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area3, "drivers", "Drivers", "Install, compare and go back", "nvidia driver install rollback physx hd audio control panel dependencies footprint Driver manager Install, compare and go back", delegate { return new DriverPage(app); }).NoCache = true;
+        Page(area3, "windisplay", "Display", "Resolution, refresh rate, scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display Scaling & modes Screen modes Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
+        Page(area3, "display", "Display Presets", "Ready-made monitor profiles with rollback", "monitor resolution refresh edid displayid cru manager Display profiles Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", delegate { return new DisplayPage(this, app); }).NoCache = true;
+        Page(area3, "cru", "Display Editor", "Resolutions, timings, FreeSync", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", delegate { return new CruPage(this, app); }).NoCache = true;
+        Page(area3, "devicemap", "Device Map", "What depends on what", "device map topology interrupts msi msi-x usb controller parent affinity dependencies Interrupts, controllers and what depends on what", delegate { return new DeviceMapPage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area3, "firmware", "Firmware", "BIOS editor and hidden settings", "bios scewin BIOS & firmware BIOS editor and hidden settings export", BuildFirmware);
         NavGroup area4 = Group("design", "Design");
-        Page(area4, "look", "Themes", "Presets, live preview and accent colour", "appearance theme look preset accent colour color preview Looks", delegate { return new LooksPage(this, app); }).NoCache = true;
-        Page(area4, "colours", "Window colours", "Title bars, focus border, per-program rules, consoles, old tools", "window border focus rules terminal console regedit dark caption corner mica Colours and windows", delegate { return new WindowsPage(); });
-        Page(area4, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
-        Page(area4, "lock", "Lock screen", "Lock screen picture and sign-in blur", "lock screen sign in blur picture", delegate { return new LockPage(this); });
-        Page(area4, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
-        Page(area4, "cursors", "Cursors", "Cursor packs, per-cursor files and pointer size", "cursor pointer mouse pack ani cur size", delegate { return new CursorPage(this); }).NoCache = true;
-        Page(area4, "icons", "Icons", "Desktop, folder, file-type and drive icons", "icon ico recycle bin this pc folder drive pack", delegate { return new IconPage(this); }).NoCache = true;
-        Page(area4, "picker", "Colour picker", "Pick colours from the screen, palette and contrast check", "eyedropper colour color palette contrast hex", delegate { return new PalettePage(this); });
-        Page(area4, "sounds", "Sounds", "Every Windows event sound, packs, startup sound", "sound wav startup mute notification pack", delegate { return new SoundPage(this); }).NoCache = true;
+        Page(area4, "look", "Themes", "Presets, preview, accent colour", "appearance theme look preset accent colour color preview Looks Presets, live preview and accent colour", delegate { return new LooksPage(this, app); }).NoCache = true;
+        Page(area4, "appthemes", "App Themes", "Colours for every app, and for each one", "window colours border focus rules terminal console regedit dark caption corner mica title bar app theme exclude Window colours Colours and windows", delegate { return new AppThemesPage(); }).NoCache = true;
+        Page(area4, "wallpaper", "Wallpaper", "Per monitor, slideshow, time of day", "wallpaper background slideshow monitor image morning night Per-monitor wallpaper, slideshow and time-of-day sets", delegate { return new WallpaperPage(this); }).NoCache = true;
+        Page(area4, "lock", "Lock Screen", "Picture and sign-in blur", "lock screen sign in blur picture Lock screen picture and sign-in blur", delegate { return new LockPage(this); });
+        Page(area4, "cursors", "Cursors", "Packs, single files, size", "cursor pointer mouse pack ani cur size Cursor packs, per-cursor files and pointer size", delegate { return new CursorPage(this); }).NoCache = true;
+        Page(area4, "icons", "Icons", "Desktop, folders, file types, drives", "icon ico recycle bin this pc folder drive pack Desktop, folder, file-type and drive icons", delegate { return new IconPage(this); }).NoCache = true;
+        Page(area4, "fonts", "Text & Effects", "Fonts, animations, system colours", "font scrollbar animation transparency effects system colours cleartype Fonts and effects Fonts, animations, transparency and the 31 system colours", delegate { return new FontsPage(); });
+        Page(area4, "sounds", "Sounds", "Windows event sounds", "sound wav startup mute notification pack Every Windows event sound, packs, startup sound", delegate { return new SoundPage(this); }).NoCache = true;
+        Page(area4, "picker", "Colour Picker", "From the screen, with contrast check", "eyedropper colour color palette contrast hex Pick colours from the screen, palette and contrast check", delegate { return new PalettePage(this); });
         NavGroup area5 = Group("desktop", "Desktop");
-        Tool(area5, "cuteshell", "Start & Run", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu CuteShell", delegate { return new CuteShellForm(); }, "");
-        Page(area5, "taskbar", "Taskbar", "Size, seconds, clock format, show-desktop corner", "taskbar size small large clock seconds format date time corner badges", delegate { return new TaskbarPage(); }).NoCache = true;
-        Page(area5, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
-        Tool(area5, "tray", "Media bar", "Media bar, sensors and placement", "taskbar widget sensors Tray customization", delegate { return new TrayForm(); }, "cutetool");
-        Page(area5, "desktopicons", "Desktop icons", "Save and restore icon positions", "desktop icons layout positions save restore resolution game scrambled", delegate { return new DesktopIconsPage(); }).NoCache = true;
-        Page(area5, "behaviour", "Snap & previews", "Window snapping, recent items, taskbar previews", "snap layouts recent jump list thumbnail preview shake Snap, recents and previews", delegate { return new WindowBehaviourPage(); }).NoCache = true;
-        Page(area5, "winactions", "Window actions", "Keep on top, opacity, picture-in-picture, force close", "window pin top opacity transparent picture pip force close kill frozen", delegate { return new WinActionsPage(); }).NoCache = true;
-        Page(area5, "folders", "Folder views", "One view everywhere, navigation pane cleanup", "explorer view details navigation pane onedrive network linux", delegate { return new FoldersPage(); }).NoCache = true;
-        Page(area5, "context", "Context menu", "Copy path, Terminal here, New templates, Send to", "context menu copy path terminal new template send to Right-click menu", delegate { return new ContextPage(); }).NoCache = true;
-        Page(area5, "notify", "Notifications", "Per-app notification rules", "notifications banner silent off apps toast", delegate { return new NotificationsPage(); }).NoCache = true;
+        Page(area5, "cuteshell", "CuteShell", "Status, repair and start over", "start taskbar explorer shell repair critical error windows key recovery report undo Start & Run CuteShell", delegate { return new ShellPage(delegate(string id) { Go(id); }); });
+        Page(area5, "startmenu", "Start Menu", "Pinned apps, search, behaviour", "start menu pinned apps pins search run box windows key Start & Run", delegate { return new StartPage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area5, "taskbar-look", "Taskbar", "Look, position, buttons", "taskbar transparent glass tint colour floating alignment labels auto-hide multi monitor search task view CuteShell", delegate { return new TaskbarLookPage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area5, "monitor", "System Monitor", "Sensors on the taskbar", "taskbar widget sensors cpu gpu temperature TraySense Tray customization widgets tray", delegate { return new MonitorPage(); });
+        Page(area5, "explorer", "Explorer", "Right-click menu, files, sidebar", "file explorer right-click menu extensions hidden files compact gallery home sidebar CuteShell", delegate { return new ExplorerPage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area5, "taskbar", "Clock", "Seconds, time format, taskbar size", "taskbar size small large clock seconds format date time corner badges Taskbar Size, seconds, clock format, show-desktop corner", delegate { return new TaskbarPage(); }).NoCache = true;
+        Page(area5, "trayicons", "Tray Icons", "Show or hide each icon", "tray icons overflow notification area hide show Show or hide each taskbar corner icon", delegate { return new TrayIconsPage(); }).NoCache = true;
+        Page(area5, "notify", "Notifications", "Rules for each app", "notifications banner silent off apps toast Per-app notification rules", delegate { return new NotificationsPage(); }).NoCache = true;
+        Page(area5, "behaviour", "Window Layout", "Snapping, previews, recent items", "snap layouts recent jump list thumbnail preview shake Snap, recents and previews Snap & previews Window snapping, recent items, taskbar previews", delegate { return new WindowBehaviourPage(); }).NoCache = true;
+        Page(area5, "winactions", "Window Actions", "Keep on top, opacity, close", "window pin top opacity transparent picture pip force close kill frozen Keep on top, opacity, picture-in-picture, force close", delegate { return new WinActionsPage(); }).NoCache = true;
+        Page(area5, "folders", "Folder Views", "One view for every folder", "explorer view details navigation pane onedrive network linux One view everywhere, navigation pane cleanup", delegate { return new FoldersPage(); }).NoCache = true;
+        Page(area5, "context", "Context Menu", "Extra right-click entries", "context menu copy path terminal new template send to Right-click menu Copy path, Terminal here, New templates, Send to", delegate { return new ContextPage(); }).NoCache = true;
+        Page(area5, "desktopicons", "Desktop Icons", "Save and restore positions", "desktop icons layout positions save restore resolution game scrambled Save and restore icon positions", delegate { return new DesktopIconsPage(); }).NoCache = true;
         NavGroup area6 = Group("media", "Media");
-        Page(area6, "audio", "Music & EQ", "Moondrop LAN and Spotify transfer", "equalizer apo eq music transfer soundcloud spotify liked songs Audio", BuildAudio);
-        Page(area6, "rpc", "Rich Presence", "Status, preview and one-time setup", "discord rpc presence", BuildRpc);
-        Tool(area6, "rpc-edit", "Edit presence", "Title, details, timer and buttons", "discord application id timer Customize presence", delegate { return app==null ? new RpcForm(new RpcSettings()) : app.NewRpcEditor(); }, "rpc");
-        Page(area6, "rpc-extras", "Presence extras", "Away status, rotating lines, profiles, conflict helper", "discord rpc afk away rotate profile placeholder conflict riot", delegate { return new RpcExtrasPage(app); }).NoCache = true;
+        Page(area6, "nowplaying", "Now Playing", "Music on the taskbar", "media music spotify bar song taskbar widget Media bar widgets tray", delegate { return new NowPlayingPage(); }).NoCache = true;
+        Page(area6, "audio", "Audio", "Equalizer and music transfer", "equalizer apo eq music transfer soundcloud spotify liked songs Audio Music & EQ Moondrop LAN and Spotify transfer", BuildAudio);
+        Page(area6, "rpc", "Discord Status", "What your profile shows", "discord rpc presence Rich Presence Status, preview and one-time setup", BuildRpc);
+        Tool(area6, "rpc-edit", "Edit Status", "Text, timer, pictures, buttons", "discord application id timer Customize presence Edit presence Title, details, timer and buttons", delegate { return app==null ? new RpcForm(new RpcSettings()) : app.NewRpcEditor(); }, "rpc");
+        Page(area6, "rpc-extras", "Status Options", "Away, rotating lines, profiles", "discord rpc afk away rotate profile placeholder conflict riot Presence extras Away status, rotating lines, profiles, conflict helper", delegate { return new RpcExtrasPage(app); }).NoCache = true;
         NavGroup area7 = Group("storage", "Storage");
-        Page(area7, "space", "Storage map", "A map of what takes the space on a drive", "disk space treemap largest folders Space map", delegate { return new SpacePage(); }).NoCache = true;
-        Page(area7, "dupes", "Duplicate finder", "Find identical files, keep the newest", "duplicate files copies hash recycle", delegate { return new DuplicatePage(); }).NoCache = true;
-        Page(area7, "downloads", "Downloads", "Move everything in Downloads to a folder named old on the Desktop", "downloads old archive move clean empty desktop folder Archive downloads", delegate { return new DownloadsArchivePage(); }).NoCache = true;
-        Page(area7, "rename", "Bulk rename", "Find and replace, regex, numbering, case, with a live preview", "rename regex number files batch", delegate { return new RenamePage(); }).NoCache = true;
-        Page(area7, "images", "Images", "Resize, convert and strip metadata", "image resize convert png jpg metadata exif", delegate { return new ImagePage(); }).NoCache = true;
-        Page(area7, "hash", "Hash and unblock", "Check a download's hash, remove the internet mark", "hash sha256 md5 verify unblock zone identifier download", delegate { return new HashPage(); }).NoCache = true;
-        Page(area7, "filelock", "Locked files", "Which programs hold a file open", "locked file in use restart manager handle What is using this file", delegate { return new LockPage2(); }).NoCache = true;
-        Page(area7, "movelink", "Move & link", "Move a big folder to another drive and leave a link", "move folder junction link drive game cache Move and link", delegate { return new MoveLinkPage(); }).NoCache = true;
+        Page(area7, "space", "Disk Usage", "What takes the space", "disk space treemap largest folders Space map Storage map A map of what takes the space on a drive", delegate { return new SpacePage(); }).NoCache = true;
+        Page(area7, "dupes", "Duplicates", "Identical files", "duplicate files copies hash recycle Duplicate finder Find identical files, keep the newest", delegate { return new DuplicatePage(); }).NoCache = true;
+        Page(area7, "downloads", "Downloads", "Clear the Downloads folder", "downloads old archive move clean empty desktop folder Archive downloads Move everything in Downloads to a folder named old on the Desktop", delegate { return new DownloadsArchivePage(); }).NoCache = true;
+        Page(area7, "movelink", "Move & Link", "Move a folder, keep its path", "move folder junction link drive game cache Move and link Move a big folder to another drive and leave a link", delegate { return new MoveLinkPage(); }).NoCache = true;
+        Page(area7, "rename", "Bulk Rename", "Find, replace, number", "rename regex number files batch Find and replace, regex, numbering, case, with a live preview", delegate { return new RenamePage(); }).NoCache = true;
+        Page(area7, "images", "Images", "Resize, convert, clean", "image resize convert png jpg metadata exif Resize, convert and strip metadata", delegate { return new ImagePage(); }).NoCache = true;
+        Page(area7, "hash", "File Check", "Hash and unblock downloads", "hash sha256 md5 verify unblock zone identifier download Hash and unblock Check a download's hash, remove the internet mark", delegate { return new HashPage(); }).NoCache = true;
+        Page(area7, "filelock", "Locked Files", "What keeps a file open", "locked file in use restart manager handle What is using this file Which programs hold a file open", delegate { return new LockPage2(); }).NoCache = true;
         NavGroup area8 = Group("system", "System");
-        Tool(area8, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
-        Page(area8, "apps", "Apps & tools", "Uninstaller, HWiNFO, Trinity", "uninstall hwinfo trinity", BuildApps);
-        Page(area8, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
-        Page(area8, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
-        Page(area8, "signin", "Sign-in", "Lock screen and automatic sign-in", "sign in lock screen autologon password", delegate { return new SignInPage(); }).NoCache = true;
-        Page(area8, "power-timer", "Sleep timers", "Restart to BIOS, sleep and shutdown timer, keep awake", "bios uefi advanced startup sleep shutdown timer keep awake Timers and keep awake", delegate { return new PowerPage(); });
-        Page(area8, "env", "Environment", "Edit PATH and your environment variables safely", "path environment variables env Path and variables", delegate { return new EnvPage(); }).NoCache = true;
-        Page(area8, "hosts", "Hosts file", "Entries with switches and backups", "hosts dns block", delegate { return new HostsPage(); }).NoCache = true;
-        Page(area8, "ports", "Port owners", "Which program listens on which port", "port netstat listening tcp udp", delegate { return new PortsPage(); }).NoCache = true;
-        Page(area8, "regjump", "Registry jump", "Open Registry Editor at a key, favourites, export", "registry regedit favourites jump reg", delegate { return new RegistryPage(); }).NoCache = true;
+        Tool(area8, "startup", "Startup", "What starts with Windows", "autoruns Choose what starts with Windows", delegate { return SystemTools.NewAutoruns(); }, "");
+        Page(area8, "maintenance", "Maintenance", "Clean, check, repair, backup", "clean dns repair backup restore logs manual Clean, check, repair, backup and logs", BuildMaintenance);
+        Page(area8, "restore", "Restore Points", "Create and roll back", "restore point system restore rollback Create and roll back restore points", delegate { return new RestorePage(); }).NoCache = true;
+        Page(area8, "apps", "Apps & Tools", "HWiNFO, Trinity", "uninstall hwinfo trinity Uninstaller, HWiNFO, Trinity", BuildApps);
+        Page(area8, "uninstaller", "Uninstaller", "Remove apps and their leftovers", "uninstall remove apps leftovers cleanup Remove apps with the registered uninstaller, then review leftovers", delegate { return new UninstallerPage(this, app); }).NoCache = true;
+        Page(area8, "features", "Windows Features", "Optional parts such as .NET 3.5", "dism optional features wsl dotnet hyper-v sandbox Optional features such as .NET 3.5 and WSL", delegate { return new FeaturesPage(); }).NoCache = true;
+        Page(area8, "power-timer", "Sleep Timers", "Sleep, shut down, stay awake", "bios uefi advanced startup sleep shutdown timer keep awake Timers and keep awake Restart to BIOS, sleep and shutdown timer, keep awake", delegate { return new PowerPage(); });
+        Page(area8, "signin", "Sign-in", "Lock screen, automatic sign-in", "sign in lock screen autologon password Lock screen and automatic sign-in", delegate { return new SignInPage(); }).NoCache = true;
+        Page(area8, "env", "Environment", "PATH and variables", "path environment variables env Path and variables Edit PATH and your environment variables safely", delegate { return new EnvPage(); }).NoCache = true;
+        Page(area8, "hosts", "Hosts File", "Entries with switches", "hosts dns block Entries with switches and backups", delegate { return new HostsPage(); }).NoCache = true;
+        Page(area8, "ports", "Ports", "Which program listens where", "port netstat listening tcp udp Port owners Which program listens on which port", delegate { return new PortsPage(); }).NoCache = true;
+        Page(area8, "regjump", "Registry", "Open a key, favourites, export", "registry regedit favourites jump reg Registry jump Open Registry Editor at a key, favourites, export", delegate { return new RegistryPage(); }).NoCache = true;
+        // names from before 3.49, still used by saved links and commands
+        alias["tray"] = "monitor"; alias["colours"] = "appthemes"; alias["widgets"] = "monitor"; alias["overview"] = "home"; alias["settings"] = "cutetool";
 
         // quick actions in search (they run, they don't navigate)
         string[][] acts = new string[][] {
@@ -694,7 +723,8 @@ class Hud : Form, IMessageFilter
             new string[] { "restore", "Restore backup", "checked, pick what to restore", "" },
             new string[] { "screenshot", "Screenshot", "capture the screen", "snip" },
             new string[] { "timertest", "Timer test", "measure timer behaviour", "timer resolution" },
-            new string[] { "boostlog", "Thread Director log", "thread placement and history", "thread boost" },
+            new string[] { "boostlog", "ThreadBoost log", "what it did in each match", "thread boost director" },
+            new string[] { "diary", "Match History", "results of your matches", "match diary benchmark fps" },
             new string[] { "logs", "Open CuteOS data folder", "logs and settings", "log" },
             new string[] { "manual", "Open CuteOS Manual", "documentation folder", "docs help" }
         };
@@ -730,46 +760,46 @@ class Hud : Form, IMessageFilter
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
         banner=new OrbitBanner();
         p.Card("").Add(100,banner).Add(55,bAuto,bLow,bDesk);
-        p.Card("Quick access").Add(58,Link("Game profiles","Fortnite and Roblox","gameprofiles"), Link("Driver latency","DPC and ISR","latency"),Link("Music & EQ","Moondrop LAN","audio"))
-            .Add(58,Link("Game library","Launch a game","library"),Link("System scan","Review your PC","intelligence"),Link("Themes","Change your look","look"));
+        p.Card("Quick access").Add(58,Link("Game Settings","Fortnite and Roblox","gameprofiles"), Link("Driver Latency","Which driver is slow","latency"),Link("Audio","Moondrop LAN","audio"))
+            .Add(58,Link("Game Library","Launch a game","library"),Link("System Scan","Review your PC","intelligence"),Link("Themes","Change your look","look"));
         bBoost = Sw("ThreadBoost", "Schedule game threads", delegate { app.ToggleBoost(); });
         bClose = Sw("Background apps", "close / lower apps", delegate { app.ToggleClose(); });
-        bReport = Sw("Match report", "capture performance", delegate { app.ToggleReport(); });
+        bReport = Sw("Match report", "measure every match", delegate { app.ToggleReport(); });
         bTimer = Sw("Timer resolution", "game timer", delegate { app.ToggleTimer(); });
-        bEq = Sw("Music EQ", "system-wide listening", delegate { app.Action("eq"); });
-        bRpcHome = Sw("Discord presence", "CuteOS Rich Presence", delegate { app.ToggleRpc(); });
+        bEq = Sw("Equalizer", "for everything you hear", delegate { app.Action("eq"); });
+        bRpcHome = Sw("Discord Status", "shown on your profile", delegate { app.ToggleRpc(); });
         p.Card("When a game starts").Add(52, bBoost, bClose).Add(52, bReport, bTimer);
         p.Card("Desktop and games").Add(52, bEq, bRpcHome);
         TweakDash.AddCards(p, delegate(string id) { Go(id); });
         p.Card("Maintenance").Add(50, Act("Clean temporary files", "temporary files and caches", "clean"), Act("Flush DNS cache", "network name cache", "dns"))
             .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "re-apply supported settings", "repair"));
-        bTray = Tile("Tray customization", "media bar, sensors and placement", delegate { Go("tray"); });
-        p.Card("TASKBAR EXPERIENCE").Add(50, bTray);
+        bTray = Tile("System Monitor", "sensors on the taskbar", delegate { Go("monitor"); });
+        p.Card("On the taskbar").Add(50, bTray, Link("Now Playing", "music on the taskbar", "nowplaying"));
         footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.BackColor = Color.Transparent; footer.AutoSize = false;
-        p.Card("LAST ACTIVITY").Add(36, footer);
+        p.Card("Last activity").Add(36, footer);
         return p;
     }
     Control BuildDiagnostics()
     {
         FlowPage p = new FlowPage();
-        p.Card("COMPARE & CHECK").Add(50, Link("Compare", "test a setting in a match", "compare"), Link("Optimization conflicts", "evidence, conflicts, restore", "optimizations"))
-            .Add(50, Link("Driver analysis", "size, services, versions", "drivers"), Link("Device map", "interrupts and controllers", "devicemap"));
-        p.Card("LATENCY & SCAN").Add(50, Link("DPC / ISR latency", "per-driver execution and CPU map", "latency"), Link("CuteTool Intelligence", "system scan and recommendations", "intelligence"));
-        p.Card("GAME BEHAVIOUR").Add(50, Act("Thread Director log", "thread placement and history", "boostlog"), Act("Timer test", "measure timer behaviour", "timertest"))
-            .Add(50, Act("Match diary", "compare saved match results", "diary"), Link("Game settings", "games and background app rules", "games"));
+        p.Card("Compare & check").Add(50, Link("Benchmarks", "test a setting in a match", "compare"), Link("Optimization conflicts", "evidence, conflicts, restore", "optimizations"))
+            .Add(50, Link("Drivers", "size, services, versions", "drivers"), Link("Device Map", "interrupts and controllers", "devicemap"));
+        p.Card("Latency & scan").Add(50, Link("Driver Latency", "which driver takes how long", "latency"), Link("System Scan", "checks and suggestions", "intelligence"));
+        p.Card("Game behaviour").Add(50, Act("ThreadBoost log", "what it did in each match", "boostlog"), Act("Timer test", "measure timer behaviour", "timertest"))
+            .Add(50, Act("Match History", "results of your matches", "diary"), Link("Games", "games and background apps", "games"));
         return p;
     }
     Control BuildGpu()
     {
         FlowPage p = new FlowPage();
-        p.Card("PROFILES").Add(50, Tl("nvprofile", "NVIDIA profile", "re-import CuteOS profile"), Tl("nvpi", "Profile Inspector", "advanced driver profiles"), Tl("nvtoolkit", "NvToolKit", "driver utilities"));
-        p.Card("DRIVER & TUNING").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Link("Driver manager", "install, compare, go back", "drivers"), Link("GPU tuning", "clocks, scheduling, evidence", "gputune"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
+        p.Card("Profiles").Add(50, Tl("nvprofile", "NVIDIA profile", "re-import CuteOS profile"), Tl("nvpi", "Profile Inspector", "advanced driver profiles"), Tl("nvtoolkit", "NvToolKit", "driver utilities"));
+        p.Card("Driver & tuning").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Link("Driver manager", "install, compare, go back", "drivers"), Link("GPU tuning", "clocks, scheduling, evidence", "gputune"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
         return p;
     }
     Control BuildFirmware()
     {
         FlowPage p = new FlowPage();
-        p.Card("BIOS & FIRMWARE").Add(50, Tl("biosedit", "BIOS Editor", "firmware settings utility"), Tl("scewin", "SCEWIN export", "export hidden BIOS settings"));
+        p.Card("BIOS & firmware").Add(50, Tl("biosedit", "BIOS Editor", "firmware settings utility"), Tl("scewin", "SCEWIN export", "export hidden BIOS settings"));
         return p;
     }
     Control OrbitGames()
@@ -975,41 +1005,41 @@ class Hud : Form, IMessageFilter
             .Add(44,Note("System-wide while Music EQ is enabled. Start at low volume. Profile selection leaves the on/off switch unchanged."));
         p.Card("Spotify").Add(56,Tile("Transfer liked songs", "Review public SoundCloud likes before saving",delegate { OrbitHelper("TransferLikes.py",""); }))
             .Add(48,Note("Requires Python, SoundCloud API credentials and a Spotify developer app. No passwords. Only confirmed matches are added."));
-        p.Card("MUSIC EQ").Add(50, Act("Music EQ setup", "install or re-attach audio profile", "eqsetup"));
+        p.Card("Music EQ").Add(50, Act("Music EQ setup", "install or re-attach audio profile", "eqsetup"));
         return p;
     }
     Control BuildApps()
     {
         FlowPage p = new FlowPage();
-        p.Card("APPLICATIONS").Add(50, Tl("hwinfo", "HWiNFO", "hardware sensors"), Tl("trinity", "Trinity", "art finder"), Link("Advanced Uninstaller", "remove apps and review leftovers", "uninstaller"));
+        p.Card("Applications").Add(50, Tl("hwinfo", "HWiNFO", "hardware sensors"), Tl("trinity", "Trinity", "art finder"), Link("Uninstaller", "remove apps and review leftovers", "uninstaller"));
         return p;
     }
     Control BuildMaintenance()
     {
         FlowPage p = new FlowPage();
-        p.Card("CLEAN & REPAIR").Add(50, Act("Clean temporary files", "temporary files and caches", "clean"), Act("Flush DNS cache", "network name cache", "dns"))
+        p.Card("Clean & repair").Add(50, Act("Clean temporary files", "temporary files and caches", "clean"), Act("Flush DNS cache", "network name cache", "dns"))
             .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "re-apply supported settings", "repair"));
-        p.Card("BACKUP").Add(50, Act("Create backup", "settings, Hub, curves, GPU, plans, BIOS", "backup"), Act("Restore backup", "checked, pick what to restore", "restore"));
-        p.Card("DATA & HELP").Add(50, Act("Logs & data", "open CuteOS data folder", "logs"), Act("CuteOS Manual", "open documentation folder", "manual"));
+        p.Card("Backup").Add(50, Act("Create backup", "settings, Hub, curves, GPU, plans, BIOS", "backup"), Act("Restore backup", "checked, pick what to restore", "restore"));
+        p.Card("Data & help").Add(50, Act("Logs & data", "open CuteOS data folder", "logs"), Act("CuteOS Manual", "open documentation folder", "manual"));
         return p;
     }
     Control BuildRpc()
     {
         FlowPage p = new FlowPage();
-        bRpcTab = Sw("Discord RPC", "toggle your CUTEOS presence", delegate { app.ToggleRpc(); });
+        bRpcTab = Sw("Discord Status", "show it on your profile", delegate { app.ToggleRpc(); });
         rpcStatus = Note("Not connected.");
-        p.Card("DISCORD RICH PRESENCE").Add(58, bRpcTab, Link("Customize", "edit title, details and buttons", "rpc-edit"), Link("Presence extras", "away, rotating lines, profiles", "rpc-extras")).Add(30, rpcStatus);
+        p.Card("Discord Status").Add(58, bRpcTab, Link("Edit Status", "text, timer and buttons", "rpc-edit"), Link("Status Options", "away, rotating lines, profiles", "rpc-extras")).Add(30, rpcStatus);
         preview = new RpcPreview();
-        p.Card("LIVE PREVIEW").AddCapped(132, 560, preview);
-        Label setup = Note("Create a Discord application named CUTEOS, copy its Application ID into Customize,\nupload the sparkle artwork using your configured image key, and enable activity sharing in Discord privacy settings.");
-        p.Card("ONE-TIME SETUP").Add(54, Tile("Save Orbit artwork", "1024 px Discord image", delegate { app.ExportBlob(); }), Tile("Discord developer portal", "create or manage your application", delegate { app.OpenUrl("https://discord.com/developers/applications"); })).Add(44, setup);
+        p.Card("Live preview").AddCapped(132, 560, preview);
+        Label setup = Note("Create a Discord application named CuteOS, copy its Application ID into Customize,\nupload the sparkle artwork using your configured image key, and enable activity sharing in Discord privacy settings.");
+        p.Card("One-time setup").Add(54, Tile("Save Orbit artwork", "1024 px Discord image", delegate { app.ExportBlob(); }), Tile("Discord developer portal", "create or manage your application", delegate { app.OpenUrl("https://discord.com/developers/applications"); })).Add(44, setup);
         return p;
     }
     Control BuildCuteTool()
     {
         FlowPage p = new FlowPage();
-        p.Card("SETTINGS").Add(50, Link("Games & apps", "games and background app rules", "games"), Link("Tray customization", "media bar, sensors and placement", "tray"));
-        p.Card("UPDATES").Add(50, Link("GitHub updates", "version, token and update check", "updates"), Act("More options", "rollback, exit and utilities", "more"));
+        p.Card("Settings").Add(50, Link("Games", "games and background apps", "games"), Link("System Monitor", "sensors on the taskbar", "monitor"), Link("Now Playing", "music on the taskbar", "nowplaying"));
+        p.Card("Updates").Add(50, Link("Updates", "version and update check", "updates"), Act("More options", "rollback, exit and utilities", "more"));
         return p;
     }
 
@@ -1017,11 +1047,27 @@ class Hud : Form, IMessageFilter
     public void Go(string id) { Go(id, true); }
     void Go(string id, bool push)
     {
-        NavPage p; if (!pages.TryGetValue(id, out p)) return;
+        string real; if (id != null && alias.TryGetValue(id, out real)) id = real;
+        NavPage p; if (id == null || !pages.TryGetValue(id, out p)) return;
         if (currentId == id) { if (!Visible) ShowNearTray(); return; }
-        if (push && currentId.Length > 0) PushHistory(currentId);
+        if (push && currentId.Length > 0) { PushHistory(currentId); forward.Clear(); }
         Open(p, push ? 1 : -1);
     }
+    readonly Dictionary<string, string> alias = new Dictionary<string, string>(); readonly Stack<string> forward = new Stack<string>(); readonly Dictionary<string, int> scrolls = new Dictionary<string, int>();
+    public void Forward() { if (forward.Count == 0) return; string id = forward.Pop(); NavPage p; if (!pages.TryGetValue(id, out p)) return; if (currentId.Length > 0) PushHistory(currentId); forwardMove = true; try { Open(p, 1); } finally { forwardMove = false; } }
+    bool forwardMove;
+    // recently opened pages and favourites, kept in one small file
+    static string NavFile { get { return Path.Combine(Config.Root, "navigation.txt"); } }
+    readonly List<string> recent = new List<string>(), favs = new List<string>(); bool navLoaded;
+    void LoadNav() { if (navLoaded) return; navLoaded = true; try { foreach (string l in File.ReadAllLines(NavFile)) { string id = l.Length > 2 ? l.Substring(2) : ""; if (!pages.ContainsKey(id)) continue; List<string> t = l[0] == '*' ? favs : recent; if (!t.Contains(id)) t.Add(id); } } catch { } }
+    void SaveNav() { try { List<string> l = new List<string>(); foreach (string f in favs) l.Add("* " + f); foreach (string r in recent) l.Add("- " + r); Directory.CreateDirectory(Config.Root); File.WriteAllLines(NavFile, l.ToArray()); } catch { } }
+    void Visited(string id) { LoadNav(); if (id == "home" || recent.Count > 0 && recent[0] == id) return; recent.Remove(id); recent.Insert(0, id); if (recent.Count > 8) recent.RemoveRange(8, recent.Count - 8); navDirty = true; }
+    bool navDirty;
+    public bool IsFavourite(string id) { LoadNav(); return favs.Contains(id); }
+    public void Favourite(string id) { LoadNav(); if (!favs.Remove(id)) favs.Add(id); SaveNav(); nav.Invalidate(); }
+    /// What an empty search shows: favourites, then the pages opened last.
+    List<SearchEntry> Start_() { LoadNav(); List<SearchEntry> l = new List<SearchEntry>(); foreach (string id in favs) Put(l, id, "Favourite"); foreach (string id in recent) if (id != currentId && !favs.Contains(id)) Put(l, id, "Recent"); return l; }
+    void Put(List<SearchEntry> l, string id, string kind) { NavPage p; if (!pages.TryGetValue(id, out p)) return; SearchEntry e = new SearchEntry(); e.Title = p.Title; e.Hint = kind + "  \u00b7  " + p.Group; e.Run = delegate { Go(id); }; l.Add(e); }
     void PushHistory(string id)
     {
         history.Push(id);
@@ -1030,7 +1076,7 @@ class Hud : Form, IMessageFilter
     public void Back()
     {
         if (history.Count == 0) return;
-        string id = history.Pop(); NavPage p;
+        string id = history.Pop(); NavPage p; if (currentId.Length > 0) forward.Push(currentId);
         if (pages.TryGetValue(id, out p)) Open(p, -1);
     }
     Bitmap Snap(Control c)
@@ -1073,6 +1119,7 @@ class Hud : Form, IMessageFilter
         }
         Ui.Darken(next);
         Control old = current; string oldId = currentId;
+        SmoothScrollPanel was = FindScroller(old); if (was != null && oldId.Length > 0) scrolls[oldId] = -was.AutoScrollPosition.Y;
         host.SuspendLayout();
         next.Bounds = host.ClientRectangle; next.Dock = DockStyle.Fill;
         // tool pages host a whole form: drawing it to a bitmap twice per page change is what made switching feel slow, so they swap at once
@@ -1090,6 +1137,9 @@ class Hud : Form, IMessageFilter
         bar.Crumb = p.Group; bar.Title = p.Title; bar.Sub = p.Hint; bar.CanBack = history.Count > 0; bar.Invalidate(); nav.Invalidate();
         if (p.Id == "gpu" || p.Id == "firmware" || p.Id == "apps") RefreshToolSubs();
         next.Visible = true;
+        // back and forward return to the place where the page was left
+        int at; SmoothScrollPanel sp = dir < 0 || forwardMove ? FindScroller(next) : null; if (sp != null && scrolls.TryGetValue(p.Id, out at) && at > 0) sp.AutoScrollPosition = new Point(0, at);
+        Visited(p.Id);
         if (old == null) { next.BringToFront(); layer.SendToBack(); return; }
         if (animate && from != null)
         {
@@ -1128,8 +1178,8 @@ class Hud : Form, IMessageFilter
         currentId = ""; Open(p, 0);
     }
     public void ShowTool(string id) { Go(id); if (!Visible) ShowNearTray(); else Activate(); }
-    void OpenSearch() { search.Open(ClientRectangle); }
-    void HideHud() { HiddenAt = DateTime.Now; search.Close(); Hide(); }
+    void OpenSearch() { search.Begin = Start_(); search.Open(ClientRectangle); }
+    void HideHud() { HiddenAt = DateTime.Now; search.Close(); if (navDirty) { navDirty = false; SaveNav(); } Hide(); }
 
     // ---- layout
     void LayoutShell()
@@ -1172,6 +1222,7 @@ class Hud : Form, IMessageFilter
     protected override void WndProc(ref Message m)
     {
         if (m.Msg == 0x020C && ((m.WParam.ToInt64() >> 16) & 0xffff) == 1) { Back(); return; }   // WM_XBUTTONUP, XBUTTON1
+        if (m.Msg == 0x020C && ((m.WParam.ToInt64() >> 16) & 0xffff) == 2) { Forward(); return; }
         base.WndProc(ref m);
         if (m.Msg == 0x0047 && nav != null && IsHandleCreated && WindowState != FormWindowState.Minimized) LayoutShell();   // WM_WINDOWPOSCHANGED
     }
@@ -1326,7 +1377,7 @@ class Hud : Form, IMessageFilter
         bBoost.On = c.ThreadBoost; bBoost.Sub = !c.ThreadBoost ? "game thread scheduling off" : (Booster.Active ? Booster.RestrainedCount + " placed · " + Booster.DemotedCount + " lowered" + (Booster.Spilling ? " · wide spill" : "") + (DiscordInput.PausedCount > 0 ? " · Discord input paused" : "") : (Core0.Set && !Core0Active ? "reboot needed for core 0" : "ready for a game"));
         bTimer.On = c.TimerOn && c.TimerRes > 0;
         bTimer.Sub = TimerRes.Progress >= 0 ? "testing " + TimerRes.Progress + "%" : !c.TimerTested ? "run the timer test first" : c.TimerRes == 0 ? "no measurable gain" : TimerRes.Ms(c.TimerRes) + " ms while gaming";
-        if (bTray != null) bTray.Sub = "media bar, sensors · " + TrayHost.Summary();
+        if (bTray != null) bTray.Sub = TrayHost.S == null ? "" : TrayHost.S.SensorsOn ? "on" : "off";
         bEq.On = TrayApp.EqReady && c.MusicEq; bEq.Sub = !TrayApp.EqReady ? "setup required" : (TrayApp.EqNeedsAttach ? "re-attach from Configuration" : "active at all times");
         foreach (VButton b in new VButton[] { bAuto, bLow, bDesk, bClose, bReport, bBoost, bTimer, bEq }) b.Invalidate();
         footer.Text = "• " + Config.CleanSummary() + (Config.LastMatch.Length > 0 ? Environment.NewLine + "• " + Config.LastMatch : "");

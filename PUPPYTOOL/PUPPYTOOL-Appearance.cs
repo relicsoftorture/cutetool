@@ -22,17 +22,49 @@ static class CuteIni
     public static string Ini { get { return Path.Combine(Dir, "cuteshell.ini"); } }
     public static string Exe { get { return Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "cuteshell.exe"); } }
 
-    public static string Run(string args)
+    static readonly object gate = new object();
+    public static bool Missing { get { return !File.Exists(Exe); } }
+    /// Runs one CuteShell command and returns its answer. code: 0 done, 1 refused (nothing changed), 2 done in part, 998 not installed, 999 no answer in time.
+    /// Only one command runs at a time, and each writes its answer to its own file, so an old answer can never be taken for a new one.
+    public static string Run(string args, int seconds, out int code)
     {
+        code = 998; if (Missing) return "CuteShell is not installed yet. CuteTool downloads it after an update.";
+        lock (gate)
+        {
+            string f = Path.Combine(Path.GetTempPath(), "cuteshell-" + Guid.NewGuid().ToString("N") + ".txt");
+            try
+            {
+                ProcessStartInfo i = new ProcessStartInfo(Exe, args + " --out \"" + f + "\""); i.UseShellExecute = false; i.CreateNoWindow = true;
+                using (Process p = Process.Start(i))
+                {
+                    if (!p.WaitForExit(seconds * 1000)) { try { p.Kill(); } catch { } code = 999; return "CuteShell did not answer within " + seconds + " seconds."; }
+                    code = p.ExitCode; return File.Exists(f) ? File.ReadAllText(f).Trim() : code == 0 ? "" : "CuteShell stopped with code " + code + ".";
+                }
+            }
+            catch (Exception e) { code = 999; return e.Message; }
+            finally { try { File.Delete(f); } catch { } }
+        }
+    }
+    public static string Run(string args) { int c; return Run(args, 60, out c); }
+    /// Save and apply. "" = everything worked. saved = the settings file was changed.
+    public static string Apply(Dictionary<string, string> kv, out bool saved, out string answer)
+    {
+        saved = false; answer = ""; string e = TrySet(kv); if (e.Length > 0) return "Nothing was changed. " + e; saved = true;
+        int c; answer = Run("apply", 60, out c); if (c == 0) return ""; if (c != 2) return "Saved, but not applied. " + answer;
+        List<string> bad = new List<string>(); foreach (string l in answer.Split('\n')) if (l.StartsWith("failed: ")) bad.Add(l.Substring(8).Trim()); return "Applied, except " + bad.Count + (bad.Count == 1 ? " setting" : " settings") + " Windows refused: " + string.Join("; ", bad.ToArray());
+    }
+    /// All values or none. Returns "" or the reason.
+    public static string TrySet(Dictionary<string, string> kv)
+    {
+        if (kv.Count == 0) return ""; if (Missing) { try { SetMany(kv); return ""; } catch (Exception e) { return e.Message; } }
+        string f = Path.Combine(Path.GetTempPath(), "cuteshell-set-" + Guid.NewGuid().ToString("N") + ".txt");
         try
         {
-            if (!File.Exists(Exe)) return "cuteshell.exe is missing";
-            ProcessStartInfo i = new ProcessStartInfo(Exe, args); i.UseShellExecute = false; i.CreateNoWindow = true;
-            using (Process p = Process.Start(i)) { p.WaitForExit(60000); }
-            string last = Path.Combine(Dir, "cuteshell-last.txt");
-            return File.Exists(last) ? File.ReadAllText(last).Trim() : "";
+            StringBuilder sb = new StringBuilder(); foreach (KeyValuePair<string, string> p in kv) sb.Append(p.Key).Append(" = ").Append((p.Value ?? "").Replace('\r', ' ').Replace('\n', ' ')).Append("\r\n"); File.WriteAllText(f, sb.ToString());
+            int c; string r = Run("set-file \"" + f + "\"", 20, out c); return c == 0 ? "" : r.StartsWith("error: ") ? r.Substring(7) : r;
         }
         catch (Exception e) { return e.Message; }
+        finally { try { File.Delete(f); } catch { } }
     }
     public static void Ensure() { try { if (!File.Exists(Ini)) Run("status"); } catch { } }
 
@@ -94,7 +126,7 @@ static class CuteIni
             }
             else { if (lines.Count > 0 && lines[lines.Count - 1].Trim().Length > 0) lines.Add(""); lines.Add("[" + sec + "]"); lines.Add(line); }
         }
-        File.WriteAllText(Ini, string.Join("\r\n", lines.ToArray()) + "\r\n");
+        string tmp = Ini + ".tool.new"; File.WriteAllText(tmp, string.Join("\r\n", lines.ToArray()) + "\r\n"); if (File.Exists(Ini)) File.Replace(tmp, Ini, null); else File.Move(tmp, Ini);
     }
 }
 
@@ -108,7 +140,7 @@ static class Look
     public static event EventHandler Changed;         // pending values changed (the preview and the controls redraw)
     public static event EventHandler Applied;         // an Apply or Undo finished
     public static string Status = "";
-    public static bool Busy;
+    public static bool Busy, Failed, NeedsExplorer;   // the last Apply had a problem; an Explorer restart is still open
     public static bool CanUndo { get { return undo != null && undo.Count > 0; } }
 
     public static void Reload()
@@ -138,7 +170,8 @@ static class Look
             return false;
         }
     }
-    public static void Discard() { Pending = new Dictionary<string, string>(Saved); Fire(); }
+    public static int Changes { get { return Diff().Count; } }
+    public static void Discard() { Failed = false; Pending = new Dictionary<string, string>(Saved); Fire(); }
 
     static Dictionary<string, string> Diff()
     {
@@ -157,13 +190,18 @@ static class Look
         Busy = true; Status = "Applying...";
         Dictionary<string, string> before = new Dictionary<string, string>();
         foreach (KeyValuePair<string, string> p in diff) { string s; before[p.Key] = Saved.TryGetValue(p.Key, out s) ? s : null; }
+        Dictionary<string, string> sent = new Dictionary<string, string>(Pending); Fire();
         Thread t = new Thread(delegate()
         {
-            string r = "";
-            try { CuteIni.SetMany(diff); r = CuteIni.Run("apply"); } catch (Exception e) { r = e.Message; }
-            string shown = r.Replace("RESTART_EXPLORER_RECOMMENDED", "").Replace("\r\n", "  -  ").Trim(' ', '-');
-            if (shown.Length > 300) shown = shown.Substring(0, 300) + "...";
-            Finish(delegate { undo = before; Busy = false; Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); Status = (label.Length > 0 ? label + " applied. " : "Applied. ") + (shown.Length > 0 ? shown : ""); Fire(); if (Applied != null) Applied(null, EventArgs.Empty); });
+            bool saved; string answer, err = CuteIni.Apply(diff, out saved, out answer); bool explorer = answer.Contains("RESTART_EXPLORER_RECOMMENDED");
+            Finish(delegate
+            {
+                Busy = false; if (explorer) NeedsExplorer = true;
+                // what could not be saved stays on the page as an unsaved change
+                if (saved) { undo = before; Dictionary<string, string> later = new Dictionary<string, string>(); foreach (KeyValuePair<string, string> p in Pending) { string was; if (!sent.TryGetValue(p.Key, out was) || was != p.Value) later[p.Key] = p.Value; } Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); foreach (KeyValuePair<string, string> p in later) Pending[p.Key] = p.Value; }
+                Failed = err.Length > 0; Status = err.Length > 0 ? err : (label.Length > 0 ? label + " applied." : "Applied.") + (NeedsExplorer ? " Restart Explorer to finish." : "");
+                Fire(); if (Applied != null) Applied(null, EventArgs.Empty);
+            });
         });
         t.IsBackground = true; t.Start();
     }
@@ -174,12 +212,13 @@ static class Look
         Dictionary<string, string> back = undo; undo = null;
         Thread t = new Thread(delegate()
         {
-            string r = "";
-            try { CuteIni.SetMany(back); r = CuteIni.Run("apply"); } catch (Exception e) { r = e.Message; }
-            Finish(delegate { Busy = false; Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); Status = "Undone."; Fire(); if (Applied != null) Applied(null, EventArgs.Empty); });
+            bool saved; string answer, err = CuteIni.Apply(back, out saved, out answer); bool explorer = answer.Contains("RESTART_EXPLORER_RECOMMENDED");
+            Finish(delegate { Busy = false; if (!saved) undo = back; if (explorer) NeedsExplorer = true; Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); Failed = err.Length > 0; Status = err.Length > 0 ? err : "Undone." + (NeedsExplorer ? " Restart Explorer to finish." : ""); Fire(); if (Applied != null) Applied(null, EventArgs.Empty); });
         });
         t.IsBackground = true; t.Start();
     }
+    public static void Touch() { Fire(); if (Applied != null) Applied(null, EventArgs.Empty); }
+    public static void Done(MethodInvoker a) { Finish(a); }
     public static Control Sync;   // any control of the UI thread; set by the pages
     static void Finish(MethodInvoker a)
     {
@@ -326,7 +365,8 @@ sealed class ColorFlyout : Form
 // ---- controls bound to a key in the session
 class ColorField : Control
 {
-    readonly string label, key; readonly bool allowNone; bool hover;
+    readonly string label, key; readonly bool allowNone; bool hover; public Func<string> Read; public Action<string> Write;
+    void Store(string v) { if (Write != null) { Write(v); Invalidate(); } else Look.Set(key, v); }
     public ColorField(string text, string iniKey, bool none)
     {
         label = text; key = iniKey; allowNone = none;
@@ -334,18 +374,18 @@ class ColorField : Control
         BackColor = Color.Transparent; Cursor = Cursors.Hand; Look.Changed += OnLook; Disposed += delegate { Look.Changed -= OnLook; };
     }
     void OnLook(object s, EventArgs e) { Invalidate(); }
-    public string Value { get { string v = Look.Get(key, "keep"); return v.Length == 0 ? "keep" : v; } }
+    public string Value { get { string v = Read != null ? Read() ?? "" : Look.Get(key, "keep"); return v.Length == 0 ? "keep" : v; } }
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseUp(MouseEventArgs e)
     {
         base.OnMouseUp(e);
-        if (e.Button == MouseButtons.Right) { Look.Set(key, "keep"); return; }
+        if (e.Button == MouseButtons.Right) { Store("keep"); return; }
         ColorFlyout f = new ColorFlyout(Value, allowNone);
         Point p = PointToScreen(new Point(Width - f.Width, Height + 4));
         Screen sc = Screen.FromControl(this); if (p.Y + f.Height > sc.WorkingArea.Bottom) p.Y = PointToScreen(Point.Empty).Y - f.Height - 4;
         f.Location = p;
-        f.FormClosed += delegate { if (f.Chosen) Look.Set(key, f.Result); };
+        f.FormClosed += delegate { if (f.Chosen) Store(f.Result); };
         f.Show(FindForm());
     }
     protected override void OnPaint(PaintEventArgs e)
@@ -555,14 +595,15 @@ class PreviewDesk : Control
 // ---- the bar at the bottom of an appearance page: status, Apply, Undo, Discard
 class ApplyBar : Control
 {
-    readonly VButton bApply, bUndo, bDiscard; readonly Label status;
+    readonly VButton bApply, bUndo, bDiscard, bExplorer; readonly Label status;
     public ApplyBar()
     {
         SetStyle(ControlStyles.SupportsTransparentBackColor, true); BackColor = Color.Transparent;
         status = new Label(); status.Font = Ui.Reg(8.75f); status.ForeColor = Theme.Muted; status.BackColor = Color.Transparent; status.AutoSize = false; status.TextAlign = ContentAlignment.MiddleLeft;
         bApply = Shell.Button("Apply", true, delegate { Look.Apply(""); });
         bUndo = Shell.Button("Undo", false, delegate { Look.UndoLast(); });
-        bDiscard = Shell.Button("Discard changes", false, delegate { Look.Discard(); });
+        bDiscard = Shell.Button("Discard", false, delegate { Look.Discard(); });
+        bExplorer = Shell.Button("Restart Explorer", false, delegate { ShellOps.RestartExplorer(); }); bExplorer.Visible = false; Controls.Add(bExplorer);
         Controls.Add(status); Controls.Add(bApply); Controls.Add(bUndo); Controls.Add(bDiscard);
         Look.Changed += OnLook; Look.Applied += OnLook; Disposed += delegate { Look.Changed -= OnLook; Look.Applied -= OnLook; };
         OnLook(null, null);
@@ -571,15 +612,16 @@ class ApplyBar : Control
     {
         bool dirty = Look.Dirty;
         bApply.Enabled = dirty && !Look.Busy; bDiscard.Enabled = dirty; bUndo.Enabled = Look.CanUndo && !Look.Busy;
-        status.Text = dirty ? "Changes are shown in the preview. Press Apply to change Windows." : Look.Status;
+        int n = Look.Changes; status.Text = Look.Busy ? "Applying\u2026" : dirty ? (Look.Failed && Look.Status.StartsWith("Nothing") ? Look.Status : n + (n == 1 ? " unsaved change" : " unsaved changes")) : Look.Status; status.ForeColor = Look.Failed && !Look.Busy ? Theme.Bad : dirty ? Theme.Accent2 : Theme.Muted;
+        bool ex = Look.NeedsExplorer && !Look.Busy; if (bExplorer.Visible != ex) { bExplorer.Visible = ex; OnResize(EventArgs.Empty); }
         bApply.Invalidate(); bUndo.Invalidate(); bDiscard.Invalidate();
     }
     protected override void OnResize(EventArgs e)
     {
-        base.OnResize(e); int gap = Shell.S(10), bw = Shell.S(150), h = Height;
-        bApply.SetBounds(Width - bw, 0, bw, h); bUndo.SetBounds(Width - bw * 2 - gap, 0, bw, h); bDiscard.SetBounds(Width - bw * 3 - gap * 2, 0, Shell.S(170), h);
-        bDiscard.Left = Width - bw * 2 - gap * 2 - Shell.S(170);
-        status.SetBounds(0, 0, Math.Max(100, bDiscard.Left - gap), h);
+        base.OnResize(e); if (bExplorer == null) return; int gap = Shell.S(8), h = Height, x = Width, w = Shell.S(120);
+        foreach (VButton b in new VButton[] { bApply, bUndo, bDiscard }) { x -= w; b.SetBounds(x, 0, w, h); x -= gap; }
+        if (Look.NeedsExplorer) { w = Shell.S(150); x -= w; bExplorer.SetBounds(x, 0, w, h); x -= gap; }
+        status.SetBounds(0, 0, Math.Max(60, x), h); status.AutoEllipsis = true;
     }
 }
 
@@ -613,8 +655,8 @@ class LooksPage : AppearanceHost
     {
         hud = h; app = a;
         PreviewDesk pv = new PreviewDesk();
-        Flow.Card("PREVIEW").Add(280, pv).Add(28, LookUi.Note("This is a mock desktop. It follows every change on these pages before anything is applied to Windows."));
-        FlowCard lk = Flow.Card("LOOKS");
+        Flow.Card("Preview").Add(280, pv).Add(28, LookUi.Note("This is a mock desktop. It follows every change on these pages before anything is applied to Windows."));
+        FlowCard lk = Flow.Card("Looks");
         string[] names = Look.BuiltinNames();
         for (int i = 0; i < names.Length; i += 2)
         {
@@ -633,17 +675,17 @@ class LooksPage : AppearanceHost
         lk.Add(44, nameBox, Shell.Button("Save current look", false, delegate { Save(); }));
         lk.Add(44, Shell.Button("Import .cutelook...", false, delegate { Import(); }), Shell.Button("Export .cutelook...", false, delegate { Export(); }), Shell.Button("Open looks folder", false, delegate { try { Process.Start("explorer.exe", "\"" + Look.LooksDir + "\""); } catch { } }));
 
-        FlowCard ac = Flow.Card("ACCENT");
+        FlowCard ac = Flow.Card("Accent");
         ac.Add(40, new ColorField("Accent colour", "accent.color", false));
         ac.Add(52, LookUi.Switch("Start and taskbar use it", "Windows accent for Start and the taskbar", "accent.taskbar"), LookUi.Switch("Selection colours", "highlight in lists and classic programs", "accent.highlight"));
         ac.Add(52, LookUi.Switch("Window border follows it", "CuteShell window border = accent", "accent.sync_border"));
         ac.Add(30, LookUi.Note("Right-click a colour field to set it back to Keep (Windows' own value). Nothing is patched; every value can be undone with Undo or Windows default."));
 
         LookSchedulePanel.AddTo(Flow);
-        FlowCard more = Flow.Card("CURSORS, SOUNDS AND WALLPAPER");
+        FlowCard more = Flow.Card("Cursors, sounds and wallpaper");
         more.Add(52, Tile("CuteOS cursors, sounds and wallpaper", "applies the CuteOS set (sign out once to finish)", delegate { if (app != null) app.Action("cutelook"); }), Tile("CuteShell", "taskbar, Start menu, Explorer", delegate { hud.Go("cuteshell"); }));
-        FlowCard fm = Flow.Card("WINDOWS APPEARANCE");
-        fm.Add(52, Tile("Explorer and Windows tools", "Folder tree, Registry Editor and consoles", delegate { if (hud != null) hud.Go("colours"); }),
+        FlowCard fm = Flow.Card("Windows appearance");
+        fm.Add(52, Tile("Explorer and Windows tools", "Folder tree, Registry Editor and consoles", delegate { if (hud != null) hud.Go("appthemes"); }),
             Tile("Orbit preset", "Preview before applying", delegate { Look.ApplyBuiltin(Array.IndexOf(Look.BuiltinNames(), "Orbit")); }));
         fm.Add(40, LookUi.Note("Win+E uses Windows Explorer after migration. Apps with their own interface may only follow the window frame colour."));
         Flow.Relayout();
@@ -663,91 +705,6 @@ class LooksPage : AppearanceHost
     }
 }
 
-// Colours and windows: title bars, focus border, per-program rules, consoles and old tools
-class WindowsPage : AppearanceHost
-{
-    RowList rules; PInput rProg, rCap, rBorder; PSeg rCorner, rBack; bool loadingRule;
-    static readonly string[] Corners = new string[] { "default", "round", "small", "square" };
-    static readonly string[] Backdrops = new string[] { "default", "none", "mica", "acrylic", "tabbed" };
-    public WindowsPage()
-    {
-        FlowCard wc = Flow.Card("WINDOW COLOURS");
-        wc.Add(52, LookUi.Switch("Colour every window", "title bar, border and title text (Windows 11)", "theme.windows"), LookUi.Switch("Dark title bars", "asks Windows for dark caption buttons", "theme.dark"));
-        wc.Add(40, new ColorField("Title bar", "theme.caption", false), new ColorField("Border", "theme.border", false), new ColorField("Title text", "theme.text", false));
-        wc.Add(30, LookUi.Note("Done from outside with DWM window attributes. Games, launchers and anti-cheat programs are never touched, and nothing changes while a fullscreen app is in front."));
-
-        FlowCard fb = Flow.Card("FOCUS BORDER");
-        fb.Add(40, new ColorField("Focused window", "focus.active_border", true), new ColorField("Other windows", "focus.inactive_border", true));
-        fb.Add(30, LookUi.Note("Pick None for no border at all. Keep uses the window border colour above."));
-
-        FlowCard rc = Flow.Card("PER-PROGRAM RULES");
-        rules = new RowList(new string[] { "Program", "Title bar", "Border", "Corners", "Backdrop" }, new int[] { 0, 110, 110, 100, 110 }); rules.EmptyText = "No rules yet.";
-        rc.Add(190, rules);
-        rProg = new PInput(null, "", 0, 0, 100, 38, false); rProg.Cue = "Program (discord)";
-        rCap = new PInput(null, "", 0, 0, 100, 38, false); rCap.Cue = "Title bar #RRGGBB";
-        rBorder = new PInput(null, "", 0, 0, 100, 38, false); rBorder.Cue = "Border #RRGGBB";
-        rc.Add(44, rProg, rCap, rBorder);
-        rCorner = new PSeg(null, new string[] { "Default", "Round", "Small", "Square" }, 0, 0, 0, 100);
-        rBack = new PSeg(null, new string[] { "Default", "None", "Mica", "Acrylic", "Tabbed" }, 0, 0, 0, 100);
-        rc.Add(36, rCorner, rBack);
-        rc.Add(44, Shell.Button("Add or update rule", true, delegate { SaveRule(); }), Shell.Button("Remove selected rule", false, delegate { RemoveRule(); }));
-        rc.Add(30, LookUi.Note("Lets Discord look different from Explorer. Backdrop shows fully only in apps with a transparent frame; others get it in the title bar."));
-        rules.SelectionChanged += delegate { LoadRule(); };
-        Look.Changed += OnLook; Disposed += delegate { Look.Changed -= OnLook; };
-
-        FlowCard oc = Flow.Card("OLD PROGRAMS AND CONSOLES");
-        oc.Add(52, LookUi.Switch("Dark panes in old tools", "Registry Editor, MMC, System Information: tree and list panes", "theme.old_tools"), LookUi.Switch("Dark classic colours", "Window, text and grey text system colours", "theme.classic_colors"));
-        oc.Add(52, LookUi.Switch("Explorer folder tree", "background of the left pane", "theme.explorer_bg"), LookUi.Switch("Windows Terminal scheme", "Default profiles without a custom scheme", "terminal.scheme"));
-        oc.Add(52, LookUi.Switch("Windows Terminal is the default", "cmd, PowerShell, WSL and console programs", "terminal.default_terminal"), LookUi.Switch("Classic console colours", "console windows that do not use Terminal", "terminal.console_colors"));
-        oc.Add(30, LookUi.Note("Old tools are themed with normal window messages (not menus, scrollbars or column headers). A profile in Terminal that sets its own colour scheme keeps it."));
-        Flow.Relayout(); Fill();
-    }
-    void OnLook(object s, EventArgs e) { Fill(); }
-    static string Tok(string spec, string name)
-    {
-        foreach (string t in spec.Split(new char[] { ' ', ';' }, StringSplitOptions.RemoveEmptyEntries)) { int eq = t.IndexOf('='); if (eq > 0 && t.Substring(0, eq).Trim().ToLowerInvariant() == name) return t.Substring(eq + 1).Trim(); }
-        return "";
-    }
-    void Fill()
-    {
-        List<RowItem> rows = new List<RowItem>(); List<string> keys = new List<string>();
-        foreach (string k in Look.Pending.Keys) if (k.StartsWith("rules.")) keys.Add(k);
-        keys.Sort();
-        foreach (string k in keys)
-        {
-            string spec = Look.Pending[k]; if (spec.Trim().Length == 0) continue;
-            rows.Add(new RowItem(k.Substring(6), k.Substring(6), Tok(spec, "caption"), Tok(spec, "border"), Tok(spec, "corner"), Tok(spec, "backdrop")));
-        }
-        rules.SetItems(rows);
-    }
-    void LoadRule()
-    {
-        RowItem r = rules.Selected; if (r == null) return;
-        loadingRule = true;
-        rProg.Text = r.Cells[0]; rCap.Text = r.Cells[1]; rBorder.Text = r.Cells[2];
-        int c = Array.IndexOf(Corners, r.Cells[3].ToLowerInvariant()); rCorner.Selected = c < 0 ? 0 : c;
-        int b = Array.IndexOf(Backdrops, r.Cells[4].ToLowerInvariant()); rBack.Selected = b < 0 ? 0 : b;
-        loadingRule = false;
-    }
-    static string Name(string s) { s = s.Trim().ToLowerInvariant(); if (s.EndsWith(".exe")) s = s.Substring(0, s.Length - 4); StringBuilder sb = new StringBuilder(); foreach (char c in s) if (char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.') sb.Append(c); return sb.ToString(); }
-    void SaveRule()
-    {
-        string n = Name(rProg.Text); if (n.Length == 0) { Look.Status = "Type the program name first (without .exe)."; return; }
-        List<string> parts = new List<string>(); Color c;
-        if (Look.TryColor(rCap.Text.Trim().ToUpperInvariant(), out c)) parts.Add("caption=" + Look.Hex(c));
-        if (Look.TryColor(rBorder.Text.Trim().ToUpperInvariant(), out c)) parts.Add("border=" + Look.Hex(c)); else if (rBorder.Text.Trim().ToLowerInvariant() == "none") parts.Add("border=none");
-        if (rCorner.Selected > 0) parts.Add("corner=" + Corners[rCorner.Selected]);
-        if (rBack.Selected > 0) parts.Add("backdrop=" + Backdrops[rBack.Selected]);
-        if (parts.Count == 0) { Look.Status = "Give the rule at least one colour, corner style or backdrop."; return; }
-        Look.Set("rules." + n, string.Join(" ", parts.ToArray()));
-    }
-    void RemoveRule()
-    {
-        RowItem r = rules.Selected; if (r == null) { Look.Status = "Select a rule in the list first."; return; }
-        Look.Set("rules." + r.Cells[0], null);
-    }
-}
-
 // Fonts, effects and the 31 system colours
 class FontsPage : AppearanceHost
 {
@@ -759,7 +716,7 @@ class FontsPage : AppearanceHost
         new string[] { "effects.selection_fade", "Selection fade" }, new string[] { "effects.drag_contents", "Show window contents while dragging" }, new string[] { "effects.transparency", "Transparency effects" }, new string[] { "effects.system_dark", "Windows dark mode (File Explorer list, menus, Settings)" } };
     public FontsPage()
     {
-        FlowCard fc = Flow.Card("FONTS AND SIZES");
+        FlowCard fc = Flow.Card("Fonts and sizes");
         fc.Add(44, new TextRow("Title bar font", "fonts.caption", "keep   e.g. Segoe UI Variable Text, 10"));
         fc.Add(44, new TextRow("Menu font", "fonts.menu", "keep"));
         fc.Add(44, new TextRow("Message box font", "fonts.message", "keep"));
@@ -770,12 +727,12 @@ class FontsPage : AppearanceHost
         fc.Add(44, new TextRow("ClearType contrast (1000-2200)", "fonts.cleartype_contrast", "keep"));
         fc.Add(30, LookUi.Note("Format: font name, size in points. New Windows 11 apps (Settings, parts of Explorer) ignore these system fonts. Leave a field empty to keep Windows' own value."));
 
-        FlowCard ef = Flow.Card("EFFECTS");
+        FlowCard ef = Flow.Card("Effects");
         foreach (string[] e in Effects) ef.Add(40, new SegRow(e[1], e[0], Tri, TriNames));
         ef.Add(44, Shell.Button("Snappy preset (all animations off)", false, delegate { foreach (string[] e in Effects) if (e[0] != "effects.transparency" && e[0] != "effects.drag_contents" && e[0] != "effects.system_dark") Look.Set(e[0], "off"); }),
             Shell.Button("Everything back to Keep", false, delegate { foreach (string[] e in Effects) Look.Set(e[0], "keep"); }));
 
-        FlowCard sc = Flow.Card("SYSTEM COLOURS");
+        FlowCard sc = Flow.Card("System colours");
         string[] ks = new string[] { "scrollbar", "desktop", "active_title", "inactive_title", "menu", "window", "window_frame", "menu_text", "window_text", "title_text", "active_border", "inactive_border", "workspace", "highlight", "highlight_text",
             "button_face", "button_shadow", "gray_text", "button_text", "inactive_title_text", "button_highlight", "button_dark_shadow", "button_light", "info_text", "info_window", "button_alt_face", "hot_tracking", "gradient_active", "gradient_inactive", "menu_highlight", "menu_bar" };
         string[] nm = new string[] { "Scroll bar", "Desktop", "Active title bar", "Inactive title bar", "Menu", "Window", "Window frame", "Menu text", "Window text", "Title bar text", "Active border", "Inactive border", "Workspace", "Selection", "Selection text",

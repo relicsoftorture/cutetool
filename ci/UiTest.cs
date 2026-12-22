@@ -214,8 +214,12 @@ static class UiTest
             }
 
             Console.WriteLine("tray form...");
+            // one palette: CuteTool and CuteShell use the same colours
+            string rs1 = File.ReadAllText(@"cuteshell\shell\src\palette.rs"); foreach (KeyValuePair<string, Color> pc in new Dictionary<string, Color> { { "BG", Theme.Bg }, { "CARD", Theme.Card }, { "PANEL", Theme.Panel }, { "HOVER", Theme.PanelHi }, { "ACCENT", Theme.Accent }, { "ACCENT2", Theme.Accent2 }, { "TEXT", Theme.Text }, { "MUTED", Theme.Muted }, { "BORDER", Theme.Line }, { "SUCCESS", Theme.Good }, { "WARNING", Theme.Warn }, { "ERROR", Theme.Bad } })
+                if (rs1.IndexOf("const " + pc.Key + ": u32 = 0x" + (pc.Value.ToArgb() & 0xFFFFFF).ToString("X6")) < 0) { Console.WriteLine("FAIL palette: " + pc.Key + " differs from CuteShell"); fail++; }
             TrayHost.S = new TraySettings(); TrayHost.S.MediaOn = true; TrayHost.S.SensorsOn = true;
-            using (TrayForm f = new TrayForm()) Snap(f, "tray.png", null);
+            NowState ns = new NowState(); ns.Id = "Spotify.exe"; ns.App = "Spotify"; ns.Title = "Butterfly Lanterns over a very long river with a very long name that does not fit anywhere"; ns.Artist = "Example artist, Another artist"; ns.Album = "Lantern Festival"; ns.Status = "Playing"; ns.Prev = ns.Next = ns.Toggle = ns.Seek = ns.Shuffle = ns.Repeat = true; ns.Length = 254; ns.Position = 83; ns.Rate = 0;
+            MediaSession.Test(ns);
 
             using (LatencyForm f = new LatencyForm(null)) Snap(f, "latency.png", null);
             string intelligenceReport = PuppyIntelligence.Scan(null);
@@ -231,11 +235,11 @@ static class UiTest
                     if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
                     routes.Add(item.Id);
                 }
-                if(navigator.Groups.Count!=9 || routes.Count!=75) throw new Exception("Unexpected Orbit navigation count");
+                if(navigator.Groups.Count!=9 || routes.Count!=79) throw new Exception("Unexpected Orbit navigation count " + routes.Count);
                 string[] ids=routes.ToArray();
                 string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
                 try { StringBuilder sb = new StringBuilder(); for (int i = 0; i < 12; i++) sb.Append("{\"date\":\"2026-01-" + (i + 10) + " 12:00\",\"game\":\"CI-SAMPLE\",\"frames\":60000,\"fps\":" + (230 + i % 3) + ",\"low1\":" + (170 + i % 4) + ",\"low01\":" + (120 + i % 5) + ",\"p99\":" + (i < 6 ? "5.8" : "5.9") + i % 3 + ",\"p95\":5.1,\"pacing\":0.4,\"boost\":\"" + (i % 2 == 0 ? "Adaptive" : "Windows only") + "\",\"timer\":\"0.5 ms\",\"gpuDriver\":\"32.0.16.2147\"}\n"); File.WriteAllText(Path.Combine(Config.Root, "match-sessions.jsonl"), sb.ToString()); } catch (Exception ex) { Console.WriteLine("sample matches: " + ex.Message); }
-                string[] photo = new string[] { "gameprofiles", "audio", "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
+                string[] photo = ids;   // every page
                 foreach (string id in ids)
                 {
                     f.LastError = ""; f.Go(id); Pump(Array.IndexOf(slow, id) >= 0 ? 6000 : 450);
@@ -248,6 +252,19 @@ static class UiTest
                     }
                     if (Array.IndexOf(photo, id) >= 0) Shot(new Rectangle(f.Location, f.Size), "shell-" + id + ".png");
                 }
+                // back, forward and the place on the page
+                f.Go("monitor"); Pump(600); FlowPage mp = FindFlow(f, 0); if (mp != null) { mp.AutoScrollPosition = new Point(0, 300); Pump(100); } f.Go("fonts"); Pump(400); f.Back(); Pump(500); mp = FindFlow(f, 0);
+                if (navigator.Selected != "monitor" || mp == null || -mp.AutoScrollPosition.Y < 200) { Console.WriteLine("FAIL back restores the scroll position: " + navigator.Selected + " " + (mp == null ? -1 : -mp.AutoScrollPosition.Y)); fail++; } else Console.WriteLine("ok   back restores the scroll position");
+                f.Forward(); Pump(400); if (navigator.Selected != "fonts") { Console.WriteLine("FAIL forward: " + navigator.Selected); fail++; } else Console.WriteLine("ok   forward");
+                f.Go("tray"); Pump(300); if (navigator.Selected != "monitor") { Console.WriteLine("FAIL old page name tray"); fail++; } f.Go("colours"); Pump(300); if (navigator.Selected != "appthemes") { Console.WriteLine("FAIL old page name colours"); fail++; }
+                foreach (string[] q in new string[][] { new string[] { "tray customization", "System Monitor" }, new string[] { "traysense", "System Monitor" }, new string[] { "media bar", "Now Playing" }, new string[] { "window colours", "App Themes" }, new string[] { "rich presence", "Discord Status" }, new string[] { "hardware hub", "Hardware" }, new string[] { "duplicate finder", "Duplicates" }, new string[] { "start & run", "CuteShell" }, new string[] { "interupts", "Interrupts" }, new string[] { "equalizr", "Audio" }, new string[] { "presence extras", "Status Options" }, new string[] { "display profiles", "Display Presets" }, new string[] { "wallpapr", "Wallpaper" } })
+                {
+                    string best = ""; int bs = 9999; foreach (SearchEntry se in Get<List<SearchEntry>>(f, "entries")) { int r = Find.Score(se.Title, se.Keys + " " + se.Hint, q[0]); if (r >= 0 && r < bs) { bs = r; best = se.Title; } }
+                    bool okq = best == q[1]; foreach (SearchEntry se in Get<List<SearchEntry>>(f, "entries")) if (se.Title == q[1] && Find.Score(se.Title, se.Keys + " " + se.Hint, q[0]) == bs) okq = true; Console.WriteLine((okq ? "ok   " : "FAIL ") + "search \"" + q[0] + "\" -> " + best); if (!okq) fail++;
+                }
+                using (TaskFlyout w = new NowFlyout(TrayHost.S, 1f, delegate(string s2) { })) { w.StartPosition = FormStartPosition.Manual; w.Location = new Point(300, 100); w.Show(); Pump(300); Shot(new Rectangle(w.Location, w.Size), "flyout-now-playing.png"); }
+                Ts.Need("ci", (1 << Ts.N) - 1); for (int i = 0; i < 6; i++) { Pump(1000); Ts.HistPush(); } TrayHost.S.Mask = (1 << Ts.N) - 1; foreach (float k in new float[] { 1f, 1.5f }) using (TaskFlyout w = new MonitorFlyout(TrayHost.S, k, delegate(string s2) { })) { w.StartPosition = FormStartPosition.Manual; w.Location = new Point(300, 60); w.Show(); Pump(300); Shot(new Rectangle(w.Location, w.Size), "flyout-monitor-" + (int)(k * 100) + ".png"); }
+                f.Go("monitor"); Pump(2500); Shot(new Rectangle(f.Location, f.Size), "shell-monitor-live.png"); Ts.Need("ci", 0);
                 f.Back(); Pump(450); f.Back(); Pump(450);
                 typeof(Hud).GetMethod("OpenSearch", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(f, null); Pump(300);
                 Shot(new Rectangle(f.Location, f.Size), "shell-search.png");
@@ -261,12 +278,12 @@ static class UiTest
             using (SendForm f = new SendForm("gaming", "PUPPYOS")) Snap(f, "sendform.png", null);
 
             ContextMenuStrip m = new ContextMenuStrip(); m.ShowImageMargin = false; m.ShowCheckMargin = true;
-            ToolStripMenuItem t = new ToolStripMenuItem("PUPPYTOOL 3.34.0 - Auto"); t.Enabled = false; m.Items.Add(t);
+            ToolStripMenuItem t = new ToolStripMenuItem("CuteTool - Auto"); t.Enabled = false; m.Items.Add(t);
             m.Items.Add(new ToolStripSeparator());
             ToolStripMenuItem a = new ToolStripMenuItem("Auto - Low Latency while a game runs"); a.Checked = true; m.Items.Add(a);
             m.Items.Add(new ToolStripMenuItem("Always Low Latency"));
             ToolStripMenuItem sub = new ToolStripMenuItem("Position"); sub.DropDownItems.Add(new ToolStripMenuItem("Next to tray")); m.Items.Add(sub);
-            m.Items.Add(new ToolStripSeparator()); m.Items.Add(new ToolStripMenuItem("Exit PUPPYTOOL"));
+            m.Items.Add(new ToolStripSeparator()); m.Items.Add(new ToolStripMenuItem("Exit CuteTool"));
             Ui.StyleMenu(m);
             m.Show(new Point(40, 40)); Pump(300);
             m.Items[3].Select(); Pump(200);

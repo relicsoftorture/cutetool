@@ -189,16 +189,16 @@ class GameLibraryPage : ToolPage
     readonly RowList list, sessions; readonly CoverBox cover = new CoverBox(); List<LibGame> games = new List<LibGame>();
     public GameLibraryPage()
     {
-        FlowCard c = Flow.Card("LIBRARY");
+        FlowCard c = Flow.Card("Library");
         list = new RowList(new string[] { "Game", "Launcher", "Last played", "Play time" }, new int[] { 0, 130, 120, 110 }); list.EmptyText = "Looking for games..."; c.Add(260, list);
         c.Add(46, Shell.Button("Start through its launcher", true, delegate { RowItem it = list.Selected; if (it == null) { Say("Select a game first."); return; } Say(GameLibrary.Launch((LibGame)it.Tag)); }),
             Shell.Button("Open install folder", false, delegate { RowItem it = list.Selected; if (it == null) return; string f = ((LibGame)it.Tag).Folder; if (Directory.Exists(f)) Process.Start("explorer.exe", "\"" + f + "\""); else Say("Folder not found."); }));
         c.Add(46, Shell.Button("Rescan", false, delegate { Scan(); }));
         c.Add(30, LookUi.Note("Games are read from Steam, Epic, Riot and Prism's own files. Start only opens the launcher or game; CuteTool never touches a running game. Play time is counted from when CuteTool saw the game start and end, so older play is not included."));
-        Flow.Card("COVER").AddCapped(250, 190, cover);
-        FlowCard s = Flow.Card("RECENT SESSIONS");
+        Flow.Card("Cover").AddCapped(250, 190, cover);
+        FlowCard s = Flow.Card("Recent sessions");
         sessions = new RowList(new string[] { "Date", "Game", "Length" }, new int[] { 150, 0, 110 }); sessions.EmptyText = "No sessions recorded yet."; s.Add(180, sessions);
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
         list.SelectionChanged += delegate { RowItem it = list.Selected; if (it == null) { cover.Show(null, ""); return; } LibGame g = (LibGame)it.Tag; cover.Show(g.Cover, g.Name.Length > 0 ? g.Name.Substring(0, 1).ToUpperInvariant() : ""); };
         FillSessions(); Scan();
     }
@@ -236,14 +236,14 @@ class ClipPage : ToolPage
     {
         string vid = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
         foreach (string s in new string[] { Path.Combine(vid, "Captures"), Path.Combine(vid, "Medal"), Path.Combine(vid, @"Medal\Clips"), Path.Combine(vid, "NVIDIA"), Path.Combine(vid, "Desktop"), Path.Combine(vid, "Radeon ReLive") }) if (Directory.Exists(s)) sources.Add(s);
-        FlowCard c = Flow.Card("FOLDERS");
+        FlowCard c = Flow.Card("Folders");
         c.Add(30, LookUi.Note("Looking in: " + (sources.Count == 0 ? "(no clip folders found)" : string.Join(",  ", sources.ToArray()))));
         dest = new PInput(null, Path.Combine(vid, "Sorted clips"), 0, 0, 100, 38, false); c.Add(44, dest, Shell.Button("Pick other folder to scan", false, delegate { string f = ToolPage.PickFolder(); if (f != null) { sources.Add(f); Preview(); } }));
-        FlowCard p = Flow.Card("PREVIEW");
+        FlowCard p = Flow.Card("Preview");
         list = new RowList(new string[] { "Clip", "Game", "Goes to" }, new int[] { 0, 170, 200 }); list.Boxes = true; list.EmptyText = "Nothing to sort."; p.Add(260, list);
         p.Add(46, Shell.Button("Scan", false, delegate { Preview(); }), Shell.Button("Move the ticked clips", true, delegate { MoveTicked(); }), Shell.Button("Undo the last move", false, delegate { Undo(); }));
         p.Add(30, LookUi.Note("Clips go to <folder>\\<game>\\<year-month>. The game comes from the folder NVIDIA and Medal put it in, or from the name before the date in Game Bar clips. Nothing is overwritten, and clips changed in the last two minutes are skipped."));
-        Flow.Card("STATE").Add(30, Status); Finish(); Preview();
+        Flow.Card("State").Add(30, Status); Finish(); Preview();
     }
     static string GameOf(string file, string root)
     {
@@ -357,12 +357,12 @@ class StreamerPage : ToolPage
     readonly VButton tile;
     public StreamerPage()
     {
-        FlowCard c = Flow.Card("STREAMER PRIVACY MODE");
+        FlowCard c = Flow.Card("Streamer privacy mode");
         tile = new VButton(); tile.Text = "Streamer privacy mode"; tile.Sub = "for screen sharing and streams"; tile.Toggle = true; tile.On = Streamer.On;
         tile.Click += delegate { Say(Streamer.Set(!Streamer.On)); tile.On = Streamer.On; tile.Invalidate(); };
         c.Add(64, tile);
-        c.Add(120, LookUi.Note("While it is on:\r\n\u2022 Desktop icons are hidden.\r\n\u2022 Windows notification banners are turned off, so messages cannot pop up on stream.\r\n\u2022 Discord Rich Presence shows only \"Online\" or \"In a game\": no title, no track, no buttons, no timer.\r\nTurning it off puts each of these back as it was. It does not touch any game or the capture software."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        c.Add(120, LookUi.Note("While it is on:\r\n\u2022 Desktop icons are hidden.\r\n\u2022 Windows notification banners are turned off, so messages cannot pop up on stream.\r\n\u2022 Discord Discord Status shows only \"Online\" or \"In a game\": no title, no track, no buttons, no timer.\r\nTurning it off puts each of these back as it was. It does not touch any game or the capture software."));
+        Flow.Card("State").Add(30, Status); Finish();
     }
 }
 
@@ -374,6 +374,8 @@ static class CliCommands
     {
         if (args == null || args.Length < 2 || !string.Equals(args[0], "--cmd", StringComparison.OrdinalIgnoreCase)) return false;
         try { Directory.CreateDirectory(Dir); File.WriteAllText(Path.Combine(Dir, DateTime.Now.Ticks + ".cmd"), string.Join(" ", args, 1, args.Length - 1)); } catch { }
+        // "open <page>" also starts CuteTool when it is not running; the page opens as soon as it is up
+        if (args[1].ToLowerInvariant() == "open") { try { using (System.Threading.Mutex.OpenExisting(@"Global\PUPPYTOOL", System.Security.AccessControl.MutexRights.Synchronize)) { } } catch (System.Threading.WaitHandleCannotBeOpenedException) { return false; } catch { } }
         return true;
     }
     public static void Poll(TrayApp app)
@@ -387,6 +389,13 @@ static class CliCommands
             if (msg.Length > 0) app.Notify(msg);
         }
     }
+    static FileSystemWatcher watch;
+    /// Commands run at once: Windows reports the new file (before: seen at the next tick).
+    public static void Listen(TrayApp app, System.Windows.Forms.Control ui)
+    {
+        try { IntPtr made = ui.Handle;   // the window must exist, or the event would arrive on another thread
+            Directory.CreateDirectory(Dir); watch = new FileSystemWatcher(Dir, "*.cmd"); watch.SynchronizingObject = ui; watch.NotifyFilter = NotifyFilters.LastWrite; watch.Changed += delegate { try { Poll(app); } catch { } }; watch.EnableRaisingEvents = true; } catch (Exception e) { Log.W("commands: " + e.Message); }
+    }
     static string Run(TrayApp app, string line)
     {
         string[] a = line.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries); if (a.Length == 0) return "";
@@ -397,8 +406,9 @@ static class CliCommands
             case "rpc":
                 if (v == "profile") { string n = a.Length > 2 ? string.Join(" ", a, 2, a.Length - 2) : ""; foreach (string p in RpcProfiles.Names()) if (string.Equals(p, n, StringComparison.OrdinalIgnoreCase)) { RpcProfiles.Apply(app.Rpc, p); app.SaveRpc(); return "Presence profile: " + p; } return "No presence profile called " + n + ".";
                 }
-                if (v == "on" || v == "off" || v == "toggle") { bool want = v == "toggle" ? !app.Rpc.On : v == "on"; if (app.Rpc.On != want) app.ToggleRpc(); return "Discord presence " + (app.Rpc.On ? "on" : "off") + "."; }
+                if (v == "on" || v == "off" || v == "toggle") { bool want = v == "toggle" ? !app.Rpc.On : v == "on"; if (app.Rpc.On != want) app.ToggleRpc(); return "Discord Status " + (app.Rpc.On ? "on" : "off") + "."; }
                 return "Usage: rpc on|off|toggle|profile <name>";
+            case "open": app.Page(v.Length == 0 ? "home" : v); return "";
             case "streamer":
                 { bool want = v == "toggle" ? !Streamer.On : v == "on"; if (v != "on" && v != "off" && v != "toggle") return "Usage: streamer on|off|toggle"; return Streamer.Set(want); }
             case "awake":
@@ -417,7 +427,7 @@ static class CliCommands
                     return "Look: " + rest;
                 }
         }
-        return "Unknown command " + c + ". Try rpc, look, streamer or awake.";
+        return "Unknown command " + c + ". Try open, rpc, look, streamer or awake.";
     }
 }
 
@@ -433,8 +443,8 @@ class WelcomePage : ToolPage
 {
     public WelcomePage(Action<string> go)
     {
-        FlowCard a = Flow.Card("1  PICK A LOOK");
-        a.Add(30, LookUi.Note("This colours the taskbar, Start menu, windows and tools. You can change it any time under Appearance."));
+        FlowCard a = Flow.Card("1  pick a look");
+        a.Add(30, LookUi.Note("This colours the taskbar, Start menu, windows and tools. You can change it any time under Design."));
         string[] names = Look.BuiltinNames();
         for (int row = 0; row < names.Length; row += 2)
         {
@@ -442,16 +452,16 @@ class WelcomePage : ToolPage
             for (int j = row; j < Math.Min(names.Length, row + 2); j++) { int i = j; r.Add(Shell.Button(names[i], false, delegate { Say("Applying " + names[i] + "..."); Run(delegate { CuteIni.SetMany(Look.BuiltinMap(i)); CuteIni.Run("apply"); Post(delegate { Say("Look applied: " + names[i] + "."); }); }); })); }
             a.Add(46, r.ToArray());
         }
-        FlowCard b = Flow.Card("2  MARK YOUR GAMES");
+        FlowCard b = Flow.Card("2  mark your games");
         b.Add(30, LookUi.Note("CuteTool treats a program as a game when it is fullscreen from a game library, and you can add or remove programs by hand."));
         b.Add(46, Shell.Button("Open Games and apps", false, delegate { go("games"); }), Shell.Button("Open Game library", false, delegate { go("library"); }));
-        FlowCard c = Flow.Card("3  DISCORD RICH PRESENCE");
+        FlowCard c = Flow.Card("3  Discord rich presence");
         c.Add(30, LookUi.Note("Optional. Shows what you are playing on your Discord profile. Needs a Discord application id once."));
-        c.Add(46, Shell.Button("Set up Rich Presence", false, delegate { go("rpc-edit"); }));
-        FlowCard d = Flow.Card("4  DONE");
+        c.Add(46, Shell.Button("Set up Discord Status", false, delegate { go("rpc-edit"); }));
+        FlowCard d = Flow.Card("4  done");
         d.Add(30, LookUi.Note("The tray icon stays in the corner of the taskbar. Press Ctrl+K inside CuteTool to search every page and setting."));
         d.Add(46, Shell.Button("Go to the dashboard", true, delegate { go("home"); }));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
 }
 
@@ -516,12 +526,12 @@ class PacksPage : ToolPage
     {
         // the whole page is built again so a pack added in the folder shows up
         Flow.Clear();
-        FlowCard top = Flow.Card("SETTINGS PACKS");
+        FlowCard top = Flow.Card("Settings packs");
         top.Add(54, LookUi.Note("Drop a .json file into the packs folder and it shows up here as a page of switches. Each item changes one registry DWORD between two values (HKCU directly, HKLM after a Windows permission prompt). Nothing else can be run from a pack."));
         top.Add(46, Shell.Button("Open the packs folder", false, delegate { try { Directory.CreateDirectory(SettingsPacks.Dir); Process.Start("explorer.exe", "\"" + SettingsPacks.Dir + "\""); } catch { } }), Shell.Button("Reload", false, delegate { Rebuild(); }));
         foreach (SettingsPacks.Pack p in SettingsPacks.Load())
         {
-            FlowCard c = Flow.Card(p.Title.ToUpperInvariant());
+            FlowCard c = Flow.Card(p.Title);
             if (p.Description.Length > 0) c.Add(40, LookUi.Note(p.Description));
             foreach (SettingsPacks.Item it0 in p.Items)
             {
@@ -536,6 +546,6 @@ class PacksPage : ToolPage
                 c.Add(58, t);
             }
         }
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
 }

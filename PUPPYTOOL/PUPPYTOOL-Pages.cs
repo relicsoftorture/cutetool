@@ -295,14 +295,14 @@ class CoreGrid : Control
     protected override void OnResize(EventArgs e) { Relayout(); scroll = Math.Max(0, Math.Min(scroll, MaxScroll)); base.OnResize(e); }
 }
 
-sealed class RowItem { public string[] Cells; public object Tag; public bool Checked; public RowItem(object tag, params string[] cells) { Tag = tag; Cells = cells; } }
+sealed class RowItem { public string[] Cells; public object Tag; public bool Checked; public Image Icon; public Color Badge = Color.Empty; public int BadgeCol = -1; public RowItem(object tag, params string[] cells) { Tag = tag; Cells = cells; } }
 
 // fully custom-painted list (header, rows, tick boxes, thin scrollbar): no native grid lines or white scrollbars
 class RowList : Control, IWheelOwner
 {
     public bool WantsWheel(int delta) { return MaxScroll > 0 && (delta > 0 ? scroll > 0 : scroll < MaxScroll); }
     public readonly List<RowItem> Items = new List<RowItem>();
-    public bool Boxes;
+    public bool Boxes, Sortable; public event Action<int, int> Moved; int grab = -1, grabTo = -1;   // Sortable: rows can be dragged to another place
     public event EventHandler SelectionChanged, RowActivated, CheckChanged;
     readonly string[] cols; readonly int[] fixedW;   // fixedW[i] > 0 = unscaled px, 0 = takes the rest (first such column)
     int sel = -1, hover = -1, scroll, dragY = -1, dragScroll;
@@ -378,15 +378,18 @@ class RowList : Control, IWheelOwner
                     if (it.Checked) using (Pen tick = new Pen(Theme.Bg, 2f)) g.DrawLines(tick, new PointF[] { new PointF(cb.X + cb.Width * 0.25f, cb.Y + cb.Height * 0.52f), new PointF(cb.X + cb.Width * 0.44f, cb.Y + cb.Height * 0.72f), new PointF(cb.X + cb.Width * 0.76f, cb.Y + cb.Height * 0.3f) });
                     tx = cb.Right + Shell.S(10);
                 }
+                if (c == 0 && it.Icon != null) { int q = Shell.S(20); g.DrawImage(it.Icon, new Rectangle(tx, y + (RowH - q) / 2, q, q)); tx += q + Shell.S(9); }
                 string t = c < it.Cells.Length ? it.Cells[c] : "";
+                if (c == it.BadgeCol) using (SolidBrush dot = new SolidBrush(it.Badge)) { float q = Shell.F(8); g.FillEllipse(dot, tx, y + (RowH - q) / 2f, q, q); tx += Shell.S(15); }
                 g.DrawString(t, Font, new SolidBrush(c == 0 ? Theme.Text : Theme.Muted), new RectangleF(tx, y, Math.Max(10, x + cw[c] - tx - Shell.S(8)), RowH), sf);
                 x += cw[c];
             }
         }
+        if (grab >= 0 && grabTo >= 0) using (Pen ln = new Pen(Theme.Accent2, Shell.F(2))) { int ly = HeadH + grabTo * RowH - scroll + (grabTo > grab ? RowH : 0); g.DrawLine(ln, Shell.S(6), ly, w - Shell.S(6), ly); }
         g.ResetClip();
         // header
         g.FillRectangle(new SolidBrush(Theme.Panel), 0, 0, Width, HeadH);
-        { int x = 0; using (Font hf = Ui.Semi(8f)) for (int c = 0; c < cols.Length; c++) { int tx = x + Shell.S(14) + (c == 0 && Boxes ? Shell.S(26) : 0); g.DrawString(cols[c].ToUpperInvariant(), hf, new SolidBrush(Theme.Muted), new RectangleF(tx, 0, cw[c] - Shell.S(16), HeadH), sf); x += cw[c]; } }
+        { int x = 0; using (Font hf = Ui.Semi(8f)) for (int c = 0; c < cols.Length; c++) { int tx = x + Shell.S(14) + (c == 0 && Boxes ? Shell.S(26) : 0); g.DrawString(cols[c], hf, new SolidBrush(Theme.Muted), new RectangleF(tx, 0, cw[c] - Shell.S(16), HeadH), sf); x += cw[c]; } }
         if (Items.Count == 0) { using (StringFormat c = new StringFormat()) { c.Alignment = StringAlignment.Center; c.LineAlignment = StringAlignment.Center; g.DrawString(EmptyText, Font, new SolidBrush(Theme.Muted), new RectangleF(0, HeadH, Width, Height - HeadH), c); } }
         if (Bar) { Rectangle t = Thumb(); using (GraphicsPath p = Theme.Round(t, t.Width / 2f)) g.FillPath(new SolidBrush(Color.FromArgb(dragY >= 0 ? 200 : 110, Theme.Accent)), p); }
     }
@@ -395,15 +398,16 @@ class RowList : Control, IWheelOwner
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (dragY >= 0) { int track = View - 8 - Thumb().Height; if (track > 0) { scroll = Math.Max(0, Math.Min(MaxScroll, dragScroll + (int)((long)(e.Y - dragY) * MaxScroll / track))); Invalidate(); } return; }
+        if (grab >= 0 && e.Button == MouseButtons.Left) { int to = Math.Max(0, Math.Min(Items.Count - 1, (e.Y - HeadH + scroll) / RowH)); if (to != grabTo) { grabTo = to; Invalidate(); } return; }
         int h = e.X < Width - Shell.S(14) || !Bar ? RowAt(e.Y) : -1;
         if (h != hover) { hover = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
         base.OnMouseMove(e);
     }
     protected override void OnMouseLeave(EventArgs e) { hover = -1; Invalidate(); base.OnMouseLeave(e); }
-    protected override void OnMouseUp(MouseEventArgs e) { if (dragY >= 0) { dragY = -1; Invalidate(); } base.OnMouseUp(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { if (dragY >= 0) { dragY = -1; Invalidate(); } if (grab >= 0) { int f = grab, to = grabTo; grab = grabTo = -1; Invalidate(); if (to >= 0 && to != f && Moved != null) Moved(f, to); } base.OnMouseUp(e); }
     protected override void OnMouseDown(MouseEventArgs e)
     {
-        Focus();
+        Focus(); if (Sortable && e.Button == MouseButtons.Left) grab = RowAt(e.Y);
         if (Bar && e.X >= Width - Shell.S(14) && e.Y >= HeadH) { Rectangle t = Thumb(); if (t.Contains(new Point(t.X, e.Y))) { dragY = e.Y; dragScroll = scroll; } else { scroll = Math.Max(0, Math.Min(MaxScroll, scroll + (e.Y < t.Y ? -View : View))); } Invalidate(); return; }
         int i = RowAt(e.Y);
         if (i >= 0)
