@@ -9,7 +9,7 @@ Checked items describe source functionality on `feature/orbit`. The branch has n
 - [x] Shared card, button, toggle, hover, tray mark and focus styling. Shorter transitions and motion suppression during gaming.
 - [x] Orbit wallpaper, Start and Run surfaces, animated Start scrolling and taskbar button.
 - [x] Start hook renewal, Ctrl+Esc handling, Explorer restart recovery and current-user Start diagnostics.
-- [x] Native Explorer as the default on new installs. Optional current-user Files migration with registry backups.
+- [x] Native Explorer as the default on new installs. First installs migrate supported Files associations and remove the verified app for the current user.
 - [x] Supported window frames, Explorer tree, classic tools, winver replacement, Terminal and classic console palette.
 - [x] Preserve pending ThreadBoost game and DWM restore data when identity checks fail temporarily.
 - [x] CuteOS keeps the boot diagnostics channel, rejects stale readings and checks audit policy backup success.
@@ -53,7 +53,7 @@ Use Ctrl+1 through Ctrl+9 in the order below. Ctrl+K searches all pages. Alt+Lef
 
 ## Native Explorer and current-user migration
 
-New playbooks no longer install Files. The file utilities in CuteTool remain available. The old installation helper is replaced by a standalone migration.
+New playbooks no longer install Files. The file utilities in CuteTool remain available. First-time setup backs up known Files folder redirects, restores Windows Explorer and uninstalls the verified Files app for the installing account. Save Files settings and finish transfers before installation. Custom handlers and ambiguous packages require manual review. Updates and rollbacks skip automatic migration.
 
 For existing users, close Files and save any app settings first. Run Windows PowerShell as the affected user from the repository root. Preview with ` .\Restore-Explorer.ps1 ` and inspect the publisher and redirects. For Explorer alone use ` .\Restore-Explorer.ps1 -Apply `. To also uninstall the verified package for this account use ` .\Restore-Explorer.ps1 -Apply -UninstallFiles `. Removing the app can remove its local settings. No other user is targeted. The copied launcher directory is left untouched. If Files is not detected, check Settings > Apps. Sign out and back in if required. Test Win+E, ordinary folders and external drives. To revert, reinstall the same Files package first, verify the launcher exists and then import the saved REG files for this user.
 
@@ -63,12 +63,12 @@ Choose Appearance > Looks > Orbit and apply. CuteShell provides the existing Abo
 
 Run .\\Check-Start.ps1 as the affected user in non-elevated Windows PowerShell. It prints build, registration, manifest presence and recent CuteShell hook and button messages. If unregistered with the original Microsoft manifest still present, .\\Check-Start.ps1 -RegisterMissing attempts current-user registration. Skip this if you intentionally want the native package absent. It cannot replace missing system files. Do not use packages from unrelated builds. See https://learn.microsoft.com/en-us/troubleshoot/windows-client/shell-experience/troubleshoot-start-menu-errors
 
-The source changes address hook renewal gaps, Ctrl+Esc and stale Start-button detection after Explorer restarts. They cannot cover another desktop, a stopped agent or every route to a removed native Start. The optional removestartmenu actions in CuteOS are unchanged.
+The source changes address hook renewal gaps, Ctrl+Esc and stale Start-button detection after Explorer restarts. They cannot cover another desktop, a stopped agent or every route to a removed native Start. CuteOS preserves native Start as a fallback.
 
 
-## Orbit • Spirit Butterfly
+## Orbit • Crimson Blossom
 
-The static Spirit Butterfly wallpaper features Hu Tao among red spider lilies with a glowing butterfly. Select Orbit to restore its defaults after using a custom palette.
+The static Crimson Blossom wallpaper features Hu Tao winking beneath red plum blossoms beside a gold butterfly. Select Orbit to restore its defaults after using a custom palette.
 
 | Surface | Coverage |
 |---|---|

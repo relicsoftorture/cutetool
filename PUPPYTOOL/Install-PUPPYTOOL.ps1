@@ -13,6 +13,15 @@
 param([switch]$FromUpdate, [switch]$Rollback)
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'PUPPYTOOL-Common.ps1')
+# Apply-PUPPYTOOL.bat uses -FromUpdate even for the first installation.
+function Test-CuteFirstInstall([string]$Path,[bool]$RollingBack) {
+    if ($RollingBack) { return $false }
+    foreach ($item in 'PUPPYTOOL.exe','PUPPYTOOL.cs','PUPPYTOOL.ps1','version.txt') {
+        if (Test-Path -LiteralPath (Join-Path $Path $item) -ErrorAction Stop) { return $false }
+    }
+    return $true
+}
+$firstInstall = Test-CuteFirstInstall $PT.Dir ([bool]$Rollback)
 New-Item -ItemType Directory -Path $PT.Dir -Force | Out-Null
 function L($m) { PT-Log 'puppytool.log' $m }
 
@@ -57,7 +66,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
     Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
     L ('previous version kept in {0}' -f $prev)
 }
-foreach ($f in 'TransferLikes.py', 'Kovaaks.py', 'manifest.json', 'optimizations.json', 'Orbit.json', 'LAN-Clarity.txt', 'LAN-Air.txt', 'LAN-Legacy.txt', 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL-Shell.cs', 'PUPPYTOOL-Display.cs', 'PUPPYTOOL-Pages.cs', 'PUPPYTOOL-Appearance.cs', 'PUPPYTOOL-Wallpaper.cs', 'PUPPYTOOL-Studios.cs', 'PUPPYTOOL-FileTools.cs', 'PUPPYTOOL-SysUtils.cs', 'PUPPYTOOL-Rpc.cs', 'PUPPYTOOL-WinActions.cs', 'PUPPYTOOL-Play.cs', 'PUPPYTOOL-Tweaks.cs', 'PUPPYTOOL-DiscordInput.cs', 'PUPPYTOOL-Controls.cs', 'PUPPYTOOL-Desktop.cs', 'PUPPYTOOL-Edid.cs', 'PUPPYTOOL-Cru.cs', 'PUPPYTOOL-WinDisplay.cs', 'PUPPYTOOL-Sched.cs', 'PUPPYTOOL-Bench.cs', 'PUPPYTOOL-NetProbe.cs', 'PUPPYTOOL-Driver.cs', 'PUPPYTOOL-Inventory.cs', 'PUPPYTOOL-PerfPages.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS_Low_Latency.pow.b64', 'CuteOS-Look.ps1', 'CuteOS-ConsoleLnk.ps1', 'CuteOS-Network.ps1', 'CuteOS-NicLib.ps1', 'CuteOS-Privacy.ps1', 'CuteOS-Copilot.ps1', 'CuteOS-PowerPlans.ps1', 'CuteOS-NetTest.ps1', 'cuteshell.exe', 'cuteshell_tap.dll') {
+foreach ($f in 'PUPPYTOOL-Files.ps1', 'Check-Start.cmd', 'TransferLikes.py', 'Kovaaks.py', 'manifest.json', 'optimizations.json', 'Orbit.json', 'LAN-Clarity.txt', 'LAN-Air.txt', 'LAN-Legacy.txt', 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL-Shell.cs', 'PUPPYTOOL-Display.cs', 'PUPPYTOOL-Pages.cs', 'PUPPYTOOL-Appearance.cs', 'PUPPYTOOL-Wallpaper.cs', 'PUPPYTOOL-Studios.cs', 'PUPPYTOOL-FileTools.cs', 'PUPPYTOOL-SysUtils.cs', 'PUPPYTOOL-Rpc.cs', 'PUPPYTOOL-WinActions.cs', 'PUPPYTOOL-Play.cs', 'PUPPYTOOL-Tweaks.cs', 'PUPPYTOOL-DiscordInput.cs', 'PUPPYTOOL-Controls.cs', 'PUPPYTOOL-Desktop.cs', 'PUPPYTOOL-Edid.cs', 'PUPPYTOOL-Cru.cs', 'PUPPYTOOL-WinDisplay.cs', 'PUPPYTOOL-Sched.cs', 'PUPPYTOOL-Bench.cs', 'PUPPYTOOL-NetProbe.cs', 'PUPPYTOOL-Driver.cs', 'PUPPYTOOL-Inventory.cs', 'PUPPYTOOL-PerfPages.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS_Low_Latency.pow.b64', 'CuteOS-Look.ps1', 'CuteOS-ConsoleLnk.ps1', 'CuteOS-Network.ps1', 'CuteOS-NicLib.ps1', 'CuteOS-Privacy.ps1', 'CuteOS-Copilot.ps1', 'CuteOS-PowerPlans.ps1', 'CuteOS-NetTest.ps1', 'cuteshell.exe', 'cuteshell_tap.dll') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
@@ -120,9 +129,23 @@ if (-not (Test-Path $PT.Config)) { PT-WriteConfig (PT-DefaultConfig) }
 $cruSrc = Join-Path $PSScriptRoot '..\Manual\CRU'
 if (-not (Test-Path $cruSrc)) { $cruSrc = Join-Path $PSScriptRoot '..\CRU' }
 if (Test-Path $cruSrc) { New-Item -ItemType Directory (Join-Path $PT.Root 'CRU') -Force | Out-Null; Copy-Item (Join-Path $cruSrc '*.bin') (Join-Path $PT.Root 'CRU') -Force }
-# CuteOS cursors, sounds, violet accent, theme + leftover PUPPYOS labels - once per install (marker), never on rollback
+# Only the installing account. Do not remove a later user choice on update.
+if ($firstInstall) {
+    try {
+        $migration = Join-Path $PSScriptRoot 'PUPPYTOOL-Files.ps1'
+        if ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) { throw 'Requires the signed-in user.' }
+        if (!(Test-Path -LiteralPath $migration)) { throw 'Files migration script missing.' }
+        & $migration -Apply -UninstallFiles -Confirm:$false 3>&1 | ForEach-Object { L ("Explorer: " + $_) }
+        L 'Explorer: first-install migration finished'
+    } catch {
+        $reason = 'Explorer migration needs attention: ' + $_.Exception.Message
+        L $reason
+        Write-Warning $reason
+    }
+}
+# CuteOS cursors, sounds, Orbit accent, theme + leftover PUPPYOS labels - once per install (marker), never on rollback
 $lookPs = Join-Path $PT.Dir 'CuteOS-Look.ps1'
-if ((-not $Rollback) -and (Test-Path $lookPs)) { try { & $lookPs -Once } catch { L ('CuteOS look: ' + $_.Exception.Message) } }
+if ((-not $Rollback) -and (Test-Path $lookPs)) { try { & $lookPs -Once:(-not $firstInstall) } catch { L ('CuteOS look: ' + $_.Exception.Message) } }
 # 3.40.51: all network settings are in CuteOS-Network.ps1 - remove the old copies so nothing re-applies old values
 foreach ($old in 'Apply-Network.ps1', 'PUPPYOS-Network.bat', 'Set-AutoMTU.ps1') { Remove-Item -LiteralPath (Join-Path $PT.Root $old) -Force -ErrorAction SilentlyContinue }
 Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name 'PUPPYOS Network', 'PUPPYOS MTU' -ErrorAction SilentlyContinue

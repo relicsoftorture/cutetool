@@ -23,6 +23,7 @@ pub struct Catcher {
     pub rect: RECT,
     pub shown: bool,
     pub hover: bool,
+    anchor: Option<(HWND, RECT, std::time::Instant)>,
     logged: bool,
     state: String,
     mem_dc: HDC, bmp: isize, old: isize, bits: *mut u32, bw: i32, bh: i32,
@@ -43,7 +44,7 @@ impl Catcher {
             if f(uia, UIA_AUTOMATIONID, v, &mut cond) != 0 { cond = std::ptr::null_mut(); }
             SysFreeString(b);
         }
-        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, logged: false, state: String::new(),
+        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, anchor: None, logged: false, state: String::new(),
                   mem_dc: CreateCompatibleDC(0), bmp: 0, old: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0 }
     }
 
@@ -84,16 +85,16 @@ impl Catcher {
         if ok && r.right > r.left && r.bottom > r.top { Some(r) } else { self.root_for = 0; None }
     }
 
-    unsafe fn render(&mut self) {
+    unsafe fn render(&mut self) -> bool {
         let (w, h) = (self.rect.right - self.rect.left, self.rect.bottom - self.rect.top);
-        if w <= 0 || h <= 0 { return; }
+        if w <= 0 || h <= 0 { return false; }
         if self.bw != w || self.bh != h {
             if self.bmp != 0 { SelectObject(self.mem_dc, self.old); DeleteObject(self.bmp); }
             let (bm, bits) = dib(self.mem_dc, w, h);
             self.bmp = bm; self.bits = bits; self.old = SelectObject(self.mem_dc, bm);
             self.bw = w; self.bh = h;
         }
-        if self.bits.is_null() { return; }
+        if self.bits.is_null() { return false; }
         // alpha 1/255 everywhere: invisible, but it still receives the mouse; a soft highlight on hover
         let mut f = vec![0x0100_0000u32; (w * h) as usize];
         let size = w.min(h) as f32;
@@ -108,11 +109,12 @@ impl Catcher {
         let (pt, sz, src) = (POINT { x: self.rect.left, y: self.rect.top }, SIZE { cx: w, cy: h }, POINT::default());
         let bf = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
         let screen = GetDC(0);
-        UpdateLayeredWindow(self.hwnd, screen, &pt, &sz, self.mem_dc, &src, 0, &bf, 2);
+        let painted = UpdateLayeredWindow(self.hwnd, screen, &pt, &sz, self.mem_dc, &src, 0, &bf, 2);
         ReleaseDC(0, screen);
+        painted != 0
     }
 
-    pub unsafe fn hide(&mut self) { if self.shown { ShowWindow(self.hwnd, 0); self.shown = false; } }
+    pub unsafe fn hide(&mut self) { self.anchor = None; self.hover = false; if self.shown { ShowWindow(self.hwnd, 0); self.shown = false; } }
 
     /// Called every couple of seconds (and after Explorer restarts): follow the Start button.
     fn note(&mut self, st: String) { if st != self.state { log(&format!("Start button catcher: {}", st)); self.state = st; } }
@@ -124,14 +126,30 @@ impl Catcher {
             self.note(format!("idle (wanted={} taskbar={} visible={} fullscreen={})", wanted, tb != 0, tb != 0 && IsWindowVisible(tb) != 0, fs));
             self.hide(); return;
         }
-        match self.find() {
+        let mut bar = RECT::default();
+        if GetWindowRect(tb, &mut bar) == 0 { self.hide(); return; }
+        let found = self.find().filter(|r| r.left >= bar.left && r.top >= bar.top && r.right <= bar.right && r.bottom <= bar.bottom);
+        if found.is_some() {
+            self.anchor = Some((tb, bar, std::time::Instant::now()));
+        } else if let Some((id, old, since)) = self.anchor {
+            // Explorer may temporarily drop the UIA element during hover/layout.
+            // Never reuse bounds on another taskbar or after a geometry change.
+            if self.shown && id == tb && old.left == bar.left && old.top == bar.top
+                && old.right == bar.right && old.bottom == bar.bottom && since.elapsed().as_millis() < 2200 {
+                self.raise();
+                self.note("temporary UIA miss, holding verified bounds".into());
+                return;
+            }
+        }
+        match found {
             Some(r) => {
                 let moved = r.left != self.rect.left || r.top != self.rect.top || r.right != self.rect.right || r.bottom != self.rect.bottom;
                 self.rect = r;
-                if moved || !self.shown { self.render(); }
+                if (moved || !self.shown) && !self.render() { self.hide(); self.note("Start render failed".into()); return; }
                 // stay above the taskbar (both are topmost; re-assert order), never take focus
                 let ok = SetWindowPos(self.hwnd, -1, r.left, r.top, r.right - r.left, r.bottom - r.top, 0x0010 | 0x0040);   // NOACTIVATE | SHOWWINDOW
-                self.shown = true;
+                self.shown = ok != 0 && IsWindowVisible(self.hwnd) != 0;
+                if !self.shown { self.note("Start placement failed, retrying".into()); return; }
                 self.note(format!("over the Start button {},{} - {},{} (hwnd {} pos {} visible {})", r.left, r.top, r.right, r.bottom, self.hwnd, ok, IsWindowVisible(self.hwnd)));
             }
             None => { self.note("Start button not found".into()); self.hide() }
@@ -150,6 +168,7 @@ impl Catcher {
             let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: 2, hwndTrack: self.hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut t);
         }
-        self.render();
+        if !self.render() { self.note("Start hover render failed".into()); }
+        self.raise();
     }
 }

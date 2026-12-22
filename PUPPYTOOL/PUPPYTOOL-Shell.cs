@@ -272,18 +272,37 @@ class OrbitBanner : Control
                 branch.Width=2;
                 g.DrawBezier(branch,-119,28,-139,28,-166,9,-202,15);
             }
-            using(Pen silk=new Pen(Theme.Accent2,1.3f)){
-                g.DrawLine(silk,-69,0,-69,95);
-                using(LinearGradientBrush lamp=new LinearGradientBrush(new Rectangle(-94,26,50,48),Color.DarkRed,Theme.Accent2,0f)){
-                    lamp.SetBlendTriangularShape(.5f);
-                    g.FillEllipse(lamp,-94,26,50,48);
+            using(Pen cord=new Pen(Theme.Accent2,1.3f))
+            using(Pen rib=new Pen(Color.FromArgb(140,106,23,21),1f))
+            using(SolidBrush bronze=new SolidBrush(Color.FromArgb(101,44,25)))
+            using(SolidBrush gold=new SolidBrush(Theme.Accent2))
+            using(GraphicsPath halo=new GraphicsPath()){
+                halo.AddEllipse(-125,-6,112,112);
+                using(PathGradientBrush glow=new PathGradientBrush(halo)){
+                    glow.CenterColor=Color.FromArgb(140,245,105,34);
+                    glow.SurroundColors=new Color[]{Color.Transparent};
+                    g.FillPath(glow,halo);
                 }
-                g.DrawEllipse(silk,-84,26,30,48);
-                g.DrawEllipse(silk,-74,26,10,48);
-                silk.Width=4;
-                g.DrawLine(silk,-81,27,-57,27);
-                g.DrawLine(silk,-81,73,-57,73);
-                g.DrawLine(silk,-69,82,-69,96);
+                g.DrawLine(cord,-69,0,-69,28);
+                using(LinearGradientBrush lamp=new LinearGradientBrush(new Rectangle(-97,24,56,52),Color.Firebrick,Theme.Accent2,0f)){
+                    ColorBlend blend=new ColorBlend(5);
+                    blend.Colors=new Color[]{Color.Maroon,Theme.Accent,Theme.Accent2,Theme.Accent,Color.Maroon};
+                    blend.Positions=new float[]{0,.25f,.5f,.75f,1};
+                    lamp.InterpolationColors=blend;
+                    g.FillEllipse(lamp,-96,25,54,49);
+                }
+                for(int j=-3;j<=3;j++) g.DrawBezier(rib,-69+j*3,26,-69+j*11,34,-69+j*11,65,-69+j*3,73);
+                foreach(int dy in new int[]{23,71}){
+                    g.FillRectangle(bronze,-81,dy,24,5);
+                    g.DrawLine(cord,-81,dy+1,-57,dy+1);
+                    g.DrawLine(cord,-81,dy+4,-57,dy+4);
+                }
+                g.DrawLine(cord,-69,76,-69,85);
+                g.FillEllipse(gold,-72,78,6,6);
+                for(int j=-2;j<=2;j++)g.DrawLine(cord,-69+j,85,-69+j*2,98-Math.Abs(j));
+                Theme.Sparkle(g,new RectangleF(-80,39,22,22),Color.Firebrick,Theme.Text,true);
+                foreach(Point seed in new Point[]{new Point(-220,27),new Point(-153,63),new Point(-112,79),new Point(-31,54),new Point(-181,70)})
+                    g.FillEllipse(gold,seed.X,seed.Y,2,2);
             }
             foreach(RectangleF flower in new RectangleF[]{new RectangleF(-176,16,34,34),new RectangleF(-201,6,18,18),new RectangleF(-130,18,21,21),new RectangleF(-47,1,29,29),new RectangleF(-214,47,19,19)})
                 Theme.Sparkle(g,flower,flower.Width>25?Theme.Accent:Color.Firebrick,Theme.Accent2,true);

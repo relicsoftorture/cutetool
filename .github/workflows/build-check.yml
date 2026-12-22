@@ -8,6 +8,46 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test Explorer first-install migration and standalone Start check
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          # Exercise the embedded check with the same terminating error seen on CuteOS.
+          & {
+            function Get-WinEvent { throw 'The interface is unknown' }
+            $body=((Get-Content -Raw .\Check-Start.cmd) -split '(?m)^:REPORT\r?\n',2)[1]
+            foreach ($check in @($body,(Get-Content -Raw .\Check-Start.ps1))) {
+              $result=@(& ([scriptblock]::Create($check)))
+              if (!$result[0].Build -or !($result -match 'Event history unavailable')) {throw 'Lost Start results on event failure'}
+            }
+          }
+          & .\Check-Start.cmd --ci
+          if ($LASTEXITCODE) {throw 'Start check failed'}
+          if ((Get-FileHash .\Check-Start.cmd).Hash -ne (Get-FileHash .\PUPPYTOOL\Check-Start.cmd).Hash) {throw 'Packaged check differs'}
+          $dir=Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+          mkdir $dir | Out-Null
+          $src=Get-Content -Raw PUPPYTOOL/Install-PUPPYTOOL.ps1
+          $fn=[regex]::Match($src,'(?ms)^function Test-CuteFirstInstall.*?^}').Value
+          . ([scriptblock]::Create($fn))
+          if (!(Test-CuteFirstInstall $dir $false) -or (Test-CuteFirstInstall $dir $true)) {throw 'Fresh/rollback detection'}
+          Set-Content "$dir/version.txt" 'fixture'
+          if (Test-CuteFirstInstall $dir $false) {throw 'Upgrade triggered migration'}
+          $fake='Software\CuteTest'+[guid]::NewGuid().ToString('N')
+          $script:removed=$false
+          function Get-AppxPackage($Name) { if (!$script:removed -and $Name -eq 'Files') { [pscustomobject]@{Name='Files';InstallLocation=$dir;PackageFullName='fixture'} } }
+          function Remove-AppxPackage($Package) { if ($Package -ne 'fixture') {throw 'Unexpected package'}; $script:removed=$true }
+          $assets=New-Item -ItemType Directory -Path "$dir\Assets\FilesOpenDialog" -Force
+          New-Item -ItemType File -Path "$assets\Files.App.Launcher.exe" | Out-Null
+          $reg=[Microsoft.Win32.Registry]::CurrentUser
+          $sub="$fake\Folder\shell\open\command"
+          $helper=(Get-Content -Raw PUPPYTOOL/PUPPYTOOL-Files.ps1).Replace('Software\Classes',$fake)
+          try {
+            $key=$reg.CreateSubKey($sub)
+            $key.SetValue('','"%LOCALAPPDATA%\Files\Files.App.Launcher.exe" "%1"')
+            $key.Dispose()
+            & ([scriptblock]::Create($helper)) -Apply -UninstallFiles -Confirm:$false
+            if (!$script:removed -or $reg.OpenSubKey($sub).GetValue('')) {throw 'Legacy Files migration failed'}
+          } finally { $reg.DeleteSubKeyTree($fake,$false) }
       - name: Exercise Orbit helpers with local fixtures
         run: python -B checks/verify.py
       - name: Compile native PUPPYTOOL (including system tools)

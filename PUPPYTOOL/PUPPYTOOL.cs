@@ -43,15 +43,29 @@ static class Theme
         try {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TranslateTransform(box.X + box.Width / 2, box.Y + box.Height / 2);
-            using (SolidBrush petal = new SolidBrush(c1))
-            for (int i=0;i<5;i++) {
-                g.RotateTransform(72f);
-                g.FillEllipse(petal,-.18f*d,-.47f*d,.36f*d,.41f*d);
-                if (edge) using (SolidBrush tip=new SolidBrush(c2))
-                    g.FillEllipse(tip,-.032f*d,-.25f*d,.064f*d,.064f*d);
+            g.ScaleTransform(d/100f,d/100f);
+            using(GraphicsPath petal=new GraphicsPath())
+            using(LinearGradientBrush silk=new LinearGradientBrush(new RectangleF(-24,-50,48,54),c1,Color.FromArgb(141,26,38),90f))
+            using(Pen rim=new Pen(Color.FromArgb(155,c1),1.6f))
+            using(Pen vein=new Pen(Color.FromArgb(110,c2),1.2f))
+            using(SolidBrush pollen=new SolidBrush(c2)){
+                petal.AddBezier(0,0,-36,-22,-17,-56,0,-43);
+                petal.AddBezier(0,-43,17,-56,36,-22,0,0);
+                for(int i=0;i<5;i++){
+                    g.RotateTransform(72);
+                    g.FillPath(silk,petal);
+                    g.DrawPath(rim,petal);
+                    if(edge && d>=22) for(int j=-1;j<=1;j++)
+                        g.DrawBezier(vein,0,-4,j*3,-16,j*10,-22,j*9,-34);
+                }
+                for(int i=0;i<10;i++){
+                    g.RotateTransform(36);
+                    int tip=i%2==0?20:14;
+                    if(d>=20) g.DrawLine(vein,0,0,0,-tip);
+                    if(d>=20 || i%2==0) g.FillEllipse(pollen,-2.8f,-tip-2.8f,5.6f,5.6f);
+                }
+                g.FillEllipse(pollen,-8,-8,16,16);
             }
-            using (SolidBrush center=new SolidBrush(c2))
-                g.FillEllipse(center,-.115f*d,-.115f*d,.23f*d,.23f*d);
         } finally { g.Restore(saved); }
     }
     public static Bitmap SparkleBitmap(int size,Color c1,Color c2)
