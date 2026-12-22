@@ -82,11 +82,11 @@ fn palette(base: u32) -> [u32; 8] {
 fn apply_colors(c: &Cfg, ch: &mut Vec<String>) -> bool {
     // lowest priority first: classic dark (when on), then the accent-derived selection colours, then explicit values
     let mut want: BTreeMap<&str, u32> = BTreeMap::new();
-    if c.on("theme.classic_colors") { want.insert("Window", 0x18161D); want.insert("WindowText", 0xF1EDF3); want.insert("GrayText", 0xABA4B1); }
+    if c.on("theme.classic_colors") { want.insert("Window", 0x1B1B29); want.insert("WindowText", 0xF6F4FF); want.insert("GrayText", 0xB6B5CC); }
     if let Some(a) = hex(&c.raw("accent.color")) {
         if c.on("accent.highlight") {
             want.insert("Hilight", a); want.insert("HotTrackingColor", a); want.insert("MenuHilight", a);
-            want.insert("HilightText", if lum(a) > 0.55 { 0x0C0B10 } else { 0xFFFFFF });
+            want.insert("HilightText", if lum(a) > 0.55 { 0x101018 } else { 0xFFFFFF });
         }
     }
     for (key, regname, _) in SYS_COLORS.iter() { if let Some(v) = hex(&c.raw(&format!("syscolors.{}", key))) { want.insert(regname, v); } }
@@ -283,8 +283,8 @@ fn apply_fonts(c: &Cfg, ch: &mut Vec<String>) {
 // ---------------------------------------------------------------- A18: every console in the CuteOS scheme
 // Windows Terminal scheme (names as in its settings.json) and the classic console colour table (Windows order: black, blue, green, cyan, red, magenta, yellow, white)
 const SCHEME: [(&str, u32); 16] = [
-    ("black", 0x18161D), ("red", 0xE58FA3), ("green", 0xA8D5A2), ("yellow", 0xE8D5A0), ("blue", 0x8FA8E5), ("purple", 0xBEA9C7), ("cyan", 0x8FD5D5), ("white", 0xD9D2DE),
-    ("brightBlack", 0x5C5666), ("brightRed", 0xF2A9BA), ("brightGreen", 0xBFE5B9), ("brightYellow", 0xF2E3B8), ("brightBlue", 0xA9BEF2), ("brightPurple", 0xD4C3DB), ("brightCyan", 0xA9E5E5), ("brightWhite", 0xF1EDF3),
+    ("black", 0x1B1B29), ("red", 0xE58FA3), ("green", 0xA8D5A2), ("yellow", 0xE8D5A0), ("blue", 0x8FA8E5), ("purple", 0xC5B4FF), ("cyan", 0x8FD5D5), ("white", 0xD9D2DE),
+    ("brightBlack", 0x5C5666), ("brightRed", 0xF2A9BA), ("brightGreen", 0xBFE5B9), ("brightYellow", 0xF2E3B8), ("brightBlue", 0xA9BEF2), ("brightPurple", 0xD4C3DB), ("brightCyan", 0xA9E5E5), ("brightWhite", 0xF6F4FF),
 ];
 const CONSOLE_ORDER: [usize; 16] = [0, 4, 2, 6, 1, 5, 3, 7, 8, 12, 10, 14, 9, 13, 11, 15];   // console colour i -> SCHEME index
 const BEGIN: &str = "// CuteOS-begin";
@@ -301,7 +301,7 @@ fn wt_settings() -> Vec<String> {
 /// One marked block (own lines, so it can be removed exactly): "\r\n<begin>\r\n<content>\r\n<end>\r\n"
 fn block(content: &str) -> String { format!("\r\n        {}\r\n{}\r\n        {}\r\n", BEGIN, content, END) }
 fn scheme_json(trailing: bool) -> String {
-    let mut s = String::from("        {\r\n            \"name\": \"CuteOS\",\r\n            \"background\": \"#0C0B10\",\r\n            \"foreground\": \"#F1EDF3\",\r\n            \"cursorColor\": \"#BEA9C7\",\r\n            \"selectionBackground\": \"#2A2530\",\r\n");
+    let mut s = String::from("        {\r\n            \"name\": \"CuteOS\",\r\n            \"background\": \"#101018\",\r\n            \"foreground\": \"#F6F4FF\",\r\n            \"cursorColor\": \"#C5B4FF\",\r\n            \"selectionBackground\": \"#303045\",\r\n");
     for (i, (n, c)) in SCHEME.iter().enumerate() { s.push_str(&format!("            \"{}\": \"#{:06X}\"{}\r\n", n, c, if i == 15 { "" } else { "," })); }
     s.push_str(if trailing { "        }," } else { "        }" });
     s
@@ -327,7 +327,11 @@ fn wt_apply(path: &str) -> Result<bool, String> {
 fn wt_edit(orig: &str) -> Result<String, String> {
     let mut t = strip_marked(orig);
     // the scheme object first (it sits later in the file, so the defaults edit below does not move it)
-    match t.find("\"schemes\"") {
+    // The setup script may already have written the palette. Keep a single named scheme.
+    let has_scheme = t.split("\"name\"").skip(1).any(|tail| {
+        tail.trim_start().strip_prefix(':').map_or(false, |v| v.trim_start().starts_with("\"CuteOS\""))
+    });
+    if !has_scheme { match t.find("\"schemes\"") {
         None => {
             let Some(f) = t.find('{') else { return Err("settings.json has no root object".into()) };
             t.insert_str(f + 1, &block(&format!("    \"schemes\": [\r\n{}\r\n    ],", scheme_json(false))));
@@ -339,6 +343,7 @@ fn wt_edit(orig: &str) -> Result<String, String> {
         }
     }
     // default colour scheme for every profile
+    }
     let Some(di) = t.find("\"defaults\"") else { return Err("no profiles.defaults in settings.json".into()) };
     let Some(open) = t[di..].find('{').map(|x| di + x) else { return Err("settings.json: defaults is not an object".into()) };
     let mut depth = 0i32; let mut close = None;
@@ -391,7 +396,7 @@ fn apply_terminal(c: &Cfg, ch: &mut Vec<String>) {
     let names = ["ColorTable00", "ColorTable01", "ColorTable02", "ColorTable03", "ColorTable04", "ColorTable05", "ColorTable06", "ColorTable07", "ColorTable08", "ColorTable09", "ColorTable10", "ColorTable11", "ColorTable12", "ColorTable13", "ColorTable14", "ColorTable15"];
     let mut any = false;
     let mut vals: Vec<u32> = (0..16).map(|i| colorref(SCHEME[CONSOLE_ORDER[i]].1)).collect();
-    vals[0] = colorref(0x0C0B10);   // colour 0 is the console background
+    vals[0] = colorref(0x101018);   // colour 0 is the console background
     vals[7] = colorref(0xE6E0EA);   // colour 7 is the default text
     for (i, n) in names.iter().enumerate() {
         if c.on("terminal.console_colors") { if reg::tweak(HKCU, CONSOLE, n, Val::Dword(vals[i])) { any = true; } }

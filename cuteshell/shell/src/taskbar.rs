@@ -12,7 +12,7 @@ pub fn rules_path() -> String { format!("{}\\cuteshell-taskbar.txt", root()) }
 
 fn color(hex: &str, alpha_pct: i32) -> String {
     let h = hex.trim().trim_start_matches('#');
-    let rgb = if h.len() >= 6 && u32::from_str_radix(&h[h.len() - 6..], 16).is_ok() { h[h.len() - 6..].to_uppercase() } else { "0C0B10".into() };
+    let rgb = if h.len() >= 6 && u32::from_str_radix(&h[h.len() - 6..], 16).is_ok() { h[h.len() - 6..].to_uppercase() } else { "101018".into() };
     format!("#{:02X}{}", (alpha_pct.clamp(0, 100) * 255 + 50) / 100, rgb)
 }
 
@@ -22,7 +22,7 @@ pub fn rules(c: &Cfg) -> Vec<String> {
     let style = c.s("taskbar.style");
     let op = c.n("taskbar.opacity", 0, 100, 35);
     let fill = match style.as_str() {
-        "glass" => Some(color("#0C0B10", op)),
+        "glass" => Some(color("#101018", op)),
         "tint" => Some(color(&c.raw("taskbar.tint"), op)),
         "clear" => Some("#00000000".to_string()),
         _ => None,

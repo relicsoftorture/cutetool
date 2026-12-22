@@ -1,0 +1,15 @@
+# CuteOS music EQ - Moondrop LAN balanced correction.
+# Source: AutoEQ / crinacle measurement-derived correction, adapted for Equalizer APO.
+# A neutral starting point: fuller lower mids, controlled presence/treble, preserved bass detail.
+# User taste and ear-tip seal vary; edit or switch profiles in CuteTool when desired.
+Preamp: -2.7 dB
+Filter: ON LSC Fc 105 Hz Gain -1.5 dB Q 0.70
+Filter: ON PK Fc 449 Hz Gain 2.7 dB Q 1.33
+Filter: ON PK Fc 1900 Hz Gain -2.4 dB Q 1.33
+Filter: ON PK Fc 70 Hz Gain 3.1 dB Q 1.07
+Filter: ON PK Fc 4930 Hz Gain -3.9 dB Q 3.24
+Filter: ON HSC Fc 10000 Hz Gain 2.3 dB Q 0.70
+Filter: ON PK Fc 126 Hz Gain -1.1 dB Q 3.93
+Filter: ON PK Fc 106 Hz Gain 1.8 dB Q 4.07
+Filter: ON PK Fc 131 Hz Gain -0.6 dB Q 3.16
+Filter: ON PK Fc 205 Hz Gain -0.4 dB Q 2.90

@@ -371,7 +371,7 @@ pub unsafe fn snapshot(path: &str) {
     r.text = "winver".to_string();
     for (p, suffix) in [(&a, "-about"), (&r, "-run")] {
         let f = p.compose();
-        crate::write_bmp(&path.replace(".bmp", &format!("{}.bmp", suffix)), p.w, p.h, &f, 0x2A2530);
+        crate::write_bmp(&path.replace(".bmp", &format!("{}.bmp", suffix)), p.w, p.h, &f, 0x303045);
     }
 }
 

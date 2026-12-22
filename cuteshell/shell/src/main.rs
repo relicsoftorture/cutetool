@@ -55,6 +55,7 @@ static mut WIN_DOWN: bool = false;
 // the Windows-key hook lives on its own thread (see hook_thread) and only reads this flag
 static HOOK_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 const WM_APP_FOREGROUND: u32 = 0x8003;
+static mut CTRL_ESC: bool = false;
 static mut WIN_COMBO: bool = false;
 static mut RUN_SWALLOWED: bool = false;
 static START_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -77,6 +78,16 @@ unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
         if k.flags & 0x10 == 0 {   // ignore injected input (including our own)
             let down = w == 0x100 || w == 0x104;
             let up = w == 0x101 || w == 0x105;
+            // Ctrl+Esc invokes native Start too. Preserve Ctrl+Shift+Esc (Task Manager).
+            if k.vkCode == 0x1B {
+                if CTRL_ESC && (up || down) { if up { CTRL_ESC = false; } return 1; }
+                if down && !WIN_DOWN && START_KEY.load(std::sync::atomic::Ordering::Relaxed)
+                    && GetAsyncKeyState(0x11) < 0 && GetAsyncKeyState(0x10) >= 0 && GetAsyncKeyState(0x12) >= 0
+                    && PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0) != 0 {
+                    CTRL_ESC = true;
+                    return 1;
+                }
+            }
             if k.vkCode == 0x5B || k.vkCode == 0x5C {
                 if down && !WIN_DOWN { WIN_DOWN = true; WIN_COMBO = false; }
                 if up {
@@ -165,7 +176,13 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         0x0010 => { win::PostQuitMessage(0); 0 }   // WM_CLOSE
         _ => {
             let tc = with(|a| a.taskbar_created).unwrap_or(0);
-            if tc != 0 && m == tc { SetTimer(h, 2, 2500, std::ptr::null()); return 0; }   // Explorer restarted: re-apply the look
+            if tc != 0 && m == tc {
+                with(|a| {
+                    a.catcher.root_reset();
+                    let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button");
+                    a.catcher.update(want);
+                });
+                SetTimer(h, 2, 2500, std::ptr::null()); return 0; }   // Explorer restarted: re-apply the look
             DefWindowProcW(h, m, w, l)
         }
     }
@@ -180,6 +197,19 @@ unsafe extern "system" fn start_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
             0
         }
         0x0021 => 1,  // WM_MOUSEACTIVATE: activate
+        0x0113 if w == 8 => {
+            with(|a| {
+                let s = &mut a.start;
+                if let Some(goal) = s.target {
+                    let d = goal.clamp(0, s.max_scroll()) - s.scroll;
+                    s.scroll += if d.abs() <= 3 { d } else { d / 3 };
+                    if d.abs() <= 3 { s.target = None; }
+                    s.render();
+                }
+                if s.target.is_none() { KillTimer(h, 8); }
+            });
+            0
+        }
         0x0113 if w == 7 => {
             with(|a| {
                 let s = &mut a.start;
@@ -207,7 +237,10 @@ unsafe extern "system" fn start_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         }
         0x020A => {   // WM_MOUSEWHEEL
             let delta = ((w >> 16) & 0xFFFF) as i16 as i32;
-            with(|a| { let s = &mut a.start; let amount = (delta as f32 * s.s * 40.0 / 120.0).round() as i32; s.scroll = (s.scroll - amount).clamp(0, s.max_scroll()); s.render(); });
+            with(|a| { let s = &mut a.start; let amount = (delta as f32 * s.s * 40.0 / 120.0).round() as i32; let goal = (s.target.unwrap_or(s.scroll) - amount).clamp(0, s.max_scroll());
+                s.hover = None;
+                if s.target.is_some() || SetTimer(h, 8, 15, std::ptr::null()) != 0 { s.target = Some(goal); }
+                else { s.scroll = goal; s.render(); } });
             0
         }
         0x0100 => {   // WM_KEYDOWN
@@ -215,8 +248,8 @@ unsafe extern "system" fn start_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
                 let s = &mut a.start;
                 match w {
                     0x1B => { if s.query.is_empty() { s.hide(); } else { s.set_query(String::new()); s.render(); } }
-                    0x28 => { if !s.results.is_empty() { s.sel = (s.sel + 1).min(s.results.len() - 1); s.ensure_selected_visible(); s.hover = None; s.render(); } }
-                    0x26 => { if !s.results.is_empty() { s.sel = s.sel.saturating_sub(1); s.ensure_selected_visible(); s.hover = None; s.render(); } }
+                    0x28 => { if !s.results.is_empty() { s.sel = (s.sel + 1).min(s.results.len() - 1); s.target = None; s.ensure_selected_visible(); s.hover = None; s.render(); } }
+                    0x26 => { if !s.results.is_empty() { s.sel = s.sel.saturating_sub(1); s.target = None; s.ensure_selected_visible(); s.hover = None; s.render(); } }
                     0x0D => { if !s.results.is_empty() { let i = s.sel; if s.activate(start::Hit::Result(i)) { s.hide(); } } }
                     _ => {}
                 }
@@ -262,9 +295,18 @@ unsafe extern "system" fn catcher_proc(h: HWND, m: u32, w: usize, l: isize) -> i
 unsafe extern "system" fn hook_timer(_h: HWND, _m: u32, _id: usize, _t: u32) {
     static mut HOOK: isize = 0;
     let want = HOOK_WANTED.load(std::sync::atomic::Ordering::SeqCst);
-    if HOOK != 0 { UnhookWindowsHookEx(HOOK); HOOK = 0; }
-    if want { HOOK = SetWindowsHookExW(13, kb_hook, GetModuleHandleW(std::ptr::null()), 0); }
-    if !want { WIN_DOWN = false; }
+    // Never leave an uncovered interval on renewal. Keep a working hook on install failure.
+    if want {
+        let next = SetWindowsHookExW(13, kb_hook, GetModuleHandleW(std::ptr::null()), 0);
+        if next != 0 {
+            let previous = HOOK;
+            HOOK = next;
+            if previous != 0 { UnhookWindowsHookEx(previous); }
+        }
+    } else {
+        if HOOK != 0 { UnhookWindowsHookEx(HOOK); HOOK = 0; }
+        WIN_DOWN = false; WIN_COMBO = false; RUN_SWALLOWED = false; CTRL_ESC = false;
+    }
     static mut LAST: i32 = -1;
     let now = if !want { 0 } else if HOOK != 0 { 1 } else { 2 };
     if now != LAST { LAST = now; log(match now { 0 => "agent: Windows-key hook off", 1 => "agent: Windows-key hook on (own thread, renewed every 3 s)", _ => "agent: Windows-key hook FAILED to install" }); }
@@ -330,6 +372,7 @@ unsafe fn run_agent() {
     with(|a| a.manage_hook());
     with(|a| { a.theme.load(&a.cfg, compat::detect().build); });
     hook_thread();
+    with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); });
     SetWinEventHook(3, 3, 0, on_foreground, 0, 0, 0);
     SetWinEventHook(0x8002, 0x8002, 0, on_show, 0, 0, 0);   // EVENT_OBJECT_SHOW, also out of context   // EVENT_SYSTEM_FOREGROUND, out of context (no code in other processes)
     SetTimer(hwnd, 1, 1000, std::ptr::null());
@@ -535,10 +578,10 @@ unsafe fn cmd_snapshot(path: &str) -> i32 {
     s.hover = Some(start::Hit::Restart);   // show the hover label on the power buttons
     let f = s.compose();
     s.hover = None;
-    write_bmp(&path.replace(".bmp", "-home.bmp"), s.w, s.h, &f, 0x2A2530);
+    write_bmp(&path.replace(".bmp", "-home.bmp"), s.w, s.h, &f, 0x303045);
     s.set_query("no".into());
     let f = s.compose();
-    write_bmp(&path.replace(".bmp", "-search.bmp"), s.w, s.h, &f, 0x2A2530);
+    write_bmp(&path.replace(".bmp", "-search.bmp"), s.w, s.h, &f, 0x303045);
     out(&[format!("{} apps found; {} match \"no\"; snapshots written", s.all.len(), s.results.len())]);
     0
 }

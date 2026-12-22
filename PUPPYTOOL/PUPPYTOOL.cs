@@ -21,43 +21,36 @@ using System.Windows.Forms;
 static class Theme
 {
     // CuteTool visual direction: near-black graphite with restrained dusty lavender and mauve-pink accents.
-    public static readonly Color Bg = Color.FromArgb(9, 8, 14);
-    public static readonly Color Panel = Color.FromArgb(31, 28, 43);
-    public static readonly Color PanelHi = Color.FromArgb(50, 44, 70);
-    public static readonly Color Accent = Color.FromArgb(204, 170, 236);
-    public static readonly Color Accent2 = Color.FromArgb(240, 170, 216);
-    public static readonly Color Text = Color.FromArgb(251, 248, 254);
-    public static readonly Color Muted = Color.FromArgb(192, 185, 208);
-    public static readonly Color Low = Color.FromArgb(178, 156, 208);
-    public static readonly Color Desk = Color.FromArgb(190, 166, 187);
-    public static readonly Color Card = Color.FromArgb(18, 16, 27);
-    public static readonly Color Line = Color.FromArgb(92, 82, 118);
+    public static readonly Color Bg = Color.FromArgb(16, 16, 24);
+    public static readonly Color Panel = Color.FromArgb(36, 36, 55);
+    public static readonly Color PanelHi = Color.FromArgb(50, 49, 73);
+    public static readonly Color Accent = Color.FromArgb(197, 180, 255);
+    public static readonly Color Accent2 = Color.FromArgb(153, 216, 255);
+    public static readonly Color Text = Color.FromArgb(246, 244, 255);
+    public static readonly Color Muted = Color.FromArgb(182, 181, 204);
+    public static readonly Color Low = Color.FromArgb(167, 151, 228);
+    public static readonly Color Desk = Color.FromArgb(153, 216, 255);
+    public static readonly Color Card = Color.FromArgb(27, 27, 41);
+    public static readonly Color Line = Color.FromArgb(65, 64, 89);
     public static readonly Color Good = Color.FromArgb(128, 226, 170), Warn = Color.FromArgb(244, 200, 110), Bad = Color.FromArgb(246, 128, 140);   // status colours: on / careful / off or failed
-    public static readonly Color CardTop = Color.FromArgb(28, 24, 42);   // top of the card gradient
-    // Restrained four-point sparkle mark, rendered natively so it stays crisp at every DPI.
+    public static readonly Color CardTop = Color.FromArgb(31, 31, 48);   // top of the card gradient
+    // Orbit mark. Keep the public drawing API for all existing icon sizes.
     public static void Sparkle(Graphics g, RectangleF box, Color c1, Color c2, bool edge)
     {
-        float w=box.Width,h=box.Height;if(w<=0||h<=0)return;
-        SmoothingMode old=g.SmoothingMode;g.SmoothingMode=SmoothingMode.AntiAlias;
-        float cx=box.X+w*.46f,cy=box.Y+h*.52f;
-        PointF[] pts=new PointF[]{
-            new PointF(cx,box.Y+h*.02f),new PointF(cx+w*.105f,cy-h*.10f),
-            new PointF(box.X+w*.96f,cy),new PointF(cx+w*.105f,cy+h*.10f),
-            new PointF(cx,box.Y+h*.98f),new PointF(cx-w*.105f,cy+h*.10f),
-            new PointF(box.X+w*.02f,cy),new PointF(cx-w*.105f,cy-h*.10f)};
-        using(GraphicsPath p=new GraphicsPath())
-        {
-            p.AddPolygon(pts);
-            using(LinearGradientBrush b=new LinearGradientBrush(box,c1,c2,45f))g.FillPath(b,p);
-            if(edge)using(Pen pen=new Pen(Color.FromArgb(90,18,15,23),Math.Max(1f,w*.018f)))g.DrawPath(pen,p);
-        }
-        float r=Math.Max(1.5f,w*.075f);
-        using(SolidBrush b=new SolidBrush(c2))
-        {
-            g.FillEllipse(b,box.X+w*.76f,box.Y+h*.12f,r*1.15f,r*1.15f);
-            g.FillEllipse(b,box.X+w*.12f,box.Y+h*.76f,r*.72f,r*.72f);
-        }
-        g.SmoothingMode=old;
+        float d = Math.Min(box.Width, box.Height);
+        if (d <= 0) return;
+        GraphicsState saved = g.Save();
+        try {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TranslateTransform(box.X + box.Width / 2, box.Y + box.Height / 2);
+            g.RotateTransform(-24);
+            using (LinearGradientBrush b = new LinearGradientBrush(new RectangleF(-d/3,-d/3,2*d/3,2*d/3),c2,c1,80f))
+                g.FillEllipse(b,-d*.31f,-d*.31f,d*.62f,d*.62f);
+            using (Pen ring = new Pen(c2, Math.Max(1f,d*.062f)))
+                g.DrawEllipse(ring,-d*.46f,-d*.14f,d*.92f,d*.28f);
+            if (edge) using (SolidBrush moon = new SolidBrush(c2))
+                g.FillEllipse(moon,d*.28f,-d*.32f,d*.13f,d*.13f);
+        } finally { g.Restore(saved); }
     }
     public static Bitmap SparkleBitmap(int size,Color c1,Color c2)
     {
@@ -415,9 +408,10 @@ class VButton : Control
         hoverTimer.Interval = 15;
         hoverTimer.Tick += delegate
         {
-            hoverAmount += hover ? 0.16f : -0.16f;
-            if (hoverAmount >= 1f) { hoverAmount = 1f; hoverTimer.Stop(); }
-            if (hoverAmount <= 0f) { hoverAmount = 0f; hoverTimer.Stop(); }
+            if (Motion.Off) hoverAmount = hover ? 1f : 0f;
+            else hoverAmount += ((hover ? 1f : 0f) - hoverAmount) * .38f;
+            if (hoverAmount >= .98f) { hoverAmount = 1f; hoverTimer.Stop(); }
+            if (hoverAmount <= .02f) { hoverAmount = 0f; hoverTimer.Stop(); }
             Invalidate();
         };
     }
@@ -439,17 +433,17 @@ class VButton : Control
             {
                 if (Primary && Enabled)
                 {
-                    using (SolidBrush primary = new SolidBrush(Theme.Accent2)) g.FillPath(primary, p);
+                    using (SolidBrush primary = new SolidBrush(Theme.Accent)) g.FillPath(primary, p);
                     if (hoverAmount > 0.01f || down) using (SolidBrush hb = new SolidBrush(Color.FromArgb(down ? 48 : (int)(34f * hoverAmount), 255, 255, 255))) g.FillPath(hb, p);
                 }
                 else
                 {
-                    using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(27, 25, 32) : down ? Theme.PanelHi : hover ? Color.FromArgb(48, 43, 55) : Theme.Panel)) g.FillPath(b, p);
+                    using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(27, 25, 32) : down ? Theme.PanelHi : hover ? Theme.PanelHi : Theme.Panel)) g.FillPath(b, p);
                     using (Pen pen = new Pen(Enabled && hoverAmount > 0.01f ? Color.FromArgb((int)(90 + 100 * hoverAmount), Theme.Accent) : Theme.Line, 1f + hoverAmount * 0.35f)) g.DrawPath(pen, p);
                 }
             }
             sf.Alignment = StringAlignment.Center;
-            using (Font f = new Font("Segoe UI Semibold", 9.5f)) using (SolidBrush tb = new SolidBrush(!Enabled ? Color.FromArgb(140, Theme.Muted) : Primary || hover ? Color.FromArgb(30, 25, 32) : Theme.Text))
+            using (Font f = new Font("Segoe UI Semibold", 9.5f)) using (SolidBrush tb = new SolidBrush(!Enabled ? Color.FromArgb(140, Theme.Muted) : Primary ? Theme.Bg : Theme.Text))
                 g.DrawString(Text, f, tb, new RectangleF(4, 0, Width - 8, Height), sf);
             return;
         }
@@ -463,9 +457,9 @@ class VButton : Control
             return;
         }
         bool hi = Selected || (Toggle && On);
-        using (GraphicsPath p = Theme.Round(r, 10))
+        using (GraphicsPath p = Theme.Round(r, Math.Min(13f * Ui.K(g), Height / 2f - 1)))
         {
-            Color fill = down || Selected ? Theme.PanelHi : (hoverAmount > 0.01f ? Color.FromArgb(38, 35, 44) : Theme.Panel);
+            Color fill = down || Selected ? Theme.PanelHi : (hoverAmount > 0.01f ? Theme.PanelHi : Theme.Panel);
             if (Selected && !down) fill = Theme.PanelHi;
             using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
             if (hi) using (Pen pen = new Pen(Theme.Accent2, 1.2f)) g.DrawPath(pen, p);
@@ -869,15 +863,14 @@ class PCard : Panel
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         float k = Ui.K(g);
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using (GraphicsPath p = Theme.Round(r, 12 * k))
+        using (GraphicsPath p = Theme.Round(r, 16 * k))
         {
             using (LinearGradientBrush fill = new LinearGradientBrush(new RectangleF(0, 0, Width, Math.Max(2, Height)), Theme.CardTop, Theme.Card, 90f)) g.FillPath(fill, p);
             using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
         }
         if (Title.Length == 0) return;
-        // header: a short accent bar, the title in plain case, a thin rule under it
-        using (GraphicsPath bar = Theme.Round(new RectangleF(14 * k, 12 * k, 4 * k, 17 * k), 2 * k))
-        using (LinearGradientBrush bb = new LinearGradientBrush(new RectangleF(14 * k, 12 * k, 4 * k, 17 * k), Theme.Accent2, Theme.Accent, 90f)) g.FillPath(bb, bar);
+        using (Pen ring = new Pen(Theme.Accent, 1.6f*k))
+            g.DrawEllipse(ring, 12*k, 16*k, 8*k, 8*k);
         string t = Ui.Nice(Title); float tw;
         using (Font f = Ui.Semi(10.5f)) using (SolidBrush b = new SolidBrush(Theme.Text)) { g.DrawString(t, f, b, 26 * k, 9 * k); tw = g.MeasureString(t, f).Width; }
         if (Hint.Length > 0) using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 32 * k + tw, 12 * k);
@@ -1031,7 +1024,7 @@ class SmoothScrollPanel : Panel
             int current = Math.Max(0, -AutoScrollPosition.Y);
             targetY = Math.Max(0, Math.Min(MaxScroll, targetY));
             int delta = targetY - current;
-            if (Math.Abs(delta) <= 1)
+            if (Math.Abs(delta) <= 1 || Motion.Off)
             {
                 AutoScrollPosition = new Point(0, targetY);
                 motion.Stop();
@@ -1092,7 +1085,7 @@ class SmoothScrollPanel : Panel
     {
         int cur = Math.Max(0, -AutoScrollPosition.Y); if (!motion.Enabled) targetY = cur;
         int next = Math.Max(0, Math.Min(MaxScroll, targetY + px)); if (next == targetY) return;
-        targetY = next; motion.Start();
+        targetY = next; if (Motion.Off) { motion.Stop(); AutoScrollPosition = new Point(0, next); HideNativeBars(); } else motion.Start();
     }
 
     // Called by the HUD-level wheel router, regardless of which nested child owns focus.
@@ -8105,6 +8098,21 @@ class TrayApp : ApplicationContext
         }
         catch (Exception ex) { Log.W("cuteshell theme helper: " + ex.Message); }
     }
+    void OrbitEq(string choice)
+    {
+        try {
+            if (!EqInstalled) {MessageBox.Show("Run Music EQ setup first.","Moondrop LAN");return;}
+            string path=Path.Combine(EqDir,"puppyos-music.txt"), backup=path+".orbit.bak";
+            string source=choice=="Restore" ? backup : Path.Combine(Dir,"LAN-"+choice+".txt");
+            if (!File.Exists(source)) throw new IOException("Profile or backup unavailable.");
+            string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try {
+                File.Copy(source,tmp);
+                File.Replace(tmp,path,backup);
+            } finally { if(File.Exists(tmp)) File.Delete(tmp); }
+            Balloon("LAN: "+choice+(cfg.MusicEq ? " - EQ on" : " - EQ off"));
+        } catch(Exception ex) {MessageBox.Show(ex.Message,"Moondrop LAN");}
+    }
     void MusicEq(bool game)
     {
         if (!EqInstalled) return;
@@ -8691,8 +8699,6 @@ class TrayApp : ApplicationContext
             case "clean": Balloon("Cleaning temp files and caches in the background..."); Ps(Path.Combine(Dir, "PUPPYTOOL-Clean.ps1"), "-Now", false); break;
             case "backup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup", true); break;
             case "restore": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore", true); break;
-            case "files-on": RunReport("Files file manager", Path.Combine(Dir, "PUPPYTOOL-Files.ps1"), "-Action Install", "Files is installed with the CuteOS look and is now your file manager (Win+E too). Close and reopen it if it was open."); break;
-            case "files-off": RunReport("File Explorer", Path.Combine(Dir, "PUPPYTOOL-Files.ps1"), "-Action Revert", "File Explorer is your file manager again. Files stays installed."); break;
             case "check":
                 {
                     string chk = Path.Combine(Config.Root, "Check-CuteOS.ps1");
@@ -8713,6 +8719,10 @@ class TrayApp : ApplicationContext
                 if (!EqInstalled || EqDetached()) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", true); }   // install, or re-attach in the Configurator
                 else { cfg.MusicEq = !cfg.MusicEq; cfg.Save(); MusicEq(activeGame.Length > 0); Balloon(cfg.MusicEq ? "Music EQ ON - active at all times." : "Music EQ OFF."); }
                 break;
+            case "eqclarity": OrbitEq("Clarity"); break;
+            case "eqair": OrbitEq("Air"); break;
+            case "eqlegacy": OrbitEq("Legacy"); break;
+            case "eqrestore": OrbitEq("Restore"); break;
             case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", true); break;
             case "timertest": hud.Hide(); RunTimerTest(); break;
             case "intelligence": hud.ShowTool("intelligence"); break;

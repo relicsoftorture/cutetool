@@ -199,14 +199,16 @@ static class Look
 
     sealed class Preset { public string Name, Sub; public string[] Kv; }
     static readonly Preset[] Builtin = new Preset[] {
-        P("CuteOS Lavender", "the default CuteOS look", "accent.color=#BEA9C7", "accent.highlight=1", "accent.taskbar=0", "accent.sync_border=1", "theme.windows=1", "theme.dark=1", "theme.caption=#18161D", "theme.border=#BEA9C7", "theme.text=#F1EDF3",
+        P("CuteOS Lavender", "Original lavender", "accent.color=#BEA9C7", "accent.highlight=1", "accent.taskbar=0", "accent.sync_border=1", "theme.windows=1", "theme.dark=1", "theme.caption=#18161D", "theme.border=#BEA9C7", "theme.text=#F1EDF3",
             "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#0C0B10", "theme.old_tools=1", "effects.system_dark=on", "taskbar.style=clear", "taskbar.tint=#0C0B10", "taskbar.opacity=35", "focus.active_border=#BEA9C7", "focus.inactive_border=#2A2530"),
         P("CuteOS Graphite", "quiet grey, less colour", "accent.color=#8A8794", "accent.highlight=1", "accent.sync_border=1", "theme.windows=1", "theme.dark=1", "theme.caption=#17161A", "theme.border=#8A8794", "theme.text=#E8E6EA",
             "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#0F0F12", "theme.old_tools=1", "effects.system_dark=on", "taskbar.style=clear", "taskbar.tint=#0F0F12", "taskbar.opacity=45", "focus.active_border=#8A8794", "focus.inactive_border=#26252B"),
         P("CuteOS Mono", "black and white", "accent.color=#E6E6E6", "accent.highlight=1", "accent.sync_border=1", "theme.windows=1", "theme.dark=1", "theme.caption=#101010", "theme.border=#E6E6E6", "theme.text=#F2F2F2",
             "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#000000", "theme.old_tools=1", "effects.system_dark=on", "taskbar.style=clear", "taskbar.tint=#000000", "taskbar.opacity=60", "focus.active_border=#E6E6E6", "focus.inactive_border=#2A2A2A"),
         P("Windows default", "no CuteShell appearance changes", "accent.color=keep", "accent.highlight=0", "accent.taskbar=0", "theme.windows=0", "theme.classic_colors=0", "theme.explorer_bg=0", "theme.old_tools=0", "effects.system_dark=keep", "taskbar.style=windows",
-            "focus.active_border=keep", "focus.inactive_border=keep", "terminal.scheme=0", "terminal.default_terminal=0", "terminal.console_colors=0")
+            "focus.active_border=keep", "focus.inactive_border=keep", "terminal.scheme=0", "terminal.default_terminal=0", "terminal.console_colors=0"),
+        P("Orbit", "Ink and lilac", "accent.color=#C5B4FF", "accent.highlight=1", "accent.taskbar=0", "accent.sync_border=1", "theme.windows=1", "theme.dark=1", "theme.caption=#1B1B29", "theme.border=#C5B4FF", "theme.text=#F6F4FF",
+            "theme.classic_colors=1", "theme.explorer_bg=1", "theme.explorer_bg_color=#101018", "theme.old_tools=1", "theme.old_tools_bg=#1B1B29", "terminal.scheme=1", "terminal.console_colors=1", "effects.system_dark=on", "taskbar.style=tint", "taskbar.tint=#101018", "taskbar.opacity=86", "focus.active_border=#C5B4FF", "focus.inactive_border=#303045"),
     };
     static Preset P(string name, string sub, params string[] kv) { Preset p = new Preset(); p.Name = name; p.Sub = sub; p.Kv = kv; return p; }
     public static string[] BuiltinNames() { string[] n = new string[Builtin.Length]; for (int i = 0; i < n.Length; i++) n[i] = Builtin[i].Name; return n; }
@@ -640,9 +642,10 @@ class LooksPage : AppearanceHost
         LookSchedulePanel.AddTo(Flow);
         FlowCard more = Flow.Card("CURSORS, SOUNDS AND WALLPAPER");
         more.Add(52, Tile("CuteOS cursors, sounds and wallpaper", "applies the CuteOS set (sign out once to finish)", delegate { if (app != null) app.Action("cutelook"); }), Tile("CuteShell", "taskbar, Start menu, Explorer", delegate { hud.Go("cuteshell"); }));
-        FlowCard fm = Flow.Card("FILE MANAGER");
-        fm.Add(52, Tile("Files app, CuteOS look", "installs Files, makes it your file manager (Win+E too)", delegate { if (app != null) app.Action("files-on"); }), Tile("Back to File Explorer", "undo the default; Files stays installed", delegate { if (app != null) app.Action("files-off"); }));
-        fm.Add(30, LookUi.Note("Files is the open-source file manager with tabs and a dark sidebar. Some programs still open File Explorer. Needs internet the first time."));
+        FlowCard fm = Flow.Card("WINDOWS APPEARANCE");
+        fm.Add(52, Tile("Explorer and Windows tools", "Folder tree, Registry Editor and consoles", delegate { if (hud != null) hud.Go("colours"); }),
+            Tile("Orbit preset", "Preview before applying", delegate { Look.ApplyBuiltin(Array.IndexOf(Look.BuiltinNames(), "Orbit")); }));
+        fm.Add(40, LookUi.Note("Win+E uses Windows Explorer after migration. Apps with their own interface may only follow the window frame colour."));
         Flow.Relayout();
     }
     void Save()
@@ -694,7 +697,7 @@ class WindowsPage : AppearanceHost
 
         FlowCard oc = Flow.Card("OLD PROGRAMS AND CONSOLES");
         oc.Add(52, LookUi.Switch("Dark panes in old tools", "Registry Editor, MMC, System Information: tree and list panes", "theme.old_tools"), LookUi.Switch("Dark classic colours", "Window, text and grey text system colours", "theme.classic_colors"));
-        oc.Add(52, LookUi.Switch("Explorer folder tree", "background of the left pane", "theme.explorer_bg"), LookUi.Switch("Windows Terminal scheme", "CuteOS colours on every Terminal profile", "terminal.scheme"));
+        oc.Add(52, LookUi.Switch("Explorer folder tree", "background of the left pane", "theme.explorer_bg"), LookUi.Switch("Windows Terminal scheme", "Default profiles without a custom scheme", "terminal.scheme"));
         oc.Add(52, LookUi.Switch("Windows Terminal is the default", "cmd, PowerShell, WSL and console programs", "terminal.default_terminal"), LookUi.Switch("Classic console colours", "console windows that do not use Terminal", "terminal.console_colors"));
         oc.Add(30, LookUi.Note("Old tools are themed with normal window messages (not menus, scrollbars or column headers). A profile in Terminal that sets its own colour scheme keeps it."));
         Flow.Relayout(); Fill();
