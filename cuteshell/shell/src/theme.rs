@@ -375,7 +375,7 @@ impl Theme {
     /// What was reached, one line per window (tab separated): exe, pid, window, class, frame, attribute states, controls, refused controls.
     /// The App Themes page shows its coverage badges from this and nothing else.
     pub fn report(&self) -> String {
-        let mut o = format!("on={}\tcontrast={}\twindows={}\r\n", self.on as u8, self.contrast as u8, self.wins.len());
+        let mut o = format!("on={}\tcontrast={}\tnever={}\r\n", self.on as u8, self.contrast as u8, NEVER.join(","));
         for (h, w) in &self.wins {
             let st: Vec<String> = (0..slots::N).map(|i| format!("{}={}", slots::NAMES[i], match w.slots.state(i) { State::Unused => "off".into(), State::Done => "ok".into(), State::Waiting => "wait".into(), State::Refused(e) => format!("0x{:08X}", e as u32) })).collect();
             o.push_str(&format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\r\n", w.name, w.pid, h, w.class, if w.custom_frame { "own" } else { "windows" }, st.join(","), w.panes.len(), w.refused));

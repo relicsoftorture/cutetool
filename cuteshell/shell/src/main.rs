@@ -8,6 +8,7 @@
 //   cuteshell.exe restore [--hard]             undo everything CuteShell changed (--hard: restart Explorer too)
 //   cuteshell.exe start | quit                 open the Start menu / stop the agent
 //   cuteshell.exe recover                      restart the agent; when that fails, give Windows its own functions back (Ctrl+Alt+F12)
+//   cuteshell.exe repair-start                 register Windows' own Start again (the cause of its "Critical Error" when it is missing)
 //   cuteshell.exe diag [FILE]                  diagnostic report
 //   cuteshell.exe themes [FILE]                what was coloured in every open window
 //   cuteshell.exe themer                       helper for windows that run as administrator (started by CuteTool, elevated)
@@ -54,6 +55,7 @@ const WM_APP_THEME: u32 = 0x8004;        // wParam = a window or control that ju
 const WM_APP_RUN: u32 = 0x8005;
 const WM_APP_REPORT: u32 = 0x8006;       // write the theme report
 const WM_APP_THEME_OFF: u32 = 0x8007;    // cuteshell.exe restore
+const WM_APP_REPAIR: u32 = 0x8009;       // register Windows' own Start (needs normal rights)
 const WM_HOOK_RENEW: u32 = 0x0401;       // to the hook thread; wParam 1 = also forget held keys
 
 struct Agent {
@@ -294,7 +296,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
     match m {
         0x0113 => {   // WM_TIMER
             match w {
-                1 => { with(|a| { a.ticks = a.ticks.wrapping_add(1); if a.ticks % 3 == 0 { a.covers(); } else { for c in &a.catchers { c.raise(); } } }); }   // keeps the covers on their buttons
+                1 => { with(|a| { a.ticks = a.ticks.wrapping_add(1); if a.ticks % 10 == 0 { a.covers(); } else { for c in &a.catchers { c.raise(); } } }); }   // keeps the covers on their buttons
                 2 => {
                     KillTimer(h, 2);
                     let (c, cp) = (cfg::Cfg::load(), compat::detect());
@@ -312,6 +314,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_APP_THEME => { with(|a| { a.theme.appeared(w as HWND); a.later(); }); 0 }
         WM_APP_THEME_OFF => { with(|a| a.theme.off()); 0 }
         WM_APP_REPORT => { with(|a| a.write_state()); 0 }
+        WM_APP_REPAIR => { std::thread::spawn(|| { let t = native::register_start(); log(&format!("repair: {}", t)); let _ = cfg::replace_file(&format!("{}\\cuteshell-repair.txt", root()), &t); }); 0 }
         WM_APP_RUN => { panels::show_run(); 0 }   // always our own Run box (also from a game), like the Start menu
         WM_APP_FOREGROUND => {   // another window became active
             with(|a| {
@@ -637,6 +640,19 @@ fn cmd_apply(restart: bool) -> i32 {
     if bad.is_empty() { 0 } else { 2 }
 }
 
+fn cmd_repair_start() -> i32 {
+    let f = format!("{}\\cuteshell-repair.txt", root());
+    let _ = std::fs::remove_file(&f);
+    let ag = agent_window();
+    let t = if is_elevated() && ag != 0 {
+        unsafe { PostMessageW(ag, WM_APP_REPAIR, 0, 0); }
+        let mut t = "The agent did not finish the repair within 2 minutes.".to_string();
+        for _ in 0..480 { unsafe { win::Sleep(250); } if let Ok(x) = std::fs::read_to_string(&f) { t = x; break; } }
+        t
+    } else { native::register_start() };
+    out(&[t]);
+    if native::start_registered() == Some(true) { 0 } else { 1 }
+}
 fn cmd_set(sets: Vec<(String, String)>) -> i32 {
     match cfg::set_many(&sets) { Ok(_) => { out(&sets.iter().map(|(k, v)| format!("{} = {}", k, v)).collect::<Vec<_>>()); 0 } Err(e) => { out(&[format!("error: {}", e)]); 1 } }
 }
@@ -743,6 +759,7 @@ fn main() {
             "set" if args.len() >= 3 => cmd_set(vec![(args[1].clone(), args[2..].join(" "))]),
             "set-file" if args.len() >= 2 => cmd_set_file(&args[1]),
             "recover" => cmd_recover(),
+            "repair-start" => cmd_repair_start(),
             "diag" => { fresh_reports(); let l = native::report(agent_window()); if let Some(f) = args.get(1) { if let Err(e) = cfg::replace_file(f, &(l.join("\r\n") + "\r\n")) { out(&[format!("error: {}", e)]); std::process::exit(1); } } out(&l); 0 }
             "themes" => { fresh_reports(); let mut l = Vec::new(); for f in ["cuteshell-themes.txt", "cuteshell-themes-admin.txt"] { if let Ok(t) = std::fs::read_to_string(format!("{}\\{}", root(), f)) { l.extend(t.lines().map(|x| x.to_string())); } } if l.is_empty() { l.push("agent not running".into()); } out(&l); 0 }
             "start" => { let a = agent_window(); if a != 0 { PostMessageW(a, WM_APP_TOGGLE, 0, 0); 0 } else { out(&["agent not running".into()]); 1 } }

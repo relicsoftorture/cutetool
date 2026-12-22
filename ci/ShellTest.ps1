@@ -16,6 +16,8 @@ Add-Type -Namespace S -Name T -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
 '@
 [void][S.T]::SetProcessDPIAware()
 function Check([string]$n, [bool]$ok) { "[$(if ($ok) { 'PASS' } else { 'FAIL' })] $n"; if (-not $ok) { $script:fail += $n } }
@@ -47,9 +49,13 @@ Check 'settings file locked by another program: error, not success' ($r1 -eq 1 -
 $jobs = 1..6 | ForEach-Object { Start-Process $exe -ArgumentList 'set', 'taskbar.opacity', "$(40 + $_)" -PassThru -WindowStyle Hidden }; $jobs | Wait-Process -Timeout 30
 Check 'six writers at once leave a whole file' (([IO.File]::ReadAllText($ini) -split "`n").Count -eq ($t1 -split "`n").Count)
 # a registry value Windows refuses
-$k = 'HKCU:\Control Panel\Colors'; $acl = Get-Acl $k; $deny = New-Object Security.AccessControl.RegistryAccessRule([Security.Principal.WindowsIdentity]::GetCurrent().Name, 'SetValue', 'Deny'); $a2 = Get-Acl $k; $a2.AddAccessRule($deny); Set-Acl $k $a2
+function Deny([bool]$on) {   # opened with the right to change permissions only: the owner always has that, also while writing is denied
+  $r = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Control Panel\Colors', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, [Security.AccessControl.RegistryRights]'ReadPermissions, ChangePermissions')
+  $a = $r.GetAccessControl('Access'); $u = New-Object Security.AccessControl.RegistryAccessRule([Security.Principal.WindowsIdentity]::GetCurrent().Name, 'SetValue', 'Deny'); if ($on) { $a.AddAccessRule($u) } else { [void]$a.RemoveAccessRule($u) }; $r.SetAccessControl($a); $r.Close()
+}
+Deny $true
 $x = CS @('apply'); $x | Where-Object { $_ -match 'failed' } | Select-Object -First 3; Check 'a refused registry value: exit code 2 and named' ($rc -eq 2 -and ($x -match 'failed: HKCU\\Control Panel\\Colors'))
-$a3 = Get-Acl $k; [void]$a3.RemoveAccessRule($deny); Set-Acl $k $a3
+Deny $false
 CS @('apply') | Out-Null; Check 'the next apply succeeds' ($rc -eq 0)
 CS @('apply') | Tee-Object -Variable y | Out-Null; Check 'applying again changes nothing' ($rc -eq 0 -and ($y -match 'nothing to change'))
 [IO.File]::WriteAllText($ini, $t0)
@@ -73,13 +79,14 @@ Quit
 $st = Start-Process runas.exe -ArgumentList '/trustlevel:0x20000', "`"$exe`"" -PassThru -WindowStyle Hidden; $m = Wait { (Win 'CuteShellAgent') -ne [IntPtr]::Zero } 10000
 if ($m) {
   $f = New-Object Windows.Forms.Form; $f.Text = 'administrator window'; $f.TopMost = $true; $f.Show(); $f.Activate(); [Windows.Forms.Application]::DoEvents(); Start-Sleep 5; [Windows.Forms.Application]::DoEvents()
-  [void][S.T]::SetForegroundWindow($f.Handle); [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 500
+  function Front { $q = $f.PointToScreen((New-Object Drawing.Point 60, 60)); [void][S.T]::SetCursorPos($q.X, $q.Y); [S.T]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [S.T]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); 1..8 | ForEach-Object { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 60 } }   # a click brings it to the front like a user would
+  Front
   "in front: $([S.T]::GetForegroundWindow() -eq $f.Handle)"
   Key 0x5B; [Windows.Forms.Application]::DoEvents(); $alone = Wait { [Windows.Forms.Application]::DoEvents(); StartUp } 2000
   "normal-rights agent alone sees the key: $alone   (False = the leak that this version closes)"
   if ($alone) { Key 0x5B; Start-Sleep 1 } else { Key 0x1B; Start-Sleep 1 }
   $th = Start-Process $exe -ArgumentList 'themer' -PassThru; $null = $th.Handle; Start-Sleep 3
-  [void][S.T]::SetForegroundWindow($f.Handle); [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 500
+  Front; "in front: $([S.T]::GetForegroundWindow() -eq $f.Handle)"
   Key 0x5B; $both = Wait { [Windows.Forms.Application]::DoEvents(); StartUp } 3000
   Check 'with the elevated helper the key opens CuteShell Start' $both
   Key 0x5B; Start-Sleep 1; [Windows.Forms.Application]::DoEvents(); Check 'one press is counted once (helper and agent do not both act)' (-not (StartUp))
@@ -140,6 +147,7 @@ function Cost([string]$prog, [string]$name) {
   $o = [ordered]@{ version = $name; idle_cpu_ms_per_min = [math]::Round(($q.TotalProcessorTime.TotalMilliseconds - $c0) * 60 / $sec, 1); wakeups_per_s = [math]::Round(($s1 - $s0) / $sec, 2); private_mb = [math]::Round($q.PrivateMemorySize64 / 1MB, 1); working_set_mb = [math]::Round($q.WorkingSet64 / 1MB, 1); gdi = $g; user = $u; threads = $q.Threads.Count }
   $h = Win 'CuteShellAgent'; $lat = @()
   1..15 | ForEach-Object { $t = [Diagnostics.Stopwatch]::StartNew(); [void][S.T]::PostMessage($h, 0x8002, [IntPtr]::Zero, [IntPtr]::Zero); while (-not (StartUp) -and $t.ElapsedMilliseconds -lt 3000) { [Threading.Thread]::SpinWait(200) }; $lat += $t.Elapsed.TotalMilliseconds; Start-Sleep -Milliseconds 350; [void][S.T]::PostMessage($h, 0x8002, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 350 }
+  $o.wakeups_by_thread = @(Get-CimInstance Win32_PerfRawData_PerfProc_Thread -Filter "IDProcess=$($p.Id)" | ForEach-Object { "$($_.IDThread):$($_.ContextSwitchesPersec)" }) -join ' '
   $lat = $lat | Sort-Object; $o.start_open_ms_median = [math]::Round($lat[7], 1); $o.start_open_ms_worst = [math]::Round($lat[-1], 1)
   1..150 | ForEach-Object { [void][S.T]::PostMessage($h, 0x8002, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 40 }; Start-Sleep 3
   $q = Get-Process -Id $p.Id; $o.gdi_after_150_toggles = [S.T]::GetGuiResources($q.Handle, 0); $o.private_mb_after = [math]::Round($q.PrivateMemorySize64 / 1MB, 1)
