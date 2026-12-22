@@ -776,6 +776,9 @@ class PWindow : Form
         {
             Scale(new SizeF(target / embeddedScale, 1f));
             embeddedScale = target;
+            // controls that follow the right edge were moved twice (by the scaling and by their anchor) and ended outside the page
+            int edge = (int)Math.Round(design.Width * embeddedScale) - (int)(16 * embeddedScale * Dpi);
+            foreach (Control c in Controls) if ((c.Anchor & (AnchorStyles.Left | AnchorStyles.Right)) == (AnchorStyles.Left | AnchorStyles.Right) && c.Right > edge && c.Left < edge) c.Width = edge - c.Left;
         }
         int fw = Math.Min(hw, Math.Max(1, (int)Math.Round(design.Width * embeddedScale)));
         int fh = Math.Max(design.Height, host.ClientSize.Height + off);
@@ -894,13 +897,21 @@ class PInput : Control
         Box.BorderStyle = BorderStyle.None; Box.BackColor = Theme.Panel; Box.ForeColor = Theme.Text; Box.Font = Ui.Reg(9.5f); Box.Text = value ?? "";
         Box.Multiline = multi; if (multi) { Box.ScrollBars = ScrollBars.Vertical; Box.AcceptsReturn = true; }
         Box.GotFocus += delegate { focus = true; Invalidate(); }; Box.LostFocus += delegate { focus = false; Invalidate(); };
-        Box.HandleCreated += delegate { if (Box.Multiline) Ui.DarkScroll(Box); if (cue.Length > 0) ApplyCue(); };
+        Box.HandleCreated += delegate { if (Box.Multiline) Ui.DarkScroll(Box); };
         Controls.Add(Box); Lay();
         if (parent != null) parent.Controls.Add(this);
     }
-    // grey hint shown while the field is empty (EM_SETCUEBANNER, single-line only)
-    public string Cue { set { cue = value ?? ""; if (Box.IsHandleCreated) ApplyCue(); } }
-    void ApplyCue() { try { Ui.SendMessage(Box.Handle, 0x1501, new IntPtr(1), cue); } catch { } }
+    // hint shown while the field is empty. Windows' own hint text is a fixed dark grey that cannot be read on these colours.
+    Label hint;
+    public string Cue
+    {
+        set
+        {
+            cue = value ?? ""; Box.AccessibleName = cue;
+            if (hint == null) { hint = new Label(); hint.AutoSize = false; hint.UseMnemonic = false; hint.TextAlign = ContentAlignment.MiddleLeft; hint.BackColor = Theme.Panel; hint.ForeColor = Color.FromArgb(176, 148, 140); hint.Font = Box.Font; hint.Cursor = Cursors.IBeam; hint.MouseDown += delegate { Box.Focus(); }; Controls.Add(hint); hint.BringToFront(); Box.TextChanged += delegate { hint.Visible = Box.TextLength == 0; }; }
+            hint.Text = cue; hint.Visible = Box.TextLength == 0; Lay();
+        }
+    }
     public override string Text { get { return Box.Text; } set { Box.Text = value; } }
     public bool ReadOnly { set { Box.ReadOnly = value; Box.BackColor = Theme.Panel; Box.ForeColor = value ? Theme.Muted : Theme.Text; } }
     void Lay()
@@ -908,6 +919,7 @@ class PInput : Control
         int px = Box.Multiline ? 10 : Math.Max(10, Height * 10 / 34);
         if (Box.Multiline) Box.SetBounds(px, 7, Width - px - 3, Height - 12);
         else Box.SetBounds(px, (Height - Box.PreferredHeight) / 2 + 1, Width - px * 2, Box.PreferredHeight);
+        if (hint != null) { int hh = Math.Min(Height - 4, Math.Max(Box.PreferredHeight, Box.Font.Height) + 6); hint.SetBounds(Box.Left + 1, Box.Multiline ? 5 : (Height - hh) / 2, Math.Max(1, Width - Box.Left - 12), hh); }   // the caret stays visible in front of it
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); Lay(); }
     protected override void OnMouseDown(MouseEventArgs e) { Box.Focus(); base.OnMouseDown(e); }
@@ -2587,7 +2599,7 @@ class IntelligenceForm : PWindow
     {
         using (SaveFileDialog d = new SaveFileDialog())
         {
-            d.Title = "Save System Scan report"; d.Filter = "Text report|*.txt"; d.DefaultExt = "txt"; d.FileName = "PUPPYTOOL-Intelligence.txt";
+            d.Title = "Save System Scan report"; d.Filter = "Text report|*.txt"; d.DefaultExt = "txt"; d.FileName = "CuteTool System Scan.txt";
             if (d.ShowDialog(this) != DialogResult.OK) return;
             try { File.WriteAllText(d.FileName, report.Text, Encoding.UTF8); }
             catch (Exception ex) { MessageBox.Show(this, "Could not save report:\r\n" + ex.Message, "CuteTool"); }

@@ -380,7 +380,8 @@ static class NowDraw
         t = t.Replace('\r', ' ').Replace('\n', ' ');
         using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic)) using (SolidBrush b = new SolidBrush(c))
         {
-            sf.FormatFlags |= StringFormatFlags.NoWrap; sf.LineAlignment = StringAlignment.Center; float full = g.MeasureString(t, f, 100000, sf).Width, over = full - r.Width;
+            sf.FormatFlags = (sf.FormatFlags | StringFormatFlags.NoWrap) & ~StringFormatFlags.LineLimit;   // LineLimit drops a line that is a pixel too high for its box: the title vanished
+            sf.LineAlignment = StringAlignment.Center; float full = g.MeasureString(t, f, 100000, sf).Width, over = full - r.Width;
             if (over <= 0 || slide <= 0) { sf.Trimming = StringTrimming.EllipsisCharacter; g.DrawString(t, f, b, r, sf); return Math.Max(0, over); }
             GraphicsState st = g.Save(); g.SetClip(r, CombineMode.Intersect); g.DrawString(t, f, b, new RectangleF(r.X - Math.Min(over, slide), r.Y, full + 4, r.Height), sf); g.Restore(st); return over;
         }
@@ -581,8 +582,8 @@ class NowFlyout : TaskFlyout
         else
         {
             float tx = S(128), tw = Width - tx - S(16);
-            using (StringFormat sf = new StringFormat()) using (SolidBrush b = new SolidBrush(Theme.Text)) { sf.Trimming = StringTrimming.EllipsisCharacter; string title = s.Title.Length > 200 ? s.Title.Substring(0, 200) : s.Title; float th = Math.Min(S(46), g.MeasureString(title, big, new SizeF(tw, S(46)), sf).Height); g.DrawString(title, big, b, new RectangleF(tx, S(14), tw, th + 1), sf); NowDraw.Text(g, s.Artist, mid, Theme.Text, new RectangleF(tx + S(2), S(18) + th, tw, S(20)), 0); NowDraw.Text(g, s.Album.Length > 0 && s.Album != s.Title ? s.Album : "", small, Theme.Muted, new RectangleF(tx + S(2), S(38) + th, tw, S(18)), 0); }
-            NowDraw.Text(g, say.Length > 0 ? say : s.App + (s.Playing ? "" : ", paused"), small, say.Length > 0 ? Theme.Bad : Theme.Accent2, new RectangleF(tx + S(2), S(94), tw, S(18)), 0);
+            using (StringFormat sf = new StringFormat()) using (SolidBrush b = new SolidBrush(Theme.Text)) { sf.Trimming = StringTrimming.EllipsisCharacter; string title = s.Title.Length > 200 ? s.Title.Substring(0, 200) : s.Title; float th = Math.Min(S(46), g.MeasureString(title, big, new SizeF(tw, S(46)), sf).Height); g.DrawString(title, big, b, new RectangleF(tx, S(12), tw, th + 1), sf); NowDraw.Text(g, s.Artist, mid, Theme.Text, new RectangleF(tx + S(2), S(13) + th, tw, S(18)), 0); NowDraw.Text(g, s.Album.Length > 0 && s.Album != s.Title ? s.Album : "", small, Theme.Muted, new RectangleF(tx + S(2), S(31) + th, tw, S(16)), 0); }
+            NowDraw.Text(g, say.Length > 0 ? say : s.App + (s.Playing ? "" : ", paused"), small, say.Length > 0 ? Theme.Bad : Theme.Accent2, new RectangleF(tx + S(2), S(96), tw, S(17)), 0);
         }
         for (int i = 0; i < hot.Count; i++)
         {

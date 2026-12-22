@@ -31,7 +31,7 @@ static class HardwareTest
         Check(real.Whea >= 0 && real.Kp41 >= 0 && real.Tdr >= 0, "event log queries ran (WHEA " + real.Whea + ", Kernel-Power 41 " + real.Kp41 + ", TDR " + real.Tdr + ")");
         foreach (string n in HwSections.Names)
         {
-            if (n == "Health & fixes" || n == "BIOS advisor") continue;
+            if (n == "Health & Fixes" || n == "BIOS Advisor") continue;
             bool ok = true;
             try { foreach (HwGroup g in HwSections.Build(real, n)) foreach (HwField f in g.Fields) if (f.Name == null || f.Value == null) ok = false; }
             catch (Exception ex) { ok = false; Console.WriteLine("    " + ex); }

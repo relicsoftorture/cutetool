@@ -646,9 +646,9 @@ partial class HardwareForm
 
     bool Custom(string name, ref int y, int W, float k)
     {
-        if (name == "GPU tuning") { y = GpuPage(y, W, k); return true; }
-        if (name == "Device power") { y = DevicePage(y, W, k); return true; }
-        if (name == "BIOS settings") { y = BiosPage(y, W, k); return true; }
+        if (name == "GPU Tuning") { y = GpuPage(y, W, k); return true; }
+        if (name == "Device Power") { y = DevicePage(y, W, k); return true; }
+        if (name == "BIOS Settings") { y = BiosPage(y, W, k); return true; }
         if (name == "History") { y = HistoryPage(y, W, k); return true; }
         return CustomLow(name, ref y, W, k);
     }
@@ -674,7 +674,7 @@ partial class HardwareForm
     {
         string why; HwNvml.Now n = HwNvml.Open(out why) ? HwNvml.ReadNow() : null;
         HwStore st = HwStore.Load();
-        PCard c = new PCard(body, "GPU tuning", 0, y, W, 10); int ry = (int)(42 * k);
+        PCard c = new PCard(body, "GPU Tuning", 0, y, W, 10); int ry = (int)(42 * k);
         if (n == null) { ry = Para(c, "Not available: " + why + ".", ry, W, k, Theme.Muted); c.Height = ry + (int)(8 * k); return y + c.Height + (int)(12 * k); }
         ry = Para(c, n.Name + " - now: power limit " + n.PowerW.ToString("0") + " W (range " + n.MinW.ToString("0") + "-" + n.MaxW.ToString("0") + ", default " + n.DefW.ToString("0") + ")" +
                      (n.Offsets ? ", core offset " + n.Core + " MHz (" + n.CoreMin + " to " + n.CoreMax + "), memory offset " + n.Mem + " MHz (" + n.MemMin + " to " + n.MemMax + ")" : ", clock offsets not available through NVML"), ry, W, k, Theme.Text);

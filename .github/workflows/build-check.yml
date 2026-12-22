@@ -93,6 +93,7 @@ jobs:
           .\UiTest.exe
           Write-Host "UiTest exit code $LASTEXITCODE"
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($m in @(@(1920, 1080, 'fhd'), @(1366, 768, 'hd'))) { .\UiTest.exe $m[0] $m[1] $m[2]; if ($LASTEXITCODE -ne 0) { exit 1 } }
       - name: Hardware page (real read-only scan on the runner + health-check rules on mock hardware)
         shell: pwsh
         run: |
@@ -263,6 +264,12 @@ jobs:
           Get-Content $log | Select-Object -Last 60
           if ($bad) { exit 1 }
           Write-Host 'Network script OK'
+      - name: What CuteTool costs when idle (released version against this branch)
+        shell: pwsh
+        run: |
+          git fetch --depth 1 origin main; git worktree add --detach old-main FETCH_HEAD
+          .\ci\CostTest.ps1 -Old "$PWD\old-main\PUPPYTOOL" -New "$PWD\PUPPYTOOL"
+          git worktree remove --force old-main
   release-zip:
     runs-on: ubuntu-latest
     steps:

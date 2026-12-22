@@ -1,10 +1,10 @@
 # Orbit implementation checklist
 
-Checked items describe source functionality on `feature/orbit`. The branch has no release or installer update. See [gaming setup](GAMING.md) for requirements, backup behavior and rollback.
+Checked items describe source functionality. Work after 3.48.0 is on `feature/orbit-shell` and is not released. See [gaming setup](GAMING.md) for requirements, backup behavior and rollback.
 
 ## New or changed in Orbit
 
-- [x] Nine fixed categories, adjacent page list and 68 registered destinations. Existing page identifiers remain available for shortcuts, history and search.
+- [x] Nine fixed categories, adjacent page list and 79 registered destinations. Existing page identifiers remain available for shortcuts, history and search.
 - [x] Overview with a live power mode banner, mode controls, six direct links, game automation and system controls.
 - [x] Shared card, button, toggle, hover, tray mark and focus styling. Shorter transitions and motion suppression during gaming.
 - [x] Orbit wallpaper, Start and Run surfaces, animated Start scrolling and taskbar button.
@@ -22,24 +22,24 @@ Checked items describe source functionality on `feature/orbit`. The branch has n
 
 ## Full page inventory
 
-Use Ctrl+1 through Ctrl+9 in the order below. Ctrl+K searches all pages. Alt+Left goes back.
+Ctrl+1 to Ctrl+9 open the areas below in order. Ctrl+K searches every page, also by its old name and with small typing errors; an empty search shows favourites and the pages opened last. Alt+Left and Alt+Right go back and forward. Ctrl+D, or a right-click in the list, makes a page a favourite.
 
-- [x] **Home** — Overview, Welcome, System scan, Maintenance, Restore points, Settings packs, Settings, Updates
-- [x] **Play** — Game profiles, Game library, Game rules, Clip organizer, Stream privacy, Discord input
-- [x] **Tune** — Diagnostics, Driver latency, Power plans, CPU scheduler, Interrupts, Windows tweaks, Tweak history
-- [x] **Devices** — Hardware Hub, NVIDIA & GPU, Screen modes, Display profiles, Display editor, Firmware
-- [x] **Design** — Themes, Window colours, Wallpaper, Lock screen, Fonts and effects, Cursors, Icons, Colour picker, Sounds
-- [x] **Desktop** — Start & Run, Taskbar, Tray icons, Media bar, Desktop icons, Snap & previews, Window actions, Folder views, Context menu, Notifications
-- [x] **Media** — Music & EQ, Rich Presence, Edit presence, Presence extras
-- [x] **Storage** — Storage map, Duplicate finder, Downloads, Bulk rename, Images, Hash and unblock, Locked files, Move & link
-- [x] **System** — Startup, Apps & tools, Uninstaller, Windows features, Sign-in, Sleep timers, Environment, Hosts file, Port owners, Registry jump
+- [x] **Home** — Overview, System Scan, Updates, Settings, Settings Packs, Welcome
+- [x] **Play** — Games, Game Library, Game Settings, ThreadBoost, Benchmarks, Clips, Stream Privacy, Discord Input
+- [x] **Tune** — Diagnostics, Optimizations, Power Plans, Network, Driver Latency, Interrupts, CPU Scheduler, Windows Tweaks, Tweak History
+- [x] **Devices** — Hardware, GPU, GPU Tuning, Drivers, Display, Display Presets, Display Editor, Device Map, Firmware
+- [x] **Design** — Themes, App Themes, Wallpaper, Lock Screen, Cursors, Icons, Text & Effects, Sounds, Colour Picker
+- [x] **Desktop** — CuteShell, Start Menu, Taskbar, System Monitor, Explorer, Clock, Tray Icons, Notifications, Window Layout, Window Actions, Folder Views, Context Menu, Desktop Icons
+- [x] **Media** — Now Playing, Audio, Discord Status, Edit Status, Status Options
+- [x] **Storage** — Disk Usage, Duplicates, Downloads, Move & Link, Bulk Rename, Images, File Check, Locked Files
+- [x] **System** — Startup, Maintenance, Restore Points, Apps & Tools, Uninstaller, Windows Features, Sleep Timers, Sign-in, Environment, Hosts File, Ports, Registry
 
 ## Existing capabilities retained
 
 - [x] Adaptive ThreadBoost, CPU sets, power plans and interrupt tools.
-- [x] PresentMon match reports, match diary, DPC and ISR measurements and timer tests.
-- [x] Hardware Hub, NVIDIA profiles, CRU, monitor configuration, app startup and maintenance.
-- [x] Game library, clip organizer, screenshots, Discord presence and media bar.
+- [x] PresentMon match reports, Match History, DPC and ISR measurements and timer tests.
+- [x] Hardware page, NVIDIA profiles, CRU, monitor configuration, app startup and maintenance.
+- [x] Game library, clip organizer, screenshots, Discord Status and Now Playing.
 - [x] Ctrl+K search, file utilities, tweak history, restore points and settings packs.
 
 ## Pending or excluded
@@ -57,7 +57,7 @@ New playbooks no longer install Files. The file utilities in CuteTool remain ava
 
 For existing users, close Files and save any app settings first. Run Windows PowerShell as the affected user from the repository root. Preview with ` .\Restore-Explorer.ps1 ` and inspect the publisher and redirects. For Explorer alone use ` .\Restore-Explorer.ps1 -Apply `. To also uninstall the verified package for this account use ` .\Restore-Explorer.ps1 -Apply -UninstallFiles `. Removing the app can remove its local settings. No other user is targeted. The copied launcher directory is left untouched. If Files is not detected, check Settings > Apps. Sign out and back in if required. Test Win+E, ordinary folders and external drives. To revert, reinstall the same Files package first, verify the launcher exists and then import the saved REG files for this user.
 
-Choose Appearance > Looks > Orbit and apply. CuteShell provides the existing About replacement for winver, frame colors, Explorer tree and classic list/tree tinting. Classic consoles inherit the palette. Windows Terminal explicit schemes and individual profile overrides take precedence. Existing named CuteOS palettes can be refreshed via the CuteOS look action, which also changes wallpaper, cursors and sounds. Back up Terminal settings before using it. System dark mode handles modern Explorer surfaces. Elevated windows may require the existing elevated themer. Custom drawing, protected windows and games remain outside full coverage.
+Choose Design > Themes > Orbit and apply. CuteShell provides the existing About replacement for winver, frame colors, Explorer tree and classic list/tree tinting. Classic consoles inherit the palette. Windows Terminal explicit schemes and individual profile overrides take precedence. Existing named CuteOS palettes can be refreshed via the CuteOS look action, which also changes wallpaper, cursors and sounds. Back up Terminal settings before using it. System dark mode handles modern Explorer surfaces. Elevated windows may require the existing elevated themer. Custom drawing, protected windows and games remain outside full coverage.
 
 ## Start error
 

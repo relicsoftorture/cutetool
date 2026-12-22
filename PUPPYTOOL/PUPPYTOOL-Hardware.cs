@@ -910,7 +910,7 @@ static partial class HwNvml
 // ---------------------------------------------------------------- sections for the UI and the text report
 static class HwSections
 {
-    public static readonly string[] Names = { "Overview", "Health & fixes", "GPU Tuning", "RAM tuning", "Device power", "Network", "BIOS advisor", "BIOS settings", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows", "History" };
+    public static readonly string[] Names = { "Overview", "Health & Fixes", "GPU Tuning", "RAM Tuning", "Device Power", "Network", "BIOS Advisor", "BIOS Settings", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows", "History" };
     static string YesNo(int v) { return v < 0 ? "unknown" : v == 1 ? "yes" : "no"; }
     public static List<HwGroup> Build(HwSnapshot s, string name)
     {
@@ -1079,7 +1079,7 @@ static class HwSections
         foreach (HwFinding f in fs) { sb.AppendLine("[" + HwText.Sev(f.Sev) + "] " + f.Area + ": " + f.Title); if (f.Detail.Length > 0) sb.AppendLine("    " + f.Detail); if (f.Fix.Length > 0) sb.AppendLine("    Fix: " + f.Fix); if (f.Where.Length > 0) sb.AppendLine("    Where: " + f.Where); }
         foreach (string n in Names)
         {
-            if (n == "Health & fixes" || n == "BIOS advisor") continue;
+            if (n == "Health & Fixes" || n == "BIOS Advisor") continue;
             foreach (HwGroup g in Build(s, n)) { sb.AppendLine(); sb.AppendLine("== " + n + " / " + g.Title); foreach (HwField f in g.Fields) sb.AppendLine("  " + f.Name + ": " + f.Value); }
         }
         return sb.ToString();
@@ -1103,9 +1103,9 @@ partial class HardwareForm : PWindow
     string current = "Overview"; volatile bool scanning; HwSnapshot snap; List<HwFinding> findings = new List<HwFinding>();
 
     static readonly string[][] Groups = {
-        new string[] { "START", "Overview", "Health & fixes" },
-        new string[] { "TUNE", "GPU Tuning", "RAM tuning", "Device power", "Network" },
-        new string[] { "BIOS", "BIOS advisor", "BIOS settings" },
+        new string[] { "START", "Overview", "Health & Fixes" },
+        new string[] { "TUNE", "GPU Tuning", "RAM Tuning", "Device Power", "Network" },
+        new string[] { "BIOS", "BIOS Advisor", "BIOS Settings" },
         new string[] { "HARDWARE", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows" },
         new string[] { "LOG", "History" } };
     public HardwareForm() : base("Hardware", "Check, fix and tune this PC's hardware. Every change is recorded, verified and can be undone.", 1160, 840, true)
@@ -1128,6 +1128,7 @@ partial class HardwareForm : PWindow
         body = new FormScrollPanel(); body.Location = new Point(232, 82); body.Size = new Size(910, 746); body.BackColor = Theme.Bg; Controls.Add(body);
         Finish();
         FormClosed += delegate { open = null; };
+        body.SizeChanged += delegate { if (IsHandleCreated && nav.Count > 0 && Math.Abs(body.Width - drawnW) > 8) Post(delegate { if (Math.Abs(body.Width - drawnW) > 8) ShowSection(current); }); };   // a narrower window: lay the cards out again
         Shown += delegate { if (last != null && (DateTime.Now - last.Taken).TotalMinutes < 10) { snap = last; findings = HwAdvisor.Analyze(snap); ShowSection(current); status.Text = "Scanned " + snap.Taken.ToString("HH:mm") + ". Rescan for fresh values."; } else Scan(); };
     }
 
@@ -1156,6 +1157,7 @@ partial class HardwareForm : PWindow
     public void TestRender(HwSnapshot s) { snap = s; findings = HwAdvisor.Analyze(s); foreach (string n in HwSections.Names) ShowSection(n); }
     void Post(MethodInvoker a) { try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch { } }
 
+    int drawnW;
     void ShowSection(string name)
     {
         current = name;
@@ -1163,21 +1165,21 @@ partial class HardwareForm : PWindow
         foreach (HwNavItem b in nav)
         {
             b.Selected = b.Text == name;
-            if (b.Text == "Health & fixes") { b.Count = bad + warn > 0 ? (bad + warn).ToString() : ""; b.Badge = bad > 0 ? CBad : warn > 0 ? CWarn : Color.Empty; }
-            if (b.Text == "RAM tuning") { HwRamPlan rp = HwRamPlan.Load(); b.Badge = rp.Active ? Theme.Accent2 : Color.Empty; b.Count = ""; }
-            if (b.Text == "GPU tuning") { HwStore gs = HwStore.Load(); b.Badge = gs.Applied ? (gs.State == "testing" ? CWarn : CGood) : Color.Empty; }
+            if (b.Text == "Health & Fixes") { b.Count = bad + warn > 0 ? (bad + warn).ToString() : ""; b.Badge = bad > 0 ? CBad : warn > 0 ? CWarn : Color.Empty; }
+            if (b.Text == "RAM Tuning") { HwRamPlan rp = HwRamPlan.Load(); b.Badge = rp.Active ? Theme.Accent2 : Color.Empty; b.Count = ""; }
+            if (b.Text == "GPU Tuning") { HwStore gs = HwStore.Load(); b.Badge = gs.Applied ? (gs.State == "testing" ? CWarn : CGood) : Color.Empty; }
             b.Invalidate();
         }
         body.SuspendLayout();
         while (body.Controls.Count > 0) { Control c = body.Controls[0]; body.Controls.RemoveAt(0); c.Dispose(); }
         body.AutoScrollPosition = new Point(0, 0);
-        float k = Dpi; int W = (int)(890 * k), y = 0;
+        float k = Dpi; int W = Math.Max((int)(440 * k), Math.Min((int)(890 * k), body.Width - (int)(16 * k))), y = 0; drawnW = body.Width;
         y = Header(name, y, W, k);
-        if (snap == null) { Ui.Wrap(body, "Scanning your hardware - this takes a few seconds.", 0, 0, W, (int)(40 * k), Theme.Muted, 9.5f); body.ResumeLayout(); return; }
-        if (name == "Health & fixes" || name == "BIOS advisor")
+        if (snap == null) { Ui.Wrap(body, "Scanning your hardware - this takes a few seconds.", 0, y, W, (int)(40 * k), Theme.Muted, 9.5f); body.ResumeLayout(); return; }
+        if (name == "Health & Fixes" || name == "BIOS Advisor")
         {
-            List<HwFinding> list = name == "BIOS advisor" ? HwAdvisor.Bios(findings) : Sorted(findings);
-            if (name == "BIOS advisor") y = Intro(body, "Changes only the BIOS can make, in the order to do them. XMP and Resizable BAR can be applied from here (BIOS settings); the rest is done in the BIOS menu. After restarting, press Rescan to check.", y, W, k);
+            List<HwFinding> list = name == "BIOS Advisor" ? HwAdvisor.Bios(findings) : Sorted(findings);
+            if (name == "BIOS Advisor") y = Intro(body, "Changes only the BIOS can make, in the order to do them. XMP and Resizable BAR can be applied from here (BIOS settings); the rest is done in the BIOS menu. After restarting, press Rescan to check.", y, W, k);
             foreach (HwFinding f in list) y = FindingCard(f, y, W, k);
         }
         else if (!Custom(name, ref y, W, k))
@@ -1187,14 +1189,14 @@ partial class HardwareForm : PWindow
         }
         Panel pad = new Panel(); pad.Location = new Point(0, y); pad.Size = new Size(10, (int)(12 * k)); pad.BackColor = Theme.Bg; body.Controls.Add(pad);
         NoMnemonics(body);   // hardware IDs and names contain '&' (VID_046D&PID_...), which labels would otherwise eat
-        body.ResumeLayout();
+        body.ResumeLayout(); body.Invalidate(true);
     }
     static readonly Dictionary<string, string> About = new Dictionary<string, string> {
-        { "Overview", "Your PC at a glance, what needs attention, and one-click optimizations." }, { "Health & fixes", "Everything the Hub checked, worst first." },
+        { "Overview", "Your PC at a glance, what needs attention, and one-click optimizations." }, { "Health & Fixes", "Everything the Hub checked, worst first." },
         { "GPU Tuning", "Power limit and clock offsets. New settings are tested while you play and undone automatically if they cause a problem." },
-        { "RAM tuning", "The timings your RAM really runs, its temperature, a benchmark, a stress test, and the auto-tuner." },
-        { "Device power", "Keep Windows from powering down your mouse, keyboard and receiver." }, { "Network", "Link, cable errors, adapter settings and latency." },
-        { "BIOS advisor", "Fixes only the BIOS can make, in order." }, { "BIOS settings", "Every BIOS setting read through SCEWIN, and the safe one-click fixes." },
+        { "RAM Tuning", "The timings your RAM really runs, its temperature, a benchmark, a stress test, and the auto-tuner." },
+        { "Device Power", "Keep Windows from powering down your mouse, keyboard and receiver." }, { "Network", "Link, cable errors, adapter settings and latency." },
+        { "BIOS Advisor", "Fixes only the BIOS can make, in order." }, { "BIOS Settings", "Every BIOS setting read through SCEWIN, and the safe one-click fixes." },
         { "History", "Every change the Hub made, newest first." } };
     int Header(string name, int y, int W, float k)
     {
@@ -1259,12 +1261,13 @@ partial class HardwareForm : PWindow
         foreach (HwFinding f in findings) { if (f.Sev == HwSev.Bad) bad++; else if (f.Sev == HwSev.Warn) warn++; else if (f.Sev == HwSev.Good) good++; }
         PCard c = new PCard(body, "Health", 0, y, W, (int)(96 * k));
         string[] t = { bad.ToString(), warn.ToString(), good.ToString() }; string[] l = { "to fix", "to check", "look good" }; Color[] col = { CBad, CWarn, CGood };
+        bool thin = W < 700 * k; int bw = thin ? 84 : 180; float step = Math.Min(150f, (W / k - 32 - bw) / 3f);
         for (int i = 0; i < 3; i++)
         {
-            Label n = Ui.Text(c, t[i], (int)((16 + i * 150) * k), (int)(40 * k), col[i], 18f, true);
-            Ui.Text(c, l[i], (int)((16 + i * 150) * k + n.PreferredWidth + 6 * k), (int)(52 * k), Theme.Muted, 9f, false);
+            Label n = Ui.Text(c, t[i], (int)((16 + i * step) * k), (int)(40 * k), col[i], 18f, true);
+            Ui.Text(c, l[i], (int)((16 + i * step) * k + n.PreferredWidth + 6 * k), (int)(52 * k), Theme.Muted, 9f, false);
         }
-        Ui.Button(c, "Open Health & fixes", W - (int)(196 * k), (int)(44 * k), (int)(180 * k), (int)(36 * k), bad + warn > 0, delegate { ShowSection("Health & fixes"); });
+        Ui.Button(c, thin ? "Show" : "Open Health & Fixes", W - (int)((bw + 16) * k), (int)(44 * k), (int)(bw * k), (int)(36 * k), bad + warn > 0, delegate { ShowSection("Health & Fixes"); });
         return y + c.Height + (int)(12 * k);
     }
     int GroupCard(HwGroup g, int y, int W, float k)

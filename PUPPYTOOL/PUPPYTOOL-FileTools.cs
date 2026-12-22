@@ -396,7 +396,7 @@ class ContextPage : ToolPage
     static string SendToDir { get { return Environment.GetFolderPath(Environment.SpecialFolder.SendTo); } }
     public ContextPage()
     {
-        FlowCard cp = Flow.Card("Copy PATH");
+        FlowCard cp = Flow.Card("Copy path");
         VButton v = Verb("Copy path variants", "quoted, forward slashes, name only, folder", "CuteCopyPath");
         cp.Add(52, v);
         FlowCard tm = Flow.Card("Terminal here");

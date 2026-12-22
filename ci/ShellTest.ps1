@@ -79,7 +79,9 @@ Quit
 $st = Start-Process runas.exe -ArgumentList '/trustlevel:0x20000', "`"$exe`"" -PassThru -WindowStyle Hidden; $m = Wait { (Win 'CuteShellAgent') -ne [IntPtr]::Zero } 10000
 if ($m) {
   $f = New-Object Windows.Forms.Form; $f.Text = 'administrator window'; $f.TopMost = $true; $f.Show(); $f.Activate(); [Windows.Forms.Application]::DoEvents(); Start-Sleep 5; [Windows.Forms.Application]::DoEvents()
-  function Front { $q = $f.PointToScreen((New-Object Drawing.Point 60, 60)); [void][S.T]::SetCursorPos($q.X, $q.Y); [S.T]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [S.T]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); 1..8 | ForEach-Object { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 60 } }   # a click brings it to the front like a user would
+  function Front { $q = $f.PointToScreen((New-Object Drawing.Point 60, 60)); [void][S.T]::SetCursorPos($q.X, $q.Y); [S.T]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [S.T]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); 1..8 | ForEach-Object { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 60 }
+    if ([S.T]::GetForegroundWindow() -ne $f.Handle) { [S.T]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [void][S.T]::SetForegroundWindow($f.Handle); [S.T]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero); 1..8 | ForEach-Object { [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 60 } }
+    $fp = 0; [void][S.T]::GetWindowThreadProcessId([S.T]::GetForegroundWindow(), [ref]$fp); "foreground process: $((Get-Process -Id $fp -ErrorAction SilentlyContinue).ProcessName) ($fp), this test: $PID" }   # a click brings it to the front like a user would
   Front
   "in front: $([S.T]::GetForegroundWindow() -eq $f.Handle)"
   Key 0x5B; [Windows.Forms.Application]::DoEvents(); $alone = Wait { [Windows.Forms.Application]::DoEvents(); StartUp } 2000

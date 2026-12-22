@@ -343,7 +343,7 @@ partial class HardwareForm
 
     bool CustomLow(string name, ref int y, int W, float k)
     {
-        if (name == "RAM tuning") { y = MemPage(y, W, k); y = TunerPage(y, W, k); return true; }
+        if (name == "RAM Tuning") { y = MemPage(y, W, k); y = TunerPage(y, W, k); return true; }
         if (name == "Sensors") { y = SensorPage(y, W, k); return true; }
         if (name == "Network") { y = NetPage(y, W, k); return true; }
         return false;

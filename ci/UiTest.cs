@@ -36,9 +36,50 @@ static class UiTest
     }
     static void Field(object o, string n, object v) { o.GetType().GetField(n, BindingFlags.NonPublic | BindingFlags.Instance).SetValue(o, v); }
     static T Get<T>(object o, string n) { return (T)o.GetType().GetField(n, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(o); }
-    [STAThread]
-    static int Main()
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern bool EnumDisplaySettingsW(string d, int n, byte[] dm);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern int ChangeDisplaySettingsW(byte[] dm, uint f);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern int GetGuiResources(IntPtr p, int what);
+    static int Gui(int what) { using (System.Diagnostics.Process p = System.Diagnostics.Process.GetCurrentProcess()) return GetGuiResources(p.Handle, what); }
+    // every page on another screen size: pictures, how long a page takes to open, and whether opening everything twice leaves handles behind
+    static int Wide(int w, int h, string tag)
     {
+        Program_Dpi(); byte[] dm = new byte[220]; BitConverter.GetBytes((ushort)220).CopyTo(dm, 68); bool set = false;
+        for (int i = 0; EnumDisplaySettingsW(null, i, dm); i++) if (BitConverter.ToInt32(dm, 172) == w && BitConverter.ToInt32(dm, 176) == h && BitConverter.ToInt32(dm, 168) == 32) { set = ChangeDisplaySettingsW(dm, 0) == 0; break; }
+        if (!set) { Console.WriteLine("screen " + w + " x " + h + " is not offered on this machine: skipped"); return 0; }
+        System.Threading.Thread.Sleep(1500); Application.EnableVisualStyles(); int fail = 0; List<double> ms = new List<double>(); TrayHost.S = new TraySettings();
+        System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+        using (Hud f = new Hud(null))
+        {
+            f.Show(); Pump(600); Console.WriteLine("window built and shown in " + (sw.ElapsedMilliseconds - 600) + " ms, " + f.Width + " x " + f.Height); ShellNav nav = Get<ShellNav>(f, "nav"); int g1 = 0, u1 = 0; string slowest = ""; double worst = 0;
+            for (int round = 0; round < 3; round++)
+            {
+                foreach (NavGroup g in nav.Groups) foreach (NavPage p in g.Pages)
+                {
+                    f.LastError = ""; System.Diagnostics.Stopwatch one = System.Diagnostics.Stopwatch.StartNew(); f.Go(p.Id); Application.DoEvents(); double t = one.Elapsed.TotalMilliseconds; if (round == 1) { ms.Add(t); if (t > worst) { worst = t; slowest = p.Id; } } Pump(round == 0 ? p.Id == "hardware" || p.Id == "gputune" || p.Id == "optimizations" || p.Id == "drivers" ? 5000 : 500 : 60);
+                    if (f.LastError.Length > 0) { Console.WriteLine("FAIL page " + f.LastError); fail++; }
+                    if (round == 0) { Shot(new Rectangle(f.Location, f.Size), tag + "-" + p.Id + ".png"); foreach (string cut in Cut(f)) Console.WriteLine("CUT " + p.Id + ": " + cut); }
+                }
+                GC.Collect(); GC.WaitForPendingFinalizers(); Pump(300); Console.WriteLine("after round " + (round + 1) + ": GDI " + Gui(0) + ", USER " + Gui(1)); if (round == 1) { g1 = Gui(0); u1 = Gui(1); }
+            }
+            ms.Sort(); Console.WriteLine("page opens: median " + ms[ms.Count / 2].ToString("0") + " ms, worst " + worst.ToString("0") + " ms (" + slowest + ")");
+            if (Gui(0) > g1 + 60 || Gui(1) > u1 + 60) { Console.WriteLine("FAIL handles grow with every visit"); fail++; }
+        }
+        ChangeDisplaySettingsW(null, 0); return fail == 0 ? 0 : 1;
+    }
+    // texts that do not fit their button
+    static List<string> Cut(Control root)
+    {
+        List<string> o = new List<string>(); foreach (Control c in root.Controls)
+        {
+            if (!c.Visible) continue; if (c is VButton && c.Text.Length > 0) { VButton b = (VButton)c; int need = TextRenderer.MeasureText(c.Text, Ui.Semi(9f)).Width; if (need > c.Width - (b.Toggle ? 50 : 6)) o.Add("button \"" + c.Text + "\" " + c.Width + " < " + need); }
+            Control host = c.Parent; if (host != null && c.Right > host.Width + 2 && c.Left < host.Width && c.Width > 20 && host.Width > 60) o.Add(c.GetType().Name + " \"" + (c.Text.Length > 30 ? c.Text.Substring(0, 30) : c.Text) + "\" passes the right edge of " + host.GetType().Name + " by " + (c.Right - host.Width));
+            o.AddRange(Cut(c));
+        } return o;
+    }
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (args.Length > 0) return Wide(int.Parse(args[0]), int.Parse(args[1]), args[2]);
         Program_Dpi();
         Application.EnableVisualStyles();
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -237,7 +278,7 @@ static class UiTest
                 }
                 if(navigator.Groups.Count!=9 || routes.Count!=79) throw new Exception("Unexpected Orbit navigation count " + routes.Count);
                 string[] ids=routes.ToArray();
-                string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
+                string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap", "hardware" };   // 3.48: they read the PC in the background
                 try { StringBuilder sb = new StringBuilder(); for (int i = 0; i < 12; i++) sb.Append("{\"date\":\"2026-01-" + (i + 10) + " 12:00\",\"game\":\"CI-SAMPLE\",\"frames\":60000,\"fps\":" + (230 + i % 3) + ",\"low1\":" + (170 + i % 4) + ",\"low01\":" + (120 + i % 5) + ",\"p99\":" + (i < 6 ? "5.8" : "5.9") + i % 3 + ",\"p95\":5.1,\"pacing\":0.4,\"boost\":\"" + (i % 2 == 0 ? "Adaptive" : "Windows only") + "\",\"timer\":\"0.5 ms\",\"gpuDriver\":\"32.0.16.2147\"}\n"); File.WriteAllText(Path.Combine(Config.Root, "match-sessions.jsonl"), sb.ToString()); } catch (Exception ex) { Console.WriteLine("sample matches: " + ex.Message); }
                 string[] photo = ids;   // every page
                 foreach (string id in ids)
@@ -355,7 +396,7 @@ static class ToolsCheck
             Dictionary<string, string> rd = CuteIni.ReadAll(); Ok(rd.ContainsKey("zztest.one") && rd["zztest.one"] == "1" && rd["accent.zztest"] == "2", "ini keys written in a new and an existing section");
             kv["zztest.one"] = null; kv["accent.zztest"] = null; CuteIni.SetMany(kv); rd = CuteIni.ReadAll(); Ok(!rd.ContainsKey("zztest.one") && !rd.ContainsKey("accent.zztest"), "ini keys removed");
             // look file round trip
-            string lf = Path.Combine(tmp, "t.cutelook"); Look.Reload(); Look.ApplyBuiltin(1); Look.Export(lf, "t"); Look.Discard(); Look.Import(lf); Ok(Look.Get("accent.color", "") == "#8A8794", "look file exported and imported");
+            string lf = Path.Combine(tmp, "t.cutelook"); Look.Reload(); Look.ApplyBuiltin(1); Look.Export(lf, "t"); Look.Discard(); Look.Import(lf); Ok(Look.Get("accent.color", "") == "#8A8794", "look file exported and imported"); Look.Discard();
             // registry tiles
             RegUi.Set(@"Software\CuteOS-Test", "v", 1); Ok(RegUi.Get(@"Software\CuteOS-Test", "v", 0) == 1, "registry value written and read"); try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\CuteOS-Test", false); } catch { }
             // hosts parse keeps every line

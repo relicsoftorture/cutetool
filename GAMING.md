@@ -15,7 +15,7 @@ Open Play > Game profiles. Close the game first. Keep copies of any configs you 
 
 Orbit.json alone works without Python. With the game closed, copy it into the game's FPSAimTrainer/Saved/SaveGames/Themes folder inside the Steam installation, then select Orbit in the game. It uses a crimson sky, matte warm charcoal surfaces and a uniform ivory enemy. The six head/body states match, hit and look-at recoloring are off and glow factors match. Lighting, scenario overrides and individual visibility can still affect performance. The theme alone does not edit input or engine settings.
 
-For full import, install Python 3.10+ with Tk and launch Southtowne from Game profiles. Alternatively run python -I Kovaaks.py full in PUPPYTOOL. Choose the installed FPSAimTrainer folder. A network connection is required. The helper downloads data directly from https://github.com/southtowne/Kovaaks-Settings-Import/tree/3b43465677ebd2f1033af810c7ec64c75a8948f1 and checks 146 Git blob IDs. No upstream batch file is run. Existing files are backed up in %LOCALAPPDATA%/CuteOS/Kovaaks. Select one Engine.ini and one Palette.ini or keep your current choices. Only one of each can be active. All 35 themes, 67 crosshairs, 38 sounds and Orbit are copied. Choose Keep for both to avoid changing engine or interface settings. The input-related config may change gameplay. Undo import uses the original game and backup folders and skips later edits. Roll back newest first. If GitHub is unavailable or changes archive contents the helper stops.
+For full import, install Python 3.10+ with Tk and launch Southtowne from Game Settings. Alternatively run python -I Kovaaks.py full in PUPPYTOOL. Choose the installed FPSAimTrainer folder. A network connection is required. The helper downloads data directly from https://github.com/southtowne/Kovaaks-Settings-Import/tree/3b43465677ebd2f1033af810c7ec64c75a8948f1 and checks 146 Git blob IDs. No upstream batch file is run. Existing files are backed up in %LOCALAPPDATA%/CuteOS/Kovaaks. Select one Engine.ini and one Palette.ini or keep your current choices. Only one of each can be active. All 35 themes, 67 crosshairs, 38 sounds and Orbit are copied. Choose Keep for both to avoid changing engine or interface settings. The input-related config may change gameplay. Undo import uses the original game and backup folders and skips later edits. Roll back newest first. If GitHub is unavailable or changes archive contents the helper stops.
 
 ## Moondrop LAN
 
@@ -25,7 +25,7 @@ Both presets use a -3.5 dB preamp. The modeled combined filter peak is -2.04 dB 
 
 ## Transfer liked songs
 
-Optional. Runs on demand using Python 3.10+ standard library. Run from Hardware > Audio or python -I TransferLikes.py in PUPPYTOOL. No accounts are linked or changed by installing this package.
+Optional. Runs on demand using Python 3.10+ standard library. Run from Media > Audio or python -I TransferLikes.py in PUPPYTOOL. No accounts are linked or changed by installing this package.
 
 1. Supply a public SoundCloud profile or /likes link. Do not enter account passwords. A SoundCloud developer app client ID and secret are needed. New app registration requires Artist Pro. https://developers.soundcloud.com/docs/api/register-app
 2. Create a Spotify developer app and register exactly http://127.0.0.1:43817/callback. Personal access requires Spotify Premium for the app owner. Enter only the Spotify client ID, then sign in through Spotify. The helper requests user-library-modify. Keep credentials private. They are used in memory only.

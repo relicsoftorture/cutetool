@@ -131,12 +131,12 @@ class EnvPage : ToolPage
         FlowCard u = Flow.Card("Your PATH");
         u.Add(200, user);
         u.Add(46, Shell.Button("Move up", false, delegate { Move(user, userPaths, -1); }), Shell.Button("Move down", false, delegate { Move(user, userPaths, 1); }), Shell.Button("Add a folder...", false, delegate { string d = PickFolder(); if (d != null) { userPaths.Add(d); Fill(); } }));
-        u.Add(46, Shell.Button("Remove selected", false, delegate { Del(user, userPaths); }), Shell.Button("Remove missing and duplicate folders", false, delegate { Clean(userPaths); Fill(); }), Shell.Button("Save my path", true, delegate { SaveUser(); }));
+        u.Add(46, Shell.Button("Remove selected", false, delegate { Del(user, userPaths); }), Shell.Button("Remove unused folders", false, delegate { Clean(userPaths); Fill(); }), Shell.Button("Save my path", true, delegate { SaveUser(); }));
         sys = new RowList(new string[] { "Folder", "Status" }, new int[] { 0, 130 }); sys.EmptyText = "Empty.";
         FlowCard s = Flow.Card("System PATH (all users)");
         s.Add(200, sys);
         s.Add(46, Shell.Button("Move up", false, delegate { Move(sys, sysPaths, -1); }), Shell.Button("Move down", false, delegate { Move(sys, sysPaths, 1); }), Shell.Button("Add a folder...", false, delegate { string d = PickFolder(); if (d != null) { sysPaths.Add(d); Fill(); } }));
-        s.Add(46, Shell.Button("Remove selected", false, delegate { Del(sys, sysPaths); }), Shell.Button("Remove missing and duplicate folders", false, delegate { Clean(sysPaths); Fill(); }), Shell.Button("Save system path (asks permission)", true, delegate { SaveSys(); }));
+        s.Add(46, Shell.Button("Remove selected", false, delegate { Del(sys, sysPaths); }), Shell.Button("Remove unused folders", false, delegate { Clean(sysPaths); Fill(); }), Shell.Button("Save system path (asks permission)", true, delegate { SaveSys(); }));
         s.Add(30, LookUi.Note("A backup of both lists is written to your CuteOS folder before every save. Programs already open keep the old path until they are restarted."));
         vars = new RowList(new string[] { "Variable", "Value" }, new int[] { 200, 0 }); vars.EmptyText = "No user variables.";
         FlowCard v = Flow.Card("Your variables");
@@ -188,9 +188,9 @@ class HostsPage : ToolPage
         c.Add(260, list);
         ip = new PInput(null, "127.0.0.1", 0, 0, 100, 38, false); ip.Cue = "Address"; host = new PInput(null, "", 0, 0, 100, 38, false); host.Cue = "Name, e.g. example.com"; note = new PInput(null, "", 0, 0, 100, 38, false); note.Cue = "Note (optional)";
         c.Add(44, ip, host, note);
-        c.Add(46, Shell.Button("Add entry", false, delegate { Add(); }), Shell.Button("Remove selected", false, delegate { Remove(); }), Shell.Button("Save (asks Windows for permission)", true, delegate { Save(); }));
+        c.Add(46, Shell.Button("Add entry", false, delegate { Add(); }), Shell.Button("Remove selected", false, delegate { Remove(); }), Shell.Button("Save", true, delegate { Save(); }));
         c.Add(46, Shell.Button("Reload from disk", false, delegate { Load(); }), Shell.Button("Open backups folder", false, delegate { try { Process.Start("explorer.exe", "\"" + BackDir + "\""); } catch { } }));
-        c.Add(30, LookUi.Note("A copy of the file is saved before every change. Comments and lines this editor does not understand are kept exactly as they are."));
+        c.Add(30, LookUi.Note("Saving asks Windows for permission. A copy of the file is kept before every change. Comments and lines this editor does not understand are kept exactly as they are."));
         Flow.Card("Result").Add(30, Status); Finish(); Load();
     }
     static string BackDir { get { string d = Path.Combine(CuteIni.Dir, "hosts-backups"); try { Directory.CreateDirectory(d); } catch { } return d; } }
@@ -569,7 +569,7 @@ class TaskbarPage : ToolPage
         s.Add(38, size);
         s.Add(52, RegUi.Tile("Show seconds in the clock", "the taskbar clock counts seconds", Adv, "ShowSecondsInSystemClock", 1, 0, false, null), RegUi.Tile("Show desktop corner", "the thin button at the far right", Adv, "TaskbarSD", 1, 0, false, null));
         s.Add(52, RegUi.Tile("Badges on taskbar buttons", "unread counts and flashing", Adv, "TaskbarBadges", 1, 0, true, null));
-        s.Add(30, LookUi.Note("Small and Large taskbar sizes and seconds in the clock are honoured by Windows 11 22H2 and newer. Alignment (left or centred) is under CuteShell."));
+        s.Add(30, LookUi.Note("Small and Large taskbar sizes and seconds in the clock are honoured by Windows 11 22H2 and newer. Alignment (left or centred) is on the Taskbar page."));
 
         FlowCard c = Flow.Card("Clock format");
         timeFmt = new PInput(null, Read("sShortTime", "HH:mm"), 0, 0, 100, 38, false); timeFmt.Cue = "Time, e.g. HH:mm or HH:mm:ss";

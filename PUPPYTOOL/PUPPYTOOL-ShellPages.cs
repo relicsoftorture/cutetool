@@ -116,7 +116,7 @@ class ShellPage : ShellSettingsPage
     readonly Action<string> go; readonly Label start, agent, helper; readonly VButton repair; readonly Label note;
     public ShellPage(Action<string> open)
     {
-        go = open; FlowCard c = Flow.Card("Status"); start = Note("Checking\u2026"); agent = Note(""); helper = Note(""); c.Add(20, agent).Add(20, helper).Add(34, start);
+        go = open; FlowCard c = Flow.Card("Status"); start = Note("Checking\u2026"); agent = Note(""); helper = Note(""); c.Add(20, agent).Add(34, helper).Add(34, start);
         repair = Shell.Button("Repair Windows Start", true, delegate { ShellOps.Background("Repairing Windows' own Start\u2026", "repair-start", 150, delegate(int k, string r) { Look.Status = r; Check(); }); }); repair.Enabled = false;
         c.Add(38, repair, Btn("Restart CuteShell", delegate { ShellGuard.Forget(); ShellOps.Background("Restarting CuteShell\u2026", "recover", 30, delegate(int k, string r) { Look.Status = k == 0 ? "CuteShell runs again." : r; Check(); }); }), Btn("Save a report", delegate { Save(); }));
         note = Note("If the Windows key or the Start button ever does nothing, press Ctrl+Alt+F12: CuteShell restarts, and if it cannot, Windows gets its own Start back."); c.Add(34, note);

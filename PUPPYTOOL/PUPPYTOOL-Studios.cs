@@ -121,7 +121,7 @@ class PalettePage : Panel
         pal.Add(120, swatches);
         pal.Add(46, Shell.Button("Use as accent", false, delegate { Use("accent.color"); }), Shell.Button("Use as title bar", false, delegate { Use("theme.caption"); }), Shell.Button("Use as border", false, delegate { Use("theme.border"); }));
         pal.Add(46, Shell.Button("Use as title text", false, delegate { Use("theme.text"); }), Shell.Button("Use as Explorer pane", false, delegate { Use("theme.explorer_bg_color"); }), Shell.Button("Remove from palette", false, delegate { Remove(); }));
-        pal.Add(30, LookUi.Note("\"Use as\" fills the colour on the Appearance pages. Nothing changes in Windows until you press Apply there."));
+        pal.Add(30, LookUi.Note("\"Use as\" fills the colour on the Design pages. Nothing changes in Windows until you press Apply there."));
         FlowCard cc = flow.Card("Contrast check");
         fg = new PInput(null, "#FFF1D9", 0, 0, 100, 38, false); fg.Cue = "Text #RRGGBB"; bg = new PInput(null, "#160F11", 0, 0, 100, 38, false); bg.Cue = "Background #RRGGBB";
         fg.Box.TextChanged += delegate { Check(); }; bg.Box.TextChanged += delegate { Check(); };
