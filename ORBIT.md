@@ -66,9 +66,9 @@ Run .\\Check-Start.ps1 as the affected user in non-elevated Windows PowerShell. 
 The source changes address hook renewal gaps, Ctrl+Esc and stale Start-button detection after Explorer restarts. They cannot cover another desktop, a stopped agent or every route to a removed native Start. The optional removestartmenu actions in CuteOS are unchanged.
 
 
-## Orbit • Lantern
+## Orbit • Spirit Butterfly
 
-The static wallpaper pairs red plum blossoms and butterflies with lantern light. Select Orbit to restore its defaults after using a custom palette.
+The static Spirit Butterfly wallpaper features Hu Tao among red spider lilies with a glowing butterfly. Select Orbit to restore its defaults after using a custom palette.
 
 | Surface | Coverage |
 |---|---|
