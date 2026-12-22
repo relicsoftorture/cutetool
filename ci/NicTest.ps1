@@ -46,8 +46,11 @@ for ($i = 0; $i -lt 12; $i++) { [void](Save-NicSnapshot $key 'TEST' "s$i") }; Ok
 $c = Compare-Paired @(1.0, 1.1, 0.9, 1.0, 1.05, 0.95) @(0.8, 0.9, 0.7, 0.8, 0.84, 0.76); Ok ($c.Hi -lt 0) ('a real difference is found ({0:0.000} .. {1:0.000})' -f $c.Lo, $c.Hi)
 $c = Compare-Paired @(1.0, 1.3, 0.8, 1.1, 0.9, 1.2) @(0.95, 1.35, 0.7, 1.2, 0.85, 1.1); Ok ($c.Lo -lt 0 -and $c.Hi -gt 0) 'noise is called noise'
 Add-Type -Path (Join-Path $PSScriptRoot '..\PUPPYTOOL\PUPPYTOOL-NetProbe.cs')
-$job = Start-Job -ArgumentList (Join-Path $PSScriptRoot '..\PUPPYTOOL\PUPPYTOOL-NetProbe.cs') -ScriptBlock { param($f) Add-Type -Path $f; $e = New-Object Threading.ManualResetEvent $false; [NetProbe]::Echo([NetProbe]::Port, $e) }
-Start-Sleep 6; $u = [NetProbe]::Run('127.0.0.1', [NetProbe]::Port, 1000, 250); Stop-Job $job; Remove-Job $job -Force
+# a process of its own: a PowerShell job cannot be stopped while it waits inside .NET
+$np = (Resolve-Path (Join-Path $PSScriptRoot '..\PUPPYTOOL\PUPPYTOOL-NetProbe.cs')).Path; $echoFile = Join-Path $env:PUPPYOS_TEST_ROOT 'echo.ps1'
+Set-Content $echoFile ("Add-Type -Path '$np'; `$e = New-Object Threading.ManualResetEvent `$false; [NetProbe]::Echo([NetProbe]::Port, `$e)")
+$job = Start-Process powershell.exe -ArgumentList ('-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $echoFile) -PassThru -WindowStyle Hidden
+Start-Sleep 6; $u = [NetProbe]::Run('127.0.0.1', [NetProbe]::Port, 1000, 250); Stop-Process -Id $job.Id -Force
 Ok ($u.Error -eq '' -and $u.Sent -eq 1000 -and $u.Lost -le 5 -and $u.MedianMs -lt 5) ('UDP echo test: {0} sent, {1} lost, median {2:0.000} ms, p99 {3:0.000} ms, jitter {4:0.000} ms' -f $u.Sent, $u.Lost, $u.MedianMs, $u.P99Ms, $u.JitterMs)
 Ok ([NetProbe]::Run('8.8.8.8', 47811, 10, 100).Error -ne '') 'UDP test refuses addresses outside the home network'
 $gone = [NetProbe]::Run('127.0.0.1', 47999, 20, 100); Ok ($gone.Error -ne '') 'no echo side: says so instead of inventing numbers'

@@ -133,7 +133,8 @@ foreach ($d in @(Get-PnpDevice -Class Display -Status OK -ErrorAction SilentlyCo
         $gpuPin = 'CPU ' + (@(0..63 | Where-Object { $m -band ([uint64]1 -shl $_) }) -join ',')
     }
 }
-Row 'Core 0 kept free (Thread boost)' ([bool]$core0) $(if ($core0) { "core 0 reserved - GPU interrupts: $gpuPin (after a reboot)" } else { 'not reserved - turn Thread boost on in CuteTool, then reboot' })
+# 3.48.0: not reserving core 0 is the normal state - ThreadBoost avoids it only while interrupts keep it busy
+Row 'Core 0 (ThreadBoost)' $true $(if ($core0) { "reserved for Windows all the time - GPU interrupts: $gpuPin" } else { "free for games, avoided while busy - GPU interrupts: $gpuPin" })
 Row 'Stay on 23H2 (no forced upgrade)' ((Reg 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' 'TargetReleaseVersionInfo') -eq '23H2') ''
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options'
 $low = @('Discord.exe','steam.exe','steamwebhelper.exe','Spotify.exe' | Where-Object { (Reg "$ifeo\$_\PerfOptions" 'CpuPriorityClass') -eq 5 })
