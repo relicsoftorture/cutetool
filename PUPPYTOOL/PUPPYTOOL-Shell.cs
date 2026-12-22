@@ -798,9 +798,9 @@ class Hud : Form, IMessageFilter
             Tile("Balanced", "Low effects and shadows", delegate { OrbitEdit("Balanced",true); }))
             .Add(52,Tile("Import profile", "Graphics keys only", delegate { OrbitEdit("Import",true); }),Tile("Restore", "Undo last save", delegate { OrbitEdit("Restore",true); }));
         p.Card("Roblox").Add(55,Tile("Competitive", "Quality 1", delegate { OrbitRoblox(1); }),Tile("Balanced", "Quality 5", delegate { OrbitRoblox(5); }),Tile("Restore", "Previous quality", delegate { OrbitRoblox(-1); }));
-        p.Card("KovaaK's").Add(58,Tile("Orbit theme", "Ivory targets and crimson sky", delegate { OrbitHelper("Kovaaks.py","orbit"); }),
-            Tile("Southtowne", "Full asset import", delegate { OrbitHelper("Kovaaks.py","full"); }),
-            Tile("Undo import", "Choose backup", delegate { OrbitHelper("Kovaaks.py","undo"); }));
+        p.Card("KovaaK's").Add(58,Tile("Orbit theme", "Ivory targets and crimson sky", delegate { KovaakImport.Run(this,"orbit"); }),
+            Tile("Southtowne", "Full asset import", delegate { KovaakImport.Run(this,"full"); }),
+            Tile("Undo import", "Choose backup", delegate { KovaakImport.Run(this,"undo"); }));
         p.Card("Other supported games").Add(48, Note("Close the game. Choose its existing GameUserSettings.ini (Unreal) or options.txt (Minecraft Java). Review the changes before saving."))
             .Add(58, Tile("Competitive", "Reduce effects and shadows", delegate { OrbitEdit("Competitive"); }),
                      Tile("Balanced", "Keep more visual detail", delegate { OrbitEdit("Balanced"); }))
@@ -1388,5 +1388,224 @@ class Hud : Form, IMessageFilter
             Log.W("window shown " + Bounds.Width + "x" + Bounds.Height + " at " + Bounds.X + "," + Bounds.Y + " state=" + WindowState);
         }
         catch (Exception ex) { Log.W("window show: " + ex.Message); try { Show(); Activate(); } catch { } }
+    }
+}
+
+// Native KovaaK's importer. Same pinned asset manifest and backup format as Kovaaks.py.
+internal static class KovaakImport
+{
+    const string Url="https://codeload.github.com/southtowne/Kovaaks-Settings-Import/zip/3b43465677ebd2f1033af810c7ec64c75a8948f1";
+    static readonly StringComparer CI=StringComparer.OrdinalIgnoreCase;
+    static readonly System.Web.Script.Serialization.JavaScriptSerializer Json=new System.Web.Script.Serialization.JavaScriptSerializer();
+    static bool busy;
+    static string Local { get {return Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);} }
+    internal static string Game(string dir)
+    {
+        if(String.IsNullOrEmpty(dir))return null;
+        foreach(string p in new[]{Path.Combine(dir,"FPSAimTrainer"),dir})
+            if(CI.Equals(Path.GetFileName(p),"FPSAimTrainer") && Directory.Exists(Path.Combine(p,"Content")) && Directory.Exists(Path.Combine(p,"Binaries")))
+                return Path.GetFullPath(p);
+        return null;
+    }
+    internal static List<string> Find(IEnumerable<string> installs)
+    {
+        var libs=new HashSet<string>(CI);
+        foreach(string dir in installs) {
+            if(String.IsNullOrEmpty(dir))continue;
+            libs.Add(dir);
+            foreach(string sub in new[]{"steamapps","config"})try {
+                string vdf=Path.Combine(dir,sub,"libraryfolders.vdf");
+                if(!File.Exists(vdf))continue;
+                foreach(System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(vdf),
+                    @"""(?:path|[0-9]+)""\s*""([A-Za-z]:[\\/][^""]+)""",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                    libs.Add(m.Groups[1].Value.Replace(@"\\",@"\"));
+            } catch(IOException){} catch(UnauthorizedAccessException){}
+        }
+        var found=new List<string>();
+        foreach(string dir in libs)try {
+            string apps=Path.Combine(dir,"steamapps"), manifest=Path.Combine(apps,"appmanifest_824270.acf");
+            string name="FPSAimTrainer";
+            if(File.Exists(manifest)) {
+                var m=System.Text.RegularExpressions.Regex.Match(File.ReadAllText(manifest),@"""installdir""\s*""([^""]+)""");
+                if(m.Success && m.Groups[1].Value.IndexOfAny(Path.GetInvalidFileNameChars())<0 && !m.Groups[1].Value.Contains(".."))name=m.Groups[1].Value;
+            }
+            string game=Game(Path.Combine(apps,"common",name));
+            if(game!=null && !found.Exists(p=>CI.Equals(p,game))) found.Add(game);
+        }catch(IOException){}catch(UnauthorizedAccessException){}catch(ArgumentException){}
+        return found;
+    }
+    static string Locate(Form owner)
+    {
+        var dirs=new List<string>{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),"Steam")};
+        foreach(string key in new[]{@"HKEY_CURRENT_USER\Software\Valve\Steam",@"HKEY_LOCAL_MACHINE\SOFTWARE\WOW6432Node\Valve\Steam",@"HKEY_LOCAL_MACHINE\SOFTWARE\Valve\Steam"})
+            foreach(string value in new[]{"SteamPath","InstallPath"})try {
+                string s=Microsoft.Win32.Registry.GetValue(key,value,null) as string;
+                if(!String.IsNullOrEmpty(s)) dirs.Add(s.Replace('/','\\'));
+            }catch(System.Security.SecurityException){}
+        var found=Find(dirs);
+        if(found.Count==1)return found[0];
+        using(var d=new FolderBrowserDialog()){
+            d.Description=found.Count>1?"Multiple installs found. Choose the active FPSAimTrainer folder.":"Steam install not found. Choose the FPSAimTrainer folder.";
+            if(found.Count>0)d.SelectedPath=found[0];
+            if(d.ShowDialog(owner)!=DialogResult.OK)return null;
+            var game=Game(d.SelectedPath);
+            if(game==null)throw new IOException("That folder is missing FPSAimTrainer content or binaries.");
+            return game;
+        }
+    }
+    static string Hex(byte[] b){return BitConverter.ToString(b).Replace("-","").ToLowerInvariant();}
+    static string Hash(byte[] b){if(b==null)return null;using(var h=System.Security.Cryptography.SHA256.Create())return Hex(h.ComputeHash(b));}
+    static string Blob(byte[] b){
+        using(var h=System.Security.Cryptography.SHA1.Create()){
+            byte[] prefix=System.Text.Encoding.ASCII.GetBytes("blob "+b.Length.ToString(System.Globalization.CultureInfo.InvariantCulture)+"\0");
+            h.TransformBlock(prefix,0,prefix.Length,prefix,0);h.TransformFinalBlock(b,0,b.Length);return Hex(h.Hash);
+        }
+    }
+    internal static Dictionary<string,byte[]> Assets(Stream input,Dictionary<string,string> manifest)
+    {
+        var data=new Dictionary<string,byte[]>();
+        using(var zip=new System.IO.Compression.ZipArchive(input,System.IO.Compression.ZipArchiveMode.Read)){
+            foreach(var e in zip.Entries){
+                string key=e.FullName.Substring(e.FullName.IndexOf('/')+1);
+                if(!manifest.ContainsKey(key))continue;
+                if(e.Length>8388608 || data.ContainsKey(key))throw new IOException("Invalid asset: "+key);
+                byte[] b=new byte[(int)e.Length];
+                using(var stream=e.Open()){
+                    int i=0;
+                    while(i<b.Length){int n=stream.Read(b,i,b.Length-i);if(n==0)throw new EndOfStreamException();i+=n;}
+                    if(stream.ReadByte()!=-1 || Blob(b)!=manifest[key])throw new IOException("Asset verification failed: "+key);
+                }
+                data.Add(key,b);
+            }
+        }
+        if(data.Count!=manifest.Count)throw new IOException("Incomplete Southtowne archive.");
+        return data;
+    }
+    internal static Dictionary<string,byte[]> Plan(string root,string cfg,Dictionary<string,byte[]> assets,string engine,string palette,byte[] orbit)
+    {
+        var files=new Dictionary<string,byte[]>(CI);
+        string themes=Path.Combine(root,@"Saved\SaveGames\Themes");
+        foreach(var pair in assets){
+            string key=pair.Key,name=Path.GetFileName(key),path;
+            if(name=="." || name==".." || name.IndexOfAny(Path.GetInvalidFileNameChars())>=0)throw new IOException("Invalid asset name");
+            if(key.StartsWith("Assets/Themes/"))path=Path.Combine(themes,name);
+            else if(key.StartsWith("Assets/crosshairs/"))path=Path.Combine(root,"crosshairs",name);
+            else if(key.StartsWith("Assets/sounds/"))path=Path.Combine(root,"sounds",name);
+            else if(key=="Engine/"+engine+"/Engine.ini" || key=="Assets/Palette/"+palette+"/Palette.ini")path=Path.Combine(cfg,name);
+            else continue;
+            files.Add(path,pair.Value);
+        }
+        files[Path.Combine(themes,"Orbit.json")]=orbit;
+        return files;
+    }
+    static void Check(string p){
+        for(string q=Path.GetFullPath(p);!String.IsNullOrEmpty(q);q=Path.GetDirectoryName(q))
+            if((File.Exists(q)||Directory.Exists(q)) && (File.GetAttributes(q)&FileAttributes.ReparsePoint)!=0)throw new IOException("Linked path skipped: "+q);
+    }
+    static byte[] Read(string p){Check(p);return File.Exists(p)?File.ReadAllBytes(p):null;}
+    static void Write(string p,byte[] b){
+        Check(p);string dir=Path.GetDirectoryName(p);Directory.CreateDirectory(dir);
+        string tmp=Path.Combine(dir,Guid.NewGuid().ToString("N")+".tmp");
+        try{File.WriteAllBytes(tmp,b);if(File.Exists(p))File.Replace(tmp,p,null);else File.Move(tmp,p);}
+        finally{if(File.Exists(tmp))File.Delete(tmp);}
+    }
+    internal static int Apply(Dictionary<string,byte[]> files,string backup){
+        Check(backup);
+        if(Directory.Exists(backup))throw new IOException("Backup already exists.");
+        var rows=new Dictionary<string,string[]>(CI);
+        foreach(var f in files){
+            var old=Read(f.Key);string key=rows.Count.ToString(), before=Hash(old), after=Hash(f.Value);
+            if(before==after)continue;
+            if(old!=null)Write(Path.Combine(backup,key),old);
+            rows.Add(f.Key,new[]{after,old==null?null:key,before});
+        }
+        if(rows.Count==0)return 0;
+        Write(Path.Combine(backup,"changes.json"),System.Text.Encoding.UTF8.GetBytes(Json.Serialize(rows)));
+        try{
+            foreach(var row in rows){
+                if(Hash(Read(row.Key))!=row.Value[2])throw new IOException("File changed during import: "+row.Key);
+                Write(row.Key,files[row.Key]);
+            }
+        }catch{Undo(backup,files);throw;}
+        return rows.Count;
+    }
+    internal static int Undo(string dir,Dictionary<string,byte[]> allowed){
+        var rows=Json.Deserialize<Dictionary<string,string[]>>(System.Text.Encoding.UTF8.GetString(Read(Path.Combine(dir,"changes.json"))));
+        int skipped=0;
+        foreach(var row in rows){
+            var v=row.Value;
+            if(!allowed.ContainsKey(row.Key)||v.Length!=3|| (v[1]!=null&&!System.Text.RegularExpressions.Regex.IsMatch(v[1],@"^[0-9]+$")))throw new IOException("Invalid backup for this installation.");
+            string current=Hash(Read(row.Key));
+            if(current==v[2])continue;
+            if(current!=v[0] || current==null){skipped++;continue;}
+            if(v[1]==null)File.Delete(row.Key);
+            else{
+                var old=Read(Path.Combine(dir,v[1]));
+                if(old==null||Hash(old)!=v[2])throw new IOException("Backup is damaged.");
+                Write(row.Key,old);
+            }
+        }
+        return skipped;
+    }
+    static bool Options(Form owner,out string engine,out string palette){
+        engine=palette="Keep";
+        using(var f=new Form{Text="Southtowne import",ClientSize=new Size(370,164),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,BackColor=Theme.Bg,ForeColor=Theme.Text,AutoScaleMode=AutoScaleMode.Dpi}){
+            var boxes=new ComboBox[2];
+            for(int i=0;i<2;i++){
+                f.Controls.Add(new Label{Text=i==0?"Engine.ini":"Palette.ini",Left=16,Top=20+i*37,Width=110});
+                var box=boxes[i]=new ComboBox{Left=130,Top=16+i*37,Width=220,DropDownStyle=ComboBoxStyle.DropDownList};
+                box.Items.AddRange(i==0?new string[]{"Keep","Performance","Quality","Input-Related"}:new string[]{"Keep","MattyOW","Plague","Sencky"});
+                box.SelectedIndex=0;f.Controls.Add(box);
+            }
+            f.Controls.Add(new Label{Text="Keep leaves your existing settings untouched.",Left=16,Top=90,Width=340});
+            var go=new Button{Text="Continue",Left=245,Top=118,Width=105,Height=30,DialogResult=DialogResult.OK,BackColor=Theme.Panel};
+            f.Controls.Add(go);f.AcceptButton=go;
+            if(f.ShowDialog(owner)!=DialogResult.OK)return false;
+            engine=boxes[0].Text;palette=boxes[1].Text;return true;
+        }
+    }
+    static void Closed(){
+        foreach(var p in System.Diagnostics.Process.GetProcesses())using(p){
+            if(p.ProcessName.StartsWith("FPSAimTrainer",StringComparison.OrdinalIgnoreCase))throw new IOException("Close KovaaK's first.");
+        }
+    }
+    internal static async void Run(Form owner,string mode){
+        if(busy)return;
+        busy=true;
+        try{
+            Closed();
+            string root=Locate(owner);if(root==null)return;
+            string cfg=Path.Combine(Local,@"FPSAimTrainer\Saved\Config\WindowsNoEditor"), backups=Path.Combine(Local,@"CuteOS\Kovaaks");
+            string dir=Path.Combine(Config.Root,"PUPPYTOOL");
+            byte[] orbit=File.ReadAllBytes(Path.Combine(dir,"Orbit.json"));
+            var data=new Dictionary<string,byte[]>();
+            string engine="Keep",palette="Keep";
+            if(mode!="orbit"){
+                var manifest=Json.Deserialize<Dictionary<string,string>>(File.ReadAllText(Path.Combine(dir,"manifest.json")));
+                if(mode=="undo"){
+                    using(var d=new FolderBrowserDialog{Description="Choose a KovaaK's import backup",SelectedPath=backups}){
+                        if(d.ShowDialog(owner)!=DialogResult.OK)return;
+                        if(!CI.Equals(Path.GetDirectoryName(d.SelectedPath),backups))throw new IOException("Choose a backup inside "+backups);
+                        foreach(string key in manifest.Keys)data.Add(key,null);
+                        Closed();
+                        int skipped=Undo(d.SelectedPath,Plan(root,cfg,data,"Performance","Plague",orbit));
+                        MessageBox.Show(owner,"Restored. Later edits skipped: "+skipped,"KovaaK's");return;
+                    }
+                }
+                if(!Options(owner,out engine,out palette))return;
+                if(MessageBox.Show(owner,"Download Southtowne themes, sounds and crosshairs from GitHub and install with Orbit?\n"+root+"\nEngine: "+engine+"    Palette: "+palette+"\nExisting files will be backed up.","Southtowne",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                using(var client=new System.Net.WebClient()){
+                    client.Headers["User-Agent"]="CuteTool";
+                    var bytes=await client.DownloadDataTaskAsync(new Uri(Url));
+                    data=Assets(new MemoryStream(bytes),manifest);
+                }
+            }
+            if(owner.IsDisposed)return;
+            Closed();
+            string backup=Path.Combine(backups,Guid.NewGuid().ToString("N"));
+            int count=Apply(Plan(root,cfg,data,engine,palette,orbit),backup);
+            MessageBox.Show(owner,(count==0?"Already installed.":"Installed "+count+" files.\nBackup: "+backup)+"\nSelect Orbit in KovaaK's.","KovaaK's");
+        }catch(Exception e){if(!owner.IsDisposed)MessageBox.Show(owner,e.Message,"KovaaK's import");}
+        finally{busy=false;}
     }
 }
