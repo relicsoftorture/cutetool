@@ -8,9 +8,9 @@ pub const DEFAULT: &str = "\
 
 [taskbar]
 ; windows = Windows' own look | glass = dark see-through (CuteTool graphite) | clear = fully transparent | tint = solid colour at 'opacity'
-style = tint
+style = clear
 tint = #160F11
-opacity = 86
+opacity = 35
 ; hide the thin line along the top of the taskbar (1/0)
 hide_line = 1
 ; keep | left | center

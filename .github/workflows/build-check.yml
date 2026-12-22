@@ -40,10 +40,17 @@ jobs:
           New-Item -ItemType File -Path "$assets\Files.App.Launcher.exe" | Out-Null
           $reg=[Microsoft.Win32.Registry]::CurrentUser
           $sub="$fake\Folder\shell\open\command"
-          $helper=(Get-Content -Raw PUPPYTOOL/PUPPYTOOL-Files.ps1).Replace('Software\Classes',$fake)
+          $cmd=Get-Content -Raw Restore-Explorer.cmd
+          $body=($cmd -split '(?m)^:BEGIN\r?\n',2)[1]
+          [void][scriptblock]::Create($body)
+          $wrapped=($body -split 'function Invoke-ExplorerMigration \{\r?\n',2)[1]
+          $embedded=($wrapped -split '(?m)^\}\r?\nif \(\[Security.Principal.WindowsIdentity',2)[0]
+          if ($embedded.Trim().Replace("`r","") -ne (Get-Content -Raw PUPPYTOOL/PUPPYTOOL-Files.ps1).Trim().Replace("`r","")) {throw 'Repair helper differs'}
+          $helper=($embedded).Replace('Software\Classes',$fake)
           try {
             $key=$reg.CreateSubKey($sub)
-            $key.SetValue('','"%LOCALAPPDATA%\Files\Files.App.Launcher.exe" "%1"')
+            $key.SetValue('','"%LOCALAPPDATA%\Files\Files.App.Launcher.exe" "%1"', [Microsoft.Win32.RegistryValueKind]::ExpandString)
+            $key.SetValue('DelegateExecute','')
             $key.Dispose()
             & ([scriptblock]::Create($helper)) -Apply -UninstallFiles -Confirm:$false
             if (!$script:removed -or $reg.OpenSubKey($sub).GetValue('')) {throw 'Legacy Files migration failed'}
