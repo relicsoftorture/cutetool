@@ -43,6 +43,7 @@ struct Agent {
     cfg: cfg::Cfg,
     hook: isize,
     taskbar_created: u32,
+    layout_until: Option<std::time::Instant>,
     ticks: u32,
     menu_busy: bool,
     catcher: catcher::Catcher,
@@ -109,7 +110,9 @@ unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
                     if WIN_DOWN && ((!WIN_COMBO && start_key) || RUN_SWALLOWED) {
                         if !MASKED && !mask_start() { PostMessageW(AGENT_HWND, 0x8006, 0, 0); }
                     }
-                    if WIN_DOWN && !WIN_COMBO && start_key { PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0); }
+                    if WIN_DOWN && !WIN_COMBO && start_key {
+                        PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0);
+                    }
                     RUN_SWALLOWED = false;
                     WIN_DOWN = false;
                 }
@@ -144,7 +147,28 @@ impl Agent {
 
 unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     match m {
+        0x8007 => {
+            with(|a| {
+                if !a.cfg.on("start.enabled") || !a.cfg.on("start.taskbar_button") { return; }
+                if a.layout_until.is_none() {
+                    if SetTimer(h, 4, 40, std::ptr::null()) == 0 { return; }
+                    a.catcher.raise();
+                }
+                a.layout_until=Some(std::time::Instant::now()+std::time::Duration::from_millis(360));
+            });
+            0
+        }
         0x0113 => {   // WM_TIMER
+            if w == 4 {
+                with(|a| {
+                    let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button");
+                    a.catcher.update(want);
+                    if !want || !a.catcher.shown || a.layout_until.map_or(true,|t| std::time::Instant::now() >= t) {
+                        KillTimer(h,4); a.layout_until=None;
+                    }
+                });
+                return 0;
+            }
             if w == 1 {
                 with(|a| {
                     a.manage_hook();
@@ -172,8 +196,10 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_APP_THEME => { with(|a| a.theme.apply(w as HWND)); 0 }
         WM_APP_RUN => { panels::show_run(); 0 }   // always our own Run box (also from a game), like the Start menu
         WM_APP_FOREGROUND => {   // another window became active: show/hide/raise the Start button cover right away
-            with(|a| { let fg = GetForegroundWindow(); a.theme.apply(fg); a.theme.focus_changed(fg); });
+            PostMessageW(h, 0x8007, 0, 0);
+            with(|a| a.catcher.raise());
             with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); a.catcher.raise(); });
+            with(|a| { let fg = GetForegroundWindow(); a.theme.apply(fg); a.theme.focus_changed(fg); });
             0
         }
         WM_APP_TOGGLE => {
@@ -306,6 +332,9 @@ unsafe extern "system" fn catcher_proc(h: HWND, m: u32, w: usize, l: isize) -> i
 unsafe extern "system" fn hook_timer(_h: HWND, _m: u32, _id: usize, _t: u32) {
     static mut HOOK: isize = 0;
     let want = HOOK_WANTED.load(std::sync::atomic::Ordering::SeqCst);
+    // A hook must own the complete press/release sequence, including Win+R.
+    if want && HOOK != 0 && (WIN_DOWN || CTRL_ESC) &&
+        (GetAsyncKeyState(0x5B)<0 || GetAsyncKeyState(0x5C)<0 || GetAsyncKeyState(0x1B)<0) { return; }
     // Never leave an uncovered interval on renewal. Keep a working hook on install failure.
     if want {
         let next = SetWindowsHookExW(13, kb_hook, GetModuleHandleW(std::ptr::null()), 0);
@@ -338,6 +367,14 @@ unsafe extern "system" fn on_foreground(_h: isize, _ev: u32, _w: HWND, _o: i32, 
 }
 
 // a window appeared: colour it (EVENT_OBJECT_SHOW, window itself only)
+unsafe extern "system" fn on_layout(_hook:isize, _ev:u32, w:HWND, obj:i32, child:i32, _tid:u32, _ms:u32) {
+    // Limit to external top-level windows with taskbar buttons.
+    if obj==0 && child==0 && w!=0 && GetWindowLongPtrW(w,-16) & 0x40000000 == 0
+        && GetWindowLongPtrW(w,-20) & 0x80 == 0 {
+        PostMessageW(AGENT_HWND, 0x8007, 0, 0);
+    }
+}
+
 unsafe extern "system" fn on_show(_h: isize, _ev: u32, w: HWND, obj: i32, child: i32, _t: u32, _ms: u32) {
     if obj == 0 && child == 0 && w != 0 { PostMessageW(AGENT_HWND, WM_APP_THEME, w as usize, 0); }
 }
@@ -377,13 +414,14 @@ unsafe fn run_agent() {
     let cw = CreateWindowExW(0x0008_0000 | 0x80 | 0x8 | 0x0800_0000, ccls.as_ptr(), ct.as_ptr(), 0x8000_0000, 0, 0, 1, 1, 0, 0, GetModuleHandleW(std::ptr::null()), std::ptr::null_mut());
     let c = cfg::Cfg::load();
     let tcm = wide("TaskbarCreated");
-    let a = Agent { hwnd, start: start::Start::new(sw, &c), cfg: c, hook: 0, taskbar_created: RegisterWindowMessageW(tcm.as_ptr()), ticks: 0, menu_busy: false, catcher: catcher::Catcher::new(cw), theme: theme::Theme::new() };
+    let a = Agent { hwnd, start: start::Start::new(sw, &c), cfg: c, hook: 0, taskbar_created: RegisterWindowMessageW(tcm.as_ptr()), layout_until: None, ticks: 0, menu_busy: false, catcher: catcher::Catcher::new(cw), theme: theme::Theme::new() };
     let _ = a.hwnd;
     AGENT.with(|x| *x.borrow_mut() = Some(a));
     with(|a| a.manage_hook());
     with(|a| { a.theme.load(&a.cfg, compat::detect().build); });
     hook_thread();
     with(|a| { let want = a.cfg.on("start.enabled") && a.cfg.on("start.taskbar_button"); a.catcher.update(want); });
+    SetWinEventHook(0x8002, 0x8003, 0, on_layout, 0, 0, 2); // SHOW/HIDE, skip our own windows
     SetWinEventHook(3, 3, 0, on_foreground, 0, 0, 0);
     SetWinEventHook(0x8002, 0x8002, 0, on_show, 0, 0, 0);   // EVENT_OBJECT_SHOW, also out of context   // EVENT_SYSTEM_FOREGROUND, out of context (no code in other processes)
     SetTimer(hwnd, 1, 1000, std::ptr::null());

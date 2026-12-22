@@ -530,6 +530,23 @@ jobs:
           [W.U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80; [W.U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 1
           "closed by a second click: $(-not [W.U]::IsWindowVisible([W.U]::FindWindow('CuteShellStart', [NullString]::Value)))"
           if (-not $catchOk -or -not $startShown) { $script:catchFail = $true }
+          "== Verify Start tracks taskbar relayouts during app launch and close"
+          for ($cycle=0; $cycle -lt 3; $cycle++) {
+            $testForm = New-Object Windows.Forms.Form
+            $testForm.Text = "Orbit layout test $cycle"
+            $testForm.Show()
+            foreach ($phase in 'open','closed') {
+              if ($phase -eq 'closed') { $testForm.Close() }
+              for ($sample=0; $sample -lt 12; $sample++) {
+                [Windows.Forms.Application]::DoEvents()
+                Start-Sleep -Milliseconds 35
+                if (![W.U]::IsWindowVisible($cw)) { throw "Start disappeared during $phase cycle $cycle" }
+              }
+              $liveStart = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+              if (!$liveStart -or ![W.U]::GetWindowRect($cw,[ref]$cr) -or [Math]::Abs($cr.L - $liveStart.Current.BoundingRectangle.Left) -gt 1) {throw "Start misplaced after $phase"}
+            }
+            $testForm.Dispose()
+          }
           "== Start button cover hides behind a fullscreen window and comes back right away"
           $fs = New-Object Windows.Forms.Form; $fs.FormBorderStyle = 'None'; $fs.WindowState = 'Maximized'; $fs.BackColor = [Drawing.Color]::Black; $fs.TopMost = $true
           $fs.Show(); $fs.Activate(); [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 300

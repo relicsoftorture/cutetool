@@ -3,7 +3,7 @@
 // and keeps an almost-invisible, non-activating window exactly over it. Clicks land on that window instead of
 // Explorer's button, so Windows' Start (or its "Critical Error" when Start was removed) never opens.
 // No hooks, nothing injected: if CuteShell Start is off or a fullscreen app runs, the window just hides.
-use crate::gfx::{fill_rrect, pm, rgb, dib};
+use crate::gfx::{fill_rrect, pm, rgb, dib, over};
 use crate::win::*;
 use std::ffi::c_void;
 
@@ -14,6 +14,33 @@ const UIA_AUTOMATIONID: i32 = 30011;
 unsafe fn slot<T: Copy>(p: *mut c_void, i: usize) -> T { let vt = *(p as *const *const usize); std::mem::transmute_copy(&*vt.add(i)) }
 unsafe fn release(p: *mut c_void) { if !p.is_null() { let f: unsafe extern "system" fn(*mut c_void) -> u32 = slot(p, 2); f(p); } }
 
+// Flat five-petal blossom. Radial notches and a single ivory centre stay legible at 24px.
+fn red_blossom(f: &mut [u32], w: i32, h: i32) {
+    let scale = w.min(h) as f32 * 0.34;
+    for y in 0..h { for x in 0..w {
+        let mut petal = 0u32;
+        let mut center = 0u32;
+        for sy in 0..4 { for sx in 0..4 {
+            let u = (x as f32 + (sx as f32+0.5)/4.0 - w as f32/2.0)/scale;
+            let v = (y as f32 + (sy as f32+0.5)/4.0 - h as f32/2.0)/scale;
+            let d = u.hypot(v);
+            if d <= 0.19 { center+=1; continue; }
+            if d>1.0 { continue; }
+            let a = (u.atan2(-v)*5.0).cos().acos()/5.0;
+            let across = d*a.sin();
+            let along = d*a.cos();
+            if across < 0.052 + 0.96*along*(1.0-along) + 0.09*along
+                && along < 0.83 + 1.24*across { petal+=1; }
+        }}
+        let i=(y*w+x) as usize;
+        let total=petal+center;
+        if total>0 {
+            let t=center as f32/total as f32;
+            f[i]=over(f[i],pm([255.0,98.0+143.0*t,91.0+126.0*t],total as f32/16.0));
+        }
+    }}
+}
+
 pub struct Catcher {
     pub hwnd: HWND,
     uia: *mut c_void,
@@ -23,6 +50,7 @@ pub struct Catcher {
     pub rect: RECT,
     pub shown: bool,
     pub hover: bool,
+    covered_since: Option<std::time::Instant>,
     anchor: Option<(HWND, RECT, std::time::Instant)>,
     logged: bool,
     state: String,
@@ -44,7 +72,7 @@ impl Catcher {
             if f(uia, UIA_AUTOMATIONID, v, &mut cond) != 0 { cond = std::ptr::null_mut(); }
             SysFreeString(b);
         }
-        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, anchor: None, logged: false, state: String::new(),
+        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, covered_since: None, anchor: None, logged: false, state: String::new(),
                   mem_dc: CreateCompatibleDC(0), bmp: 0, old: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0 }
     }
 
@@ -99,7 +127,7 @@ impl Catcher {
         let mut f = vec![0x0100_0000u32; (w * h) as usize];
         let size = w.min(h) as f32;
         fill_rrect(&mut f, w, h, 0.0, 0.0, w as f32, h as f32, size * 0.22, rgb(0x160F11), 1.0);
-        crate::start::sparkle(&mut f, w, h, w as f32 * 0.5, h as f32 * 0.5, size * 0.34, rgb(0xFF796D), 1.0);
+        red_blossom(&mut f, w, h);
         if self.hover {
             let m = (h as f32 * 0.08).max(2.0);
             fill_rrect(&mut f, w, h, m, m, w as f32 - 2.0 * m, h as f32 - 2.0 * m, (h as f32) * 0.18, rgb(0xFFFFFF), 0.10);
@@ -122,6 +150,12 @@ impl Catcher {
     pub unsafe fn update(&mut self, wanted: bool) {
         let tb = taskbar();
         let fs = taskbar_covered();
+        // A transition window can briefly fill the monitor during launch or close.
+        if !fs { self.covered_since = None; }
+        if wanted && self.shown && tb != 0 && IsWindowVisible(tb) != 0 && fs {
+            let since = self.covered_since.get_or_insert_with(std::time::Instant::now);
+            if since.elapsed().as_millis() < 90 { return; }
+        }
         if !wanted || tb == 0 || IsWindowVisible(tb) == 0 || fs {
             self.note(format!("idle (wanted={} taskbar={} visible={} fullscreen={})", wanted, tb != 0, tb != 0 && IsWindowVisible(tb) != 0, fs));
             self.hide(); return;
