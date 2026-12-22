@@ -340,6 +340,27 @@ jobs:
       - name: Build CuteShell (engine + Explorer module)
         working-directory: cuteshell
         run: cargo build --release
+      - name: CuteShell logic tests (keys, search, settings file, colours, index)
+        working-directory: cuteshell
+        run: cargo test --release -p cuteshell -- --nocapture
+      - name: CuteShell reliability, coverage and cost (against the released version)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        timeout-minutes: 25
+        run: |
+          gh release download v3.48.0 --pattern '*.zip' --dir old 2>&1 | Out-Host
+          $z = Get-ChildItem old -Filter *.zip | Select-Object -First 1; if ($z) { Expand-Archive $z.FullName old\x }
+          $o = Get-ChildItem old\x -Recurse -Filter cuteshell.exe | Select-Object -First 1
+          pwsh -NoProfile -ExecutionPolicy Bypass -File ci\ShellTest.ps1 -Bin "$PWD\cuteshell\target\release" -Old "$($o.DirectoryName)" -Out "$PWD\shell-out"
+          exit $LASTEXITCODE
+      - name: Keep the CuteShell pictures and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: shell-shots
+          path: shell-out
+          if-no-files-found: ignore
       - name: Appearance engine for real (accent, colours, effects, fonts, Terminal scheme, window rules, undo)
         shell: pwsh
         run: |

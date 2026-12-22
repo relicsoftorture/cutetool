@@ -56,15 +56,15 @@ pub fn apply(c: &Cfg, cp: &Compat) -> (Vec<String>, bool) {
     if cp.win11 {
         match c.s("explorer.home").as_str() { "hide" => pin(HOME, false, "Home hidden"), "show" => pin(HOME, true, "Home shown"), _ => {} }
     }
-    // classic controls (Registry Editor, MMC and other old programs): list / edit backgrounds and text follow the system colours
-    let dark = [("Window", "24 22 29", "255 255 255"), ("WindowText", "241 237 243", "0 0 0"), ("GrayText", "171 164 177", "109 109 109")];
-    let mut cc = false;
-    for (name, d, def) in dark.iter() {
-        let cur = match reg::get(HKCU, COLORS, name) { Some(Val::Str(s)) => s, _ => String::new() };
-        if c.on("theme.classic_colors") { if reg::tweak(HKCU, COLORS, name, Val::Str(d.to_string())) { cc = true; } }
-        else if cur == *d { reg::set(HKCU, COLORS, name, &Val::Str(def.to_string())); cc = true; }   // only our own value is put back
+    // Window / WindowText / GrayText belong to look.rs. Both files used to write them, each with its own colours, so every Apply
+    // changed them twice and repainted every classic program. Only the graphite values of versions before Orbit are cleaned up here.
+    if !c.on("theme.classic_colors") {
+        let mut cc = false;
+        for (name, old, def) in [("Window", "24 22 29", "255 255 255"), ("WindowText", "241 237 243", "0 0 0"), ("GrayText", "171 164 177", "109 109 109")] {
+            if reg::get(HKCU, COLORS, name) == Some(Val::Str(old.into())) { reg::set(HKCU, COLORS, name, &Val::Str(def.into())); cc = true; }
+        }
+        if cc { sync_sys_colors(); ch.push("classic controls: Windows colours".to_string()); }
     }
-    if cc { sync_sys_colors(); ch.push(if c.on("theme.classic_colors") { "dark colours for classic controls".to_string() } else { "classic controls: Windows colours".to_string() }); }
     if !ch.is_empty() {
         unsafe { SHChangeNotify(0x0800_0000, 0, std::ptr::null(), std::ptr::null()); }   // SHCNE_ASSOCCHANGED: open windows refresh
         broadcast_setting("ShellState");

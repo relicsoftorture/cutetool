@@ -1,7 +1,19 @@
 // Registry helpers + the CuteShell backup, so every change CuteShell makes can be undone.
 use crate::win::*;
 
+#[derive(PartialEq, Clone, Debug)]
 pub enum Val { Dword(u32), Str(String), Bin(Vec<u8>) }
+
+// values Windows refused; `apply` and `restore` report them instead of saying "changed"
+static FAILED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+fn failed(root: HKEY, path: &str, name: &str, why: &str) { let t = format!("{}\\{}\\{}: {}", root_name(root), path, name, why); log(&format!("registry: {}", t)); if let Ok(mut f) = FAILED.lock() { if !f.contains(&t) { f.push(t); } } }
+pub fn take_failures() -> Vec<String> { FAILED.lock().map(|mut f| std::mem::take(&mut *f)).unwrap_or_default() }
+/// Set, then read back: true only when Windows really holds the value now.
+fn put(root: HKEY, path: &str, name: &str, v: &Val) -> bool {
+    if !set(root, path, name, v) { failed(root, path, name, "Windows refused the change"); return false; }
+    if get(root, path, name).as_ref() != Some(v) { failed(root, path, name, "the value changed back at once"); return false; }
+    true
+}
 
 fn open(root: HKEY, path: &str, write: bool) -> Option<HKEY> {
     let p = wide(path);
@@ -36,6 +48,19 @@ pub fn get(root: HKEY, path: &str, name: &str) -> Option<Val> {
     };
     unsafe { RegCloseKey(k); }
     out
+}
+
+/// Names of the keys directly below a key. None when it cannot be opened.
+pub fn sub_keys(root: HKEY, path: &str) -> Option<Vec<String>> {
+    let k = open(root, path, false)?;
+    let mut v = Vec::new();
+    for i in 0..20_000u32 {
+        let mut b = [0u16; 260]; let mut n = 260u32;
+        if unsafe { RegEnumKeyExW(k, i, b.as_mut_ptr(), &mut n, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) } != 0 { break; }
+        v.push(String::from_utf16_lossy(&b[..n as usize]));
+    }
+    unsafe { RegCloseKey(k); }
+    Some(v)
 }
 
 pub fn get_dword(root: HKEY, path: &str, name: &str) -> Option<u32> { match get(root, path, name) { Some(Val::Dword(d)) => Some(d), _ => None } }
@@ -101,21 +126,14 @@ fn remember(root: HKEY, path: &str, name: &str, kind: &str) {
     let text = std::fs::read_to_string(backup_path()).unwrap_or_default();
     if text.lines().any(|l| l.starts_with(&(id.clone() + "="))) { return; }
     let orig = if kind == "key" { if key_exists(root, path) { "present".to_string() } else { "absent".to_string() } } else { encode(&get(root, path, name)) };
-    let _ = std::fs::write(backup_path(), format!("{}{}={}\r\n", text, id, orig));
+    if let Err(e) = crate::cfg::replace_file(&backup_path(), &format!("{}{}={}\r\n", text, id, orig)) { failed(root, path, name, &format!("backup not written ({})", e)); }
 }
 
 /// Set a value, keeping a backup of what was there before. Returns true if it changed.
 pub fn tweak(root: HKEY, path: &str, name: &str, v: Val) -> bool {
-    let same = match (&get(root, path, name), &v) {
-        (Some(Val::Dword(a)), Val::Dword(b)) => a == b,
-        (Some(Val::Str(a)), Val::Str(b)) => a == b,
-        (Some(Val::Bin(a)), Val::Bin(b)) => a == b,
-        _ => false,
-    };
-    if same { return false; }
+    if get(root, path, name).as_ref() == Some(&v) { return false; }
     remember(root, path, name, "val");
-    set(root, path, name, &v);
-    true
+    put(root, path, name, &v)
 }
 
 /// Put ONE backed-up value back (and forget its backup line). Returns true if there was something to put back.
@@ -127,8 +145,9 @@ pub fn revert(root: HKEY, path: &str, name: &str) -> bool {
         match line.strip_prefix(&(id.clone() + "=")) { Some(orig) => hit = Some(orig.to_string()), None => { kept.push_str(line); kept.push_str("\r\n"); } }
     }
     let Some(orig) = hit else { return false };
-    match decode(&orig) { Some(v) => { set(root, path, name, &v); } None => delete_value(root, path, name) }
-    let _ = std::fs::write(backup_path(), kept);
+    // the backup line goes only when Windows' value is really back, so a refused undo can be tried again
+    match decode(&orig) { Some(v) => { if !put(root, path, name, &v) { return false; } } None => { delete_value(root, path, name); if get(root, path, name).is_some() { failed(root, path, name, "could not be removed"); return false; } } }
+    let _ = crate::cfg::replace_file(&backup_path(), &kept);
     true
 }
 
@@ -145,6 +164,7 @@ pub fn tweak_key(root: HKEY, path: &str, present: bool, default_empty: bool) -> 
 pub fn restore_all() -> usize {
     let text = std::fs::read_to_string(backup_path()).unwrap_or_default();
     let mut n = 0;
+    let mut kept: Vec<&str> = Vec::new();
     for line in text.lines().rev() {   // undo newest first
         let Some((id, orig)) = line.split_once('=') else { continue };
         let parts: Vec<&str> = id.splitn(3, '|').collect();
@@ -156,10 +176,12 @@ pub fn restore_all() -> usize {
             if orig == "present" && !key_exists(root, path) { set(root, path, "", &Val::Str(String::new())); }
             if orig == "absent" { delete_tree(root, path); }
         } else {
-            match decode(orig) { Some(v) => { set(root, path, name, &v); } None => delete_value(root, path, name) }
+            let ok = match decode(orig) { Some(v) => put(root, path, name, &v), None => { delete_value(root, path, name); let gone = get(root, path, name).is_none(); if !gone { failed(root, path, name, "could not be removed"); } gone } };
+            if !ok { kept.push(line); continue; }
         }
         n += 1;
     }
-    let _ = std::fs::remove_file(backup_path());
+    if kept.is_empty() { let _ = std::fs::remove_file(backup_path()); }
+    else { kept.reverse(); let _ = crate::cfg::replace_file(&backup_path(), &(kept.join("\r\n") + "\r\n")); }
     n
 }

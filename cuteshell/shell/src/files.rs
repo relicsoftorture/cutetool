@@ -1,317 +1,128 @@
-// CuteShell filesystem search index.
-// Indexes all accessible file names on local fixed/removable volumes without reading file contents.
-// The walker is detached, below-normal/background priority, and skips Windows-managed high-churn stores.
-use crate::win::{wide, GetDriveTypeW, GetLogicalDrives, GetCurrentThread, SetThreadPriority};
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Mutex, OnceLock, RwLock,
-};
+// Start menu file search: when the index is read, and searching it without holding up the menu.
+//   - the whole index (user folders, program folders, fixed and removable drives) is read once, 20 seconds after sign-in, on a
+//     background-priority thread that waits while a game is in front. It is read again only when Start opens and it is over 6 hours old.
+//   - the user's own folders are read again when Start opens (at most every 60 seconds), so a file saved a moment ago is found.
+// Nothing runs while Start stays closed. Windows Search is not used. Only names are read, never contents.
+use crate::index::{self, Found, Index};
+use crate::win::*;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-const MAX_RESULTS: usize = 1000;
-const BATCH_SIZE: usize = 128;
-const PRIORITY_RESCAN_INTERVAL: Duration = Duration::from_secs(8);
+const MAX_RESULTS: usize = 200;
+const MAX_FILES: usize = 1_500_000;
 
-#[derive(Clone, Debug)]
-pub struct FileEntry {
-    pub name: String,
-    pub path: String,
-    search_name: String,
+struct Store { all: Arc<Index>, near: Arc<Index>, all_at: Option<Instant>, near_at: Option<Instant> }
+static STORE: Mutex<Option<Store>> = Mutex::new(None);
+static BUSY_ALL: AtomicBool = AtomicBool::new(false);
+static BUSY_NEAR: AtomicBool = AtomicBool::new(false);
+static COUNT: AtomicU64 = AtomicU64::new(0);
+
+fn store<R>(f: impl FnOnce(&mut Store) -> R) -> R {
+    let mut g = STORE.lock().unwrap_or_else(|e| e.into_inner());
+    f(g.get_or_insert_with(|| Store { all: Arc::new(Index::default()), near: Arc::new(Index::default()), all_at: None, near_at: None }))
 }
+fn background() { unsafe { SetThreadPriority(GetCurrentThread(), 0x0001_0000); } }   // THREAD_MODE_BACKGROUND_BEGIN: low CPU, disk and memory priority
 
-#[derive(Default)]
-struct Index {
-    entries: Vec<FileEntry>,
-    seen_paths: HashSet<String>,
-    generation: u64,
-    active_scans: usize,
+fn env_dirs(keys: &[(&str, &str)]) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = Vec::new();
+    for (k, sub) in keys { if let Ok(b) = std::env::var(k) { let p = if sub.is_empty() { PathBuf::from(b) } else { PathBuf::from(b).join(sub) }; if p.is_dir() && !v.contains(&p) { v.push(p); } } }
+    v
 }
-
-static INDEX: OnceLock<RwLock<Index>> = OnceLock::new();
-static STARTED: AtomicBool = AtomicBool::new(false);
-static LAST_PRIORITY_SCAN: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
-
-fn index() -> &'static RwLock<Index> {
-    INDEX.get_or_init(|| RwLock::new(Index::default()))
+fn near_roots() -> Vec<PathBuf> {
+    env_dirs(&[("USERPROFILE", "Desktop"), ("USERPROFILE", "Downloads"), ("USERPROFILE", "Documents"), ("USERPROFILE", "Pictures"), ("USERPROFILE", "Videos"), ("USERPROFILE", "Music"), ("USERPROFILE", "OneDrive"), ("PUBLIC", "Desktop")])
 }
-
-fn begin_scan() {
-    if let Ok(mut g) = index().write() {
-        g.active_scans = g.active_scans.saturating_add(1);
-    }
-}
-
-fn finish_scan() {
-    if let Ok(mut g) = index().write() {
-        g.active_scans = g.active_scans.saturating_sub(1);
-        g.generation = g.generation.wrapping_add(1);
-    }
-}
-
-fn mark_priority_scan_now() {
-    let last = LAST_PRIORITY_SCAN.get_or_init(|| Mutex::new(None));
-    if let Ok(mut g) = last.lock() {
-        *g = Some(Instant::now());
-    }
-}
-
-fn set_background_priority() {
-    // THREAD_MODE_BACKGROUND_BEGIN lowers CPU, memory and I/O scheduling priority
-    // for this worker. It exits when the indexer thread exits.
-    unsafe {
-        let _ = SetThreadPriority(GetCurrentThread(), 0x0001_0000);
-    }
-}
-
-/// Start the initial background index. Safe to call more than once.
-pub fn start_indexer() {
-    if STARTED.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err() {
-        return;
-    }
-    mark_priority_scan_now();
-    begin_scan();
-    let spawned = std::thread::Builder::new()
-        .name("CuteShell file index".into())
-        .spawn(|| {
-            set_background_priority();
-            let mut roots = priority_roots();
-            roots.extend(local_drive_roots());
-            scan_roots(dedupe_roots(roots));
-            finish_scan();
-        });
-    if spawned.is_err() {
-        finish_scan();
-        STARTED.store(false, Ordering::Release);
-    }
-}
-
-/// Recheck common app/user locations when Start opens, so newly installed programs
-/// (for example OBS under Program Files) appear even if the first full scan predates
-/// their installation. Throttled to avoid repeated directory walks.
-pub fn refresh_priority_roots() {
-    start_indexer();
-    // The full-drive scan already visits these locations first. Never pile up refresh scans.
-    if status().1 { return; }
-    let last = LAST_PRIORITY_SCAN.get_or_init(|| Mutex::new(None));
-    let due = if let Ok(mut g) = last.lock() {
-        let now = Instant::now();
-        let due = g.map(|t| now.duration_since(t) >= PRIORITY_RESCAN_INTERVAL).unwrap_or(true);
-        if due { *g = Some(now); }
-        due
-    } else {
-        false
-    };
-    if !due { return; }
-
-    begin_scan();
-    let spawned = std::thread::Builder::new()
-        .name("CuteShell priority file refresh".into())
-        .spawn(|| {
-            set_background_priority();
-            scan_roots(priority_roots());
-            finish_scan();
-        });
-    if spawned.is_err() {
-        finish_scan();
-    }
-}
-
-pub fn status() -> (usize, bool, u64) {
-    match index().read() {
-        Ok(g) => (g.entries.len(), g.active_scans > 0, g.generation),
-        Err(e) => {
-            let g = e.into_inner();
-            (g.entries.len(), g.active_scans > 0, g.generation)
-        }
-    }
-}
-
-pub fn generation() -> u64 {
-    status().2
-}
-
-/// Search indexed file names. Results are ranked and capped, but the UI can scroll
-/// through the complete returned set. A two-character minimum prevents broad one-letter
-/// queries from making the Start menu sluggish while the drive index is large.
-pub fn search(query: &str) -> Vec<FileEntry> {
-    let q = query.trim().to_lowercase();
-    if q.chars().count() < 2 { return Vec::new(); }
-
-    let guard = match index().read() {
-        Ok(g) => g,
-        Err(e) => e.into_inner(),
-    };
-
-    let mut hits: Vec<(u8, usize)> = Vec::new();
-    for (i, entry) in guard.entries.iter().enumerate() {
-        let n = entry.search_name.as_str();
-        let rank = if n.starts_with(&q) {
-            Some(0)
-        } else if n.split(|c: char| !c.is_alphanumeric()).any(|part| part.starts_with(&q)) {
-            Some(1)
-        } else if n.contains(&q) {
-            Some(2)
-        } else {
-            None
-        };
-        if let Some(rank) = rank {
-            hits.push((rank, i));
-        }
-    }
-
-    hits.sort_unstable_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then(guard.entries[a.1].name.len().cmp(&guard.entries[b.1].name.len()))
-            .then(guard.entries[a.1].path.len().cmp(&guard.entries[b.1].path.len()))
-    });
-    hits.truncate(MAX_RESULTS);
-    hits.into_iter().map(|(_, i)| guard.entries[i].clone()).collect()
-}
-
-fn priority_roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
-    for key in [
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramW6432",
-        "ProgramData",
-        "LOCALAPPDATA",
-        "APPDATA",
-        "USERPROFILE",
-        "PUBLIC",
-    ] {
-        if let Ok(value) = std::env::var(key) {
-            let path = PathBuf::from(value);
-            if path.is_dir() { roots.push(path); }
-        }
-    }
-    dedupe_roots(roots)
-}
-
-fn local_drive_roots() -> Vec<PathBuf> {
-    let mut roots = Vec::new();
+fn all_roots() -> Vec<PathBuf> {
+    let mut v = env_dirs(&[("ProgramFiles", ""), ("ProgramFiles(x86)", ""), ("ProgramData", ""), ("LOCALAPPDATA", ""), ("APPDATA", ""), ("PUBLIC", ""), ("USERPROFILE", "")]);
     let mask = unsafe { GetLogicalDrives() };
-    for n in 0..26 {
-        if mask & (1u32 << n) == 0 { continue; }
-        let letter = (b'A' + n as u8) as char;
-        let root = format!("{}:\\", letter);
-        let wide_root = wide(&root);
-        let kind = unsafe { GetDriveTypeW(wide_root.as_ptr()) };
-        // DRIVE_REMOVABLE=2, DRIVE_FIXED=3. Avoid network and optical devices,
-        // which can stall a shell search when disconnected or slow.
-        if kind == 2 || kind == 3 {
-            roots.push(PathBuf::from(root));
-        }
+    for n in 0..26u8 {
+        if mask & (1 << n) == 0 { continue; }
+        let r = format!("{}:\\", (b'A' + n) as char); let w = wide(&r);
+        if matches!(unsafe { GetDriveTypeW(w.as_ptr()) }, 2 | 3) { v.push(PathBuf::from(r)); }   // removable and fixed; network and optical drives can hang
     }
-    dedupe_roots(roots)
+    v
 }
 
-fn dedupe_roots(roots: Vec<PathBuf>) -> Vec<PathBuf> {
-    let mut seen = HashSet::new();
-    roots.into_iter().filter(|p| seen.insert(path_key(p))).collect()
+/// Wait while a game or video is fullscreen: reading the disk is never worth a frame.
+fn pauser(count: bool) -> impl FnMut(&Index) -> bool {
+    let mut n = 0u32;
+    move |ix| { n += 1; if n % 128 == 0 { if count { COUNT.store(ix.len() as u64, Ordering::Relaxed); } while unsafe { fullscreen_busy() } { std::thread::sleep(Duration::from_secs(5)); } } false }
 }
 
-fn path_key(path: &Path) -> String {
-    path.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()
+/// Agent start: read everything once, a little after sign-in.
+pub fn start_indexer(delay: Duration) {
+    if BUSY_ALL.swap(true, Ordering::SeqCst) { return; }
+    let r = std::thread::Builder::new().name("CuteShell file index".into()).spawn(move || {
+        std::thread::sleep(delay);
+        background();
+        let t = Instant::now();
+        let near = index::build(&near_roots(), 200_000, 24, &mut pauser(true)); store(|s| { s.near = Arc::new(near); s.near_at = Some(Instant::now()); });
+        let ix = index::build(&all_roots(), MAX_FILES, 40, &mut pauser(true));
+        log(&format!("file index: {} names, {:.1} MB, read in {:.1} s", ix.len(), ix.bytes() as f64 / 1048576.0, t.elapsed().as_secs_f32()));
+        COUNT.store(ix.len() as u64, Ordering::Relaxed);
+        store(|s| { s.all = Arc::new(ix); s.all_at = Some(Instant::now()); });
+        BUSY_ALL.store(false, Ordering::SeqCst);
+        again();
+    });
+    if r.is_err() { BUSY_ALL.store(false, Ordering::SeqCst); }
 }
 
-fn should_skip_dir(path: &Path) -> bool {
-    let key = path_key(path);
-    let leaf = path.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
-
-    if matches!(leaf.as_str(),
-        "$recycle.bin" | "system volume information" | "config.msi" | "$extend"
-    ) {
-        return true;
-    }
-
-    // Large OS servicing/security caches contain huge numbers of files that are not useful
-    // in Start search. Other Windows and Program Files directories remain searchable.
-    const SKIP_SUBTREES: &[&str] = &[
-        "\\windows\\winsxs",
-        "\\windows\\softwaredistribution",
-        "\\windows\\installer",
-        "\\windows\\system32\\config",
-        "\\windows\\system32\\driverstore",
-        "\\windows\\system32\\catroot2",
-        "\\windows\\logs",
-        "\\windows\\prefetch",
-        "\\windows\\temp",
-        "\\programdata\\microsoft\\windows defender",
-        "\\appdata\\local\\temp",
-    ];
-    SKIP_SUBTREES.iter().any(|part| key.contains(part))
+/// Start opened.
+pub fn refresh() {
+    let (all_old, near_old) = store(|s| (s.all_at.map(|t| t.elapsed() > Duration::from_secs(6 * 3600)).unwrap_or(false), s.near_at.map(|t| t.elapsed() > Duration::from_secs(60)).unwrap_or(false)));
+    if all_old { start_indexer(Duration::ZERO); return; }
+    if !near_old || BUSY_ALL.load(Ordering::SeqCst) || BUSY_NEAR.swap(true, Ordering::SeqCst) { return; }
+    let r = std::thread::Builder::new().name("CuteShell recent files".into()).spawn(|| {
+        background();
+        let ix = index::build(&near_roots(), 200_000, 24, &mut pauser(false));
+        store(|s| { s.near = Arc::new(ix); s.near_at = Some(Instant::now()); });
+        BUSY_NEAR.store(false, Ordering::SeqCst);
+        again();
+    });
+    if r.is_err() { BUSY_NEAR.store(false, Ordering::SeqCst); }
 }
 
-fn scan_roots(roots: Vec<PathBuf>) {
-    let mut visited_dirs = HashSet::new();
-    for root in roots {
-        if root.is_dir() {
-            walk(root, &mut visited_dirs);
-        }
-    }
+/// (names known so far, first read still running)
+pub fn status() -> (usize, bool) { (COUNT.load(Ordering::Relaxed) as usize, BUSY_ALL.load(Ordering::SeqCst) && store(|s| s.all_at.is_none())) }
+
+// ---------------------------------------------------------------- searching on a worker thread
+// The menu asks and goes on drawing. A newer question ends the running search. The answer is posted to the menu's window.
+struct Ask { q: String, hwnd: HWND, msg: u32 }
+static ASK: Mutex<Option<Ask>> = Mutex::new(None);
+static WAKE: Condvar = Condvar::new();
+static GEN: AtomicU64 = AtomicU64::new(0);
+static ANSWER: Mutex<Option<(String, Vec<Found>)>> = Mutex::new(None);
+static LAST: Mutex<Option<(String, HWND, u32)>> = Mutex::new(None);
+static WORKER: AtomicBool = AtomicBool::new(false);
+
+pub fn search_now(q: &str, stop: &dyn Fn() -> bool) -> Vec<Found> {
+    let (all, near) = store(|s| (s.all.clone(), s.near.clone()));
+    let mut v = near.search(q, MAX_RESULTS, stop);
+    let have: std::collections::HashSet<String> = v.iter().map(|f| f.path.to_lowercase()).collect();
+    v.extend(all.search(q, MAX_RESULTS, stop).into_iter().filter(|f| !have.contains(&f.path.to_lowercase())));
+    v.sort_by_key(|f| (f.score, f.name.len()));
+    v.truncate(MAX_RESULTS);
+    v.retain(|f| std::path::Path::new(&f.path).exists());   // deleted since it was read
+    v
 }
-
-fn walk(root: PathBuf, visited_dirs: &mut HashSet<String>) {
-    let mut stack = vec![root];
-    let mut batch: Vec<FileEntry> = Vec::with_capacity(BATCH_SIZE);
-
-    while let Some(dir) = stack.pop() {
-        if should_skip_dir(&dir) || !visited_dirs.insert(path_key(&dir)) {
-            continue;
-        }
-
-        let Ok(read_dir) = std::fs::read_dir(&dir) else { continue };
-        let mut child_dirs = Vec::new();
-
-        for entry in read_dir.flatten() {
-            let path = entry.path();
-            let Ok(kind) = entry.file_type() else { continue };
-
-            // Do not follow symlinks/junctions: that avoids loops and duplicate traversal.
-            if kind.is_symlink() { continue; }
-
-            if kind.is_dir() {
-                if !should_skip_dir(&path) { child_dirs.push(path); }
-            } else if kind.is_file() {
-                let Some(file_name) = path.file_name() else { continue };
-                let name = file_name.to_string_lossy().into_owned();
-                if name.is_empty() { continue; }
-                let search_name = name.to_lowercase();
-                batch.push(FileEntry {
-                    name,
-                    path: path.to_string_lossy().into_owned(),
-                    search_name,
-                });
-                if batch.len() >= BATCH_SIZE {
-                    commit_batch(&mut batch);
-                }
-            }
-        }
-
-        // Stable ordering makes the scan deterministic; this worker is background priority.
-        child_dirs.sort_by_key(|p| p.file_name().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default());
-        stack.extend(child_dirs);
-    }
-
-    commit_batch(&mut batch);
+pub fn ask(q: &str, hwnd: HWND, msg: u32) {
+    GEN.fetch_add(1, Ordering::SeqCst);
+    *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((q.to_string(), hwnd, msg));
+    *ASK.lock().unwrap_or_else(|e| e.into_inner()) = Some(Ask { q: q.to_string(), hwnd, msg });
+    if !WORKER.swap(true, Ordering::SeqCst) && std::thread::Builder::new().name("CuteShell search".into()).spawn(worker).is_err() { WORKER.store(false, Ordering::SeqCst); }
+    WAKE.notify_one();
 }
-
-fn commit_batch(batch: &mut Vec<FileEntry>) {
-    if batch.is_empty() { return; }
-    let Ok(mut guard) = index().write() else { batch.clear(); return };
-
-    let mut changed = false;
-    for entry in batch.drain(..) {
-        let key = entry.path.to_lowercase();
-        if guard.seen_paths.insert(key) {
-            guard.entries.push(entry);
-            changed = true;
-        }
-    }
-    if changed {
-        guard.generation = guard.generation.wrapping_add(1);
+pub fn cancel() { GEN.fetch_add(1, Ordering::SeqCst); *LAST.lock().unwrap_or_else(|e| e.into_inner()) = None; *ASK.lock().unwrap_or_else(|e| e.into_inner()) = None; }
+fn again() { let l = LAST.lock().unwrap_or_else(|e| e.into_inner()).clone(); if let Some((q, h, m)) = l { ask(&q, h, m); } }   // the index got newer while a search is on screen
+pub fn answer() -> Option<(String, Vec<Found>)> { ANSWER.lock().unwrap_or_else(|e| e.into_inner()).take() }
+fn worker() {
+    loop {
+        let a = { let mut g = ASK.lock().unwrap_or_else(|e| e.into_inner()); loop { if let Some(a) = g.take() { break a; } g = WAKE.wait(g).unwrap_or_else(|e| e.into_inner()); } };
+        let mine = GEN.load(Ordering::SeqCst);
+        let v = search_now(&a.q, &|| GEN.load(Ordering::SeqCst) != mine);
+        if GEN.load(Ordering::SeqCst) != mine { continue; }
+        *ANSWER.lock().unwrap_or_else(|e| e.into_inner()) = Some((a.q, v));
+        unsafe { PostMessageW(a.hwnd, a.msg, 0, 0); }
     }
 }

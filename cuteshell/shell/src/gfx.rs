@@ -193,7 +193,7 @@ pub unsafe fn load_icon(file: &str, index: i32, size: i32) -> Option<Img> {
 
 /// Pastel bubble with the app's first letter - used when an app has no icon.
 pub unsafe fn letter_icon(name: &str, size: i32) -> Img {
-    const COLS: [[f32; 3]; 5] = [[190.0, 169.0, 199.0], [211.0, 174.0, 202.0], [165.0, 148.0, 178.0], [190.0, 166.0, 187.0], [142.0, 127.0, 149.0]];   // CuteTool palette
+    const COLS: [[f32; 3]; 5] = [[255.0, 121.0, 109.0], [245.0, 196.0, 126.0], [214.0, 182.0, 170.0], [229.0, 154.0, 123.0], [201.0, 140.0, 134.0]];   // Orbit palette and tones between
     let hash = name.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
     let mut img = Img { w: size, h: size, px: vec![0; (size * size) as usize] };
     let s = size as f32;
@@ -201,7 +201,7 @@ pub unsafe fn letter_icon(name: &str, size: i32) -> Img {
     let ch: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
     let t = text_img(&ch, (s * 0.5) as i32, 700);
     let (x, y) = ((size - t.w) / 2, (size - t.h) / 2);
-    draw_img(&mut img.px, size, size, &tint(&t, [12.0, 11.0, 16.0]), x, y, 1.0);   // Theme.Bg letter on a palette tile
+    draw_img(&mut img.px, size, size, &tint(&t, rgb(crate::palette::BG)), x, y, 1.0);
     img
 }
 

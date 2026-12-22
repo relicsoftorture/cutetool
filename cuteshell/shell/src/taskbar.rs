@@ -27,8 +27,15 @@ pub fn rules(c: &Cfg) -> Vec<String> {
         "clear" => Some("#00000000".to_string()),
         _ => None,
     };
+    let fill_set = fill.is_some();
     if let Some(f) = fill { r.push(format!("Windows.UI.Xaml.Shapes.Rectangle#BackgroundFill | Fill | {}", f)); }
-    if style != "windows" && c.on("taskbar.hide_line") { r.push("Windows.UI.Xaml.Shapes.Rectangle#BackgroundStroke | Visibility | Collapsed".into()); }
+    if fill_set && c.s("taskbar.shape") == "floating" {
+        r.push("Windows.UI.Xaml.Shapes.Rectangle#BackgroundFill | Margin | 8,4,8,4".into());
+        r.push("Windows.UI.Xaml.Shapes.Rectangle#BackgroundFill | RadiusX | 12".into());
+        r.push("Windows.UI.Xaml.Shapes.Rectangle#BackgroundFill | RadiusY | 12".into());
+    }
+    if let Some(i) = crate::look::hex(&c.raw("taskbar.indicator")) { r.push(format!("Windows.UI.Xaml.Shapes.Rectangle#RunningIndicator | Fill | #FF{:06X}", i)); }
+    if style != "windows" && (c.on("taskbar.hide_line") || c.s("taskbar.shape") == "floating") { r.push("Windows.UI.Xaml.Shapes.Rectangle#BackgroundStroke | Visibility | Collapsed".into()); }
     // icon spacing / icon size: tested on 24H2 - Explorer lays the buttons out in native code, so XAML margins
     // push the Start button off-screen and icon Width/Height are refused. Not offered (would need patching Explorer).
     r
@@ -52,6 +59,7 @@ pub fn apply_settings(c: &Cfg, cp: &Compat) -> Vec<String> {
         _ => {}
     }
     match c.s("taskbar.taskview").as_str() { "on" => d(&mut ch, "ShowTaskViewButton", 1, "Task View on"), "off" => d(&mut ch, "ShowTaskViewButton", 0, "Task View off"), _ => {} }
+    if cp.clock_seconds { match c.s("taskbar.seconds").as_str() { "on" => d(&mut ch, "ShowSecondsInSystemClock", 1, "clock seconds on"), "off" => d(&mut ch, "ShowSecondsInSystemClock", 0, "clock seconds off"), _ => {} } }
     let search = match c.s("taskbar.search").as_str() { "hidden" => Some(0), "icon" => Some(1), "box" => Some(2), _ => None };
     if let Some(s) = search { if reg::tweak(HKCU, "Software\\Microsoft\\Windows\\CurrentVersion\\Search", "SearchboxTaskbarMode", Val::Dword(s)) { ch.push("search button".into()); } }
     match c.s("taskbar.autohide").as_str() { "on" => if set_autohide(true) { ch.push("auto-hide on".into()) }, "off" => if set_autohide(false) { ch.push("auto-hide off".into()) }, _ => {} }

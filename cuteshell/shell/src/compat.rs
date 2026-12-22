@@ -7,6 +7,7 @@ pub struct Compat {
     pub win11: bool,
     pub xaml_taskbar: bool,      // Windows 11 XAML taskbar present (the Explorer module can style it)
     pub never_combine: bool,     // "never combine" / app labels (22621.2361+ / 23H2)
+    pub clock_seconds: bool,     // seconds in the taskbar clock (22621.1928+; shown as a switch in Windows Settings)
     pub gallery: bool,           // Gallery in the navigation pane
     pub classic_menu: bool,      // Windows 11 compact menu can be swapped for the classic one
 }
@@ -21,6 +22,7 @@ pub fn detect() -> Compat {
         build, ubr, win11,
         xaml_taskbar: win11 && xaml,
         never_combine: build >= 22631 || (build == 22621 && ubr >= 2361),
+        clock_seconds: build >= 22631 || (build == 22621 && ubr >= 1928),
         gallery: build >= 22621,
         classic_menu: win11,
     }
@@ -33,6 +35,7 @@ impl Compat {
             format!("Windows build {}.{} ({})", self.build, self.ubr, if self.win11 { "Windows 11" } else { "Windows 10 or older" }),
             format!("Taskbar look (glass / clear / tint, top line): {}", if self.xaml_taskbar { "supported (Windows 11 XAML taskbar found)" } else { "NOT available - no Windows 11 XAML taskbar running" }),
             format!("App labels / never combine: {}", yn(self.never_combine)),
+            format!("Clock seconds: {}", yn(self.clock_seconds)),
             format!("Hide Gallery: {}", yn(self.gallery)),
             format!("Classic right-click menu: {}", yn(self.classic_menu)),
             "Alignment, auto-hide, multi-monitor, search, Task View: supported (Windows settings)".into(),

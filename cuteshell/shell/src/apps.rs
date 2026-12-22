@@ -22,22 +22,15 @@ const IID_IMAGEFACTORY: GUID = GUID { d1: 0xbcc18b79, d2: 0xba16, d3: 0x442f, d4
 unsafe fn vt<T>(p: *mut c_void) -> &'static T { &**(p as *const *const T) }
 unsafe fn release(p: *mut c_void) { if !p.is_null() { (vt::<UnkVtbl>(p).release)(p); } }
 
-pub struct App { pub name: String, pub target: String, pub args: String, pub icon: Option<Img>, pub icon_tried: bool }
+pub struct App { pub name: String, pub target: String, pub args: String }
+impl App { pub fn new(name: &str, target: &str, args: &str) -> App { App { name: name.into(), target: target.into(), args: args.into() } } }
 
-impl App {
-    pub fn new(name: &str, target: &str, args: &str) -> App { App { name: name.into(), target: target.into(), args: args.into(), icon: None, icon_tried: false } }
-    pub fn launch(&self) {
-        let t = wide(&expand(&self.target));
-        let a = wide(&expand(&self.args));
-        let op = wide("open");
-        unsafe { ShellExecuteW(0, op.as_ptr(), t.as_ptr(), if self.args.is_empty() { std::ptr::null() } else { a.as_ptr() }, std::ptr::null(), 1); }
-    }
-    pub fn ensure_icon(&mut self, size: i32) {
-        if self.icon_tried { return; }
-        self.icon_tried = true;
-        let t = expand(&self.target);
-        self.icon = unsafe { shell_image(&t, size).or_else(|| gfx::load_icon(&t, 0, size)) };
-    }
+/// Open something the way Explorer would. `verb`: open or runas. The error is Windows' own code (1223 = the UAC question was answered with No).
+pub fn open(target: &str, args: &str, verb: &str) -> Result<(), i32> {
+    let (t, a, op) = (wide(&expand(target)), wide(&expand(args)), wide(verb));
+    let dir = Some(std::path::Path::new(&expand(target)).parent().filter(|p| p.is_dir()).map(|p| wide(&p.to_string_lossy())).unwrap_or_else(|| wide(&expand("%USERPROFILE%"))));
+    let r = unsafe { ShellExecuteW(0, op.as_ptr(), t.as_ptr(), if args.is_empty() { std::ptr::null() } else { a.as_ptr() }, dir.as_ref().map(|d| d.as_ptr()).unwrap_or(std::ptr::null()), 1) };
+    if r > 32 { Ok(()) } else { Err(unsafe { GetLastError() } as i32) }
 }
 
 unsafe fn display_name(item: *mut c_void, sigdn: u32) -> String {
@@ -120,17 +113,45 @@ pub unsafe fn shell_image(target: &str, size: i32) -> Option<Img> {
     img
 }
 
-/// Ranked search: starts-with, then word-start, then contains.
-pub fn search(apps: &[App], q: &str) -> Vec<usize> {
-    let q = q.trim().to_lowercase();
-    if q.is_empty() { return Vec::new(); }
-    let mut hits: Vec<(u8, usize)> = apps.iter().enumerate().filter_map(|(i, a)| {
-        let n = a.name.to_lowercase();
-        if n.starts_with(&q) { Some((0, i)) }
-        else if n.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(&q)) { Some((1, i)) }
-        else if n.contains(&q) { Some((2, i)) }
-        else { None }
-    }).collect();
-    hits.sort_by(|a, b| a.0.cmp(&b.0).then(apps[a.1].name.len().cmp(&apps[b.1].name.len())));
-    hits.into_iter().map(|h| h.1).collect()
+/// Is there a file to show for this app? Desktop apps in shell:AppsFolder are named by their path, often starting with a known folder id.
+pub fn location(name: &str, target: &str) -> Option<String> {
+    let mut t = expand(target.strip_prefix("shell:AppsFolder\\").unwrap_or(target));
+    for (id, dir) in [("{6D809377-6AF0-444B-8957-A3773F02200E}", "%ProgramW6432%"), ("{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}", "%ProgramFiles(x86)%"), ("{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}", "%SystemRoot%\\System32"), ("{D65231B0-B2F1-4857-A4CE-A8E7C6EA7D27}", "%SystemRoot%\\SysWOW64"), ("{F38BF404-1D43-42F2-9305-67DE0B28FC23}", "%SystemRoot%")] {
+        if t.len() > id.len() && t[..id.len().min(t.len())].eq_ignore_ascii_case(id) { t = format!("{}{}", expand(dir), &t[id.len()..]); break; }
+    }
+    if t.contains(":\\") && std::path::Path::new(&t).exists() { return Some(t); }
+    if !target.contains('\\') { let p = expand(&format!("%SystemRoot%\\System32\\{}", target)); if std::path::Path::new(&p).is_file() { return Some(p); } }
+    // otherwise its shortcut in the Start Menu folders, as Windows does
+    scan_start_menu().into_iter().find(|a| a.name.eq_ignore_ascii_case(name)).map(|a| a.target)
 }
+
+// ---------------------------------------------------------------- reading the list on its own thread
+// Asking the shell for every app takes a few hundred ms; the menu must not wait for that.
+static NEW: std::sync::Mutex<Option<Vec<App>>> = std::sync::Mutex::new(None);
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static LAST: std::sync::Mutex<Option<(std::time::Instant, u64)>> = std::sync::Mutex::new(None);
+
+/// A number that changes when shortcuts were added to or removed from the Start Menu folders.
+fn stamp() -> u64 {
+    let mut n = 0u64;
+    for d in ["%ProgramData%\\Microsoft\\Windows\\Start Menu\\Programs", "%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs", "%LOCALAPPDATA%\\Packages"] {
+        if let Ok(t) = std::fs::metadata(expand(d)).and_then(|m| m.modified()) { n = n.wrapping_mul(31).wrapping_add(t.duration_since(std::time::UNIX_EPOCH).map(|x| x.as_millis() as u64).unwrap_or(0)); }
+    }
+    n
+}
+/// Read the app list again if something was installed or removed, or the list is older than 30 minutes. `msg` is posted when it is ready.
+pub fn refresh(hwnd: HWND, msg: u32, force: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let st = stamp();
+    { let l = LAST.lock().unwrap_or_else(|e| e.into_inner()); if !force { if let Some((t, s)) = *l { if s == st && t.elapsed().as_secs() < 1800 { return; } } } }
+    if BUSY.swap(true, SeqCst) { return; }
+    let r = std::thread::Builder::new().name("CuteShell apps".into()).spawn(move || {
+        unsafe { CoInitializeEx(std::ptr::null_mut(), 0x2); }
+        let v = enumerate();
+        if !v.is_empty() { *NEW.lock().unwrap_or_else(|e| e.into_inner()) = Some(v); *LAST.lock().unwrap_or_else(|e| e.into_inner()) = Some((std::time::Instant::now(), st)); }
+        BUSY.store(false, SeqCst);
+        unsafe { PostMessageW(hwnd, msg, 0, 0); }
+    });
+    if r.is_err() { BUSY.store(false, SeqCst); }
+}
+pub fn take() -> Option<Vec<App>> { NEW.lock().unwrap_or_else(|e| e.into_inner()).take() }

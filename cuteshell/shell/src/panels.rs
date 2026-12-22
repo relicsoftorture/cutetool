@@ -2,7 +2,7 @@
 // same pixel helpers and CuteTool palette as the Start menu.
 //   - About runs as its own short-lived process (cuteshell.exe about): Windows starts it in place of winver.exe.
 //   - Run lives in the agent (like the Start menu), so it gets keyboard focus the same way.
-use crate::gfx::{self, *};
+use crate::gfx::*;
 use crate::reg::{self, Val};
 use crate::start::{sparkle, ACCENT, BG, MUTED, PANEL_HI, TEXT};
 use crate::win::*;
@@ -129,7 +129,7 @@ impl Panel {
         let mut img = label(&shown, 15.0, s, 400, TEXT);
         while img.w > avail && shown.chars().count() > 2 { shown = shown.chars().skip(1).collect(); img = label(&shown, 15.0, s, 400, TEXT); }
         draw_img(f, w, h, &img, (bx + self.u(14.0)) as i32, (by + (bh - img.h as f32) / 2.0) as i32, 1.0);
-        let (msg, col) = if self.err.is_empty() { ("Enter to run   ·   Ctrl+Shift+Enter as administrator   ·   Esc to close".to_string(), MUTED) } else { (self.err.clone(), 0xF77570) };
+        let (msg, col) = if self.err.is_empty() { ("Enter to run   ·   Ctrl+Shift+Enter as administrator   ·   Esc to close".to_string(), MUTED) } else { (self.err.clone(), crate::palette::ERROR) };
         let t = label(&msg, 12.0, s, 400, col);
         draw_img(f, w, h, &t, self.u(26.0) as i32, (by + bh + self.u(14.0)) as i32, 1.0);
     }
@@ -236,7 +236,7 @@ unsafe fn execute(cmd: &str, admin: bool) -> Result<(), String> {
     }
 }
 
-unsafe fn clipboard_text() -> String {
+pub unsafe fn clipboard_text() -> String {
     let mut out = String::new();
     if OpenClipboard(0) != 0 {
         let h = GetClipboardData(13);   // CF_UNICODETEXT
@@ -375,5 +375,3 @@ pub unsafe fn snapshot(path: &str) {
     }
 }
 
-#[allow(dead_code)]
-fn unused(_: &gfx::Img) {}

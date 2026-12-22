@@ -41,6 +41,7 @@ extern "system" {
     pub fn CreateWindowExW(ex: u32, cls: *const u16, name: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: HWND, menu: isize, inst: isize, param: *mut c_void) -> HWND;
     pub fn DefWindowProcW(h: HWND, m: u32, w: usize, l: isize) -> isize;
     pub fn GetMessageW(m: *mut MSG, h: HWND, a: u32, b: u32) -> i32;
+    pub fn PeekMessageW(m: *mut MSG, h: HWND, a: u32, b: u32, r: u32) -> i32;
     pub fn TranslateMessage(m: *const MSG) -> i32;
     pub fn DispatchMessageW(m: *const MSG) -> isize;
     pub fn PostQuitMessage(code: i32);
@@ -88,6 +89,17 @@ extern "system" {
     pub fn SetWinEventHook(min: u32, max: u32, module: isize, f: unsafe extern "system" fn(isize, u32, HWND, i32, i32, u32, u32), pid: u32, tid: u32, flags: u32) -> isize;
     pub fn SetWindowPos(h: HWND, after: HWND, x: i32, y: i32, w: i32, hh: i32, flags: u32) -> i32;
     pub fn IsWindowVisible(h: HWND) -> i32;
+    pub fn IsWindow(h: HWND) -> i32;
+    pub fn IsHungAppWindow(h: HWND) -> i32;
+    pub fn GetAncestor(h: HWND, f: u32) -> HWND;
+    pub fn ClientToScreen(h: HWND, p: *mut POINT) -> i32;
+    pub fn AllowSetForegroundWindow(pid: u32) -> i32;
+    pub fn ChangeWindowMessageFilterEx(h: HWND, m: u32, action: u32, info: *mut c_void) -> i32;
+    pub fn PostThreadMessageW(tid: u32, m: u32, w: usize, l: isize) -> i32;
+    pub fn SetCoalescableTimer(h: HWND, id: usize, ms: u32, f: *const c_void, tol: u32) -> usize;
+    pub fn EmptyClipboard() -> i32;
+    pub fn SetClipboardData(fmt: u32, h: isize) -> isize;
+    pub fn GetGUIThreadInfo(tid: u32, g: *mut c_void) -> i32;
     pub fn EnumWindows(f: unsafe extern "system" fn(HWND, isize) -> i32, l: isize) -> i32;
     pub fn EnumChildWindows(h: HWND, f: unsafe extern "system" fn(HWND, isize) -> i32, l: isize) -> i32;
     pub fn OpenClipboard(h: HWND) -> i32;
@@ -106,6 +118,7 @@ extern "system" {
 }
 #[link(name = "dwmapi")]
 extern "system" {
+    pub fn DwmGetWindowAttribute(h: HWND, attr: u32, v: *mut c_void, cb: u32) -> i32;
     pub fn DwmSetWindowAttribute(h: HWND, attr: u32, v: *const c_void, cb: u32) -> i32;
 }
 #[link(name = "uxtheme")]
@@ -157,12 +170,16 @@ extern "system" {
     pub fn RegOpenKeyExW(k: HKEY, sub: *const u16, opt: u32, sam: u32, out: *mut HKEY) -> i32;
     pub fn RegQueryValueExW(k: HKEY, name: *const u16, r: *mut u32, ty: *mut u32, data: *mut u8, len: *mut u32) -> i32;
     pub fn RegSetValueExW(k: HKEY, name: *const u16, r: u32, ty: u32, data: *const u8, len: u32) -> i32;
+    pub fn RegEnumKeyExW(k: HKEY, i: u32, name: *mut u16, n: *mut u32, r: *mut u32, cls: *mut u16, cn: *mut u32, ft: *mut c_void) -> i32;
     pub fn RegDeleteValueW(k: HKEY, name: *const u16) -> i32;
     pub fn RegDeleteTreeW(k: HKEY, sub: *const u16) -> i32;
     pub fn RegCloseKey(k: HKEY) -> i32;
 }
 #[link(name = "kernel32")]
 extern "system" {
+    pub fn CreateFileMappingW(f: isize, sa: *const c_void, prot: u32, hi: u32, lo: u32, name: *const u16) -> isize;
+    pub fn OpenFileMappingW(access: u32, inherit: i32, name: *const u16) -> isize;
+    pub fn MapViewOfFile(m: isize, access: u32, hi: u32, lo: u32, n: usize) -> *mut c_void;
     pub fn CreateMutexW(a: *const c_void, own: i32, name: *const u16) -> isize;
     pub fn GetLastError() -> u32;
     pub fn GetModuleHandleW(n: *const u16) -> isize;
@@ -181,6 +198,11 @@ extern "system" {
     pub fn TerminateProcess(p: isize, code: u32) -> i32;
     pub fn CloseHandle(h: isize) -> i32;
     pub fn AttachConsole(pid: u32) -> i32;
+    pub fn GlobalAlloc(f: u32, n: usize) -> isize;
+    pub fn GetCurrentThreadId() -> u32;
+    pub fn GetCurrentProcessId() -> u32;
+    pub fn WaitForSingleObject(h: isize, ms: u32) -> u32;
+    pub fn GetTickCount64() -> u64;
     pub fn GlobalLock(h: isize) -> *mut c_void;
     pub fn GlobalUnlock(h: isize) -> i32;
     pub fn CreateToolhelp32Snapshot(flags: u32, pid: u32) -> isize;
@@ -189,6 +211,8 @@ extern "system" {
 }
 #[link(name = "ntdll")]
 extern "system" { pub fn RtlGetVersion(v: *mut OSVERSIONINFOW) -> i32; }
+#[link(name = "wtsapi32")]
+extern "system" { pub fn WTSRegisterSessionNotification(h: HWND, flags: u32) -> i32; }
 #[link(name = "powrprof")]
 extern "system" { pub fn SetSuspendState(hibernate: u8, force: u8, wake: u8) -> u8; }
 
@@ -246,19 +270,27 @@ pub fn build() -> (u32, u32) {
     (v.build, ubr)
 }
 
+/// Every taskbar: the main one first, then those on other monitors.
+pub fn taskbars() -> Vec<HWND> {
+    let mut v = Vec::new();
+    let t = taskbar(); if t != 0 { v.push(t); }
+    let c = wide("Shell_SecondaryTrayWnd"); let mut h = 0;
+    while v.len() < 16 { h = unsafe { FindWindowExW(0, h, c.as_ptr(), std::ptr::null()) }; if h == 0 { break; } v.push(h); }
+    v
+}
 pub fn taskbar() -> HWND { let c = wide("Shell_TrayWnd"); unsafe { FindWindowW(c.as_ptr(), std::ptr::null()) } }
 
 /// Is the taskbar hidden behind a fullscreen window right now? (geometry only - so the Start button
 /// cover comes back the moment you alt-tab, unlike Windows' "a fullscreen app is running" state)
-pub unsafe fn taskbar_covered() -> bool {
+pub unsafe fn taskbar_covered() -> bool { covered(taskbar()) }
+pub unsafe fn covered(tb: HWND) -> bool {
     let fg = GetForegroundWindow();
     if fg == 0 { return false; }
     let mut cls = [0u16; 64];
     let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
     let c = String::from_utf16_lossy(&cls[..n]);
-    if c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c.starts_with("CuteShell") { return false; }
+    if c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd" || c.starts_with("CuteShell") { return false; }
     if GetWindowLongPtrW(fg, -16) & 0x00C0_0000 == 0x00C0_0000 { return false; }
-    let tb = taskbar();
     if tb == 0 || MonitorFromWindow(fg, 2) != MonitorFromWindow(tb, 2) { return false; }
     let mut wr = RECT::default();
     GetWindowRect(fg, &mut wr);
@@ -277,7 +309,7 @@ pub unsafe fn fullscreen_busy() -> bool {
     let mut cls = [0u16; 64];
     let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
     let c = String::from_utf16_lossy(&cls[..n]);
-    if c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "CuteShellStart" { return false; }
+    if c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd" || c.starts_with("CuteShell") { return false; }
     if GetWindowLongPtrW(fg, -16) & 0x00C0_0000 == 0x00C0_0000 { return false; }
     let mut wr = RECT::default();
     GetWindowRect(fg, &mut wr);

@@ -25,14 +25,30 @@ multimon = keep
 search = keep
 ; keep | on | off
 taskview = keep
+; seconds in the taskbar clock (Windows 11 22H2 with updates, and newer): keep | on | off
+seconds = keep
+; full | floating  (floating = the background becomes a rounded bar; needs a style other than windows)
+shape = full
+; colour of the line under running apps: keep | #RRGGBB
+indicator = keep
 
 [start]
 ; CuteShell Start menu (1/0). The Windows key opens it; Windows' own Start stays installed.
 enabled = 1
 win_key = 1
+; plum | windows  - the picture on the Start button (windows = Windows' own logo stays visible)
+button_icon = plum
 ; the taskbar's Start button opens CuteShell Start too (right-click still opens the Win+X menu)
 taskbar_button = 1
-; apps pinned at the top (Name | program, link, shell:AppsFolder\\id or ms-settings:)
+; recent and frequent apps on the first page (1/0); clearing the list: Start > right-click a recent app
+recent = 1
+; what the search box looks through besides apps (1/0)
+search_files = 1
+search_tools = 1
+calculator = 1
+; auto (follows Windows' animation setting, none while a game runs) | on | off
+animation = auto
+; apps pinned at the top (Name | program, link, shell:AppsFolder\\id or ms-settings: | arguments | folder), separated by ;
 pinned = File Explorer | %SystemRoot%\\explorer.exe ; Settings | ms-settings: ; Task Manager | %SystemRoot%\\System32\\Taskmgr.exe ; Notepad | %SystemRoot%\\System32\\notepad.exe
 
 [theme]
@@ -200,31 +216,116 @@ impl Cfg {
     pub fn on(&self, key: &str) -> bool { matches!(self.s(key).as_str(), "1" | "on" | "true" | "yes") }
 }
 
-/// cuteshell.exe set section.key value  - edits the file in place, keeping comments.
-pub fn set(key: &str, value: &str) -> Result<(), String> {
-    let Some((sec, name)) = key.to_lowercase().split_once('.').map(|(a, b)| (a.to_string(), b.to_string())) else { return Err("use section.key".into()) };
+/// What a setting accepts. Checked before anything is written, so a typing mistake never reaches the file.
+pub fn check(key: &str, v: &str) -> Result<(), String> {
+    if v.contains(['\r', '\n']) || v.len() > 8000 { return Err(format!("{}: not a single line", key)); }
+    let l = v.trim().to_lowercase();
+    let one = |set: &[&str]| if set.contains(&l.as_str()) { Ok(()) } else { Err(format!("{} = {}: use one of {}", key, v, set.join(", "))) };
+    let num = |lo: i32, hi: i32| match l.parse::<i32>() { Ok(n) if n >= lo && n <= hi => Ok(()), _ => Err(format!("{} = {}: use a number from {} to {}", key, v, lo, hi)) };
+    let col = |words: &[&str]| if words.contains(&l.as_str()) || crate::look::hex(&l).is_some() { Ok(()) } else { Err(format!("{} = {}: use #RRGGBB{}", key, v, if words.is_empty() { String::new() } else { format!(" or {}", words.join(", ")) })) };
+    const SW: &[&str] = &["0", "1", "on", "off", "true", "false", "yes", "no"];
+    const KEEP: &[&str] = &["keep", "on", "off"];
+    let (sec, name) = key.split_once('.').unwrap_or((key, ""));
+    match key {
+        "taskbar.style" => one(&["windows", "glass", "clear", "tint"]), "taskbar.tint" => col(&[]), "taskbar.opacity" => num(0, 100), "taskbar.alignment" => one(&["keep", "left", "center"]),
+        "taskbar.labels" => one(&["keep", "combine", "when_full", "never"]), "taskbar.multimon" => one(&["keep", "off", "all", "main_and_open", "open"]), "taskbar.search" => one(&["keep", "hidden", "icon", "box"]),
+        "taskbar.autohide" | "taskbar.taskview" | "taskbar.seconds" => one(KEEP), "taskbar.shape" => one(&["full", "floating"]), "taskbar.indicator" => col(&["keep"]),
+        "taskbar.hide_line" | "start.enabled" | "start.win_key" | "start.taskbar_button" | "start.recent" | "start.search_files" | "start.search_tools" | "start.calculator" | "theme.windows" | "theme.dark" | "theme.classic_colors"
+            | "theme.explorer_bg" | "theme.old_tools" | "system.run_box" | "accent.highlight" | "accent.taskbar" | "accent.sync_border" | "terminal.scheme" | "terminal.default_terminal" | "terminal.console_colors" => one(SW),
+        "start.button_icon" => one(&["plum", "windows"]), "start.animation" => one(&["auto", "on", "off"]),
+        "theme.caption" | "theme.border" | "theme.text" | "theme.explorer_bg_color" | "theme.old_tools_bg" => col(&[]), "accent.color" => col(&["keep"]),
+        "focus.active_border" | "focus.inactive_border" => col(&["keep", "none"]), "fonts.scrollbar_width" => num(0, 40), "fonts.caption_height" => num(0, 60), "fonts.cleartype_contrast" => num(0, 2200),
+        "explorer.context_menu" => one(&["keep", "classic", "modern"]), "explorer.compact" | "explorer.full_path_title" => one(KEEP), "explorer.launch_to" => one(&["keep", "thispc", "home"]),
+        "explorer.extensions" | "explorer.hidden_files" | "explorer.gallery" | "explorer.home" => one(&["keep", "show", "hide"]),
+        _ => match sec { "effects" => one(KEEP), "syscolors" => col(&["keep"]), "rules" => { if name.is_empty() || name.contains(['=', '[', ']', ';']) { Err(format!("{}: not a program name", key)) } else { Ok(()) } } _ => Ok(()) },
+    }
+}
+
+/// The file's text with every pair in `sets` changed. Comments and everything else stay as they are. An empty rules.* value removes that line.
+pub fn edit(text: &str, sets: &[(String, String)]) -> Result<String, String> {
     let mut known = BTreeMap::new();
     parse(DEFAULT, &mut known);
-    if !known.contains_key(&format!("{}.{}", sec, name)) { return Err(format!("unknown setting {}", key)); }
-    let _ = Cfg::load();   // make sure the file exists
-    let text = std::fs::read_to_string(path()).map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    let (mut cur, mut done) = (String::new(), false);
-    let lines: Vec<&str> = text.lines().collect();
-    for (i, line) in lines.iter().enumerate() {
-        let l = line.trim();
-        if l.starts_with('[') && l.ends_with(']') {
-            if cur == sec && !done { out.push(format!("{} = {}", name, value)); done = true; }
-            cur = l[1..l.len() - 1].trim().to_lowercase();
+    let mut lines: Vec<String> = text.lines().map(|l| l.to_string()).collect();
+    for (key, value) in sets {
+        let key = key.trim().to_lowercase();
+        let Some((sec, name)) = key.split_once('.') else { return Err(format!("{}: use section.key", key)) };
+        if sec != "rules" && !known.contains_key(&key) { return Err(format!("unknown setting {}", key)); }
+        check(&key, value)?;
+        let remove = sec == "rules" && value.trim().is_empty();
+        let (mut cur, mut at, mut end) = (String::new(), None, None);
+        for (i, line) in lines.iter().enumerate() {
+            let l = line.trim().trim_start_matches('\u{feff}');
+            if l.starts_with('[') && l.ends_with(']') { cur = l[1..l.len() - 1].trim().to_lowercase(); if cur == sec { end = Some(i); } continue; }
+            if cur != sec { continue; }
+            if !l.is_empty() { end = Some(i); }
+            if l.starts_with(';') || l.starts_with('#') { continue; }
+            if let Some((k, _)) = l.split_once('=') { if k.trim().to_lowercase() == name { at = Some(i); } }   // the last one counts, as when reading
         }
-        if cur == sec && !done && !l.starts_with(';') {
-            if let Some((k, _)) = l.split_once('=') {
-                if k.trim().to_lowercase() == name { out.push(format!("{} = {}", name, value)); done = true; continue; }
-            }
+        match (at, end) {
+            (Some(i), _) => if remove { lines.remove(i); } else { lines[i] = format!("{} = {}", name, value.trim()); },
+            (None, _) if remove => {}
+            (None, Some(e)) => lines.insert(e + 1, format!("{} = {}", name, value.trim())),
+            (None, None) => { lines.push(format!("[{}]", sec)); lines.push(format!("{} = {}", name, value.trim())); }
         }
-        out.push(line.to_string());
-        if i == lines.len() - 1 && cur == sec && !done { out.push(format!("{} = {}", name, value)); done = true; }
     }
-    if !done { out.push(format!("[{}]", sec)); out.push(format!("{} = {}", name, value)); }
-    std::fs::write(path(), out.join("\r\n") + "\r\n").map_err(|e| e.to_string())
+    Ok(lines.join("\r\n") + "\r\n")
+}
+
+/// Replace a file in one step: the new text is written beside it, read back, and only then takes its place.
+/// A crash or a full disk leaves the old file as it was.
+pub fn replace_file(path: &str, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let tmp = format!("{}.{}.new", path, std::process::id());
+    let r = (|| -> Result<(), String> {
+        let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+        f.write_all(text.as_bytes()).and_then(|_| f.sync_all()).map_err(|e| e.to_string())?;
+        drop(f);
+        if std::fs::read(&tmp).map_err(|e| e.to_string())? != text.as_bytes() { return Err("the written file does not read back the same".into()); }
+        let mut last = String::new();
+        for _ in 0..5 { match std::fs::rename(&tmp, path) { Ok(_) => return Ok(()), Err(e) => last = e.to_string() } std::thread::sleep(std::time::Duration::from_millis(60)); }   // an editor may hold it for a moment
+        Err(last)
+    })();
+    if r.is_err() { let _ = std::fs::remove_file(&tmp); }
+    r
+}
+
+/// Change several settings: all of them or none.
+pub fn set_many(sets: &[(String, String)]) -> Result<(), String> {
+    let _ = Cfg::load();   // make sure the file exists
+    let text = std::fs::read_to_string(path()).map_err(|e| format!("cannot read {}: {}", path(), e))?;
+    let new = edit(&text, sets)?;
+    if new != text { replace_file(&path(), &new).map_err(|e| format!("cannot write {}: {}", path(), e))?; }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn p(k: &str, v: &str) -> (String, String) { (k.into(), v.into()) }
+    fn read(t: &str) -> BTreeMap<String, String> { let mut m = BTreeMap::new(); parse(t, &mut m); m }
+    #[test] fn every_default_is_valid() { for (k, v) in read(DEFAULT) { assert_eq!(check(&k, &v), Ok(()), "{}", k); } }
+    #[test] fn changes_only_what_was_asked() {
+        let t = DEFAULT.replace('\n', "\r\n");
+        let n = edit(&t, &[p("taskbar.opacity", "40"), p("start.enabled", "0"), p("rules.discord", "caption=#241719 corner=round")]).unwrap();
+        let (a, b) = (read(&t), read(&n));
+        assert_eq!(b["taskbar.opacity"], "40"); assert_eq!(b["start.enabled"], "0"); assert_eq!(b["rules.discord"], "caption=#241719 corner=round");
+        for (k, v) in &a { if k != "taskbar.opacity" && k != "start.enabled" { assert_eq!(&b[k], v); } }
+        assert_eq!(b.len(), a.len() + 1); assert_eq!(n.matches(';').count(), t.matches(';').count(), "comments stay");
+        let m = edit(&n, &[p("rules.discord", "")]).unwrap(); assert!(!read(&m).contains_key("rules.discord"));
+        assert_eq!(edit(&n, &[]).unwrap(), n);
+    }
+    #[test] fn one_bad_value_changes_nothing() {
+        for bad in [p("taskbar.opacity", "140"), p("taskbar.opacity", ""), p("taskbar.style", "blur"), p("nope.key", "1"), p("theme.caption", "red"), p("start.pinned", "a\nb"), p("rules.a=b", "x"), p("noseparator", "1")] { assert!(edit(DEFAULT, &[p("start.enabled", "0"), bad.clone()]).is_err(), "{:?}", bad); }
+    }
+    #[test] fn missing_section_and_duplicates() {
+        let n = edit("[start]\r\nenabled = 1\r\nenabled = 0", &[p("start.enabled", "1"), p("taskbar.style", "glass")]).unwrap();
+        let m = read(&n); assert_eq!(m["start.enabled"], "1"); assert_eq!(m["taskbar.style"], "glass");
+    }
+    #[test] fn replacing_is_all_or_nothing() {
+        let d = std::env::temp_dir().join(format!("cuteshell-cfg-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("a.ini"); let fs = f.to_string_lossy().to_string();
+        replace_file(&fs, "one").unwrap(); replace_file(&fs, "two").unwrap(); assert_eq!(std::fs::read_to_string(&f).unwrap(), "two");
+        assert!(replace_file(&d.join("no/such/a.ini").to_string_lossy(), "x").is_err());
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1, "no left-overs"); let _ = std::fs::remove_dir_all(d);
+    }
 }

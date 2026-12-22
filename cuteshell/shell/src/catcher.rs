@@ -2,6 +2,7 @@
 // Finds the Start button through UI Automation (AutomationId "StartButton", the same data screen readers use)
 // and keeps an almost-invisible, non-activating window exactly over it. Clicks land on that window instead of
 // Explorer's button, so Windows' Start (or its "Critical Error" when Start was removed) never opens.
+// Every taskbar gets its own cover: before, the Start button on a second monitor still reached Windows' Start.
 // No hooks, nothing injected: if CuteShell Start is off or a fullscreen app runs, the window just hides.
 use crate::gfx::{fill_rrect, pm, rgb, dib};
 use crate::win::*;
@@ -16,6 +17,8 @@ unsafe fn release(p: *mut c_void) { if !p.is_null() { let f: unsafe extern "syst
 
 pub struct Catcher {
     pub hwnd: HWND,
+    pub tb: HWND,          // the taskbar this cover belongs to
+    pub plum: bool,        // draw the plum blossom; false = Windows' logo stays visible
     uia: *mut c_void,
     cond: *mut c_void,
     root: *mut c_void,
@@ -43,7 +46,7 @@ impl Catcher {
             if f(uia, UIA_AUTOMATIONID, v, &mut cond) != 0 { cond = std::ptr::null_mut(); }
             SysFreeString(b);
         }
-        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, logged: false, state: String::new(),
+        Catcher { hwnd, tb: 0, plum: true, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, logged: false, state: String::new(),
                   mem_dc: CreateCompatibleDC(0), bmp: 0, old: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0 }
     }
 
@@ -58,7 +61,7 @@ impl Catcher {
     /// Screen rectangle of the taskbar's Start button (physical pixels), if it is on screen.
     pub unsafe fn find(&mut self) -> Option<RECT> {
         if self.uia.is_null() || self.cond.is_null() { return None; }
-        let tb = taskbar();
+        let tb = self.tb;
         if tb == 0 { return None; }
         if self.root_for != tb || self.root.is_null() {
             release(self.root);
@@ -97,11 +100,13 @@ impl Catcher {
         // alpha 1/255 everywhere: invisible, but it still receives the mouse; a soft highlight on hover
         let mut f = vec![0x0100_0000u32; (w * h) as usize];
         let size = w.min(h) as f32;
-        fill_rrect(&mut f, w, h, 0.0, 0.0, w as f32, h as f32, size * 0.22, rgb(0x160F11), 1.0);
-        crate::start::sparkle(&mut f, w, h, w as f32 * 0.5, h as f32 * 0.5, size * 0.34, rgb(0xFF796D), 1.0);
+        if self.plum {
+            fill_rrect(&mut f, w, h, 0.0, 0.0, w as f32, h as f32, size * 0.22, rgb(crate::palette::BG), 1.0);
+            crate::start::sparkle(&mut f, w, h, w as f32 * 0.5, h as f32 * 0.5, size * 0.30, rgb(crate::palette::ACCENT), 1.0);
+        }
         if self.hover {
             let m = (h as f32 * 0.08).max(2.0);
-            fill_rrect(&mut f, w, h, m, m, w as f32 - 2.0 * m, h as f32 - 2.0 * m, (h as f32) * 0.18, rgb(0xFFFFFF), 0.10);
+            fill_rrect(&mut f, w, h, m, m, w as f32 - 2.0 * m, h as f32 - 2.0 * m, (h as f32) * 0.18, rgb(crate::palette::TEXT), 0.12);
             for p in f.iter_mut() { if *p >> 24 == 0 { *p = pm([0.0, 0.0, 0.0], 1.0 / 255.0); } }
         }
         std::ptr::copy_nonoverlapping(f.as_ptr(), self.bits, f.len());
@@ -114,18 +119,23 @@ impl Catcher {
 
     pub unsafe fn hide(&mut self) { if self.shown { ShowWindow(self.hwnd, 0); self.shown = false; } }
 
-    /// Called every couple of seconds (and after Explorer restarts): follow the Start button.
-    fn note(&mut self, st: String) { if st != self.state { log(&format!("Start button catcher: {}", st)); self.state = st; } }
+    /// The auto-hide taskbar slides away and leaves its button outside the screen: a cover there would catch clicks for nothing.
+    fn note(&mut self, st: String) {
+        // a centred Start button moves with every opened app: only a new kind of state is worth a line in the log
+        let kind = st.split(|c: char| c.is_ascii_digit()).next().unwrap_or("").to_string();
+        if kind != self.state { log(&format!("Start button catcher: {}", st)); self.state = kind; }
+    }
 
     pub unsafe fn update(&mut self, wanted: bool) {
-        let tb = taskbar();
-        let fs = taskbar_covered();
+        let tb = self.tb;
+        let fs = covered(tb);
         if !wanted || tb == 0 || IsWindowVisible(tb) == 0 || fs {
             self.note(format!("idle (wanted={} taskbar={} visible={} fullscreen={})", wanted, tb != 0, tb != 0 && IsWindowVisible(tb) != 0, fs));
             self.hide(); return;
         }
         match self.find() {
             Some(r) => {
+                if self.hover && !self.shown { self.hover = false; }
                 let moved = r.left != self.rect.left || r.top != self.rect.top || r.right != self.rect.right || r.bottom != self.rect.bottom;
                 self.rect = r;
                 if moved || !self.shown { self.render(); }
