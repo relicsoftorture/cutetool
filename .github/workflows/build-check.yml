@@ -12,6 +12,15 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference='Stop'
+          # Exercise the embedded check with the same terminating error seen on CuteOS.
+          & {
+            function Get-WinEvent { throw 'The interface is unknown' }
+            $body=((Get-Content -Raw .\Check-Start.cmd) -split '(?m)^:REPORT\r?\n',2)[1]
+            foreach ($check in @($body,(Get-Content -Raw .\Check-Start.ps1))) {
+              $result=@(& ([scriptblock]::Create($check)))
+              if (!$result[0].Build -or !($result -match 'Event history unavailable')) {throw 'Lost Start results on event failure'}
+            }
+          }
           & .\Check-Start.cmd --ci
           if ($LASTEXITCODE) {throw 'Start check failed'}
           if ((Get-FileHash .\Check-Start.cmd).Hash -ne (Get-FileHash .\PUPPYTOOL\Check-Start.cmd).Hash) {throw 'Packaged check differs'}
