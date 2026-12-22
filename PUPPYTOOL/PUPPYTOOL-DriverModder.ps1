@@ -8,7 +8,7 @@
       CUSTOM    you tick the parts; whatever a part requires is added from NVIDIA's own manifests
 
     Checked before anything is installed: the address is NVIDIA's, the installer is signed by NVIDIA Corporation, the
-    driver lists this exact card for this Windows build, and the INF and every kernel file really are in the signed
+    driver lists this exact card for this Windows build, and the INF and every file it installs really are in the signed
     catalog (not just "a signed catalog is there").
     Kept for going back: the driver you have now is exported as its original signed package (Drivers\previous), with the
     adapter's registry key and the NVIDIA profile database. If the card is not OK after an install, that package is put
@@ -58,7 +58,8 @@ $SevenZipSha = '27CBE3D5804AD09E90BBCAA916DA0D5C3B0BE9462D0E0FB6CB54BE5ED9030875
 $ListUrl = 'https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/AjaxDriverService.php?func=DriverManualLookup&psid=120&pfid=929&osID=57&languageCode=1033&isWHQL=1&dch=1&upCRD=0&sort1=0&numberOfResults=25'
 
 # ---------------------------------------------------------------- UI
-$bg = [Drawing.Color]::FromArgb(18, 10, 31); $panel = [Drawing.Color]::FromArgb(32, 20, 52); $fg = [Drawing.Color]::White; $acc = [Drawing.Color]::FromArgb(155, 92, 255)
+# Orbit colours: near-black plum, cinnabar, warm ivory
+$bg = [Drawing.Color]::FromArgb(22, 15, 17); $panel = [Drawing.Color]::FromArgb(36, 23, 25); $fg = [Drawing.Color]::FromArgb(255, 241, 217); $acc = [Drawing.Color]::FromArgb(255, 121, 109); $mut = [Drawing.Color]::FromArgb(150, 130, 128)
 $f = New-Object Windows.Forms.Form
 $f.Text = 'CuteOS NVIDIA driver manager'; $f.ClientSize = New-Object Drawing.Size(760, 742); $f.StartPosition = 'CenterScreen'; $f.BackColor = $bg; $f.ForeColor = $fg
 $f.FormBorderStyle = 'FixedSingle'; $f.MaximizeBox = $false; $f.Font = New-Object Drawing.Font('Segoe UI', 9.5)
@@ -70,7 +71,7 @@ $f.Controls.Add($lv)
 function Box($text, $x, $y) { $c = New-Object Windows.Forms.CheckBox; $c.Text = $text; $c.Location = New-Object Drawing.Point($x, $y); $c.AutoSize = $true; $f.Controls.Add($c); $c }
 function Radio($text, $x) { $c = New-Object Windows.Forms.RadioButton; $c.Text = $text; $c.Location = New-Object Drawing.Point($x, 334); $c.AutoSize = $true; $c.Font = New-Object Drawing.Font('Segoe UI Semibold', 9.5); $f.Controls.Add($c); $c }
 $rMin = Radio 'Minimal' 20; $rGame = Radio 'Gaming' 130; $rCustom = Radio 'Custom' 240
-$hint = New-Object Windows.Forms.Label; $hint.Location = '20,362'; $hint.Size = '720,40'; $hint.ForeColor = [Drawing.Color]::FromArgb(185,175,205); $f.Controls.Add($hint)
+$hint = New-Object Windows.Forms.Label; $hint.Location = '20,362'; $hint.Size = '720,40'; $hint.ForeColor = [Drawing.Color]::FromArgb(214, 182, 170); $f.Controls.Add($hint)
 $kCpl = Box 'NVIDIA Control Panel' 20 406
 $kAud = Box 'HDMI / DisplayPort sound' 200 406
 $kPhx = Box 'PhysX (old games)' 400 406
@@ -78,19 +79,19 @@ $kUsb = Box 'USB-C port driver' 560 406
 $kKeep = Box 'Keep the installer (about 800 MB) so it can be installed again without internet' 20 432
 $needs = [DriverLib]::Needs(); $need = @{}; foreach ($n in $needs) { $need[$n.Package] = $n }
 function Set-Preset {
-    $c = $rCustom.Checked; foreach ($b in $kCpl, $kAud, $kPhx, $kUsb) { $b.Enabled = $c }
+    $c = $rCustom.Checked; foreach ($b in $kCpl, $kAud, $kPhx, $kUsb) { $b.AutoCheck = $c; $b.ForeColor = $(if ($c) { $fg } else { $mut }) }
     if ($rMin.Checked) { $kCpl.Checked = $false; $kAud.Checked = $false; $kPhx.Checked = $false; $kUsb.Checked = $false; $hint.Text = 'Only the display driver. No Control Panel, no sound over HDMI or DisplayPort.' + $(if ($need['HDAudio.Driver'].Needed) { ' This PC uses that sound now: ' + $need['HDAudio.Driver'].Reason + '.' } else { '' }) }
     elseif ($rGame.Checked) { $kCpl.Checked = $true; $kAud.Checked = $need['HDAudio.Driver'].Needed; $kPhx.Checked = $need['Display.PhysX'].Needed; $kUsb.Checked = $need['USBC'].Needed; $hint.Text = 'Display driver and Control Panel, plus what this PC uses. Sound: ' + $need['HDAudio.Driver'].Reason + '. PhysX: ' + $need['Display.PhysX'].Reason + '.' }
     else { $hint.Text = 'Tick what you want. Parts that something needs are added by themselves, and you see the full list before the install.' }
 }
 $rMin.Add_CheckedChanged({ Set-Preset }); $rGame.Add_CheckedChanged({ Set-Preset }); $rCustom.Add_CheckedChanged({ Set-Preset }); $rMin.Checked = $true
 function Btn($text, $x, $w, $color) { $b = New-Object Windows.Forms.Button; $b.Text = $text; $b.Location = New-Object Drawing.Point($x, 462); $b.Size = New-Object Drawing.Size($w, 42); $b.FlatStyle = 'Flat'; $b.BackColor = $color; $b.ForeColor = $fg; $f.Controls.Add($b); $b }
-$go = Btn 'Download, check and install' 20 340 $acc
+$go = Btn 'Download, check and install' 20 340 $acc; $go.ForeColor = $bg
 $fromFile = Btn 'Use a package I have' 370 180 $panel
 $back = Btn 'Go back' 560 180 $panel
 $bar = New-Object Windows.Forms.ProgressBar; $bar.Location = '20,514'; $bar.Size = '720,10'; $f.Controls.Add($bar)
 $log = New-Object Windows.Forms.TextBox; $log.Location = '20,534'; $log.Size = '720,188'; $log.Multiline = $true; $log.ScrollBars = 'Vertical'; $log.ReadOnly = $true
-$log.BackColor = $panel; $log.ForeColor = [Drawing.Color]::FromArgb(210, 200, 235); $log.BorderStyle = 'None'; $log.Font = New-Object Drawing.Font('Consolas', 9); $f.Controls.Add($log)
+$log.BackColor = $panel; $log.ForeColor = [Drawing.Color]::FromArgb(222, 205, 198); $log.BorderStyle = 'None'; $log.Font = New-Object Drawing.Font('Consolas', 9); $f.Controls.Add($log)
 
 function L($m) {
     $l = '{0}  {1}' -f (Get-Date -Format 'HH:mm:ss'), $m
@@ -253,8 +254,8 @@ function Start-Install($x) {
             if ($csig.Status -ne 'Valid' -or -not $csig.SignerCertificate) { throw ('driver catalog signature invalid: ' + $cat.Name + ' (' + $csig.Status + ')') }
         }
         if ($infFile) {
-            $c = [DriverLib]::CheckPackage($infFile, $false, $null); if (-not $c.Ok) { throw ('driver files: ' + $c.Why) }
-            L ('INF and {0} kernel file(s) are in the signed catalog ({1})' -f ($c.Checked - 1), $c.Signer)
+            $c = [DriverLib]::CheckPackage($infFile, $true, [Action[string]]{ param($n) Pump }); if (-not $c.Ok) { throw ('driver files: ' + $c.Why) }
+            L ('all {0} driver files are in the signed catalog ({1})' -f $c.Checked, ($c.Signer -replace '^CN=([^,]+),.*$', '$1'))
         }
         L 'original INF/CAT/SYS files are not modified; the complete package stays together for NVIDIA Setup'
 
