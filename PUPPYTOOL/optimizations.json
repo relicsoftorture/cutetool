@@ -1541,7 +1541,7 @@
    "builds": "Windows 11 22H2 and newer",
    "verify": "Read the value back, then compare matches on the Compare page",
    "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
-   "file": "win32kfull.sys",
+   "file": "win32kbase.sys",
    "experiment": true,
    "setby": "playbook"
   },
@@ -1677,10 +1677,18 @@
      "kind": "dword",
      "cute": "1",
      "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "{tcpif}",
+     "name": "TcpDelAckTicks",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
     }
    ],
    "level": "Documented",
-   "evidence": "Documented by Microsoft (KB328890)",
+   "evidence": "TcpAckFrequency is documented by Microsoft (KB328890). TcpDelAckTicks was documented for older Windows; both names are still in tcpip.sys (build 26100)",
    "effect": "Only for TCP. Fortnite, Valorant and Roblox send game traffic over UDP, so nothing changes there",
    "mechanism": "Every TCP packet is confirmed right away instead of every second one",
    "advice": "keep"
@@ -1706,18 +1714,10 @@
      "kind": "dword",
      "cute": "1",
      "default": null
-    },
-    {
-     "hive": "HKLM",
-     "path": "{tcpif}",
-     "name": "TcpDelAckTicks",
-     "kind": "dword",
-     "cute": "0",
-     "default": null
     }
    ],
    "level": "Unsupported",
-   "evidence": "TCPNoDelay is read by the old message queue service, not by the network stack; it was not found in the network files that were searched. TcpDelAckTicks is from Windows 2000 and 2003",
+   "evidence": "TCPNoDelay belongs to the old message queue service. The name is not in tcpip.sys (build 26100)",
    "effect": "None in games",
    "mechanism": "Copied from old guides",
    "advice": "default"
@@ -1743,7 +1743,28 @@
      "kind": "dword",
      "cute": "65534",
      "default": null
-    },
+    }
+   ],
+   "level": "Obsolete",
+   "evidence": "Documented for Windows Server 2003. The name is not in tcpip.sys (build 26100); newer Windows uses netsh for the port range",
+   "effect": "None in games",
+   "mechanism": "For servers with thousands of connections",
+   "advice": "default"
+  },
+  {
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "tcpip.sys",
+   "experiment": true,
+   "setby": "playbook",
+   "id": "net.timewait",
+   "area": "network",
+   "name": "Closed connections are freed sooner",
+   "regs": [
     {
      "hive": "HKLM",
      "path": "SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters",
@@ -1753,11 +1774,11 @@
      "default": null
     }
    ],
-   "level": "Obsolete",
-   "evidence": "Documented for Windows Server 2003. Windows Vista and newer use netsh for the port range",
+   "level": "Documented",
+   "evidence": "Documented for Windows Server; the name is still in tcpip.sys (build 26100)",
    "effect": "None in games",
-   "mechanism": "For servers with thousands of connections",
-   "advice": "default"
+   "mechanism": "A closed TCP connection keeps its port for 30 seconds",
+   "advice": "keep"
   }
  ]
 }

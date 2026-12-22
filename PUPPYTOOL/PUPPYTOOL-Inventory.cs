@@ -26,7 +26,7 @@ static class Inventory
 {
     static List<OptItem> all; public static string CheckedOn = "";
     static string S(Dictionary<string, object> d, string k) { object v; return d.TryGetValue(k, out v) && v != null ? Convert.ToString(v, CultureInfo.InvariantCulture) : ""; }
-    public static string FilePath { get { string a = Path.Combine(Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location), "optimizations.json"); return File.Exists(a) ? a : Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "optimizations.json"); } }
+    public static string FilePath { get { string dir = Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location), a = Path.Combine(dir, "optimizations.json"), b = Path.Combine(Path.Combine(dir, "PUPPYTOOL"), "optimizations.json"); return File.Exists(a) ? a : File.Exists(b) ? b : Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), "optimizations.json"); } }
     public static List<OptItem> All { get { if (all == null) try { all = Parse(File.ReadAllText(FilePath, Encoding.UTF8)); } catch (Exception ex) { Log.W("inventory: " + ex.Message); all = new List<OptItem>(); } return all; } }
     public static OptItem Find(string id) { foreach (OptItem o in All) if (o.Id == id) return o; return null; }
     public static List<OptItem> Parse(string json)
@@ -212,7 +212,7 @@ static class DeviceMap
 
 // ---------------------------------------------------------------- what a network driver really offers (Ndi\params)
 sealed class NicCap { public string Name = "", Desc = "", Type = "", Default = "", Min = "", Max = "", Now; public int Step; public readonly Dictionary<string, string> Values = new Dictionary<string, string>();
-    public string Allowed { get { if (Values.Count > 0) { List<string> l = new List<string>(); foreach (KeyValuePair<string, string> k in Values) l.Add(k.Key + " " + k.Value); return string.Join(", ", l.ToArray()); } return Max.Length > 0 ? Min + " to " + Max : "free text"; } }
+    public string Allowed { get { if (Values.Count > 0) { List<string> l = new List<string>(); foreach (KeyValuePair<string, string> k in Values) l.Add(k.Key + " " + k.Value); return string.Join(", ", l.ToArray()); } return Max.Length > 0 ? Min + " to " + (Max.TrimStart('0').Length > 0 ? Max.TrimStart('0') : Max) : "free text"; } }
     public string Word(string v) { string w; return v == null ? "not set" : Values.TryGetValue(v, out w) && w.Length > 0 && w != v ? w : v; }
     // the value CuteOS wants, or the nearest one the driver accepts; null = the driver has no such value
     public string Fit(string v)

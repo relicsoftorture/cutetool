@@ -286,8 +286,24 @@ foreach ($n in $nics) {
     $wdf = "HKLM:\SYSTEM\CurrentControlSet\Enum\$($n.InstanceId)\Device Parameters\WDF"
     if (Test-Path $wdf) { Set-Val $wdf 'WdfDefaultIdleInWorkingState' 0 DWord }
 }
+function Restart-Nics {
+    $busy = $(if ($Confirmed) { '' } else { Get-NicBusyReason })
+    if ($busy) { L "adapter not restarted: $busy. The new values start with the next Windows restart." }
+    else {
+        foreach ($n in $nics) {
+            $a = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.PnPDeviceID -eq $n.InstanceId } | Select-Object -First 1; $gw = ''; $was = $false
+            if ($a) { $gw = Get-NicGateway $a.ifIndex; $was = Test-NicConnected $a.Name $a.ifIndex $gw 5 }
+            & pnputil.exe /restart-device "$($n.InstanceId)" 2>&1 | Out-Null; L ("restarted {0}" -f $n.Name)
+            if ($was -and -not (Test-NicConnected $a.Name $a.ifIndex $gw 60)) {
+                L 'the connection did not come back within 60 s - putting the previous adapter values back'
+                foreach ($b in @($saved | Where-Object { $_.Path -eq $n.Key -or $_.Path -like ($n.Key + '\*') })) { if ($null -eq $b.Old) { Remove-ItemProperty -Path $b.Path -Name $b.Name -ErrorAction SilentlyContinue } else { Set-ItemProperty -Path $b.Path -Name $b.Name -Value $b.Old -ErrorAction SilentlyContinue } }
+                & pnputil.exe /restart-device "$($n.InstanceId)" 2>&1 | Out-Null; L ('connected again: {0}' -f (Test-NicConnected $a.Name $a.ifIndex $gw 60))
+            }
+        }
+    }
+}
 Sync-RssPin $nics
-if ($Defaults) { Save-Backup; L 'adapter set to the driver defaults - restart to apply; run this script without a switch for the CuteOS values, or -Undo'; exit 0 }
+if ($Defaults) { Save-Backup; L 'adapter set to the driver defaults; run this script without a switch for the CuteOS values, or -Undo'; if ($Deferred) { Restart-Nics } else { L 'restart to apply' }; exit 0 }
 Save-Globals
 
 # ---------------------------------------------------------------- per-interface values
@@ -330,22 +346,7 @@ try { Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing Disabled -PacketCoal
 try { Disable-NetAdapterBinding -Name '*' -ComponentID vmware_bridge, ms_lldp, ms_lltdio, ms_implat, ms_rspndr, ms_server, ms_msclient -ErrorAction SilentlyContinue; L 'unused protocol bindings off' } catch { }
 & ipconfig.exe /flushdns | Out-Null
 
-if ($Deferred) {
-    $busy = $(if ($Confirmed) { '' } else { Get-NicBusyReason })
-    if ($busy) { L "adapter not restarted: $busy. The new values start with the next Windows restart." }
-    else {
-        foreach ($n in $nics) {
-            $a = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.PnPDeviceID -eq $n.InstanceId } | Select-Object -First 1; $gw = ''; $was = $false
-            if ($a) { $gw = Get-NicGateway $a.ifIndex; $was = Test-NicConnected $a.Name $a.ifIndex $gw 5 }
-            & pnputil.exe /restart-device "$($n.InstanceId)" 2>&1 | Out-Null; L ("restarted {0}" -f $n.Name)
-            if ($was -and -not (Test-NicConnected $a.Name $a.ifIndex $gw 60)) {
-                L 'the connection did not come back within 60 s - putting the previous adapter values back'
-                foreach ($b in @($saved | Where-Object { $_.Path -eq $n.Key -or $_.Path -like ($n.Key + '\*') })) { if ($null -eq $b.Old) { Remove-ItemProperty -Path $b.Path -Name $b.Name -ErrorAction SilentlyContinue } else { Set-ItemProperty -Path $b.Path -Name $b.Name -Value $b.Old -ErrorAction SilentlyContinue } }
-                & pnputil.exe /restart-device "$($n.InstanceId)" 2>&1 | Out-Null; L ('connected again: {0}' -f (Test-NicConnected $a.Name $a.ifIndex $gw 60))
-            }
-        }
-    }
-}
+if ($Deferred) { Restart-Nics }
 if ($nics.Count) { Set-Content -LiteralPath $marker -Value (Get-Date -Format s) }
 L 'network settings applied - adapter changes take effect after a restart'
 exit 0

@@ -438,7 +438,7 @@ class VButton : Control
                 }
                 else
                 {
-                    using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(27, 25, 32) : down ? Theme.PanelHi : hover ? Theme.PanelHi : Theme.Panel)) g.FillPath(b, p);
+                    using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(32, 22, 24) : down ? Theme.PanelHi : hover ? Theme.PanelHi : Theme.Panel)) g.FillPath(b, p);
                     using (Pen pen = new Pen(Enabled && hoverAmount > 0.01f ? Color.FromArgb((int)(90 + 100 * hoverAmount), Theme.Accent) : Theme.Line, 1f + hoverAmount * 0.35f)) g.DrawPath(pen, p);
                 }
             }

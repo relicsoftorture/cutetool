@@ -334,7 +334,10 @@ class RowList : Control, IWheelOwner
     {
         int[] r = new int[cols.Length]; int used = 0, flex = -1;
         for (int i = 0; i < cols.Length; i++) { if (fixedW[i] > 0) { r[i] = Shell.S(fixedW[i]); used += r[i]; } else if (flex < 0) flex = i; }
-        if (flex >= 0) r[flex] = Math.Max(Shell.S(120), w - used);
+        if (flex < 0) return r;
+        // a small window: every column gives up some width, so the last one is not cut off
+        int need = Math.Max(Shell.S(150), w * 3 / 10); if (w - used < Shell.S(150) && used > 0 && w > need) { int left = w - need; for (int i = 0; i < r.Length; i++) if (i != flex) r[i] = (int)((long)r[i] * left / used); used = 0; for (int i = 0; i < r.Length; i++) if (i != flex) used += r[i]; }
+        r[flex] = Math.Max(Shell.S(120), w - used);
         return r;
     }
     int RowAt(int y) { if (y < HeadH) return -1; int i = (y - HeadH + scroll) / RowH; return i >= 0 && i < Items.Count ? i : -1; }
