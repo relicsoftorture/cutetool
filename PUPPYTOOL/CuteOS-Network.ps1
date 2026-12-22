@@ -12,13 +12,22 @@
       -Once         skip if this version already ran (CuteTool installer: install + updates)
       -Mtu          auto MTU: largest unfragmented packet to 1.1.1.1 (runs once at first logon)
       -RssPin       only make RSS follow the NIC's interrupt pin (CuteTool's Affinity tool calls it)
-      -Undo         put back the registry values saved in network-backup.json
+      -Undo         put back everything saved in network-backup.json (registry, TCP globals, protocol bindings)
+      -Defaults     the driver's own default for every setting it exposes (for comparisons)
+      -Caps         list what this adapter's driver really supports: value, default, allowed values
+      -Recover      put the last adapter snapshot back if a change was interrupted (RunOnce / watchdog)
+      -Confirmed    restart the adapter even during a game or a remote session (you asked for it)
+    Since 3.48.0 every adapter value is checked against the driver's own list first (Ndi\params). Nothing the driver
+    does not offer is created, too large numbers are lowered to its maximum, and an adapter restart that kills the
+    connection is rolled back by itself.
     Values chosen by CuteTool's network test (nic-test.json) override the defaults below.
     Log: C:\ProgramData\PUPPYOS\network.log
 #>
-param([switch]$Install, [switch]$Deferred, [switch]$Once, [switch]$Mtu, [switch]$RssPin, [switch]$Undo)
+param([switch]$Install, [switch]$Deferred, [switch]$Once, [switch]$Mtu, [switch]$RssPin, [switch]$Undo,
+    [switch]$Defaults, [switch]$Caps, [switch]$Recover, [switch]$Watch, [switch]$Confirmed)
 $ErrorActionPreference = 'Continue'
-$root = Join-Path $env:ProgramData 'PUPPYOS'
+. (Join-Path $PSScriptRoot 'CuteOS-NicLib.ps1')
+$root = $NicRoot
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 $marker = Join-Path $root 'network-2.done'
 $backup = Join-Path $root 'network-backup.json'
@@ -60,15 +69,88 @@ function Get-WiredNics {
     return ,$o
 }
 
+# one adapter value: only if the driver has it. Values it advertises are checked against its list; a value that exists
+# but is not advertised is kept writable as before (hidden Realtek values), it is only marked in the log.
+$capsCache = @{}
+function Set-NicVal([string]$path, [string]$name, [string]$value) {
+    if (-not $capsCache.ContainsKey($path)) { $capsCache[$path] = Get-NicCaps $path }
+    $c = $capsCache[$path]
+    if ($c.ContainsKey($name)) {
+        $t = Test-NicValue $c $name $value
+        if (-not $t.Ok) { L ("skipped {0} = {1}: {2}" -f $name, $value, $t.Why); return $false }
+        if ($t.Why) { L ("{0}: {1} {2} ({3})" -f $name, $value, $t.Why, $t.Value) }
+        Set-Val $path $name $t.Value String; return $true
+    }
+    if ($null -eq (Get-NicValue $path $name)) { return $false }
+    Set-Val $path $name $value String; return $true
+}
+function Remove-Val([string]$path, [string]$name) {
+    $old = Get-NicValue $path $name; if ($null -eq $old) { return }
+    if (-not ($saved | Where-Object { $_.Path -eq $path -and $_.Name -eq $name })) { [void]$saved.Add([pscustomobject]@{ Path = $path; Name = $name; Old = $old }) }
+    Remove-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue; L ('removed {0}' -f $name)
+}
+# TCP globals and protocol bindings before the first change, for -Undo
+$globalsFile = Join-Path $root 'network-globals-backup.json'
+function Save-Globals {
+    if (Test-Path $globalsFile) { return }
+    try {
+        $s = @(Get-NetTCPSetting -ErrorAction Stop | Select-Object SettingName, CongestionProvider, MinRtoMs, InitialRtoMs, Timestamps, EcnCapability, AutoTuningLevelLocal, NonSackRttResiliency, MaxSynRetransmissions | ForEach-Object { $h = [ordered]@{}; foreach ($p in $_.PSObject.Properties) { $h[$p.Name] = "$($p.Value)" }; [pscustomobject]$h })
+        $g = Get-NetOffloadGlobalSetting -ErrorAction Stop
+        $b = @(Get-NetAdapterBinding -Name '*' -ComponentID vmware_bridge, ms_lldp, ms_lltdio, ms_implat, ms_rspndr, ms_server, ms_msclient -ErrorAction SilentlyContinue | Where-Object Enabled | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Id = $_.ComponentID } })
+        $uro = $(if ((& netsh.exe int udp show global | Out-String) -match 'Receive Offload.*:\s*enabled') { 'enabled' } else { 'disabled' })
+        [pscustomobject]@{ Tcp = $s; Rss = "$($g.ReceiveSideScaling)"; Rsc = "$($g.ReceiveSegmentCoalescing)"; Packet = "$($g.PacketCoalescingFilter)"; Task = "$($g.TaskOffload)"; Uro = $uro; Bindings = $b } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $globalsFile -Encoding UTF8
+        L 'TCP globals and bindings saved for -Undo'
+    } catch { L ('TCP globals could not be saved: ' + $_.Exception.Message) }
+}
+function Restore-Globals {
+    if (-not (Test-Path $globalsFile)) { L 'no saved TCP globals (settings from before 3.48.0 were not recorded)'; return }
+    try {
+        $j = Get-Content $globalsFile -Raw | ConvertFrom-Json; $i = @($j.Tcp | Where-Object { $_.SettingName -eq 'Internet' })[0]
+        foreach ($x in @($j.Tcp)) { if ($x.SettingName -in 'Internet', 'Datacenter', 'Compat', 'DatacenterCustom', 'InternetCustom' -and $x.CongestionProvider) { Netsh ("int tcp set supplemental template={0} congestionprovider={1}" -f $x.SettingName, "$($x.CongestionProvider)".ToLower()) } }
+        if ($i) {
+            $on = { param($v) if ("$v" -match '^(Enabled|True|1)$') { 'enabled' } else { 'disabled' } }
+            Netsh ('int tcp set global autotuninglevel={0}' -f "$($i.AutoTuningLevelLocal)".ToLower()); Netsh ('int tcp set global timestamps={0}' -f (& $on $i.Timestamps)); Netsh ('int tcp set global ecncapability={0}' -f (& $on $i.EcnCapability))
+            Netsh ('int tcp set global nonsackrttresiliency={0}' -f (& $on $i.NonSackRttResiliency)); if ($i.InitialRtoMs) { Netsh ('int tcp set global initialRto={0}' -f $i.InitialRtoMs) }; if ($i.MaxSynRetransmissions) { Netsh ('int tcp set global maxsynretransmissions={0}' -f $i.MaxSynRetransmissions) }; if ($i.MinRtoMs) { Netsh ('int tcp set supplemental template=Internet minrto={0}' -f $i.MinRtoMs) }
+        }
+        Set-NetOffloadGlobalSetting -ReceiveSideScaling $j.Rss -ReceiveSegmentCoalescing $j.Rsc -PacketCoalescingFilter $j.Packet -TaskOffload $j.Task -ErrorAction SilentlyContinue
+        Netsh ('int udp set global uro={0}' -f $j.Uro)
+        foreach ($b in @($j.Bindings)) { if ($b.Id) { Enable-NetAdapterBinding -Name $b.Name -ComponentID $b.Id -ErrorAction SilentlyContinue } }
+        Remove-Item $globalsFile -Force -ErrorAction SilentlyContinue; L 'TCP globals and bindings restored'
+    } catch { L ('TCP globals: ' + $_.Exception.Message) }
+}
+
+# ---------------------------------------------------------------- -Recover: an adapter change was interrupted
+if ($Recover) {
+    if ($Watch) { while (Test-Path $NicPending) { try { $dl = [datetime](Get-Content $NicPending -Raw | ConvertFrom-Json).Deadline } catch { break }; if ((Get-Date) -gt $dl) { break }; Start-Sleep -Seconds 5 } }
+    if (-not (Test-Path $NicPending)) { exit 0 }
+    try {
+        $p = Get-Content $NicPending -Raw | ConvertFrom-Json; $n = Restore-NicSnapshot $p.Snapshot @($p.Added)
+        L ("recover: a network change did not finish - {0} value(s) put back" -f $n)
+        if ($p.Adapter) { Restart-NetAdapter -Name $p.Adapter -Confirm:$false -ErrorAction SilentlyContinue }
+    } catch { L ('recover: ' + $_.Exception.Message) }
+    Clear-NicPending; exit 0
+}
+
+# ---------------------------------------------------------------- -Caps
+if ($Caps) {
+    foreach ($n in (Get-WiredNics)) {
+        $c = Get-NicCaps $n.Key; L ("{0} | driver {1} | {2} settings" -f $n.Name, (Get-NicValue $n.Key 'DriverVersion'), $c.Count)
+        foreach ($k in ($c.Keys | Sort-Object)) { $x = $c[$k]; L ('  {0,-28} now {1,-8} default {2,-8} {3}' -f $k, (Get-NicValue $n.Key $k), $x.Default, $(if ($x.Values.Count) { 'allowed: ' + ($x.Values -join ', ') } elseif ($x.Max) { "allowed: $($x.Min) to $($x.Max)" } else { '' })) }
+        foreach ($k in '*RSS', '*NumRssQueues', '*RscIPv4', '*UsoIPv4', '*InterruptModerationRate', 'DMACoalescing') { if (-not $c.ContainsKey($k)) { L ("  {0,-28} not offered by this driver" -f $k) } }
+    }
+    exit 0
+}
+
 # ---------------------------------------------------------------- -Undo
 if ($Undo) {
+    Restore-Globals
     foreach ($b in $saved) {
         if ($null -eq $b.Old) { Remove-ItemProperty -Path $b.Path -Name $b.Name -ErrorAction SilentlyContinue }
         else { Set-ItemProperty -Path $b.Path -Name $b.Name -Value $b.Old -ErrorAction SilentlyContinue }
         L ('undo: {0}\{1}' -f $b.Path, $b.Name)
     }
     Remove-Item $backup, $marker -Force -ErrorAction SilentlyContinue
-    L 'undo finished (netsh globals are not undone) - restart to finish'
+    L 'undo finished - restart to finish'
     exit 0
 }
 
@@ -106,13 +188,19 @@ function Sync-RssPin($nics) {
             $bits = @(); for ($i = 0; $i -lt 64; $i++) { if ($mask -band ([uint64]1 -shl $i)) { $bits += $i } }
             if ($bits.Count -ge 1) { $cpu = $bits[0] }
         }
-        if ($cpu -ge 0) {
+        $rc = Get-NicCaps $n.Key; $hasRss = $rc.ContainsKey('*RSS') -or $rc.ContainsKey('*NumRssQueues')
+        if ($cpu -ge 0 -and -not $hasRss) {
+            # e.g. Realtek 2.5GbE driver 1125.31: its driver offers no RSS at all, these values would never be read
+            foreach ($v in '*RssBaseProcNumber', '*RssMaxProcNumber', '*MaxRssProcessors') { if (-not $rc.ContainsKey($v)) { Remove-Val $n.Key $v } }
+            L ("{0}: interrupts go to CPU {1}; this driver has no RSS setting, so there is nothing else to pin" -f $n.Name, $cpu)
+        }
+        elseif ($cpu -ge 0) {
             Set-Val $n.Key '*RssBaseProcNumber' "$cpu" String
             Set-Val $n.Key '*RssMaxProcNumber' "$cpu" String
             Set-Val $n.Key '*MaxRssProcessors' '1' String
             L ("{0}: RSS follows the interrupt pin -> CPU {1}" -f $n.Name, $cpu)
         } else {
-            foreach ($v in '*RssBaseProcNumber', '*RssMaxProcNumber', '*MaxRssProcessors') { Remove-ItemProperty -Path $n.Key -Name $v -ErrorAction SilentlyContinue }
+            foreach ($v in '*RssBaseProcNumber', '*RssMaxProcNumber', '*MaxRssProcessors') { Remove-Val $n.Key $v }
             L ("{0}: no interrupt pin - Windows picks the RSS CPU" -f $n.Name)
         }
     }
@@ -179,11 +267,14 @@ foreach ($k in @(Get-ChildItem $NicClass -ErrorAction SilentlyContinue | Where-O
     if (-not $props) { continue }
     $path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\' + $k.PSChildName
     $wired = $props -contains '*SpeedDuplex'
-    foreach ($name in $adapter.Keys) { if ($props -contains $name) { Set-Val $path $name $adapter[$name] String } }
+    if ($wired -and $Defaults) { $dc = Get-NicCaps $path; foreach ($name in $dc.Keys) { if ($name -ne 'NetworkAddress' -and $dc[$name].Default -ne '') { [void](Set-NicVal $path $name $dc[$name].Default) } }; continue }
+    foreach ($name in $adapter.Keys) { if ($props -contains $name) { [void](Set-NicVal $path $name $adapter[$name]) } }
     if ($props -contains 'PnPCapabilities') { Set-Val $path 'PnPCapabilities' 24 DWord }
     if ($wired) {
         foreach ($name in $tested.Keys) {   # test winners (incl. hidden Realtek values it kept), in the driver's own value type
             if ($name -eq 'URO') { continue }
+            if (-not $capsCache.ContainsKey($path)) { $capsCache[$path] = Get-NicCaps $path }
+            if ($capsCache[$path].ContainsKey($name)) { [void](Set-NicVal $path $name $tested[$name]); continue }
             $kind = 'String'; try { $kind = (Get-Item -Path $path).GetValueKind($name).ToString() } catch { }
             $v = $tested[$name]; if ($kind -eq 'DWord') { $v = [int]$(if ("$v" -like '0x*') { [Convert]::ToInt32("$v".Substring(2), 16) } else { "$v" }) }
             Set-Val $path $name $v $kind
@@ -196,6 +287,8 @@ foreach ($n in $nics) {
     if (Test-Path $wdf) { Set-Val $wdf 'WdfDefaultIdleInWorkingState' 0 DWord }
 }
 Sync-RssPin $nics
+if ($Defaults) { Save-Backup; L 'adapter set to the driver defaults - restart to apply; run this script without a switch for the CuteOS values, or -Undo'; exit 0 }
+Save-Globals
 
 # ---------------------------------------------------------------- per-interface values
 foreach ($k in @(Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\NetBT\Parameters\Interfaces' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like 'Tcpip_*' })) {
@@ -237,7 +330,22 @@ try { Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing Disabled -PacketCoal
 try { Disable-NetAdapterBinding -Name '*' -ComponentID vmware_bridge, ms_lldp, ms_lltdio, ms_implat, ms_rspndr, ms_server, ms_msclient -ErrorAction SilentlyContinue; L 'unused protocol bindings off' } catch { }
 & ipconfig.exe /flushdns | Out-Null
 
-if ($Deferred) { foreach ($n in $nics) { & pnputil.exe /restart-device "$($n.InstanceId)" 2>&1 | Out-Null; L ("restarted {0}" -f $n.Name) } }
+if ($Deferred) {
+    $busy = $(if ($Confirmed) { '' } else { Get-NicBusyReason })
+    if ($busy) { L "adapter not restarted: $busy. The new values start with the next Windows restart." }
+    else {
+        foreach ($n in $nics) {
+            $a = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.PnPDeviceID -eq $n.InstanceId } | Select-Object -First 1; $gw = ''; $was = $false
+            if ($a) { $gw = Get-NicGateway $a.ifIndex; $was = Test-NicConnected $a.Name $a.ifIndex $gw 5 }
+            & pnputil.exe /restart-device "$($n.InstanceId)" 2>&1 | Out-Null; L ("restarted {0}" -f $n.Name)
+            if ($was -and -not (Test-NicConnected $a.Name $a.ifIndex $gw 60)) {
+                L 'the connection did not come back within 60 s - putting the previous adapter values back'
+                foreach ($b in @($saved | Where-Object { $_.Path -eq $n.Key -or $_.Path -like ($n.Key + '\*') })) { if ($null -eq $b.Old) { Remove-ItemProperty -Path $b.Path -Name $b.Name -ErrorAction SilentlyContinue } else { Set-ItemProperty -Path $b.Path -Name $b.Name -Value $b.Old -ErrorAction SilentlyContinue } }
+                & pnputil.exe /restart-device "$($n.InstanceId)" 2>&1 | Out-Null; L ('connected again: {0}' -f (Test-NicConnected $a.Name $a.ifIndex $gw 60))
+            }
+        }
+    }
+}
 if ($nics.Count) { Set-Content -LiteralPath $marker -Value (Get-Date -Format s) }
 L 'network settings applied - adapter changes take effect after a restart'
 exit 0

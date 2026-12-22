@@ -294,6 +294,7 @@ class Config
     public List<string> HighGames = new List<string>();
     public List<string> NotGames = new List<string>();     // "Never a game": auto-detect skips these
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
+    public int BoostMode = SchedMode.Adaptive; public bool BoostAntiCheat = false, ReserveCore0 = false;   // ThreadBoost 2.0 (Tune > ThreadBoost)
     public bool Core0Owned = false;   // PUPPYTOOL set the core-0 reservation (so it may remove it again)
     public bool MusicEq = true;       // Equalizer APO music preset, active at all times (desktop and games); only if Equalizer APO is installed   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
     public string TrinityDir = "";    // PUPPYTRINITY folder when it isn't the default (%LOCALAPPDATA%\Programs\PUPPYTRINITY)
@@ -326,6 +327,8 @@ class Config
             if (d.ContainsKey("highGames") && d["highGames"] is ArrayList) c.HighGames = Names(d["highGames"]);
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
+            c.BoostAntiCheat = Flag(d, "boostAntiCheat", false); c.ReserveCore0 = Flag(d, "reserveCore0", c.Core0Owned);   // an existing core-0 reservation is kept
+            try { if (d.ContainsKey("boostMode")) c.BoostMode = Math.Max(0, Math.Min(3, Convert.ToInt32(d["boostMode"]))); } catch { }
             c.MusicEq = Flag(d, "musicEq", true); c.GhAsked = Flag(d, "ghAsked", false);
             if (d.ContainsKey("trinityDir") && d["trinityDir"] != null) c.TrinityDir = d["trinityDir"].ToString();
             if (d.ContainsKey("timerRes") && d["timerRes"] != null) c.TimerRes = Convert.ToInt32(d["timerRes"]);
@@ -354,7 +357,7 @@ class Config
             bool damaged = d == null && File.Exists(FilePath);   // keep the good .bak instead of rotating a damaged file into it
             if (d == null) d = Read(FilePath + ".bak") ?? new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
-            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["discordInBoost"] = DiscordInBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
+            d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["boostMode"] = BoostMode; d["boostAntiCheat"] = BoostAntiCheat; d["reserveCore0"] = ReserveCore0; d["discordInBoost"] = DiscordInBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, new JavaScriptSerializer().Serialize(d));
@@ -2050,7 +2053,13 @@ class RpcForm : PWindow
 // Kernel Logger") of every DPC and interrupt (ISR), timed per driver, plus - from the scheduling guide -
 // how long the game's threads sat READY waiting for a CPU (ready time), which says more than CPU %.
 // System-wide trace only: no game process is opened or touched. Needs admin (PUPPYTOOL has it).
-class LatencyDriver { public string Name; public bool Isr; public long Count; public double SumUs, MaxUs; public long Over100, Over500, Over1000; }
+class LatencyDriver { public string Name; public bool Isr; public long Count; public double SumUs, MaxUs; public long Over100, Over500, Over1000;
+    // quarter-octave histogram from 0.1 us: percentiles without keeping every event (within 19%)
+    public readonly long[] Hist = new long[96];
+    public static int Bin(double us) { return us <= 0.1 ? 0 : Math.Min(95, 1 + (int)(4 * Math.Log(us / 0.1, 2))); }
+    public double Pct(double p) { long n = 0, want = (long)Math.Ceiling(Count * p); for (int i = 0; i < Hist.Length; i++) { n += Hist[i]; if (n >= want && n > 0) return Math.Min(MaxUs, 0.1 * Math.Pow(2, i / 4.0)); } return MaxUs; }
+}
+class LatencyThread { public uint Tid; public long Switches, Migrations; public double RunUs; public string Core = ""; }
 class LatencyProc { public int Pid; public string Name = ""; public long Waits; public double SumUs, MaxUs; }
 class LatencyReport
 {
@@ -2061,6 +2070,7 @@ class LatencyReport
     public bool Sched; public string GameName = ""; public int GamePid;
     public long GameWaits; public double GameAvgUs, GameP95Us, GameP99Us, GameMaxUs;
     public List<LatencyProc> TopReady = new List<LatencyProc>();
+    public long GameSwitches, GameMigrations; public List<LatencyThread> GameThreads = new List<LatencyThread>();
     public string Verdict()
     {
         double m = Math.Max(MaxDpcUs, MaxIsrUs);
@@ -2078,9 +2088,9 @@ class LatencyReport
         double totalDriverUs = 0; foreach (LatencyDriver d in Drivers) totalDriverUs += d.SumUs;
         sb.AppendLine(string.Format(ci, "Observed driver DPC/ISR execution total: {0:0.0} ms (sum of recorded routine durations; not total system latency).", totalDriverUs / 1000.0));
         sb.AppendLine();
-        sb.AppendLine("Driver                      Type   Count      Max us   Avg us   Total ms  Share   >100us  >500us  >1ms");
+        sb.AppendLine("Driver                      Type   Count      Max us   Avg us   P99 us    Total ms  Share   >100us  >500us  >1ms");
         foreach (LatencyDriver d in Drivers)
-            sb.AppendLine(string.Format(ci, "{0,-27} {1,-5} {2,9:N0} {3,9:0.0} {4,8:0.0} {5,8:0.0} {6,6:0.0}% {7,8:N0} {8,7:N0} {9,5:N0}", d.Name.Length > 27 ? d.Name.Substring(0, 27) : d.Name, d.Isr ? "ISR" : "DPC", d.Count, d.MaxUs, d.Count > 0 ? d.SumUs / d.Count : 0, d.SumUs / 1000.0, totalDriverUs > 0 ? d.SumUs * 100.0 / totalDriverUs : 0, d.Over100, d.Over500, d.Over1000));
+            sb.AppendLine(string.Format(ci, "{0,-27} {1,-5} {2,9:N0} {3,9:0.0} {4,8:0.0} {10,8:0.0} {5,10:0.0} {6,6:0.0}% {7,8:N0} {8,7:N0} {9,5:N0}", d.Name.Length > 27 ? d.Name.Substring(0, 27) : d.Name, d.Isr ? "ISR" : "DPC", d.Count, d.MaxUs, d.Count > 0 ? d.SumUs / d.Count : 0, d.SumUs / 1000.0, totalDriverUs > 0 ? d.SumUs * 100.0 / totalDriverUs : 0, d.Over100, d.Over500, d.Over1000, d.Pct(.99)));
         sb.AppendLine();
         sb.AppendLine("Per-driver total/share helps distinguish frequent short callbacks from fewer long callbacks. ETW duration is not the same as end-to-end frame latency.");
         sb.AppendLine("DPC + ISR time per CPU (ms):");
@@ -2091,6 +2101,11 @@ class LatencyReport
             if (GamePid > 0)
                 sb.AppendLine(string.Format(ci, "Ready time of {0} (time its threads waited for a free CPU): avg {1:0.0} us, p95 {2:0.0} us, p99 {3:0.0} us, max {4:0} us over {5:N0} waits", GameName, GameAvgUs, GameP95Us, GameP99Us, GameMaxUs, GameWaits));
             else sb.AppendLine("No game was running - ready time measured for all apps.");
+            if (GameSwitches > 0)
+            {
+                sb.AppendLine(string.Format(ci, "{0}: {1:N0} context switches per second, {2:N0} core changes per second", GameName, GameSwitches / (double)Math.Max(1, Seconds), GameMigrations / (double)Math.Max(1, Seconds)));
+                foreach (LatencyThread t in GameThreads) sb.AppendLine(string.Format(ci, "  TID {0,-7} {1,5:0}% of a CPU  {2,8:N0} switches/s  {3,7:N0} core changes/s  mostly on {4}", t.Tid, t.RunUs / 10000.0 / Math.Max(1, Seconds), t.Switches / (double)Math.Max(1, Seconds), t.Migrations / (double)Math.Max(1, Seconds), t.Core));
+            }
             sb.AppendLine("Most ready time (waiting for a CPU):");
             foreach (LatencyProc p in TopReady) sb.AppendLine(string.Format(ci, "  {0,-28} {1,10:0.0} ms total, avg {2,7:0.0} us, max {3,7:0} us", p.Name, p.SumUs / 1000, p.Waits > 0 ? p.SumUs / p.Waits : 0, p.MaxUs));
         }
@@ -2141,6 +2156,8 @@ static class LatencyTrace
     static long qpf; static Dictionary<ulong, LatencyDriver> byRoutine; static List<KeyValuePair<ulong, string>> modules;
     static Dictionary<string, LatencyDriver> drivers; static double[] cpu;
     static bool sched; static Dictionary<uint, int> threadPid; static Dictionary<uint, long> readyAt; static Dictionary<int, LatencyProc> procs;
+    sealed class GThread { public long Sw, Mig, RunTicks; public int LastCpu = -1; public readonly Dictionary<int, long> On = new Dictionary<int, long>(); }
+    static Dictionary<uint, GThread> gThreads; static long[] cpuSince; static uint[] cpuTid;
     static int gamePid; static List<float> gameWaits; static long dpcs, isrs;
     static long PerfLo, PerfHi, ThrLo, ThrHi;
 
@@ -2187,7 +2204,7 @@ static class LatencyTrace
                     if (!drivers.TryGetValue(m, out d)) { d = new LatencyDriver(); d.Name = m.Substring(0, m.Length - 4); d.Isr = isr; drivers[m] = d; }
                     byRoutine[key] = d;
                 }
-                d.Count++; d.SumUs += us; if (us > d.MaxUs) d.MaxUs = us;
+                d.Count++; d.SumUs += us; d.Hist[LatencyDriver.Bin(us)]++; if (us > d.MaxUs) d.MaxUs = us;
                 if (us > 100) d.Over100++; if (us > 500) d.Over500++; if (us > 1000) d.Over1000++;
                 if (isr) isrs++; else dpcs++;
                 int c = Marshal.ReadByte(r, 80); if (c < cpu.Length) cpu[c] += us;
@@ -2198,7 +2215,13 @@ static class LatencyTrace
             {
                 uint nt = (uint)Marshal.ReadInt32(ud, 0), ot = (uint)Marshal.ReadInt32(ud, 4);
                 int ostate = Marshal.ReadByte(ud, 14);
-                long t0;
+                long t0; int cp = Marshal.ReadByte(r, 80), tp;
+                if (gamePid > 0 && cp < cpuTid.Length)
+                {
+                    GThread gt; if (cpuTid[cp] == ot && cpuSince[cp] > 0 && gThreads.TryGetValue(ot, out gt)) { gt.RunTicks += ts - cpuSince[cp]; long on; gt.On.TryGetValue(cp, out on); gt.On[cp] = on + ts - cpuSince[cp]; }
+                    cpuTid[cp] = nt; cpuSince[cp] = ts;
+                    if (threadPid.TryGetValue(nt, out tp) && tp == gamePid) { if (!gThreads.TryGetValue(nt, out gt)) { gt = new GThread(); gThreads[nt] = gt; } gt.Sw++; if (gt.LastCpu >= 0 && gt.LastCpu != cp) gt.Mig++; gt.LastCpu = cp; }
+                }
                 if (readyAt.TryGetValue(nt, out t0))
                 {
                     readyAt.Remove(nt);
@@ -2239,6 +2262,7 @@ static class LatencyTrace
             PerfLo = BitConverter.ToInt64(pg, 0); PerfHi = BitConverter.ToInt64(pg, 8); ThrLo = BitConverter.ToInt64(tg, 0); ThrHi = BitConverter.ToInt64(tg, 8);
             byRoutine = new Dictionary<ulong, LatencyDriver>(); drivers = new Dictionary<string, LatencyDriver>(); cpu = new double[Environment.ProcessorCount];
             sched = withSched; threadPid = new Dictionary<uint, int>(); readyAt = new Dictionary<uint, long>(); procs = new Dictionary<int, LatencyProc>();
+            gThreads = new Dictionary<uint, GThread>(); cpuSince = new long[Math.Max(64, Environment.ProcessorCount)]; cpuTid = new uint[cpuSince.Length];
             gamePid = game; gameWaits = new List<float>(); dpcs = 0; isrs = 0;
             LoadModules();
             uint flags = 0x20 | 0x40;                         // DPC + INTERRUPT
@@ -2281,6 +2305,12 @@ static class LatencyTrace
                 foreach (LatencyProc p in all) { string n; p.Name = names.TryGetValue(p.Pid, out n) ? n : "pid " + p.Pid; }
                 all.Sort(delegate(LatencyProc a, LatencyProc b) { return b.SumUs.CompareTo(a.SumUs); });
                 for (int i = 0; i < all.Count && i < 8; i++) rep.TopReady.Add(all[i]);
+                foreach (KeyValuePair<uint, GThread> k in gThreads)
+                {
+                    LatencyThread lt = new LatencyThread(); lt.Tid = k.Key; lt.Switches = k.Value.Sw; lt.Migrations = k.Value.Mig; lt.RunUs = k.Value.RunTicks * 1000000.0 / qpf; long bst = 0; foreach (KeyValuePair<int, long> o in k.Value.On) if (o.Value > bst) { bst = o.Value; lt.Core = "LP" + o.Key; }
+                    rep.GameSwitches += lt.Switches; rep.GameMigrations += lt.Migrations; rep.GameThreads.Add(lt);
+                }
+                rep.GameThreads.Sort(delegate(LatencyThread a, LatencyThread b) { return b.RunUs.CompareTo(a.RunUs); }); if (rep.GameThreads.Count > 6) rep.GameThreads.RemoveRange(6, rep.GameThreads.Count - 6);
                 if (gameWaits.Count > 0)
                 {
                     gameWaits.Sort(); double s = 0; foreach (float f in gameWaits) s += f;
@@ -5561,10 +5591,7 @@ static class Core0
 static class Booster
 {
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetSystemCpuSetInformation(IntPtr info, uint len, out uint ret, IntPtr proc, uint flags);
-    [StructLayout(LayoutKind.Sequential)] struct ThreadProcessorNumber { public byte Group; public byte Number; public ushort Reserved; }
-    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenThread(uint access, bool inherit, uint threadId);
-    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetThreadIdealProcessorEx(IntPtr thread, out ThreadProcessorNumber ideal);
-    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetThreadIdealProcessorEx(IntPtr thread, ref ThreadProcessorNumber ideal, out ThreadProcessorNumber previous);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessAffinityMask(IntPtr h, out UIntPtr process, out UIntPtr system);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetProcessDefaultCpuSets(IntPtr h, uint[] ids, uint count);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessDefaultCpuSets(IntPtr h, uint[] ids, uint count, out uint required);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
@@ -5658,32 +5685,26 @@ static class Booster
     //            compete with the game, and lowering an idle app only risks priority inversion (the game
     //            or the audio engine waiting on a lock that app holds) for no gain.
     class Saved { public string Name; public DateTime StartUtc; public bool IdentityKnown; public uint Prio; public int Io; public bool IoCaptured; public PPTS OriginalEco; public bool EcoCaptured; public uint[] OriginalCpuSets, AppliedCpuSets; public bool CpuSetsCaptured; public bool Restrained; public bool Demoted; public bool Eco; public bool Denied; public int IdleTicks; public int BusyTicks; public bool Wide; public int Ver; public bool Sys; }
-    class GameThreadSample { public int Id; public double Cpu; public DateTime StartUtc; }
-    class GameThreadRule { public int Pid, Tid; public DateTime ProcessStartUtc, ThreadStartUtc, AppliedUtc; public ThreadProcessorNumber Original, Applied; public double LastCpu; public int StableSamples, Confidence; }
-    static readonly Dictionary<int, GameThreadRule> gameThreadRules = new Dictionary<int, GameThreadRule>();
-    static readonly HashSet<string> directorReservedCoreKeys = new HashSet<string>();
-    // Risk is counted once per physical core per 5-second sample, not once per managed thread.
-    static readonly Dictionary<string, int> directorRiskTicks = new Dictionary<string, int>();
-    static readonly Dictionary<int, int> directorQuietTicks = new Dictionary<int, int>();
-    static readonly Dictionary<int, string> directorLastCore = new Dictionary<int, string>();
-    static readonly Dictionary<int, DateTime> directorExternalOverrides = new Dictionary<int, DateTime>();
-    static long directorMigrations;
-    static readonly object threadDirectorGate = new object();
+    // game threads: see PUPPYTOOL-Sched.cs (Director). One per game session.
+    static Director director; static CorePressure pressure = new CorePressure(); static readonly Core0Rule core0Rule = new Core0Rule();
+    static DateTime lastDirectorUtc = DateTime.MinValue; static PerformanceCounter limitPc; static bool throttled; static DateTime limitUtc = DateTime.MinValue;
+    static readonly List<string> irqText = new List<string>(); static double tickCostMs; static int ticks; static string hintsOffWhy = "";
+    // set by the tray app from the config (SchedMode); AllowAntiCheat = the user's own switch
+    public static int Mode = SchedMode.Adaptive; public static bool AllowAntiCheat, Diagnostics;
     static readonly Dictionary<int, Saved> saved = new Dictionary<int, Saved>();
     static readonly Dictionary<int, TimeSpan> lastCpu = new Dictionary<int, TimeSpan>();
     static readonly object gate = new object();
     static uint[] eCores = null, wideCores = null, gameSets = null; static int[] eLps = null, allLps = null; static string[] allCoreKeys = null; static bool topoDone = false;
-    static PerformanceCounter[] eLoad; static int hotTicks, coolTicks; static bool spill;
-    static double[] lastPLoad, lastPDpcLoad, lastPInterruptLoad;
+    static int hotTicks, coolTicks; static bool spill;
     // P-core candidates exclude every logical processor belonging to physical core 0.
-    static uint[] pIds = null; static int[] pLps = null; static string[] pCoreKeys = null; static PerformanceCounter[] pLoad, pDpcLoad, pInterruptLoad, allLoad, allDpcLoad, allInterruptLoad;
+    static uint[] pIds = null; static int[] pLps = null; static string[] pCoreKeys = null;
     static uint[] spillSet = null; static int setVer = 0, spillCount = 0, sysCount = 0; static List<string> etwStopped = new List<string>();
     static readonly Dictionary<int, uint[]> dwmOriginalCpuSets = new Dictionary<int, uint[]>(), dwmAppliedCpuSets = new Dictionary<int, uint[]>();
     static readonly Dictionary<int, DateTime> dwmStartTimes = new Dictionary<int, DateTime>();
     static bool dwmMmcssEnabled = false;
     static uint[] gameOriginalCpuSets = null; static bool gameCpuSetsCaptured = false; static int gameCpuPid = 0; static DateTime gameCpuStartUtc = DateTime.MinValue;
     static int gamePid = 0; static string gameName = "", gameKey = ""; static DateTime lastTick = DateTime.MinValue;
-    static int mySession = -1; static readonly Dictionary<int, TimeSpan> gameThreadCpu = new Dictionary<int, TimeSpan>(); static DateTime gameThreadSampleUtc = DateTime.MinValue, lastThreadDiagUtc = DateTime.MinValue, lastDpcDiagUtc = DateTime.MinValue, lastDpcSampleUtc = DateTime.MinValue;
+    static int mySession = -1; static DateTime lastDpcDiagUtc = DateTime.MinValue;
     public static bool Active { get { return gameName.Length > 0; } }
     public static int RestrainedCount { get { lock (gate) { int n = 0; foreach (Saved v in saved.Values) if (v.Restrained) n++; return n; } } }
     public static int DemotedCount { get { lock (gate) { int n = 0; foreach (Saved v in saved.Values) if (v.Restrained && v.Demoted) n++; return n; } } }
@@ -5791,17 +5812,25 @@ static class Booster
 
     public static void Start(string game, int pid)
     {
-        RestoreGameThreadDirector();
+        ReleaseHints("new game");
         lock (gate)
         {
-            gameName = game; gamePid = pid; lastCpu.Clear(); gameThreadCpu.Clear(); gameThreadSampleUtc = DateTime.MinValue; lastThreadDiagUtc = DateTime.MinValue; lastDpcDiagUtc = DateTime.MinValue; lastDpcSampleUtc = DateTime.MinValue; lastTick = DateTime.MinValue; Core0.ResetLoad(); spill = false; hotTicks = 0; coolTicks = 0;
+            gameName = game; gamePid = pid; lastCpu.Clear(); lastDpcDiagUtc = DateTime.MinValue; lastDirectorUtc = DateTime.MinValue; tickCostMs = 0; ticks = 0; lastTick = DateTime.MinValue; Core0.ResetLoad(); spill = false; hotTicks = 0; coolTicks = 0;
             // "FortniteClient-Win64-Shipping" -> "fortniteclient": the game's helper processes are left alone too
             string g = game.ToLowerInvariant(); int cut = g.IndexOfAny(new char[] { '-', '_', ' ', '.' }); gameKey = cut >= 4 ? g.Substring(0, cut) : g;
         }
         Topology();
         if (mySession < 0) using (Process me = Process.GetCurrentProcess()) mySession = me.SessionId;
         spillCount = 0; sysCount = 0; spillSet = null; setVer++;
-        GameCpuRule(true);
+        pressure = new CorePressure(); core0Rule.Reset(); throttled = false;
+        CpuTopology topo = CpuTopology.Current; irqText.Clear(); Dictionary<string, int> pins = IrqPins.Read(topo, irqText);
+        hintsOffWhy = ""; int m = Mode;
+        if (m >= SchedMode.Corrected && !AllowAntiCheat) { string ac = AntiCheat.Of(game); if (ac.Length > 0) { hintsOffWhy = ac + " - its threads are left alone (Tune > ThreadBoost can change that)"; m = SchedMode.Existing; } }
+        if (m >= SchedMode.Corrected && SchedStore.IsOff(game)) { hintsOffWhy = "turned off for this game: " + SchedStore.Why(game); m = SchedMode.Existing; }
+        director = pid > 0 ? new Director(pid, m, topo, pressure, new WinThreadApi(), pins) : null;
+        Log.W("thread boost: " + SchedMode.Name(Mode) + "; " + topo.Summary() + (topo.Trusted ? "" : " (" + topo.Why + ")") + (hintsOffWhy.Length > 0 ? "; thread hints off: " + hintsOffWhy : "") + (irqText.Count > 0 ? "; interrupt pins: " + string.Join("; ", irqText.ToArray()) : ""));
+        // the first ThreadBoost always took core 0 away from the game. Adaptive does it only while core 0 is really busy with interrupts (Core0Tick).
+        if (Mode == SchedMode.Existing || Mode == SchedMode.Corrected) GameCpuRule(true);
         DwmMmcssRule(true);
         DwmRule(true);
         ThreadPool.QueueUserWorkItem(delegate { TrimEtw(); });
@@ -5809,7 +5838,9 @@ static class Booster
     }
     public static void Stop()
     {
-        RestoreGameThreadDirector();
+        Director d = director; if (d != null && d.Passes > 0) Log.W("thread boost: " + d.State + "; cost " + tickCostMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms per pass (thread hints " + d.CostMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms)");
+        if (d != null && d.Hints.Guard.Tripped) SchedStore.TurnOff(gameName, d.Hints.Guard.Why);
+        ReleaseHints("game ended");
         int n;
         lock (gate)
         {
@@ -5826,9 +5857,6 @@ static class Booster
         ThreadPool.QueueUserWorkItem(delegate { RetryRestoreAfterStop(); });
         Log.W("thread boost OFF - " + n + " processes restored; P-cores lent out " + spillCount + "x" + (etwStopped.Count > 0 ? ", " + etwStopped.Count + " ETW sessions were stopped" : ""));
         spill = false; spillSet = null;
-        DisposeCounters(eLoad); DisposeCounters(pLoad); DisposeCounters(pDpcLoad); DisposeCounters(pInterruptLoad); DisposeCounters(allLoad); DisposeCounters(allDpcLoad); DisposeCounters(allInterruptLoad);
-        eLoad = null; pLoad = null; pDpcLoad = null; pInterruptLoad = null; allLoad = null; allDpcLoad = null; allInterruptLoad = null;
-        lock (gate) gameThreadCpu.Clear();
         string c0 = Core0.LoadText(); if (c0.Length > 0) Log.W("thread boost: " + c0);
     }
 
@@ -5838,7 +5866,7 @@ static class Booster
         {
             Thread.Sleep(2000);
             if (Active) return; // a new game owns the current scheduler state now
-            RestoreGameThreadDirector();
+            ReleaseHints("retry");
             lock (gate)
             {
                 List<int> restored = new List<int>();
@@ -5991,40 +6019,23 @@ static class Booster
     // Core 0 (GPU interrupts) and the two busiest P-cores (the game's main / render threads) stay
     // reserved, and so does any P-core above 60 %. The set only changes when it has to (every
     // change migrates threads, which costs cache), and goes back to the E-cores once they have room.
-    static PerformanceCounter[] Counters(int[] lps)
-    {
-        PerformanceCounter[] c = new PerformanceCounter[lps.Length];
-        for (int i = 0; i < lps.Length; i++) { c[i] = new PerformanceCounter("Processor Information", "% Processor Time", (lps[i] / 64) + "," + (lps[i] % 64), true); c[i].NextValue(); }
-        return c;
-    }
-    static PerformanceCounter[] OptionalCounters(int[] lps, string counter)
-    {
-        PerformanceCounter[] c = new PerformanceCounter[lps.Length];
-        try
-        {
-            for (int i = 0; i < lps.Length; i++) { c[i] = new PerformanceCounter("Processor Information", counter, (lps[i] / 64) + "," + (lps[i] % 64), true); c[i].NextValue(); }
-            return c;
-        }
-        catch (Exception ex) { DisposeCounters(c); Log.W("thread boost: " + counter + " counters unavailable: " + ex.Message); return null; }
-    }
-    static void DisposeCounters(PerformanceCounter[] counters)
-    {
-        if (counters == null) return;
-        foreach (PerformanceCounter c in counters) try { c.Dispose(); } catch { }
-    }
-    static uint[] CoolSet(double[] pl, double[] dpc, double[] irq)
+    static CoreLoad Last(int flat) { CoreLoad c; return pressure.Now.TryGetValue(flat, out c) ? c : new CoreLoad(); }
+    static CoreLoad At(int flat) { CoreLoad c; return pressure.Avg.TryGetValue(flat, out c) ? c : new CoreLoad(); }
+    static uint[] CoolSet()
     {
         List<uint> set = new List<uint>(eCores);
-        if (pIds == null || pl == null || pCoreKeys == null) return set.ToArray();
+        if (pIds == null || pCoreKeys == null || pressure.Samples == 0) return set.ToArray();
+        HashSet<string> held = new HashSet<string>(); Director dr = director; if (dr != null) lock (dr) foreach (HintRule r in dr.Hints.Rules.Values) held.Add(r.State.Core);
         Dictionary<string, double> coreLoad = new Dictionary<string, double>();
         Dictionary<string, double> coreDpc = new Dictionary<string, double>();
         Dictionary<string, double> coreIrq = new Dictionary<string, double>();
         for (int i = 0; i < pCoreKeys.Length; i++)
         {
             string key = pCoreKeys[i]; double v;
-            if (!coreLoad.TryGetValue(key, out v) || pl[i] > v) coreLoad[key] = pl[i];
-            if (dpc != null && (!coreDpc.TryGetValue(key, out v) || dpc[i] > v)) coreDpc[key] = dpc[i];
-            if (irq != null && (!coreIrq.TryGetValue(key, out v) || irq[i] > v)) coreIrq[key] = irq[i];
+            CoreLoad cl = At(pLps[i]);
+            if (!coreLoad.TryGetValue(key, out v) || cl.Busy > v) coreLoad[key] = cl.Busy;
+            if (!coreDpc.TryGetValue(key, out v) || cl.Dpc > v) coreDpc[key] = cl.Dpc;
+            if (!coreIrq.TryGetValue(key, out v) || cl.Irq > v) coreIrq[key] = cl.Irq;
         }
         List<string> cores = new List<string>(coreLoad.Keys);
         cores.Sort(delegate(string a, string b) { return coreLoad[b].CompareTo(coreLoad[a]); });
@@ -6034,41 +6045,20 @@ static class Booster
             string key = cores[k]; double dv, iv;
             bool dpcHot = coreDpc.TryGetValue(key, out dv) && dv >= 5.0;
             bool irqHot = coreIrq.TryGetValue(key, out iv) && iv >= 2.0;
-            if (coreLoad[key] >= 60 || dpcHot || irqHot || directorReservedCoreKeys.Contains(key)) continue;
+            if (coreLoad[key] >= 60 || dpcHot || irqHot || held.Contains(key)) continue;
             for (int i = 0; i < pCoreKeys.Length; i++) if (pCoreKeys[i] == key) set.Add(pIds[i]);
         }
         return set.ToArray();
     }
     static void SampleDpcDiagnostics()
     {
-        if ((DateTime.UtcNow - lastDpcSampleUtc).TotalSeconds < 10) return;
-        lastDpcSampleUtc = DateTime.UtcNow;
-        if (allLoad == null && allDpcLoad == null && allInterruptLoad == null) return;
-        double[] load = null, d = null, irq = null;
-        try
-        {
-            if (allLoad != null) { load = new double[allLoad.Length]; for (int i = 0; i < load.Length; i++) load[i] = allLoad[i].NextValue(); }
-            if (allDpcLoad != null) { d = new double[allDpcLoad.Length]; for (int i = 0; i < d.Length; i++) d[i] = allDpcLoad[i].NextValue(); }
-            if (allInterruptLoad != null) { irq = new double[allInterruptLoad.Length]; for (int i = 0; i < irq.Length; i++) irq[i] = allInterruptLoad[i].NextValue(); }
-        }
-        catch (Exception ex)
-        {
-            DisposeCounters(allLoad); DisposeCounters(allDpcLoad); DisposeCounters(allInterruptLoad); allLoad = null; allDpcLoad = null; allInterruptLoad = null;
-            Log.W("thread boost: all-processor DPC/ISR diagnostics stopped: " + ex.Message); return;
-        }
-        if ((DateTime.UtcNow - lastDpcDiagUtc).TotalSeconds < 30) return;
-        lastDpcDiagUtc = DateTime.UtcNow;
+        if ((DateTime.UtcNow - lastDpcDiagUtc).TotalSeconds < 60 || allLps == null || pressure.Samples < 3) return;
+        lastDpcDiagUtc = DateTime.UtcNow; System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
         List<string> hot = new List<string>(); List<KeyValuePair<int, double>> busy = new List<KeyValuePair<int, double>>();
-        for (int i = 0; i < allLps.Length; i++)
-        {
-            double lv = load == null ? 0 : load[i], dv = d == null ? 0 : d[i], iv = irq == null ? 0 : irq[i];
-            if (load != null) busy.Add(new KeyValuePair<int, double>(allLps[i], lv));
-            if (dv >= 2.0 || iv >= 1.0) hot.Add("LP" + allLps[i] + " DPC " + dv.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% / ISR " + iv.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "%");
-        }
+        foreach (int lp in allLps) { CoreLoad c = At(lp); busy.Add(new KeyValuePair<int, double>(lp, c.Busy)); if (c.Dpc >= 2.0 || c.Irq >= 1.0) hot.Add("LP" + lp + " DPC " + c.Dpc.ToString("F1", inv) + "% / ISR " + c.Irq.ToString("F1", inv) + "%"); }
         busy.Sort(delegate(KeyValuePair<int, double> a, KeyValuePair<int, double> b) { return b.Value.CompareTo(a.Value); });
-        List<string> top = new List<string>(); for (int i = 0; i < Math.Min(5, busy.Count); i++) top.Add("LP" + busy[i].Key + " " + busy[i].Value.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "%");
-        if (top.Count > 0) Log.W("thread boost: busiest logical processors: " + string.Join("; ", top.ToArray()));
-        if (hot.Count > 0) Log.W("thread boost: per-logical-processor interrupt activity (diagnostic only; not routine latency): " + string.Join("; ", hot.ToArray()));
+        List<string> top = new List<string>(); for (int i = 0; i < Math.Min(5, busy.Count); i++) top.Add("LP" + busy[i].Key + " " + busy[i].Value.ToString("F0", inv) + "%");
+        Log.W("thread boost: busiest logical processors: " + string.Join("; ", top.ToArray()) + (hot.Count > 0 ? " | interrupt work: " + string.Join("; ", hot.ToArray()) : "") + (throttled ? " | CPU power or heat limited" : ""));
     }
     static int hotPTicks;
     static void CheckSpill()
@@ -6076,40 +6066,20 @@ static class Booster
         if (eLps == null || wideCores == null) return;
         try
         {
-            if (eLoad == null)
-            {
-                eLoad = Counters(eLps);
-                if (pLps != null) { pLoad = Counters(pLps); pDpcLoad = OptionalCounters(pLps, "% DPC Time"); pInterruptLoad = OptionalCounters(pLps, "% Interrupt Time"); }
-                if (allLps != null) { allLoad = OptionalCounters(allLps, "% Processor Time"); allDpcLoad = OptionalCounters(allLps, "% DPC Time"); allInterruptLoad = OptionalCounters(allLps, "% Interrupt Time"); }
-                return;
-            }
-            double sum = 0; foreach (PerformanceCounter c in eLoad) sum += c.NextValue();
-            double avg = sum / eLoad.Length;
-            double[] pl = null, dpc = null, irq = null;
-            if (pLoad != null) { pl = new double[pLoad.Length]; for (int i = 0; i < pl.Length; i++) pl[i] = pLoad[i].NextValue(); }
-            if (pDpcLoad != null)
-            {
-                try { dpc = new double[pDpcLoad.Length]; for (int i = 0; i < dpc.Length; i++) dpc[i] = pDpcLoad[i].NextValue(); }
-                catch (Exception ex) { DisposeCounters(pDpcLoad); pDpcLoad = null; dpc = null; Log.W("thread boost: DPC counters stopped: " + ex.Message); }
-            }
-            if (pInterruptLoad != null)
-            {
-                try { irq = new double[pInterruptLoad.Length]; for (int i = 0; i < irq.Length; i++) irq[i] = pInterruptLoad[i].NextValue(); }
-                catch (Exception ex) { DisposeCounters(pInterruptLoad); pInterruptLoad = null; irq = null; Log.W("thread boost: interrupt counters stopped: " + ex.Message); }
-            }
-            lastPLoad = pl; lastPDpcLoad = dpc; lastPInterruptLoad = irq;
-            SampleDpcDiagnostics();
+            if (pressure.Samples == 0) return;
+            double sum = 0; foreach (int lp in eLps) sum += Last(lp).Busy;
+            double avg = eLps.Length == 0 ? 0 : sum / eLps.Length;
             if (avg > 90) { hotTicks++; coolTicks = 0; } else if (avg < 65) { coolTicks++; hotTicks = 0; } else { hotTicks = 0; coolTicks = 0; }
             bool want = spill ? coolTicks < 3 : hotTicks >= 2;
             uint[] next = null;
-            if (want && !spill) next = CoolSet(pl, dpc, irq);
-            else if (want && spill && pl != null && spillSet != null)
+            if (want && !spill) next = CoolSet();
+            else if (want && spill && spillSet != null)
             {
                 // a P-core we lent out got busy (the game moved there): take it back
                 bool hot = false;
-                foreach (uint id in spillSet) { int k = Array.IndexOf(pIds, id); if (k >= 0 && (pl[k] > 85 || (dpc != null && dpc[k] >= 5.0) || (irq != null && irq[k] >= 2.0))) hot = true; }
+                foreach (uint id in spillSet) { int k = Array.IndexOf(pIds, id); if (k >= 0) { CoreLoad c = Last(pLps[k]); if (c.Busy > 85 || c.Dpc >= 5.0 || c.Irq >= 2.0) hot = true; } }
                 hotPTicks = hot ? hotPTicks + 1 : 0;
-                if (hotPTicks >= 2) { next = CoolSet(pl, dpc, irq); hotPTicks = 0; }
+                if (hotPTicks >= 2) { next = CoolSet(); hotPTicks = 0; }
             }
             if (want == spill && next == null) return;
             if (next != null && spillSet != null && next.Length == spillSet.Length && new HashSet<uint>(next).SetEquals(spillSet)) return;
@@ -6206,6 +6176,8 @@ static class Booster
             {
                 uint[] original;
                 if (!CaptureDefaultCpuSets(h, out original)) { Log.W("thread boost: game CPU rule: original CPU Sets could not be queried; leaving game unchanged"); return; }
+                if (original.Length > 0) { Log.W("thread boost: the game already has its own CPU sets - left as they are"); return; }
+                UIntPtr pm, sm; if (GetProcessAffinityMask(h, out pm, out sm) && pm != sm && pm != UIntPtr.Zero) { Log.W("thread boost: the game already has its own affinity - left as it is"); return; }
                 if (!ApplyCpuSets(h, gameSets)) { Log.W("thread boost: game CPU rule: could not apply non-core-0 CPU Sets"); return; }
                 gameOriginalCpuSets = original; gameCpuSetsCaptured = true; gameCpuPid = gamePid;
                 Log.W("thread boost: game assigned " + gameSets.Length + " soft CPU Sets; physical core 0 excluded, P/E cores otherwise available");
@@ -6318,282 +6290,69 @@ static class Booster
         catch (Exception ex) { Log.W("thread boost: DWM rule: " + ex.Message); }
     }
 
-    static bool SameProcessor(ThreadProcessorNumber a, ThreadProcessorNumber b) { return a.Group == b.Group && a.Number == b.Number; }
-    static string DirectorCoreKey(ThreadProcessorNumber p)
+    static void ReleaseHints(string reason)
     {
-        int lp = p.Group * 64 + p.Number;
-        if (pLps == null || pCoreKeys == null) return "";
-        int i = Array.IndexOf(pLps, lp); return i >= 0 ? pCoreKeys[i] : "";
+        Director d = director; if (d == null) return;
+        lock (d) { if (d.Hints.ReleaseAll(reason)) { if (!Active || reason == "new game") director = null; } }
     }
-    static bool SameGameThread(GameThreadRule rule)
+    // comparison runs switch the live parts on and off without ending the session
+    public static void PauseHints(bool on)
     {
-        try
-        {
-            using (Process gp = Process.GetProcessById(rule.Pid))
-            {
-                if (gp.HasExited || gp.StartTime.ToUniversalTime().Ticks != rule.ProcessStartUtc.Ticks) return false;
-                foreach (ProcessThread t in gp.Threads)
-                {
-                    try { if (t.Id == rule.Tid) return t.StartTime.ToUniversalTime().Ticks == rule.ThreadStartUtc.Ticks; }
-                    catch { }
-                    finally { try { t.Dispose(); } catch { } }
-                }
-            }
-        }
-        catch { }
-        return false;
+        Director d = director; if (d == null) return;
+        lock (d) { d.Paused = on; if (on) d.Hints.ReleaseAll("comparison run"); }
+        if (on) GameCpuRule(false); else if (Mode == SchedMode.Existing || Mode == SchedMode.Corrected || core0Rule.Excluded) GameCpuRule(true);
     }
-    static bool RestoreGameThreadRule(GameThreadRule rule)
+    public static bool HintsActive { get { Director d = director; return d != null && d.Hints.Rules.Count > 0; } }
+    // frame times of the last window, from the match report's PresentMon
+    public static void FrameWindow(double p99) { Director d = director; if (d == null || d.Paused) return; bool was = d.Hints.Guard.Tripped; d.Hints.Guard.Window(p99, d.Hints.Rules.Count > 0 || core0Rule.Excluded); if (!was && d.Hints.Guard.Tripped) Log.W("thread boost: fallback - " + d.Hints.Guard.Why); }
+    static bool Throttled()
     {
-        if (rule == null || !SameGameThread(rule)) return true;
-        IntPtr h = OpenThread(0x0400 | 0x0800, false, (uint)rule.Tid);
-        if (h == IntPtr.Zero) return false;
-        try
-        {
-            ThreadProcessorNumber current;
-            if (!GetThreadIdealProcessorEx(h, out current)) return false;
-            if (!SameProcessor(current, rule.Applied)) return true; // another tool changed it; preserve that choice
-            ThreadProcessorNumber previous;
-            if (SetThreadIdealProcessorEx(h, ref rule.Original, out previous)) { Log.W("thread director: restored TID " + rule.Tid + " original ideal processor"); return true; }
-            return false;
-        }
-        finally { CloseHandle(h); }
+        // "% Performance Limit" below 100 = the firmware is holding the CPU back (power or temperature)
+        if ((DateTime.UtcNow - limitUtc).TotalSeconds < 10) return throttled; limitUtc = DateTime.UtcNow;
+        try { if (limitPc == null) limitPc = new PerformanceCounter("Processor Information", "% Performance Limit", "_Total", true); throttled = limitPc.NextValue() < 99.5f && limitPc.RawValue > 0; } catch { throttled = false; }
+        return throttled;
     }
-    static void RestoreGameThreadDirector()
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out WRect r);
+    [StructLayout(LayoutKind.Sequential)] struct WRect { public int L, T, R, B; }
+    static IntPtr BiggestWindow(int pid)
     {
-        lock (threadDirectorGate)
+        IntPtr best = IntPtr.Zero; long area = 0;
+        EnumWindows(delegate(IntPtr h, IntPtr l)
         {
-            List<int> restored = new List<int>();
-            foreach (KeyValuePair<int, GameThreadRule> kv in gameThreadRules) if (RestoreGameThreadRule(kv.Value)) restored.Add(kv.Key);
-            foreach (int tid in restored) gameThreadRules.Remove(tid);
-            directorReservedCoreKeys.Clear();
-            directorRiskTicks.Clear();
-            directorQuietTicks.Clear();
-            directorLastCore.Clear();
-            directorExternalOverrides.Clear();
-            directorMigrations = 0;
+            uint p; GetWindowThreadProcessId(h, out p); WRect r;
+            if (p == (uint)pid && IsWindowVisible(h) && GetWindowRect(h, out r)) { long a = (long)(r.R - r.L) * (r.B - r.T); if (a > area) { area = a; best = h; } }
+            return true;
+        }, IntPtr.Zero);
+        return best;
+    }
+    static void DirectorTick()
+    {
+        Director d = director; if (d == null || gamePid <= 0 || (DateTime.UtcNow - lastDirectorUtc).TotalSeconds < 5) return;
+        lastDirectorUtc = DateTime.UtcNow; d.Diagnostics = Diagnostics; bool hot = Throttled();
+        if (d.Window == IntPtr.Zero || d.Passes % 12 == 0) d.Window = BiggestWindow(d.Pid);
+        lock (d) { if (!ReferenceEquals(d, director)) return; d.Pass(ThreadSnapshot.Of(d.Pid), hot); }
+        if (Mode == SchedMode.Adaptive && !d.Paused && !Core0.Active() && pressure.Samples > 0 && core0Rule.Feed(pressure.Core(d.Topo, "0:0", false)))
+        {
+            Log.W("thread boost: core 0 interrupt load " + core0Rule.Pressure.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "% - the game " + (core0Rule.Excluded ? "prefers the other cores" : "may use core 0 again"));
+            GameCpuRule(core0Rule.Excluded);
         }
     }
-    static bool DirectorCoreSafe(string key)
-    {
-        double load = 0, dpc = 0, irq = 0;
-        for (int j = 0; j < pCoreKeys.Length; j++) if (pCoreKeys[j] == key)
-        {
-            if (lastPLoad != null && j < lastPLoad.Length) load = Math.Max(load, lastPLoad[j]);
-            if (lastPDpcLoad != null && j < lastPDpcLoad.Length) dpc = Math.Max(dpc, lastPDpcLoad[j]);
-            if (lastPInterruptLoad != null && j < lastPInterruptLoad.Length) irq = Math.Max(irq, lastPInterruptLoad[j]);
-        }
-        return load < 80 && dpc < 5.0 && irq < 2.0;
-    }
-    static bool DirectorCoreCritical(string key)
-    {
-        double load = 0, dpc = 0, irq = 0;
-        for (int j = 0; j < pCoreKeys.Length; j++) if (pCoreKeys[j] == key)
-        {
-            if (lastPLoad != null && j < lastPLoad.Length) load = Math.Max(load, lastPLoad[j]);
-            if (lastPDpcLoad != null && j < lastPDpcLoad.Length) dpc = Math.Max(dpc, lastPDpcLoad[j]);
-            if (lastPInterruptLoad != null && j < lastPInterruptLoad.Length) irq = Math.Max(irq, lastPInterruptLoad[j]);
-        }
-        return load >= 95 || dpc >= 10.0 || irq >= 5.0;
-    }
-    static double DirectorCoreScore(int index)
-    {
-        string key = pCoreKeys[index]; double load = 0, dpc = 0, irq = 0;
-        for (int j = 0; j < pCoreKeys.Length; j++) if (pCoreKeys[j] == key)
-        {
-            if (lastPLoad != null && j < lastPLoad.Length) load = Math.Max(load, lastPLoad[j]);
-            if (lastPDpcLoad != null && j < lastPDpcLoad.Length) dpc = Math.Max(dpc, lastPDpcLoad[j]);
-            if (lastPInterruptLoad != null && j < lastPInterruptLoad.Length) irq = Math.Max(irq, lastPInterruptLoad[j]);
-        }
-        return load + dpc * 8 + irq * 12;
-    }
-    static void ApplyGameThreadDirector(List<GameThreadSample> samples, DateTime processStartUtc)
-    {
-        if (pLps == null || pCoreKeys == null || pLps.Length == 0) { RestoreGameThreadDirector(); return; }
-        samples.Sort(delegate(GameThreadSample a, GameThreadSample b) { return b.Cpu.CompareTo(a.Cpu); });
-        List<GameThreadSample> chosen = new List<GameThreadSample>();
-        foreach (GameThreadSample sample in samples) if (sample.Cpu >= 2.5 && chosen.Count < 4) chosen.Add(sample);
-        lock (threadDirectorGate)
-        {
-            HashSet<int> wanted = new HashSet<int>(); foreach (GameThreadSample sample in chosen) { wanted.Add(sample.Id); directorQuietTicks.Remove(sample.Id); }
-            HashSet<int> externallyChanged = new HashSet<int>();
-            HashSet<string> reserved = new HashSet<string>();
-            HashSet<string> riskUpdatedThisPass = new HashSet<string>();
-            foreach (GameThreadSample sample in chosen)
-            {
-                DateTime externalStart;
-                if (directorExternalOverrides.TryGetValue(sample.Id, out externalStart))
-                {
-                    if (externalStart.Ticks == sample.StartUtc.Ticks) externallyChanged.Add(sample.Id);
-                    else directorExternalOverrides.Remove(sample.Id); // TID was reused by a different thread
-                }
-            }
-            // Keep stable assignments for still-busy threads. The preference is soft: Windows may
-            // move a thread when required, and Intel Thread Director remains in charge of feedback.
-            foreach (GameThreadSample sample in chosen)
-            {
-                GameThreadRule rule;
-                if (!gameThreadRules.TryGetValue(sample.Id, out rule) || rule.ThreadStartUtc.Ticks != sample.StartUtc.Ticks || rule.ProcessStartUtc.Ticks != processStartUtc.Ticks) continue;
-                IntPtr h = OpenThread(0x0400 | 0x0800, false, (uint)sample.Id);
-                if (h == IntPtr.Zero) { string held = DirectorCoreKey(rule.Applied); if (held.Length > 0) reserved.Add(held); externallyChanged.Add(sample.Id); continue; }
-                bool keepRule = false;
-                try
-                {
-                    ThreadProcessorNumber current;
-                    if (GetThreadIdealProcessorEx(h, out current) && SameProcessor(current, rule.Applied))
-                    {
-                        string key = DirectorCoreKey(rule.Applied);
-                        bool safe = key.Length > 0 && DirectorCoreSafe(key);
-                        int risk = 0;
-                        rule.LastCpu = sample.Cpu;
-                        rule.StableSamples = Math.Min(20, rule.StableSamples + 1);
-                        if (key.Length > 0)
-                        {
-                            if (safe) { directorRiskTicks.Remove(key); rule.Confidence = Math.Min(98, 50 + rule.StableSamples * 2 + (int)Math.Min(20, sample.Cpu)); }
-                            else
-                            {
-                                directorRiskTicks.TryGetValue(key, out risk);
-                                if (riskUpdatedThisPass.Add(key)) { risk++; directorRiskTicks[key] = risk; }
-                                directorRiskTicks.TryGetValue(key, out risk);
-                                rule.Confidence = Math.Max(5, rule.Confidence - (DirectorCoreCritical(key) ? 30 : 10));
-                            }
-                        }
-                        // Avoid bouncing a thread for one noisy sample. Severe pressure bypasses the
-                        // two-sample guard; otherwise require two consecutive unhealthy 5 s samples.
-                        if (safe || (key.Length > 0 && risk < 2 && !DirectorCoreCritical(key))) { reserved.Add(key); continue; }
-                        if (!RestoreGameThreadRule(rule)) { if (key.Length > 0) reserved.Add(key); keepRule = true; }
-                        else if (key.Length > 0) { directorLastCore[sample.Id] = key; Log.W("thread director: TID " + sample.Id + " leaving busy P-core " + key + " after " + risk + " unhealthy sample(s); previous hint released where still owned (external changes preserved)"); }
-                    }
-                    else { externallyChanged.Add(sample.Id); directorExternalOverrides[sample.Id] = rule.ThreadStartUtc; }
-                }
-                finally { CloseHandle(h); }
-                if (!keepRule) gameThreadRules.Remove(sample.Id); // an external ideal-processor change wins
-            }
-            // Build one candidate per physical P-core, preferring low load and low DPC/ISR activity.
-            List<int> candidates = new List<int>(); HashSet<string> seen = new HashSet<string>();
-            for (int i = 0; i < pLps.Length; i++)
-            {
-                string key = pCoreKeys[i]; if (!seen.Add(key) || reserved.Contains(key)) continue;
-                if (DirectorCoreSafe(key)) candidates.Add(i);
-            }
-            candidates.Sort(delegate(int a, int b) { return DirectorCoreScore(a).CompareTo(DirectorCoreScore(b)); });
-            int assigned = 0;
-            foreach (GameThreadSample sample in chosen)
-            {
-                if (externallyChanged.Contains(sample.Id)) continue;
-                GameThreadRule existing;
-                if (gameThreadRules.TryGetValue(sample.Id, out existing) && existing.ThreadStartUtc.Ticks == sample.StartUtc.Ticks && existing.ProcessStartUtc.Ticks == processStartUtc.Ticks) continue;
-                if (assigned >= candidates.Count) break;
-                int index = candidates[assigned];
-                ThreadProcessorNumber target = new ThreadProcessorNumber(); target.Group = (byte)(pLps[index] / 64); target.Number = (byte)(pLps[index] % 64);
-                IntPtr h = OpenThread(0x0400 | 0x0800, false, (uint)sample.Id);
-                if (h == IntPtr.Zero) continue;
-                try
-                {
-                    ThreadProcessorNumber original, previous;
-                    if (!GetThreadIdealProcessorEx(h, out original)) continue;
-                    if (!SetThreadIdealProcessorEx(h, ref target, out previous)) continue;
-                    GameThreadRule rule = new GameThreadRule(); rule.Pid = gamePid; rule.Tid = sample.Id; rule.ProcessStartUtc = processStartUtc; rule.ThreadStartUtc = sample.StartUtc; rule.Original = original; rule.Applied = target;
-                    rule.AppliedUtc = DateTime.UtcNow; rule.LastCpu = sample.Cpu; rule.StableSamples = 1; rule.Confidence = Math.Min(90, 50 + (int)Math.Min(20, sample.Cpu));
-                    string previousCore; if (directorLastCore.TryGetValue(sample.Id, out previousCore) && previousCore.Length > 0 && previousCore != pCoreKeys[index]) { directorMigrations++; Log.W("thread director: TID " + sample.Id + " migrated from physical P-core " + previousCore + " to " + pCoreKeys[index] + " after pressure reassessment"); }
-                    directorLastCore[sample.Id] = pCoreKeys[index];
-                    gameThreadRules[sample.Id] = rule; reserved.Add(pCoreKeys[index]); directorRiskTicks.Remove(pCoreKeys[index]); assigned++;
-                    Log.W("thread director: TID " + sample.Id + " (" + sample.Cpu.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% of one LP; confidence " + rule.Confidence + "%) prefers P-core LP" + pLps[index] + "; soft ideal-processor hint, not affinity");
-                }
-                finally { CloseHandle(h); }
-            }
-            List<int> stale = new List<int>(); foreach (KeyValuePair<int, GameThreadRule> kv in gameThreadRules) if (!wanted.Contains(kv.Key)) stale.Add(kv.Key);
-            foreach (int tid in stale)
-            {
-                GameThreadRule rule = gameThreadRules[tid];
-                // A single quiet sample is not enough to drop a useful hint; restore after two
-                // consecutive samples below the busy threshold. Exited threads are cleaned up now.
-                if (SameGameThread(rule))
-                {
-                    int quiet; directorQuietTicks.TryGetValue(tid, out quiet); quiet++; directorQuietTicks[tid] = quiet;
-                    if (quiet < 2) { string held = DirectorCoreKey(rule.Applied); if (held.Length > 0) reserved.Add(held); continue; }
-                }
-                string oldCore = DirectorCoreKey(rule.Applied);
-                if (RestoreGameThreadRule(rule)) { if (oldCore.Length > 0) directorLastCore[tid] = oldCore; gameThreadRules.Remove(tid); directorQuietTicks.Remove(tid); }
-                else { if (oldCore.Length > 0) reserved.Add(oldCore); }
-            }
-            directorReservedCoreKeys.Clear(); foreach (string key in reserved) directorReservedCoreKeys.Add(key);
-        }
-    }
+    public static List<DiagRow> DiagRows() { Director d = director; return d == null ? new List<DiagRow>() : d.Rows; }
+    public static List<HintEvent> DiagEvents() { Director d = director; if (d == null) return new List<HintEvent>(); lock (d) return new List<HintEvent>(d.Hints.Events); }
+    public static string StateText() { if (!Active) return "No game is running."; if (hintsOffWhy.Length > 0) return hintsOffWhy; Director d = director; return d == null ? "The game's process was not found." : d.State; }
+    public static string CostText() { return ticks == 0 ? "" : tickCostMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms every 2 s"; }
+    public static CorePressure Pressure { get { return pressure; } }
     public static string DirectorStatus()
     {
-        StringBuilder sb = new StringBuilder();
-        sb.AppendLine("CUTETOOL Thread Director");
-        sb.AppendLine("A soft ideal-processor preference only; Windows and Intel Thread Director retain scheduling control.");
-        sb.AppendLine("Game: " + (Active ? gameName + " (PID " + gamePid + ")" : "not active"));
-        lock (threadDirectorGate)
-        {
-            sb.AppendLine("Game context: " + (gameKey.Length > 0 ? gameKey : "inactive") + " · thread history is scoped to this game session");
-            sb.AppendLine("Thread migrations this session: " + directorMigrations + " · external overrides preserved: " + directorExternalOverrides.Count + " · quiet-thread grace: 2 samples");
-            sb.AppendLine("Confidence is a scheduling heuristic from sustained thread demand and core health, not a frame-rate guarantee.");
-            if (gameThreadRules.Count == 0) sb.AppendLine("Managed game threads: none currently assigned.");
-            else
-            {
-                sb.AppendLine("Managed game threads: " + gameThreadRules.Count);
-                foreach (GameThreadRule rule in gameThreadRules.Values)
-                {
-                    string key = DirectorCoreKey(rule.Applied);
-                    double age = rule.AppliedUtc == DateTime.MinValue ? 0 : (DateTime.UtcNow - rule.AppliedUtc).TotalSeconds;
-                    sb.AppendLine("  TID " + rule.Tid + " -> LP" + (rule.Applied.Group * 64 + rule.Applied.Number) +
-                        " · CPU " + rule.LastCpu.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% · confidence " + rule.Confidence + "% · " + age.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " s" +
-                        (key.Length > 0 ? " (physical core " + key + ", " + (DirectorCoreSafe(key) ? "healthy" : "under pressure") + ")" : ""));
-                }
-            }
-            if (directorRiskTicks.Count > 0)
-                foreach (KeyValuePair<string, int> risk in directorRiskTicks) sb.AppendLine("  Reassessment: core " + risk.Key + " has " + risk.Value + " consecutive unhealthy sample(s)");
-        }
-        sb.AppendLine("Policy: up to four busy threads; two-sample unhealthy-core guard (once per core per sample), two-sample quiet grace, immediate rollback under severe pressure. Soft hints only; no hard affinity.");
+        System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture; StringBuilder sb = new StringBuilder(); CpuTopology t = CpuTopology.Current;
+        sb.AppendLine("CUTETOOL Thread Director"); sb.AppendLine("Mode: " + SchedMode.Name(Mode) + ". Soft ideal-processor hints only; Windows and Intel Thread Director keep control.");
+        sb.AppendLine("CPU: " + t.Summary() + (t.Trusted ? "" : " (" + t.Why + ")"));
+        sb.AppendLine("Game: " + (Active ? gameName + " (PID " + gamePid + ")" : "not active")); sb.AppendLine("State: " + StateText());
+        if (Active) { sb.AppendLine("Core 0: " + (Core0.Active() ? "reserved for the whole system" : gameCpuSetsCaptured ? "the game prefers other cores" : "available to the game") + ", interrupt load " + core0Rule.Pressure.ToString("0.0", inv) + "%"); if (CostText().Length > 0) sb.AppendLine("ThreadBoost's own cost: " + CostText()); }
+        foreach (string s in irqText) sb.AppendLine("Interrupt pin: " + s);
+        foreach (DiagRow r in DiagRows()) sb.AppendLine("  TID " + r.Tid + "  " + r.Role + "  " + r.Cpu.ToString("0", inv) + "% CPU  confidence " + r.Confidence + "%" + (r.Applied.Length > 0 ? "  " + r.Original + " -> " + r.Applied + "  moved " + r.Moves + "x" : "") + "  " + r.Reason);
+        foreach (HintEvent e in DiagEvents()) sb.AppendLine("  " + e.When.ToString("HH:mm:ss") + "  TID " + e.Tid + "  " + e.What + "  " + e.Reason + (e.Error != 0 ? "  (error " + e.Error + ")" : ""));
         return sb.ToString();
-    }
-    static void SampleGameThreads()
-    {
-        if (gamePid <= 0) return;
-        try
-        {
-            using (Process gp = Process.GetProcessById(gamePid))
-            {
-                if (gp.HasExited) return;
-                DateTime now = DateTime.UtcNow;
-                if (gameThreadSampleUtc != DateTime.MinValue && (now - gameThreadSampleUtc).TotalSeconds < 5) return;
-                double dt = gameThreadSampleUtc == DateTime.MinValue ? 0 : (now - gameThreadSampleUtc).TotalMilliseconds;
-                DateTime processStartUtc = gp.StartTime.ToUniversalTime();
-                List<GameThreadSample> busy = new List<GameThreadSample>();
-                ProcessThreadCollection threads = gp.Threads;
-                foreach (ProcessThread t in threads)
-                {
-                    try
-                    {
-                        TimeSpan cpu = t.TotalProcessorTime, prev;
-                        if (dt > 0 && gameThreadCpu.TryGetValue(t.Id, out prev))
-                        {
-                            double pct = (cpu - prev).TotalMilliseconds * 100.0 / dt;
-                            if (pct > 0.1) { GameThreadSample sample = new GameThreadSample(); sample.Id = t.Id; sample.Cpu = pct; sample.StartUtc = t.StartTime.ToUniversalTime(); busy.Add(sample); }
-                        }
-                        gameThreadCpu[t.Id] = cpu;
-                    }
-                    catch { }
-                    finally { try { t.Dispose(); } catch { } }
-                }
-                gameThreadSampleUtc = now;
-                ApplyGameThreadDirector(busy, processStartUtc);
-                if ((now - lastThreadDiagUtc).TotalSeconds >= 30)
-                {
-                    lastThreadDiagUtc = now;
-                    busy.Sort(delegate(GameThreadSample a, GameThreadSample b) { return b.Cpu.CompareTo(a.Cpu); });
-                    int count = Math.Min(5, busy.Count); List<string> top = new List<string>();
-                    for (int i = 0; i < count; i++) top.Add("TID " + busy[i].Id + " " + busy[i].Cpu.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "% of one logical processor");
-                    Log.W("thread boost: game thread CPU sample (" + threads.Count + " threads; busiest " + (top.Count == 0 ? "none" : string.Join("; ", top.ToArray())) + ").");
-                    List<int> gone = new List<int>(); foreach (int id in gameThreadCpu.Keys) { bool found = false; foreach (ProcessThread t in gp.Threads) { try { if (t.Id == id) found = true; } catch { } finally { try { t.Dispose(); } catch { } } if (found) break; } if (!found) gone.Add(id); }
-                    foreach (int id in gone) gameThreadCpu.Remove(id);
-                }
-            }
-        }
-        catch (Exception ex) { Log.W("thread boost: game thread diagnostics unavailable: " + ex.Message); }
     }
 
     // focus hook: the program you alt-tab to gets its normal settings back immediately
@@ -6617,9 +6376,12 @@ static class Booster
     public static void Tick(int foregroundPidUnused)
     {
         if (!Active) return;
+        long t0 = Stopwatch.GetTimestamp();
         Core0.Sample();
+        if (!pressure.Sample(CpuTopology.Current) && pressure.Samples == 0 && pressure.Error.Length > 0 && ticks == 1) Log.W("thread boost: " + pressure.Error);
         CheckSpill();
-        SampleGameThreads();
+        SampleDpcDiagnostics();
+        DirectorTick();
         DateTime now = DateTime.Now; double dt = lastTick == DateTime.MinValue ? 0 : (now - lastTick).TotalMilliseconds; lastTick = now;
         if (mySession < 0) using (Process me = Process.GetCurrentProcess()) mySession = me.SessionId;
         int cores = Environment.ProcessorCount;
@@ -6695,6 +6457,7 @@ static class Booster
         if (moved.Count > 0) Log.W("thread boost: placed on the E-cores -> " + string.Join(", ", moved.ToArray()));
         if (lowered.Count > 0) Log.W("thread boost: busy, lowered (Below Normal, low I/O) -> " + string.Join(", ", lowered.ToArray()));
         if (raised.Count > 0) Log.W("thread boost: quiet again, priority back -> " + string.Join(", ", raised.ToArray()));
+        double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency; ticks++; tickCostMs += (ms - tickCostMs) / Math.Min(30, ticks);
     }
 }
 
@@ -7857,6 +7620,8 @@ class TrayApp : ApplicationContext
         // Windows already boosts foreground and I/O-woken threads dynamically.
         foreach (string oldGame in cfg.HighGames) Booster.SetGameHigh(oldGame, false);
         if (cfg.HighGames.Count > 0) { cfg.HighGames.Clear(); cfg.Save(); }
+        Booster.Mode = cfg.BoostMode; Booster.AllowAntiCheat = cfg.BoostAntiCheat;
+        if (cfg.BoostMode == SchedMode.Native) { Log.W("thread boost: mode is 'Windows only' - nothing is changed for " + g); return; }
         Booster.Start(g, pid);
     }
     public void ToggleBoost()
@@ -7866,7 +7631,7 @@ class TrayApp : ApplicationContext
         {
             SyncCore0();
             if (activeGame.Length > 0) BoostGame(activeGame, activePid);
-            Balloon("Thread boost ON: game avoids physical core 0, core-0 reservation is applied for the next boot, and E-core spill protects DPC/ISR-heavy P-cores.");
+            Balloon("ThreadBoost ON (" + SchedMode.Name(cfg.BoostMode) + "): background apps go to the E-cores while you play. Options: Tune > ThreadBoost.");
         }
         else
         {
@@ -8132,21 +7897,40 @@ class TrayApp : ApplicationContext
     // ---- settings stamp for the match diary
     string SettingsStamp()
     {
-        return "boost " + (cfg.ThreadBoost ? "on" + (Core0Active() ? "+core0" : "") : "off") +
+        return "boost " + (cfg.ThreadBoost ? SchedMode.Name(cfg.BoostMode).ToLowerInvariant() + (Core0Active() ? "+core0" : "") : "off") +
                " | timer " + (cfg.TimerOn && cfg.TimerRes > 0 ? TimerRes.Ms(cfg.TimerRes) : "off") +
                " | eq " + (EqInstalled && cfg.MusicEq ? "on" : "off") + HwGpu.Stamp();
     }
     static bool c0Checked = false, c0Active = false;
     static bool Core0Active() { if (!c0Checked) { c0Checked = true; c0Active = Core0.Active(); } return c0Active; }
 
-    // core 0 reserved while Thread boost is on (reboot to apply); removed again only if PUPPYTOOL set it
+    // comparison inside the running match; returns why it can't start, or ""
+    public string StartCompare(int kind)
+    {
+        if (LiveAB.Running) return "A comparison is already running.";
+        if (activeGame.Length == 0) return "Start your game first, then start the comparison.";
+        if (pmProc == null) return "Turn on Match report on the home page, then restart the game. The comparison needs its frame data.";
+        if (kind == 0 && !Booster.Active) return "Turn on ThreadBoost first.";
+        if (kind == 1 && cfg.TimerRes <= 0) return "Run the timer test first. It found no better value yet.";
+        int res = cfg.TimerRes;
+        LiveAB.Start(kind, kind == 0 ? (Action<bool>)delegate(bool on) { Booster.PauseHints(!on); } : delegate(bool on) { if (on) TimerRes.Apply(res); else TimerRes.Release(); },
+            delegate { if (kind == 0) Booster.PauseHints(false); else if (activeGame.Length > 0 && cfg.TimerOn) TimerRes.Apply(res); else TimerRes.Release(); });
+        return "";
+    }
+    // ThreadBoost page: apply a new choice; a running game picks it up at once
+    public void SetBoost(int mode, bool antiCheat, bool reserve)
+    {
+        cfg.BoostMode = mode; cfg.BoostAntiCheat = antiCheat; cfg.ReserveCore0 = reserve; cfg.Save(); SyncCore0();
+        if (cfg.ThreadBoost && activeGame.Length > 0) { if (Booster.Active) Booster.Stop(); BoostGame(activeGame, activePid); }
+    }
+    // core 0 reserved (reboot to apply) only when the user asks for it; removed again only if PUPPYTOOL set it
     void SyncCore0()
     {
-        if (cfg.ThreadBoost)
+        if (cfg.ThreadBoost && cfg.ReserveCore0)
         {
-            if (!Core0.Set && Core0.Apply(true)) { cfg.Core0Owned = true; cfg.Save(); Balloon("Thread boost now keeps core 0 free for your GPU (only its interrupts run there). Reboot once to activate it."); }
+            if (!Core0.Set && Core0.Apply(true)) { cfg.Core0Owned = true; cfg.Save(); Balloon("Core 0 is reserved for interrupts after the next restart."); }
         }
-        else if (cfg.Core0Owned && Core0.Set)
+        else if (cfg.Core0Owned && Core0.Set && !(cfg.ThreadBoost && cfg.ReserveCore0))
         {
             if (Core0.Apply(false)) { cfg.Core0Owned = false; cfg.Save(); Balloon("Core 0 is a normal core again after the next reboot."); }
         }
@@ -8278,10 +8062,11 @@ class TrayApp : ApplicationContext
         if (ui != null) ui.Post(delegate { Balloon(msg); }, null); else Balloon(msg);
     }
 
-    string reportSettings = "";
+    string reportSettings = ""; Dictionary<string, object> reportEnv; FrameTail tail;
     void StartReport(string g)
     {
-        reportSettings = SettingsStamp();
+        reportSettings = SettingsStamp(); tail = null;
+        reportEnv = SessionStore.Environment_(cfg.ThreadBoost ? SchedMode.Name(cfg.BoostMode) : "off", cfg.TimerOn && cfg.TimerRes > 0 ? TimerRes.Ms(cfg.TimerRes) + " ms" : "off");
         if (!File.Exists(PmExe)) { Log.W("match report: PresentMon not installed yet"); return; }
         string dir = Path.Combine(Path.GetTempPath(), "CuteTool");
         try
@@ -8289,10 +8074,11 @@ class TrayApp : ApplicationContext
             Directory.CreateDirectory(dir);
             string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
             pmCsv = Path.Combine(dir, "pm-" + stamp + ".csv"); smiCsv = Path.Combine(dir, "gpu-" + stamp + ".csv");
-            ProcessStartInfo si = new ProcessStartInfo(PmExe, "--process_name " + g + ".exe --output_file \"" + pmCsv + "\" --terminate_on_proc_exit --stop_existing_session --session_name PUPPYTOOL --no_console_stats");
+            ProcessStartInfo si = new ProcessStartInfo(PmExe, "--process_name " + g + ".exe --output_file \"" + pmCsv + "\" --terminate_on_proc_exit --stop_existing_session --session_name PUPPYTOOL --no_console_stats --qpc_time");
             si.UseShellExecute = false; si.CreateNoWindow = true; si.RedirectStandardError = true;
             pmProc = Process.Start(si);
             try { pmProc.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+            tail = new FrameTail(pmCsv);
             string smi = Path.Combine(Environment.SystemDirectory, "nvidia-smi.exe");
             if (File.Exists(smi))
             {
@@ -8308,7 +8094,7 @@ class TrayApp : ApplicationContext
     void FinishReport(string g)
     {
         Process pm = pmProc, smi = smiProc; pmProc = null; smiProc = null;
-        string csv = pmCsv, gcsv = smiCsv; DateTime start = gameStart; DateTime end = DateTime.Now; string settings = reportSettings;
+        string csv = pmCsv, gcsv = smiCsv; DateTime start = gameStart; DateTime end = DateTime.Now; string settings = reportSettings; Dictionary<string, object> env = reportEnv; tail = null; LiveAB.Stop();
         ThreadPool.QueueUserWorkItem(delegate
         {
             try
@@ -8317,7 +8103,7 @@ class TrayApp : ApplicationContext
                 if (pm != null) try { if (!pm.WaitForExit(8000)) pm.Kill(); } catch { }
                 if (pm != null) try { string err = pm.StandardError.ReadToEnd().Trim(); if (err.Length > 0) Log.W("PresentMon: " + (err.Length > 400 ? err.Substring(0, 400) : err)); } catch { }
                 Thread.Sleep(500);
-                string report = BuildReport(g, csv, gcsv, start, end, settings);
+                string report = BuildReport(g, csv, gcsv, start, end, settings, env);
                 string outDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "CuteOS Match Reports");
                 Directory.CreateDirectory(outDir);
                 string file = Path.Combine(outDir, start.ToString("yyyy-MM-dd_HHmm") + "_" + g + ".txt");
@@ -8329,87 +8115,56 @@ class TrayApp : ApplicationContext
         });
     }
 
-    static double Pct(List<double> l, double p) { if (l.Count == 0) return double.NaN; List<double> s = new List<double>(l); s.Sort(); return s[Math.Min(s.Count - 1, (int)(s.Count * p))]; }
-    static string BuildReport(string g, string csv, string gcsv, DateTime start, DateTime end, string settings)
+    public static string BuildReport(string g, string csv, string gcsv, DateTime start, DateTime end, string settings, Dictionary<string, object> env)
     {
-        List<double> inLat = new List<double>(), clickLat = new List<double>();
-        System.Text.StringBuilder r = new System.Text.StringBuilder();
+        System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture; System.Text.StringBuilder r = new System.Text.StringBuilder();
         r.AppendLine("CuteOS match report - " + g);
         r.AppendLine(start.ToString("yyyy-MM-dd HH:mm") + " - " + end.ToString("HH:mm") + "  (" + (int)(end - start).TotalMinutes + " min)");
         r.AppendLine();
-        List<double> ft = new List<double>();
-        if (File.Exists(csv))
+        Dictionary<string, object> gpu = new Dictionary<string, object>(); string gpuText = GpuPart(gcsv, gpu);
+        List<Frame> frames = FrameCsv.Load(csv); FrameStats s = FrameStats.Of(frames);
+        if (s.N > 100)
         {
-            using (StreamReader sr = new StreamReader(csv))
-            {
-                string head = sr.ReadLine(); int col = -1, cIn = -1, cClick = -1;
-                if (head != null)
-                {
-                    string[] h = head.Split(',');
-                    for (int i = 0; i < h.Length; i++)
-                    {
-                        string n = h[i].Trim();
-                        if (col < 0 && (n == "MsBetweenPresents" || n == "FrameTime" || n == "msBetweenPresents")) col = i;
-                        if (n == "MsAllInputToPhotonLatency") cIn = i;            // any mouse/keyboard input -> on screen
-                        if (n == "MsClickToPhotonLatency") cClick = i;            // mouse click -> on screen
-                    }
-                }
-                string line; System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
-                while (col >= 0 && (line = sr.ReadLine()) != null)
-                {
-                    string[] f = line.Split(','); double v;
-                    if (f.Length > col && double.TryParse(f[col], System.Globalization.NumberStyles.Float, inv, out v) && v > 0 && v < 1000) ft.Add(v);
-                    if (cIn >= 0 && f.Length > cIn && double.TryParse(f[cIn], System.Globalization.NumberStyles.Float, inv, out v) && v > 0 && v < 500) inLat.Add(v);
-                    if (cClick >= 0 && f.Length > cClick && double.TryParse(f[cClick], System.Globalization.NumberStyles.Float, inv, out v) && v > 0 && v < 500) clickLat.Add(v);
-                }
-            }
-        }
-        if (ft.Count > 100)
-        {
-            double sum = 0; foreach (double v in ft) sum += v;
-            List<double> sorted = new List<double>(ft); sorted.Sort();
-            double p99 = sorted[(int)(sorted.Count * 0.99)], p999 = sorted[Math.Min(sorted.Count - 1, (int)(sorted.Count * 0.999))], med = sorted[sorted.Count / 2];
-            int stutter = 0; foreach (double v in ft) if (v > med * 2.5 && v > 8) stutter++;
-            r.AppendLine("Frames recorded    " + ft.Count.ToString("N0"));
-            r.AppendLine("Average FPS        " + (1000.0 * ft.Count / sum).ToString("F0"));
-            r.AppendLine("1% low FPS         " + (1000.0 / p99).ToString("F0"));
-            r.AppendLine("0.1% low FPS       " + (1000.0 / p999).ToString("F0"));
-            r.AppendLine("Median frame time  " + med.ToString("F2") + " ms");
-            r.AppendLine("Worst frame time   " + sorted[sorted.Count - 1].ToString("F1") + " ms");
-            r.AppendLine("Stutters           " + stutter + "  (frames over 2.5x the median)");
-            Config.LastFps = (1000.0 * ft.Count / sum).ToString("F0");
-            Config.LastMatch = "Last match: " + g + "  \u2022  " + (1000.0 * ft.Count / sum).ToString("F0") + " FPS avg, " + (1000.0 / p99).ToString("F0") + " 1% low";
-            double inMed = Pct(inLat, 0.5), clMed = Pct(clickLat, 0.5);
+            r.AppendLine("Frames recorded    " + s.N.ToString("N0", inv));
+            r.AppendLine("Average FPS        " + s.Fps.ToString("F0", inv));
+            r.AppendLine("1% low FPS         " + s.Low1.ToString("F0", inv) + "   (average of the slowest 1%: " + s.Low1Mean.ToString("F0", inv) + ")");
+            r.AppendLine("0.1% low FPS       " + s.Low01.ToString("F0", inv) + (s.Enough01 ? "" : "   (under 10,000 frames, not reliable)"));
+            r.AppendLine("Frame time         median " + s.P50.ToString("F2", inv) + ", P95 " + s.P95.ToString("F2", inv) + ", P99 " + s.P99.ToString("F2", inv) + ", P99.9 " + s.P999.ToString("F2", inv) + ", worst " + s.Max.ToString("F1", inv) + " ms");
+            r.AppendLine("Evenness           standard deviation " + s.Sd.ToString("F2", inv) + " ms, frame-to-frame change " + s.Pacing.ToString("F2", inv) + " ms");
+            r.AppendLine("Stutters           " + s.Stutters + "  (frames over 2.5x the median and 8 ms; " + s.StuttersPerMin.ToString("F1", inv) + " per minute)");
+            if (!double.IsNaN(s.CpuBusy) && !double.IsNaN(s.GpuBusy)) r.AppendLine("CPU / GPU busy     " + s.CpuBusy.ToString("F2", inv) + " / " + s.GpuBusy.ToString("F2", inv) + " ms per frame" + (s.Limit().Length > 0 ? "  (" + s.Limit() + ")" : ""));
+            Config.LastFps = s.Fps.ToString("F0", inv);
+            Config.LastMatch = "Last match: " + g + "  \u2022  " + s.Fps.ToString("F0", inv) + " FPS avg, " + s.Low1.ToString("F0", inv) + " 1% low";
             r.AppendLine();
-            if (inLat.Count > 50) r.AppendLine("Input latency      median " + inMed.ToString("F1") + " ms, 90% under " + Pct(inLat, 0.9).ToString("F1") + " ms  (mouse/keys -> screen)");
-            else r.AppendLine("Input latency      not measured (PresentMon saw too little input)");
-            if (clickLat.Count > 20) r.AppendLine("Click latency      median " + clMed.ToString("F1") + " ms, 90% under " + Pct(clickLat, 0.9).ToString("F1") + " ms  (click -> screen)");
-            r.AppendLine("Measured by PresentMon from input to the frame reaching the display (no display/panel time).");
+            r.AppendLine(double.IsNaN(s.Input) ? "Input estimate     not available (PresentMon saw too little input)" : "Input estimate     median " + s.Input.ToString("F1", inv) + " ms  (mouse/keys -> frame leaves for the screen)");
+            if (!double.IsNaN(s.Click)) r.AppendLine("Click estimate     median " + s.Click.ToString("F1", inv) + " ms");
+            r.AppendLine("This is a software estimate, not mouse-to-light latency.");
             r.AppendLine();
             r.AppendLine("Settings           " + settings);
-            Diary.Add(g, start, (end - start).TotalMinutes, 1000.0 * ft.Count / sum, 1000.0 / p99, 1000.0 / p999, stutter, inLat.Count > 50 ? inMed : double.NaN, clickLat.Count > 20 ? clMed : double.NaN, settings);
+            Diary.Add(g, start, (end - start).TotalMinutes, s.Fps, s.Low1, s.Low01, s.Stutters, s.Input, s.Click, settings);
+            if (env != null) SessionStore.Add(g, start, s, env, gpu);
+            string ab = LiveAB.Analyse(frames); if (ab.Length > 0) { r.AppendLine(); r.Append(ab); }
             string sum2 = Diary.Summary(g);
             if (sum2.Length > 0) { r.AppendLine(); r.Append(sum2); }
         }
         else r.AppendLine("No frame data (game too short, or PresentMon was blocked).");
-        if (File.Exists(gcsv))
-        {
-            double tMax = 0, tSum = 0, pMax = 0; int n = 0;
-            foreach (string line in File.ReadAllLines(gcsv))
-            {
-                string[] f = line.Split(','); double t, pw;
-                if (f.Length < 3 || !double.TryParse(f[0].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out t)) continue;
-                tMax = Math.Max(tMax, t); tSum += t; n++;
-                if (double.TryParse(f[2].Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out pw)) pMax = Math.Max(pMax, pw);
-            }
-            if (n > 0)
-            {
-                r.AppendLine();
-                r.AppendLine("GPU temperature    avg " + (tSum / n).ToString("F0") + " C, max " + tMax.ToString("F0") + " C");
-                r.AppendLine("GPU power          max " + pMax.ToString("F0") + " W");
-            }
-        }
+        r.Append(gpuText);
         return r.ToString();
+    }
+    // nvidia-smi: temperature, utilisation, power, core clock
+    static string GpuPart(string gcsv, Dictionary<string, object> d)
+    {
+        if (!File.Exists(gcsv)) return ""; System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+        double[] sum = new double[4], max = new double[4]; double minClock = double.MaxValue; int n = 0;
+        foreach (string line in File.ReadAllLines(gcsv))
+        {
+            string[] f = line.Split(','); if (f.Length < 4) continue; double[] v = new double[4]; bool ok = true;
+            for (int i = 0; i < 4; i++) if (!double.TryParse(f[i].Trim(), System.Globalization.NumberStyles.Float, inv, out v[i])) ok = false;
+            if (!ok) continue; n++; for (int i = 0; i < 4; i++) { sum[i] += v[i]; max[i] = Math.Max(max[i], v[i]); } minClock = Math.Min(minClock, v[3]);
+        }
+        if (n == 0) return "";
+        d["gpuTemp"] = Math.Round(sum[0] / n, 1); d["gpuUtil"] = Math.Round(sum[1] / n, 1); d["gpuWatts"] = Math.Round(sum[2] / n, 1); d["gpuClock"] = Math.Round(sum[3] / n);
+        return "\r\nGPU temperature    avg " + (sum[0] / n).ToString("F0", inv) + " C, max " + max[0].ToString("F0", inv) + " C\r\nGPU load           avg " + (sum[1] / n).ToString("F0", inv) + "%\r\nGPU power          avg " + (sum[2] / n).ToString("F0", inv) + " W, max " + max[2].ToString("F0", inv) + " W\r\nGPU core clock     avg " + (sum[3] / n).ToString("F0", inv) + " MHz, lowest " + minClock.ToString("F0", inv) + " MHz\r\n";
     }
 
     // 3.32.0: the OS side of this release (your ticked checklist items, ThreadDpcEnable / PowerThrottlingOff
@@ -8483,6 +8238,7 @@ class TrayApp : ApplicationContext
             mStatus.Text = "CUTETOOL - " + plan;
             mAuto.Checked = cfg.Mode == "Auto"; mLow.Checked = cfg.Mode == "LowLatency"; mDesk.Checked = cfg.Mode == "Desktop";
             BoostTick();
+            LiveAB.Tick(); { FrameTail ft = tail; if (ft != null && activeGame.Length > 0 && !LiveAB.Running) ThreadPool.QueueUserWorkItem(delegate { double p = ft.Next(); if (!double.IsNaN(p)) Booster.FrameWindow(p); }); }
             hud.Refresh2(plan, why, low, cfg);
             UpdateRpc(plan, running.Length > 0);
         }
