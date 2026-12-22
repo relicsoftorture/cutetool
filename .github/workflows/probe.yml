@@ -1,56 +1,29 @@
 name: probe
 on: { push: { branches: [ci-probe] } }
 jobs:
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: names in Windows binaries
-        shell: pwsh
-        run: |
-          (Get-CimInstance Win32_OperatingSystem | Select-Object Caption, BuildNumber | Out-String).Trim(); (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').UBR
-          python -B probe\names.py win
-      - name: PresentMon header
-        shell: pwsh
-        run: |
-          $r = Invoke-RestMethod https://api.github.com/repos/GameTechDev/PresentMon/releases/latest -Headers @{ Authorization = 'Bearer ${{ github.token }}' }
-          $r.tag_name; $r.assets.name
-          $a = $r.assets | ? { $_.name -match '^PresentMon-[\d.]+-x64\.exe$' } | select -First 1
-          Invoke-WebRequest $a.browser_download_url -OutFile pm.exe
-          (Get-AuthenticodeSignature pm.exe | fl Status, SignerCertificate | Out-String)
-          Get-FileHash pm.exe
-          cmd /c "pm.exe --help 2>&1"
-          Start-Process notepad; 
-          & .\pm.exe --output_file pm.csv --timed 6 --terminate_after_timed --stop_existing_session --no_console_stats; "exit $LASTEXITCODE"
-          Get-Content pm.csv -TotalCount 4
-        continue-on-error: true
   nvidia:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: driver manager window
+        shell: powershell
+        run: |
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File PUPPYTOOL\PUPPYTOOL-DriverModder.ps1' -PassThru
+          Start-Sleep 30
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$PWD\modder.png")
+          "exited: $($p.HasExited)"; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Get-Content C:\ProgramData\PUPPYOS\driver-modder.log -ErrorAction SilentlyContinue
       - name: real package
         shell: pwsh
         run: |
           $u = 'https://gfwsl.geforce.com/services_toolkit/services/com/nvidia/services/AjaxDriverService.php?func=DriverManualLookup&psid=120&pfid=929&osID=57&languageCode=1033&isWHQL=1&dch=1&upCRD=0&sort1=0&numberOfResults=25'
-          $r = Invoke-RestMethod $u -UseBasicParsing
-          foreach ($i in $r.IDS) { '{0} | {1} | {2}' -f $i.downloadInfo.Version, $i.downloadInfo.ReleaseDateTime, $i.downloadInfo.DownloadURL }
-          $d = $r.IDS[0].downloadInfo; $d | ConvertTo-Json -Depth 4 | Out-String | % { $_.Substring(0, [Math]::Min(3000, $_.Length)) }
-          $ProgressPreference = 'SilentlyContinue'
+          $d = (Invoke-RestMethod $u -UseBasicParsing).IDS[0].downloadInfo; $d.Version; $ProgressPreference = 'SilentlyContinue'
           Invoke-WebRequest $d.DownloadURL -OutFile nv.exe -UserAgent 'Mozilla/5.0'
-          (Get-Item nv.exe).Length; (Get-AuthenticodeSignature nv.exe | fl Status, SignerCertificate | Out-String)
-          & 'C:\Program Files\7-Zip\7z.exe' x -y -onv nv.exe | Select-Object -Last 5
-          Get-ChildItem nv | % { '{0,-34} {1,10:N1} MB' -f $_.Name, ((Get-ChildItem $_ -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
-          '===== setup.cfg'; Get-Content nv\setup.cfg -Raw
-          Get-ChildItem nv -Recurse -Filter *.nvi | % { '===== ' + $_.FullName.Substring((Get-Location).Path.Length); $t = Get-Content $_ -Raw; $t.Substring(0, [Math]::Min(3500, $t.Length)) }
-          '===== INF'; Get-ChildItem nv\Display.Driver -Filter *.inf | % { $f = $_; Select-String -Path $_ -Pattern 'DEV_2489|DEV_2486' | Select-Object -First 6 | % { $f.Name + ': ' + $_.Line } }
-          Select-String -Path (Get-ChildItem nv\Display.Driver -Filter nv_dispi*.inf | Select -First 1) -Pattern 'Manufacturer|NVIDIA_Devices|NTamd64|DriverVer|CatalogFile|HwSchMode|Preempt|Pstate|Hdcp|MSISupported|MessageNumber|DevicePolicy' | Select-Object -First 60 | % Line
-          Get-ChildItem nv\Display.Driver | Sort-Object Length -Descending | Select-Object -First 12 Name, Length | Out-String
-          & 'C:\Program Files\7-Zip\7z.exe' x -y -onvs nv\Display.Driver\nvlddmkm.sy_ 2>$null | Select -Last 2
-          python -B probe\names.py nv
+          & 'C:\Program Files\7-Zip\7z.exe' x -y -onv nv.exe | Select-Object -Last 3
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /main:DriverTest /out:DriverTest.exe /r:System.Xml.dll PUPPYTOOL\PUPPYTOOL-Driver.cs ci\DriverTest.cs
+          .\DriverTest.exe --pkg nv sys; "sys exit $LASTEXITCODE"
+          .\DriverTest.exe --pkg nv all; "all exit $LASTEXITCODE"
       - uses: actions/upload-artifact@v4
-        with:
-          name: nv-text
-          path: |
-            nv/**/*.nvi
-            nv/setup.cfg
-            nv/Display.Driver/*.inf
+        if: always()
+        with: { name: modder, path: modder.png }
