@@ -154,7 +154,7 @@ class ShellNav : Control
         BackColor = Theme.Card; Cursor = Cursors.Default;
     }
     public NavGroup GroupOf(string pageId) { foreach (NavGroup g in Groups) foreach (NavPage p in g.Pages) if (p.Id == pageId) return g; return null; }
-    static readonly string[] glyph = { "\uE80F","\uE7FC","\uE9D9","\uE7F4","\uE790","\uE8B7","\uE770","\uE8B2","\uE713" };
+    static readonly string[] glyph = { "\uE80F","\uE7FC","\uE9D9","\uE7F4","\uE790","\uE7F8","\uE767","\uE8B7","\uE713" };
     int generation;
     float marker;
     public void Expand(NavGroup target, bool animate)
@@ -209,7 +209,7 @@ class ShellNav : Control
         using(Font icon=new Font("Segoe MDL2 Assets",13f))
         {
             Caption(g,new Rectangle(rail+pad,Shell.S(10),Width-rail-pad,Shell.S(25)),"CuteTool",brand,Theme.Text,false);
-            Caption(g,new Rectangle(rail+pad,Shell.S(34),Width-rail-pad,Shell.S(18)),"ORBIT   /   "+Version,micro,Theme.Muted,false);
+            Caption(g,new Rectangle(rail+pad,Shell.S(34),Width-rail-pad,Shell.S(18)),String.IsNullOrEmpty(Version)?"ORBIT":"ORBIT   /   "+Version,micro,Theme.Muted,false);
             Fill(g,new Rectangle(pad,top+(int)(row*marker)+2,rail-pad*2,row-4),Theme.Accent,Shell.S(13));
             for(int i=0;i<Groups.Count;i++) {
                 NavGroup group=Groups[i]; bool sel=group==current;
@@ -237,7 +237,9 @@ class ShellNav : Control
                 hits.Add(new Hit{P=p,R=r});
                 if(active || (hover!=null&&hover.P==p))Fill(g,r,active?Theme.PanelHi:Theme.Panel,Shell.S(9));
                 if(active)Fill(g,new Rectangle(x,y+r.Height/4,Shell.S(3),r.Height/2),Theme.Accent,2);
-                Caption(g,new Rectangle(x+pad,y,w-pad-3,r.Height),p.Title,active?bold:label,active?Theme.Text:Theme.Muted,false);
+                int badge=p.Badge.Length==0?0:Shell.S(43);
+                Caption(g,new Rectangle(x+pad,y,w-pad-3-badge,r.Height),p.Title,active?bold:label,active?Theme.Text:Theme.Muted,false);
+                if (badge>0) Caption(g,new Rectangle(r.Right-badge,y,badge,r.Height),p.Badge,micro,Theme.Accent,true);
                 y+=step;
             }
         }
@@ -533,6 +535,10 @@ class Hud : Form, IMessageFilter
         {
             if (e.Control && e.KeyCode == Keys.K) { OpenSearch(); e.Handled = true; }
             else if (e.KeyCode == Keys.Escape && !search.Visible) { if (history.Count > 0) Back(); else HideHud(); e.Handled = true; }
+            else if (!search.Visible && e.Modifiers==Keys.Control && e.KeyValue>=(int)Keys.D1 && e.KeyValue<=(int)Keys.D9) {
+                int i=e.KeyValue-(int)Keys.D1;
+                if(i<groups.Count) { Go(groups[i].Pages[0].Id); e.SuppressKeyPress=true; }
+            }
             else if (e.Alt && e.KeyCode == Keys.Left) { Back(); e.Handled = true; }
             else if (!e.Control && !e.Alt && !(ActiveControl is TextBoxBase) && PageKey(e.KeyCode)) e.Handled = true;
         };
@@ -696,7 +702,7 @@ class Hud : Form, IMessageFilter
     Control BuildHome()
     {
         FlowPage p = new FlowPage();
-        bAuto = Tile("Automatic", "Switch with games", delegate { app.SetMode("Auto"); });
+        bAuto = Tile("Automatic", "Switch with games", delegate { app.SetMode("Auto"); }); bAuto.Selected = true;
         bLow = Tile("Low latency", "Stay in game mode", delegate { app.SetMode("LowLatency"); });
         bDesk = Tile("Desktop", "Everyday use", delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
@@ -1289,7 +1295,7 @@ class Hud : Form, IMessageFilter
     public void Refresh2(string plan, string why, bool low, Config c)
     {
         string mode = c.Mode;
-        if (banner!=null) banner.SetMode(mode=="Auto"?"Automatic":mode=="LowLatency"?"Low latency":"Desktop",String.IsNullOrEmpty(plan)?why:plan);
+        if (banner!=null) banner.SetMode(mode=="Auto"?"Automatic":mode=="LowLatency"?"Low latency":"Desktop",(String.IsNullOrEmpty(plan)?why:plan) ?? "");
         bAuto.Selected = mode == "Auto"; bLow.Selected = mode == "LowLatency"; bDesk.Selected = mode == "Desktop";
         bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps in close list";
         bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording match data" : "match capture disabled";

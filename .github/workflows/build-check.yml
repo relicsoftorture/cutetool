@@ -8,6 +8,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Exercise Orbit helpers with local fixtures
+        run: python -B checks/verify.py
       - name: Compile native PUPPYTOOL (including system tools)
         shell: pwsh
         run: |
@@ -157,7 +159,7 @@ jobs:
           if (-not (Test-Path $s)) { Write-Host "notification sound missing: $s"; $bad++ }
           foreach ($w in Get-ChildItem (Join-Path $env:SystemRoot 'Media\CuteOS')) { try { (New-Object Media.SoundPlayer $w.FullName).Load() } catch { Write-Host "WAV FAIL $($w.Name)"; $bad++ } }
           $a = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM').AccentColor
-          if ((([int64]$a + 4294967296) % 4294967296) -ne 4291275198) { Write-Host "accent wrong: $a"; $bad++ }
+          if ((([int64]$a + 4294967296) % 4294967296) -ne 4294948037) { Write-Host "accent wrong: $a"; $bad++ }
           if (-not (Test-Path (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme'))) { Write-Host 'theme missing'; $bad++ }
           $wp = (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper
           if ($wp -notlike '*\Web\Wallpaper\CuteOS\CuteOS-Wallpaper.png' -or -not (Test-Path $wp)) { Write-Host "wallpaper not applied: $wp"; $bad++ } else { "wallpaper: $wp" }
