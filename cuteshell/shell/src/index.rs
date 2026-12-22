@@ -120,7 +120,7 @@ pub fn build(roots: &[PathBuf], max_files: usize, max_depth: u32, pause: &mut dy
 mod tests {
     use super::*;
     fn tree() -> PathBuf {
-        let d = std::env::temp_dir().join(format!("cuteshell-index-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let d = std::env::current_dir().unwrap().join("target").join(format!("index-test-{}-{}", std::process::id(), std::thread::current().name().unwrap_or("t").replace(':', "-")));
         let _ = std::fs::remove_dir_all(&d);
         for p in ["Documents/Work", "Pictures", "node_modules/x", "Ünï"] { std::fs::create_dir_all(d.join(p)).unwrap(); }
         for f in ["Documents/report.docx", "Documents/Work/Report final.pdf", "Documents/Work/old_report.txt", "Pictures/Spirit Butterfly.png", "node_modules/x/report.js", "Ünï/Übung.txt", "Pictures/xreportx.bmp"] { std::fs::write(d.join(f), "x").unwrap(); }
