@@ -590,7 +590,7 @@ class Hud : Form, IMessageFilter
         NavGroup area1 = Group("play", "Play");
         Page(area1, "gameprofiles", "Game profiles", "Fortnite, Roblox and KovaaK's", "graphics competitive balanced import orbit southtowne roblox fortnite kovaaks", OrbitGames);
         Page(area1, "library", "Game library", "Steam, Epic, Riot and Prism games, play time", "games library steam epic riot prism minecraft launch play time sessions recap", delegate { return new GameLibraryPage(); }).NoCache = true;
-        Tool(area1, "games", "Game rules", "Which programs are games, what closes while you play", "games close list Games & apps", delegate { return app.NewGamesEditor(); }, "cutetool");
+        Tool(area1, "games", "Game rules", "Which programs are games, what closes while you play", "games close list Games & apps", delegate { return app==null ? new SettingsForm(new Config(),"") : app.NewGamesEditor(); }, "cutetool");
         Page(area1, "clips", "Clip organizer", "Sort NVIDIA, Medal and Game Bar clips by game", "clips medal nvidia shadowplay game bar recordings sort organize", delegate { return new ClipPage(); }).NoCache = true;
         Page(area1, "streamer", "Stream privacy", "Hide icons, silence popups and mask Discord", "streamer privacy stream obs share screen hide icons notifications Streamer privacy mode", delegate { return new StreamerPage(); }).NoCache = true;
         Page(area1, "discord-input", "Discord input", "Part of Thread boost: pause Discord's keyboard and mouse watcher thread while you play", "discord input thread keybind overlay push to talk suspend pause polling", delegate { return new DiscordInputPage(app); }).NoCache = true;
@@ -633,7 +633,7 @@ class Hud : Form, IMessageFilter
         NavGroup area6 = Group("media", "Media");
         Page(area6, "audio", "Music & EQ", "Moondrop LAN and Spotify transfer", "equalizer apo eq music transfer soundcloud spotify liked songs Audio", BuildAudio);
         Page(area6, "rpc", "Rich Presence", "Status, preview and one-time setup", "discord rpc presence", BuildRpc);
-        Tool(area6, "rpc-edit", "Edit presence", "Title, details, timer and buttons", "discord application id timer Customize presence", delegate { return app.NewRpcEditor(); }, "rpc");
+        Tool(area6, "rpc-edit", "Edit presence", "Title, details, timer and buttons", "discord application id timer Customize presence", delegate { return app==null ? new RpcForm(new RpcSettings()) : app.NewRpcEditor(); }, "rpc");
         Page(area6, "rpc-extras", "Presence extras", "Away status, rotating lines, profiles, conflict helper", "discord rpc afk away rotate profile placeholder conflict riot", delegate { return new RpcExtrasPage(app); }).NoCache = true;
         NavGroup area7 = Group("storage", "Storage");
         Page(area7, "space", "Storage map", "A map of what takes the space on a drive", "disk space treemap largest folders Space map", delegate { return new SpacePage(); }).NoCache = true;

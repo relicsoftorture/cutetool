@@ -64,12 +64,7 @@ static class Theme
         using(Graphics g=Graphics.FromImage(bmp))
         {
             g.Clear(Color.Transparent);g.SmoothingMode=SmoothingMode.AntiAlias;
-            float u=size/32f; GraphicsPath star=new GraphicsPath();
-            PointF[] pts=new PointF[]{new PointF(16*u,2*u),new PointF(19*u,12*u),new PointF(29*u,16*u),new PointF(19*u,20*u),new PointF(16*u,30*u),new PointF(13*u,20*u),new PointF(3*u,16*u),new PointF(13*u,12*u)};
-            star.AddPolygon(pts);
-            using(LinearGradientBrush b=new LinearGradientBrush(new Rectangle(0,0,size,size),tint,Color.FromArgb(235,218,225),45f))g.FillPath(b,star);
-            using(SolidBrush dot=new SolidBrush(Color.FromArgb(210,tint)))g.FillEllipse(dot,22*u,23*u,5*u,5*u);
-            star.Dispose();
+            Sparkle(g,new RectangleF(0,0,size,size),tint,Theme.Accent2,true);
         }
         return bmp;
     }
@@ -463,7 +458,7 @@ class VButton : Control
             if (Selected && !down) fill = Theme.PanelHi;
             using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
             if (hi) using (Pen pen = new Pen(Theme.Accent2, 1.2f)) g.DrawPath(pen, p);
-            else using (Pen pen = new Pen(hoverAmount > 0.01f ? Color.FromArgb((int)(Theme.Line.A + (150 - Theme.Line.A) * hoverAmount), Theme.Accent) : Theme.Line, 1f + hoverAmount * 0.45f)) g.DrawPath(pen, p);
+            else if(hoverAmount>.01f || Focused) using(Pen pen=new Pen(Color.FromArgb(Focused ? 225 : (int)(160*hoverAmount), Theme.Accent),1.4f)) g.DrawPath(pen,p);
         }
         float x = 13;
         if (Dot != Color.Empty) { using (SolidBrush db = new SolidBrush(Dot)) g.FillEllipse(db, x, Height / 2f - 4, 8, 8); x += 15; }
@@ -488,7 +483,7 @@ class VButton : Control
                 if (On) using (SolidBrush active = new SolidBrush(Theme.Accent2)) g.FillPath(active, tp);
                 else using (SolidBrush ob = new SolidBrush(Color.FromArgb(55, 51, 62))) g.FillPath(ob, tp);
             }
-            using (SolidBrush kb = new SolidBrush(On ? Color.White : Theme.Muted)) g.FillEllipse(kb, On ? tr.Right - 14 : tr.X + 2, tr.Y + 2, 12, 12);
+            using (SolidBrush kb = new SolidBrush(On ? Theme.Bg : Theme.Muted)) g.FillEllipse(kb, On ? tr.Right - 14 : tr.X + 2, tr.Y + 2, 12, 12);
         }
     }
 }
@@ -6218,7 +6213,9 @@ static class Booster
         else if (gameCpuSetsCaptured)
         {
             bool sameGame = false;
-            try { using (Process gp = Process.GetProcessById(gameCpuPid)) sameGame = !gp.HasExited && gp.StartTime.ToUniversalTime().Ticks == gameCpuStartUtc.Ticks; } catch { }
+            try { using (Process gp = Process.GetProcessById(gameCpuPid)) sameGame = !gp.HasExited && gp.StartTime.ToUniversalTime().Ticks == gameCpuStartUtc.Ticks; }
+            catch (ArgumentException) { sameGame = false; }
+            catch (Exception ex) { Log.W("game identity check deferred: " + ex.Message); return; }
             if (!sameGame) { gameCpuSetsCaptured = false; gameOriginalCpuSets = null; gameCpuPid = 0; gameCpuStartUtc = DateTime.MinValue; return; }
             IntPtr h = OpenProcess(0x2000 | 0x1000, false, gameCpuPid);
             if (h == IntPtr.Zero) { Log.W("thread boost: game CPU-set restore deferred; process handle unavailable"); return; }
@@ -6276,10 +6273,13 @@ static class Booster
                         {
                             uint[] original;
                             if (!CaptureDefaultCpuSets(h, out original)) { Log.W("thread boost: DWM rule: original CPU Sets unavailable; skipped"); continue; }
+                            DateTime identity;
+                            try { identity = p.StartTime.ToUniversalTime(); }
+                            catch { Log.W("DWM identity unavailable, leaving CPU sets alone"); continue; }
                             if (SetProcessDefaultCpuSets(h, pIds, (uint)pIds.Length))
                             {
                                 dwmOriginalCpuSets[p.Id] = original; dwmAppliedCpuSets[p.Id] = (uint[])pIds.Clone();
-                                try { dwmStartTimes[p.Id] = p.StartTime.ToUniversalTime(); } catch { dwmStartTimes[p.Id] = DateTime.MinValue; }
+                                dwmStartTimes[p.Id] = identity;
                                 Log.W("thread boost: DWM softly placed on " + pIds.Length + " P-core CPU Sets (physical core 0 and E-cores excluded)");
                             }
                         }
@@ -6294,7 +6294,9 @@ static class Booster
                 foreach (KeyValuePair<int, uint[]> kv in dwmOriginalCpuSets)
                 {
                     bool same = false;
-                    try { using (Process dp = Process.GetProcessById(kv.Key)) { DateTime stamp; same = dwmStartTimes.TryGetValue(kv.Key, out stamp) && stamp != DateTime.MinValue && dp.StartTime.ToUniversalTime().Ticks == stamp.Ticks; } } catch { }
+                    try { using (Process dp = Process.GetProcessById(kv.Key)) { DateTime stamp; same = dwmStartTimes.TryGetValue(kv.Key, out stamp) && stamp != DateTime.MinValue && dp.StartTime.ToUniversalTime().Ticks == stamp.Ticks; } }
+                    catch (ArgumentException) { same = false; }
+                    catch (Exception ex) { Log.W("DWM identity check deferred: " + ex.Message); continue; }
                     if (!same) { restored.Add(kv.Key); continue; }
                     IntPtr h = OpenProcess(0x2000 | 0x1000, false, kv.Key);
                     if (h == IntPtr.Zero) { Log.W("thread boost: DWM CPU-set restore deferred for PID " + kv.Key); continue; }

@@ -343,10 +343,12 @@ jobs:
           CS @('set', 'terminal.scheme', '0'); CS @('apply')
           Check 'scheme removed, file back to the original' ((Get-Content "$wt\settings.json" -Raw) -eq $sample)
           "== console colours"
-          CS @('set', 'terminal.console_colors', '1'); CS @('apply')
-          Check 'console background colour' ((Get-ItemProperty 'HKCU:\Console').ColorTable00 -eq 0x100B0C)
           CS @('set', 'terminal.console_colors', '0'); CS @('apply')
-          Check 'console colours back' ((Get-ItemProperty 'HKCU:\Console' -ErrorAction SilentlyContinue).ColorTable00 -ne 0x100B0C)
+          $consoleBefore = (Get-ItemProperty 'HKCU:\Console' -ErrorAction SilentlyContinue).ColorTable00
+          CS @('set', 'terminal.console_colors', '1'); CS @('apply')
+          Check 'console background colour' ((Get-ItemProperty 'HKCU:\Console').ColorTable00 -eq 0x181010)
+          CS @('set', 'terminal.console_colors', '0'); CS @('apply')
+          Check 'console colours back' ((Get-ItemProperty 'HKCU:\Console' -ErrorAction SilentlyContinue).ColorTable00 -eq $consoleBefore)
           "== per-program window rule (agent + a real window)"
           $ini = "$d\cuteshell.ini"
           (Get-Content $ini) -replace '^\[rules\]', "[rules]`r`npwsh = caption=#112233 corner=square" | Set-Content $ini
