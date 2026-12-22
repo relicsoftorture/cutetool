@@ -4,16 +4,35 @@ $ErrorActionPreference='Stop'
 $name='Microsoft.Windows.StartMenuExperienceHost'
 $manifest=Join-Path $env:windir 'SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\AppxManifest.xml'
 $pkg=Get-AppxPackage -Name $name
+$session=[Diagnostics.Process]::GetCurrentProcess().SessionId
+function Get-SessionProcesses([string]$Image) {
+    Get-Process -Name $Image -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $session }
+}
+$hostProcesses=@(Get-SessionProcesses 'StartMenuExperienceHost')
+$service=Get-Service -Name BrokerInfrastructure -ErrorAction SilentlyContinue
 $build=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 [pscustomobject]@{
  Build="$($build.CurrentBuild).$($build.UBR)"
  Registered=[bool]$pkg
  Status=$pkg.Status
  ManifestPresent=(Test-Path -LiteralPath $manifest)
- ShellCount=@(Get-Process -Name cuteshell -ErrorAction SilentlyContinue).Count
+ ShellCount=@(Get-SessionProcesses 'cuteshell').Count
+ ExplorerCount=@(Get-SessionProcesses 'explorer').Count
+ NativeStartCount=$hostProcesses.Count
+ BrokerInfrastructure=$service.Status
 }
 $log=Join-Path $env:LOCALAPPDATA 'CuteOS\cuteshell.log'
-if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 150 | Select-String 'Start button|Windows-key hook|agent started' | Select-Object -Last 12}
+if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 150 | Select-String 'Start button|Windows-key hook|Start key mask|agent started' | Select-Object -Last 12}
+# A dormant Start host is normal. Look for actual failure events instead.
+$events=@(Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000,1001,1002;StartTime=(Get-Date).AddDays(-1)} -MaxEvents 300 -ErrorAction SilentlyContinue |
+ Where-Object { $_.Message -match '(StartMenuExperienceHost|ShellExperienceHost|explorer|cuteshell)\.exe' } | Select-Object -First 6)
+foreach ($event in $events) {
+    $app=[regex]::Match($event.Message,'(?i)(StartMenuExperienceHost|ShellExperienceHost|explorer|cuteshell)\.exe').Value
+    Write-Output ("Recent event {0:u} ID={1} Image={2}" -f $event.TimeCreated,$event.Id,$app)
+}
+if (!$pkg -and (Test-Path -LiteralPath $manifest)) { Write-Output 'Native Start missing for this account. Run .\Check-Start.ps1 -RegisterMissing in non-admin Windows PowerShell to register it.' }
+elseif (!$pkg) { Write-Warning 'Start files are missing. Registration alone cannot fix this installation.' }
+elseif ($pkg.Status -ne 'Ok') { Write-Warning 'Native Start package is present but unhealthy. Inspect deployment events before attempting repairs.' }
 if (!$RegisterMissing -or $pkg) {return}
 $id=[Security.Principal.WindowsIdentity]::GetCurrent()
 if ([Security.Principal.WindowsPrincipal]::new($id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {throw 'Run in a non-elevated Windows PowerShell window.'}
