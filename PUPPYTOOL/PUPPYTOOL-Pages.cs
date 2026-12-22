@@ -327,7 +327,7 @@ class RowList : Control, IWheelOwner
     {
         if (i >= Items.Count) i = Items.Count - 1; if (i < -1) i = -1;
         sel = i;
-        if (ensure && i >= 0) { int top = i * RowH, bot = top + RowH; if (top < scroll) scroll = top; else if (bot > scroll + View) scroll = bot - View; scroll = Math.Max(0, Math.Min(scroll, MaxScroll)); }
+        if (ensure && i >= 0 && View >= RowH) { int top = i * RowH, bot = top + RowH; if (top < scroll) scroll = top; else if (bot > scroll + View) scroll = bot - View; scroll = Math.Max(0, Math.Min(scroll, MaxScroll)); }
         Invalidate(); if (SelectionChanged != null) SelectionChanged(this, EventArgs.Empty);
     }
     int[] Widths(int w)

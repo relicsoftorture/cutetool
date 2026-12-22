@@ -617,6 +617,9 @@ class Hud : Form, IMessageFilter
         Page(area1, "discord-input", "Discord input", "Part of Thread boost: pause Discord's keyboard and mouse watcher thread while you play", "discord input thread keybind overlay push to talk suspend pause polling", delegate { return new DiscordInputPage(app); }).NoCache = true;
         NavGroup area2 = Group("tune", "Tune");
         Page(area2, "diagnostics", "Diagnostics", "Latency, scan, thread log, timer test, match history", "dpc isr latency intelligence thread director timer diary", BuildDiagnostics);
+        Page(area2, "threadboost", "ThreadBoost", "How game threads are placed, live view, anti-cheat choice", "thread boost scheduler e-cores core 0 adaptive thread director game threads diagnostics", delegate { return new ThreadBoostPage(app, delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area2, "compare", "Compare", "Test a setting in a match, compare matches, history", "benchmark compare ab test presentmon regression history frame times 1% low", delegate { return new ComparePage(app); }).NoCache = true;
+        Page(area2, "optimizations", "Optimizations", "Every performance setting: evidence, conflicts, restore", "optimizations inventory evidence conflicts registry tweak audit restore default", delegate { return new OptimizationsPage(); }).NoCache = true;
         Tool(area2, "latency", "Driver latency", "Per-driver execution time and CPU map", "dpc isr stutter DPC / ISR latency", delegate { return new LatencyForm(app); }, "diagnostics");
         Tool(area2, "power", "Power plans", "Every Windows power setting in plain words", "power plan cpu boost", delegate { return new PowerForm(); }, "");
         Tool(area2, "scheduler", "CPU scheduler", "Processor sets and masks", "cores e-cores affinity cpu set", delegate { return SystemTools.NewScheduler(); }, "");
@@ -626,6 +629,10 @@ class Hud : Form, IMessageFilter
         NavGroup area3 = Group("devices", "Devices");
         Tool(area3, "hardware", "Hardware Hub", "Specs, health checks, tuning, BIOS advisor", "gpu ram cpu temps bios advisor", delegate { HardwareForm.RunTool = delegate(string t) { app.Tool(t); }; return new HardwareForm(); }, "");
         Page(area3, "gpu", "NVIDIA & GPU", "Profiles, driver installer, Afterburner", "nvidia driver afterburner nvcleanstall inspector", BuildGpu);
+        Page(area3, "gputune", "GPU tuning", "Clocks, scheduling, preemption, low latency", "gpu tuning hags preemption pstate clocks reflex low latency shader cache", delegate { return new GpuTunePage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area3, "drivers", "Driver manager", "Install, compare and go back", "nvidia driver install rollback physx hd audio control panel dependencies footprint", delegate { return new DriverPage(app); }).NoCache = true;
+        Page(area3, "network", "Network tuning", "Adapter settings, tests, recovery", "network ethernet realtek nic interrupt moderation rss buffers latency jitter udp", delegate { return new NetworkPage(app); }).NoCache = true;
+        Page(area3, "devicemap", "Device map", "Interrupts, controllers and what depends on what", "device map topology interrupts msi msi-x usb controller parent affinity dependencies", delegate { return new DeviceMapPage(delegate(string id) { Go(id); }); }).NoCache = true;
         Page(area3, "windisplay", "Screen modes", "Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display Scaling & modes", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
         Page(area3, "display", "Display profiles", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
         Page(area3, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
@@ -745,6 +752,8 @@ class Hud : Form, IMessageFilter
     Control BuildDiagnostics()
     {
         FlowPage p = new FlowPage();
+        p.Card("COMPARE & CHECK").Add(50, Link("Compare", "test a setting in a match", "compare"), Link("Optimization conflicts", "evidence, conflicts, restore", "optimizations"))
+            .Add(50, Link("Driver analysis", "size, services, versions", "drivers"), Link("Device map", "interrupts and controllers", "devicemap"));
         p.Card("LATENCY & SCAN").Add(50, Link("DPC / ISR latency", "per-driver execution and CPU map", "latency"), Link("CuteTool Intelligence", "system scan and recommendations", "intelligence"));
         p.Card("GAME BEHAVIOUR").Add(50, Act("Thread Director log", "thread placement and history", "boostlog"), Act("Timer test", "measure timer behaviour", "timertest"))
             .Add(50, Act("Match diary", "compare saved match results", "diary"), Link("Game settings", "games and background app rules", "games"));
@@ -754,7 +763,7 @@ class Hud : Form, IMessageFilter
     {
         FlowPage p = new FlowPage();
         p.Card("PROFILES").Add(50, Tl("nvprofile", "NVIDIA profile", "re-import CuteOS profile"), Tl("nvpi", "Profile Inspector", "advanced driver profiles"), Tl("nvtoolkit", "NvToolKit", "driver utilities"));
-        p.Card("DRIVER & TUNING").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Act("Bare driver installer", "lean NVIDIA display driver", "driver"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
+        p.Card("DRIVER & TUNING").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Link("Driver manager", "install, compare, go back", "drivers"), Link("GPU tuning", "clocks, scheduling, evidence", "gputune"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
         return p;
     }
     Control BuildFirmware()

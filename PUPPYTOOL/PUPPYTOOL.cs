@@ -7370,7 +7370,7 @@ class TrayApp : ApplicationContext
         Item(m, "Screenshot  (Win + Shift + S)", delegate { PuppyScreenshot.Capture(); });
         Item(m, "Repair CuteOS", delegate { Action("repair"); });
         Item(m, "Re-test timer resolution", delegate { RunTimerTest(); });
-        Item(m, "Network test - lowest-latency adapter values (~8 min)", delegate { RunNetTest(false); });
+        Item(m, "Network test - lowest-latency adapter values (10-20 min)", delegate { RunNetTest(false); });
         Item(m, "GitHub updates...", delegate { new GitHubForm(this).Show(); });
         Item(m, "Roll back CuteTool", delegate
         {
@@ -8246,6 +8246,7 @@ class TrayApp : ApplicationContext
     }
 
     volatile bool netTestRunning;
+    public bool NetTest() { return RunNetTest(false); }
     // returns true when the test was started (the caller then leaves the launches to it)
     bool RunNetTest(bool firstStart)
     {
@@ -8263,7 +8264,7 @@ class TrayApp : ApplicationContext
         }
         if (activeGame.Length > 0 || GameDetect.Detect().Length > 0) { if (!firstStart) Balloon("Close the game first - the network test restarts the adapter."); return false; }
         netTestRunning = true;
-        Balloon("Network test running (about 8 minutes): finding the lowest-latency adapter values. The connection drops for a few seconds now and then - please don't game or download until it's done.");
+        Balloon("Network test running (10 to 20 minutes): finding the lowest-latency adapter values. The connection drops for a few seconds now and then - please don't game or download until it's done.");
         SynchronizationContext ui = SynchronizationContext.Current;
         Thread t = new Thread(delegate()
         {
@@ -8272,7 +8273,7 @@ class TrayApp : ApplicationContext
             {
                 ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" -Auto");
                 si.UseShellExecute = false; si.CreateNoWindow = true;
-                using (Process p = Process.Start(si)) { if (!p.WaitForExit(25 * 60000)) { try { p.Kill(); } catch { } Log.W("network test: stopped after 25 min"); } }
+                using (Process p = Process.Start(si)) { if (!p.WaitForExit(30 * 60000)) { try { p.Kill(); } catch { } Log.W("network test: stopped after 30 min, adapter snapshot put back: " + PerfUi.Script("CuteOS-Network.ps1", "-Recover", 120)); } }
                 string rep = Path.Combine(Config.Root, "nic-test.txt");
                 if (File.Exists(rep)) { string[] lines = File.ReadAllLines(rep); if (lines.Length > 0) summary = lines[lines.Length - 1]; }
             }
@@ -8520,6 +8521,7 @@ static class Program
     {
         if (CopyPath.Handle(args)) return;   // right-click "Copy path as"
         if (CliCommands.Handle(args)) return;   // PUPPYTOOL.exe --cmd rpc on
+        if (args.Length > 0 && args[0] == "--netecho") { NetProbe.Echo(NetProbe.Port, new ManualResetEvent(false)); return; }   // other side of the UDP test, runs until closed
         bool created;
         using (Mutex mx = new Mutex(true, @"Global\PUPPYTOOL", out created))
         {
