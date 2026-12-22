@@ -9,8 +9,7 @@ param([string]$Path)
 $ErrorActionPreference = 'Continue'
 
 # CuteTool palette in the console's own colour order (index 0..15), as RGB hex
-$rgbTable = '0C0B10', '9DB4E8', 'A8D5BA', 'A5D8E0', 'E58FA8', 'D3AECA', 'EBD9A8', 'D9D3DE',
-            '4C4652', 'B8C9F2', 'C0E6CE', 'C2E8EE', 'F2A9BE', 'E3C6DE', 'F5E8C4', 'F1EDF3'
+$rgbTable = '160F11', '9DB4E8', 'A8D5BA', 'A5D8E0', 'F77570', 'D3AECA', 'F5C47E', 'FFF1D9', '61373A', 'B8C9F2', 'C0E6CE', 'C2E8EE', 'FFABA0', 'F0B2CB', 'F5E8C4', 'FFF1D9'
 
 function Update-ConsoleLnk([string]$file) {
     $b = [IO.File]::ReadAllBytes($file)

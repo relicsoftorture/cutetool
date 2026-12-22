@@ -7,12 +7,14 @@ using System.IO;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Reflection;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
 static class UiTest
 {
     static void Pump(int ms) { DateTime end = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < end) { Application.DoEvents(); Thread.Sleep(15); } }
+    static FlowPage FindFlow(Control c, int depth) { FlowPage r = c as FlowPage; if (r != null && r.Visible && r.Width > 200) return r; foreach (Control k in c.Controls) { r = FindFlow(k, depth + 1); if (r != null) return r; } return null; }
     static void Shot(Rectangle r, string name)
     {
         using (Bitmap b = new Bitmap(r.Width, r.Height))
@@ -223,13 +225,27 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 using (CruPage cp = new CruPage(f, null)) { List<string> cb = cp.SelfTest(); foreach (string x in cb) { Console.WriteLine("FAIL display editor: " + x); fail++; } Console.WriteLine("display editor self-test: " + (cb.Count == 0 ? "OK" : cb.Count + " problem(s)")); }
                 // every page builds, Back returns, search opens; a few are photographed for review
-                string[] ids = new string[] { "tweaks", "tweak-history", "discord-input", "perf", "power", "scheduler", "interrupts", "diagnostics", "latency", "intelligence", "hardware", "display", "cru", "windisplay", "gpu", "firmware", "audio",
-                    "display", "startup", "apps", "uninstaller", "maintenance", "cuteshell", "look", "colours", "wallpaper", "cursors", "sounds", "icons", "picker", "lock", "hash", "rename", "images", "filelock", "movelink", "downloads", "folders", "context", "space", "dupes", "power-timer", "signin", "env", "hosts", "ports", "regjump", "features", "restore", "behaviour", "notify", "trayicons", "rpc-extras", "winactions", "packs", "welcome", "taskbar", "desktopicons", "library", "clips", "streamer", "fonts", "rpc", "cutetool", "tray", "updates" };
-                string[] photo = new string[] { "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
+                ShellNav navigator=Get<ShellNav>(f,"nav");
+                List<string> routes=new List<string>();
+                foreach(NavGroup section in navigator.Groups) foreach(NavPage item in section.Pages) {
+                    if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
+                    routes.Add(item.Id);
+                }
+                if(navigator.Groups.Count!=9 || routes.Count!=75) throw new Exception("Unexpected Orbit navigation count");
+                string[] ids=routes.ToArray();
+                string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
+                try { StringBuilder sb = new StringBuilder(); for (int i = 0; i < 12; i++) sb.Append("{\"date\":\"2026-01-" + (i + 10) + " 12:00\",\"game\":\"CI-SAMPLE\",\"frames\":60000,\"fps\":" + (230 + i % 3) + ",\"low1\":" + (170 + i % 4) + ",\"low01\":" + (120 + i % 5) + ",\"p99\":" + (i < 6 ? "5.8" : "5.9") + i % 3 + ",\"p95\":5.1,\"pacing\":0.4,\"boost\":\"" + (i % 2 == 0 ? "Adaptive" : "Windows only") + "\",\"timer\":\"0.5 ms\",\"gpuDriver\":\"32.0.16.2147\"}\n"); File.WriteAllText(Path.Combine(Config.Root, "match-sessions.jsonl"), sb.ToString()); } catch (Exception ex) { Console.WriteLine("sample matches: " + ex.Message); }
+                string[] photo = new string[] { "gameprofiles", "audio", "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
-                    f.LastError = ""; f.Go(id); Pump(450);
+                    f.LastError = ""; f.Go(id); Pump(Array.IndexOf(slow, id) >= 0 ? 6000 : 450);
+                    if (navigator.Selected != id) { Console.WriteLine("FAIL navigation: " + id); fail++; }
                     if (f.LastError.Length > 0) { Console.WriteLine("FAIL page " + f.LastError); fail++; }
+                    if (Array.IndexOf(slow, id) >= 0)
+                    {
+                        Shot(new Rectangle(f.Location, f.Size), "perf-" + id + ".png"); FlowPage fp = FindFlow(f, 0);
+                        if (fp != null) for (int part = 2; part <= 3; part++) { int before = fp.AutoScrollPosition.Y; for (int w = 0; w < 5; w++) typeof(Control).GetMethod("OnMouseWheel", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(fp, new object[] { new MouseEventArgs(MouseButtons.None, 0, 10, 10, -120) }); Pump(900); if (fp.AutoScrollPosition.Y == before) break; Shot(new Rectangle(f.Location, f.Size), "perf-" + id + "-" + part + ".png"); }
+                    }
                     if (Array.IndexOf(photo, id) >= 0) Shot(new Rectangle(f.Location, f.Size), "shell-" + id + ".png");
                 }
                 f.Back(); Pump(450); f.Back(); Pump(450);

@@ -92,13 +92,13 @@ impl Theme {
         let was = self.on;
         self.on = c.on("theme.windows") && build >= 22000;
         self.dark = c.on("theme.dark");
-        self.caption = colorref(parse_hex(&c.raw("theme.caption"), 0x18161D));
-        self.border = colorref(parse_hex(&c.raw("theme.border"), 0xBEA9C7));
+        self.caption = colorref(parse_hex(&c.raw("theme.caption"), 0x241719));
+        self.border = colorref(parse_hex(&c.raw("theme.border"), 0xFF796D));
         if c.on("accent.sync_border") { if let Some(a) = crate::look::hex(&c.raw("accent.color")) { self.border = colorref(a); } }   // A3: one accent
-        self.text = colorref(parse_hex(&c.raw("theme.text"), 0xF1EDF3));
+        self.text = colorref(parse_hex(&c.raw("theme.text"), 0xFFF1D9));
         self.skip = c.raw("theme.skip").split(';').map(|s| s.trim().to_lowercase().trim_end_matches(".exe").to_string()).filter(|s| !s.is_empty()).collect();
         self.build = build;
-        self.nav = if c.on("theme.explorer_bg") { Some(colorref(parse_hex(&c.raw("theme.explorer_bg_color"), 0x0C0B10))) } else { None };
+        self.nav = if c.on("theme.explorer_bg") { Some(colorref(parse_hex(&c.raw("theme.explorer_bg_color"), 0x160F11))) } else { None };
         self.focus_active = focus_value(&c.raw("focus.active_border"));
         self.focus_inactive = focus_value(&c.raw("focus.inactive_border"));
         self.rules.clear();
@@ -122,7 +122,7 @@ impl Theme {
         self.old_on = c.on("theme.old_tools") && build >= 22000;
         self.old_apps = c.raw("theme.old_tools_apps").split(';').map(|s| s.trim().to_lowercase().trim_end_matches(".exe").to_string()).filter(|s| !s.is_empty()).collect();
         for d in OLD_DEFAULT { if !self.old_apps.iter().any(|a| a == d) { self.old_apps.push(d.to_string()); } }
-        self.old_bg = colorref(parse_hex(&c.raw("theme.old_tools_bg"), 0x18161D));
+        self.old_bg = colorref(parse_hex(&c.raw("theme.old_tools_bg"), 0x241719));
         self.done.clear(); self.wname.clear(); self.panes.clear();
         was && !self.on
     }
@@ -226,7 +226,7 @@ impl Theme {
                 1 => {
                     sent = SendMessageTimeoutW(c, 0x111D, 0, bg, 0x0002, 200, &mut out);   // TVM_SETBKCOLOR
                     SendMessageTimeoutW(c, 0x111E, 0, fg, 0x0002, 200, &mut out);          // TVM_SETTEXTCOLOR
-                    SendMessageTimeoutW(c, 0x1128, 0, 0x4A4452, 0x0002, 200, &mut out);    // TVM_SETLINECOLOR
+                    SendMessageTimeoutW(c, 0x1128, 0, 0x3A3761, 0x0002, 200, &mut out);    // TVM_SETLINECOLOR
                 }
                 2 => {
                     sent = SendMessageTimeoutW(c, 0x1001, 0, bg, 0x0002, 200, &mut out);   // LVM_SETBKCOLOR
@@ -266,7 +266,7 @@ impl Theme {
             let name = self.name_of(pid);
             if name.is_empty() || self.blocked(&name) { continue; }
             let n = name.trim_end_matches(".exe").to_string();
-            if c == "CabinetWClass" && n == "explorer" { self.panes_in(h, "explorer", true); continue; }
+            if (c == "CabinetWClass" || c == "ExploreWClass") && n == "explorer" { self.panes_in(h, "explorer", true); continue; }
             if self.old_on && self.old_apps.iter().any(|a| *a == n) { self.panes_in(h, &n, false); }
         }
     }

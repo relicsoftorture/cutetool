@@ -20,7 +20,7 @@ static class Motion
     static readonly List<Anim> live = new List<Anim>();
     static System.Windows.Forms.Timer clock;
     public static float Ease(float t) { if (t <= 0f) return 0f; if (t >= 1f) return 1f; float u = 1f - t; return 1f - u * u * u; }
-    public static bool Off { get { try { return Suppress != null && Suppress(); } catch { return false; } } }
+    public static bool Off { get { try { return !SystemInformation.IsMenuAnimationEnabled || (Suppress != null && Suppress()); } catch { return false; } } }
     public static void Run(int ms, Action<float> step, Action done)
     {
         if (ms <= 0 || Off) { step(1f); if (done != null) done(); return; }
@@ -81,7 +81,7 @@ class FlowCard : PCard
     }
     public void LayoutTo(int w)
     {
-        int pad = Shell.S(14), gap = Shell.S(10);
+        int pad = Shell.S(12), gap = Shell.S(9);
         int y = Title.Length > 0 ? Shell.S(44) : pad;
         foreach (FRow r in rows)
         {
@@ -154,128 +154,148 @@ class ShellNav : Control
         BackColor = Theme.Card; Cursor = Cursors.Default;
     }
     public NavGroup GroupOf(string pageId) { foreach (NavGroup g in Groups) foreach (NavPage p in g.Pages) if (p.Id == pageId) return g; return null; }
+    static readonly string[] glyph = { "\uE80F","\uE7FC","\uE9D9","\uE7F4","\uE790","\uE7F8","\uE767","\uE8B7","\uE713" };
+    int generation;
+    float marker;
     public void Expand(NavGroup target, bool animate)
     {
-        float[] from = new float[Groups.Count], to = new float[Groups.Count];
-        for (int i = 0; i < Groups.Count; i++) { from[i] = Groups[i].Open; to[i] = Groups[i] == target ? 1f : 0f; }
-        Motion.Run(animate ? 240 : 0, delegate(float t) { for (int i = 0; i < Groups.Count; i++) Groups[i].Open = from[i] + (to[i] - from[i]) * t; Invalidate(); }, null);
+        int serial=++generation;
+        float start=marker, end=Groups.IndexOf(target);
+        Motion.Run(animate ? 165 : 0, delegate(float t) {
+            if (generation!=serial || IsDisposed) return;
+            marker=start+(end-start)*t; Invalidate();
+        }, null);
     }
-    Hit At(Point p) { for (int i = hits.Count - 1; i >= 0; i--) if (hits[i].R.Contains(p)) return hits[i]; return null; }
+    Hit At(Point pt) { foreach (Hit h in hits) if(h.R.Contains(pt)) return h; return null; }
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        Hit h = At(e.Location);
-        if (h != hover) { hover = h; Cursor = h != null ? Cursors.Hand : Cursors.Default; Invalidate(); }
+        Hit h=At(e.Location);
+        if(h!=hover) { hover=h; Cursor=h==null?Cursors.Default:Cursors.Hand; Invalidate(); }
         base.OnMouseMove(e);
     }
-    protected override void OnMouseLeave(EventArgs e) { if (hover != null) { hover = null; Invalidate(); } base.OnMouseLeave(e); }
+    protected override void OnMouseLeave(EventArgs e) { hover=null; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        Hit h = e.Button == MouseButtons.Left ? At(e.Location) : null;
-        if (h != null)
-        {
-            if (h.Kind == 3) { if (SearchClick != null) SearchClick(); }
-            else if (h.Kind == 1) { if (GroupClick != null) GroupClick(h.G); }
-            else if (h.Kind == 2) { if (PageClick != null) PageClick(h.P); }
+        Hit h=At(e.Location);
+        if (e.Button==MouseButtons.Left && h!=null) {
+            if (h.P!=null) { if(PageClick!=null) PageClick(h.P); }
+            else if(h.G!=null) { if(GroupClick!=null) GroupClick(h.G); }
+            else if(SearchClick!=null) SearchClick();
         }
         base.OnMouseUp(e);
     }
+    static void Fill(Graphics g,Rectangle r,Color color,int radius)
+    {
+        if (r.Width<2 || r.Height<2) return;
+        using(GraphicsPath path=Theme.Round(r,Math.Min(radius,r.Height/2f)))
+        using(SolidBrush b=new SolidBrush(color)) g.FillPath(b,path);
+    }
+    static void Caption(Graphics g,Rectangle r,string text,Font font,Color color,bool center)
+    {
+        if(r.Width<2||r.Height<2)return;
+        TextRenderer.DrawText(g,text,font,r,color,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|(center?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left));
+    }
     protected override void OnPaint(PaintEventArgs e)
     {
-        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        float k = Shell.K; int w = Width; hits.Clear();
-        g.Clear(Theme.Card);
-        using (Pen line = new Pen(Theme.Line, 1f)) g.DrawLine(line, w - 1, 0, w - 1, Height);
-        // logo
-        Theme.Sparkle(g, new RectangleF(22 * k, 22 * k, 30 * k, 30 * k), Theme.Low, Theme.Accent, true);
-        using (Font f = Ui.Semi(13f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString("CUTETOOL", f, b, 60 * k, 20 * k);
-        using (Font f = Ui.Reg(8f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Version.Length > 0 ? "v" + Version : "performance control", f, b, 62 * k, 43 * k);
-        // search pill
-        Rectangle sr = new Rectangle((int)(14 * k), (int)(70 * k), w - (int)(28 * k), (int)(36 * k));
-        hits.Add(new Hit { R = sr, Kind = 3 });
-        bool sh = hover != null && hover.Kind == 3;
-        using (GraphicsPath p = Theme.Round(sr, 10 * k))
+        Graphics g=e.Graphics; g.Clear(Theme.Card); g.SmoothingMode=SmoothingMode.AntiAlias;
+        int rail=Shell.S(79), pad=Shell.S(8), top=Shell.S(65);
+        int row=Math.Max(1,Math.Min(Shell.S(62),(Height-top-pad)/Math.Max(1,Groups.Count)));
+        NavGroup current=GroupOf(Selected);
+        if(current==null && Groups.Count>0) current=Groups[0];
+        hits.Clear();
+        using(SolidBrush b=new SolidBrush(Color.FromArgb(16,10,12)))g.FillRectangle(b,0,0,rail,Height);
+        Theme.Sparkle(g,new RectangleF((rail-Shell.S(35))/2,Shell.S(13),Shell.S(35),Shell.S(35)),Theme.Low,Theme.Accent,true);
+        using(Font brand=Ui.Semi(13f))using(Font micro=Ui.Semi(7.5f))using(Font label=Ui.Reg(9f))using(Font bold=Ui.Semi(9f))
+        using(Font icon=new Font("Segoe MDL2 Assets",13f))
         {
-            using (SolidBrush b = new SolidBrush(sh ? Theme.PanelHi : Theme.Panel)) g.FillPath(b, p);
-            using (Pen pen = new Pen(sh ? Theme.Accent : Theme.Line, 1f)) g.DrawPath(pen, p);
-        }
-        using (Pen mag = new Pen(Theme.Muted, 1.6f * k))
-        {
-            float mx = sr.X + 13 * k, my = sr.Y + sr.Height / 2f - 6 * k;
-            g.DrawEllipse(mag, mx, my, 9 * k, 9 * k); g.DrawLine(mag, mx + 8 * k, my + 8 * k, mx + 12 * k, my + 12 * k);
-        }
-        using (Font f = Ui.Reg(9f)) using (SolidBrush b = new SolidBrush(Theme.Muted))
-        {
-            StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center;
-            g.DrawString("Search", f, b, new RectangleF(sr.X + 32 * k, sr.Y, sr.Width, sr.Height), sf);
-        }
-        Rectangle chip = new Rectangle(sr.Right - (int)(52 * k), sr.Y + (int)(8 * k), (int)(42 * k), (int)(20 * k));
-        using (GraphicsPath p = Theme.Round(chip, 6 * k)) using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
-        using (Font f = Ui.Reg(7.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted))
-        {
-            StringFormat sf = new StringFormat(); sf.Alignment = StringAlignment.Center; sf.LineAlignment = StringAlignment.Center;
-            g.DrawString("Ctrl K", f, b, chip, sf);
-        }
-        // categories
-        int y = (int)(122 * k), rowH = (int)(36 * k), itemH = (int)(32 * k);
-        foreach (NavGroup grp in Groups)
-        {
-            bool active = GroupOf(Selected) == grp;
-            Rectangle hr = new Rectangle((int)(10 * k), y, w - (int)(20 * k), rowH);
-            hits.Add(new Hit { R = hr, G = grp, Kind = 1 });
-            bool hh = hover != null && hover.Kind == 1 && hover.G == grp;
-            if (active) using (GraphicsPath p = Theme.Round(hr, 9 * k)) using (SolidBrush b = new SolidBrush(Color.FromArgb(34, Theme.Accent))) g.FillPath(b, p);
-            if (hh) using (GraphicsPath p = Theme.Round(hr, 9 * k)) using (SolidBrush b = new SolidBrush(Color.FromArgb(70, Theme.PanelHi))) g.FillPath(b, p);
-            using (Font f = Ui.Semi(9.5f)) using (SolidBrush b = new SolidBrush(active ? Theme.Accent2 : (hh ? Theme.Text : Theme.Muted)))
-            {
-                StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center;
-                g.DrawString(grp.Title, f, b, new RectangleF(hr.X + 14 * k, hr.Y, hr.Width - 40 * k, hr.Height), sf);
+            Caption(g,new Rectangle(rail+pad,Shell.S(10),Width-rail-pad,Shell.S(25)),"CuteTool",brand,Theme.Text,false);
+            Caption(g,new Rectangle(rail+pad,Shell.S(34),Width-rail-pad,Shell.S(18)),String.IsNullOrEmpty(Version)?"ORBIT":"ORBIT   /   "+Version,micro,Theme.Muted,false);
+            Fill(g,new Rectangle(pad,top+(int)(row*marker)+2,rail-pad*2,row-4),Theme.Accent,Shell.S(13));
+            for(int i=0;i<Groups.Count;i++) {
+                NavGroup group=Groups[i]; bool sel=group==current;
+                Rectangle r=new Rectangle(pad,top+i*row+2,rail-pad*2,row-4);
+                hits.Add(new Hit{G=group,R=r});
+                if(!sel && hover!=null && hover.G==group)Fill(g,r,Theme.PanelHi,Shell.S(13));
+                Color ink=Math.Abs(marker-i)<.46f?Theme.Bg:sel?Theme.Text:Theme.Muted;
+                bool tall=row>=Shell.S(45);
+                if(tall)Caption(g,new Rectangle(r.X,r.Y+Shell.S(3),r.Width,r.Height/2),glyph[i%glyph.Length],icon,ink,true);
+                Caption(g,new Rectangle(r.X,tall?r.Y+r.Height/2:r.Y,r.Width,tall?r.Height/2:r.Height),group.Title,micro,ink,true);
             }
-            // chevron turns from right-pointing to down-pointing as the group opens
-            float cx = hr.Right - 18 * k, cy = hr.Y + hr.Height / 2f, d = 3.6f * k;
-            using (Pen cp = new Pen(active ? Theme.Accent2 : Theme.Muted, 1.6f * k))
-            {
-                cp.StartCap = LineCap.Round; cp.EndCap = LineCap.Round; cp.LineJoin = LineJoin.Round;
-                GraphicsState cs = g.Save(); g.TranslateTransform(cx, cy); g.RotateTransform(90f * grp.Open);
-                g.DrawLines(cp, new PointF[] { new PointF(-d * 0.5f, -d), new PointF(d * 0.5f, 0), new PointF(-d * 0.5f, d) });
-                g.Restore(cs);
+            int x=rail+pad,w=Width-rail-2*pad;
+            Rectangle sr=new Rectangle(x,top,w,Shell.S(38));
+            hits.Add(new Hit{R=sr});
+            Fill(g,sr,hover!=null&&hover.R==sr?Theme.PanelHi:Theme.Panel,Shell.S(10));
+            Caption(g,new Rectangle(x+pad,top,w-Shell.S(50),sr.Height),"Search",label,Theme.Text,false);
+            Caption(g,new Rectangle(sr.Right-Shell.S(51),top,Shell.S(48),sr.Height),"Ctrl K",micro,Theme.Accent,true);
+            if(current==null)return;
+            int y=sr.Bottom+Shell.S(20);
+            Caption(g,new Rectangle(x+4,y,w,Shell.S(18)),current.Title.ToUpperInvariant()+"   /   "+current.Pages.Count.ToString("00"),micro,Theme.Accent2,false);
+            y+=Shell.S(26);
+            int step=Math.Min(Shell.S(39),Math.Max(1,(Height-y-Shell.S(8))/Math.Max(1,current.Pages.Count)));
+            foreach(NavPage p in current.Pages) {
+                Rectangle r=new Rectangle(x,y,w,step-2); bool active=p.Id==Selected;
+                hits.Add(new Hit{P=p,R=r});
+                if(active || (hover!=null&&hover.P==p))Fill(g,r,active?Theme.PanelHi:Theme.Panel,Shell.S(9));
+                if(active)Fill(g,new Rectangle(x,y+r.Height/4,Shell.S(3),r.Height/2),Theme.Accent,2);
+                int badge=p.Badge.Length==0?0:Shell.S(43);
+                Caption(g,new Rectangle(x+pad,y,w-pad-3-badge,r.Height),p.Title,active?bold:label,active?Theme.Text:Theme.Muted,false);
+                if (badge>0) Caption(g,new Rectangle(r.Right-badge,y,badge,r.Height),p.Badge,micro,Theme.Accent,true);
+                y+=step;
             }
-            y += rowH;
-            int count = 0; foreach (NavPage pg in grp.Pages) if (!pg.Hidden) count++;
-            int vis = (int)(count * itemH * grp.Open);
-            if (vis > 0)
-            {
-                GraphicsState st = g.Save(); g.SetClip(new Rectangle(0, y, w - 1, vis));
-                int iy = y;
-                foreach (NavPage pg in grp.Pages)
-                {
-                    if (pg.Hidden) continue;
-                    Rectangle ir = new Rectangle((int)(20 * k), iy + (int)(1 * k), w - (int)(36 * k), itemH - (int)(2 * k));
-                    if (grp.Open > 0.6f) hits.Add(new Hit { R = ir, P = pg, Kind = 2 });
-                    bool sel = pg.Id == Selected;
-                    bool ph = hover != null && hover.Kind == 2 && hover.P == pg;
-                    if (sel)
-                    {
-                        using (GraphicsPath p = Theme.Round(ir, 8 * k)) using (SolidBrush b = new SolidBrush(Theme.PanelHi)) g.FillPath(b, p);
-                        using (GraphicsPath bar = Theme.Round(new RectangleF(ir.X + 1 * k, ir.Y + 7 * k, 3 * k, ir.Height - 14 * k), 1.5f * k)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) g.FillPath(b, bar);
-                    }
-                    else if (ph) using (GraphicsPath p = Theme.Round(ir, 8 * k)) using (SolidBrush b = new SolidBrush(Color.FromArgb(90, Theme.PanelHi))) g.FillPath(b, p);
-                    int al = (int)(255 * Math.Min(1f, grp.Open * 1.4f));
-                    using (Font f = Ui.Reg(9.25f)) using (SolidBrush b = new SolidBrush(Color.FromArgb(al, sel ? Theme.Text : (ph ? Theme.Text : Theme.Muted))))
-                    {
-                        StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
-                        float bw = pg.Badge.Length > 0 ? 54 * k : 0;
-                        g.DrawString(pg.Title, f, b, new RectangleF(ir.X + 16 * k, ir.Y, ir.Width - 20 * k - bw, ir.Height), sf);
-                        if (pg.Badge.Length > 0)
-                        {
-                            StringFormat bf = new StringFormat(sf); bf.Alignment = StringAlignment.Far;
-                            using (Font bfnt = Ui.Reg(8f)) using (SolidBrush bb = new SolidBrush(Color.FromArgb(al, Theme.Accent))) g.DrawString(pg.Badge, bfnt, bb, new RectangleF(ir.Right - 12 * k - 50 * k, ir.Y, 50 * k, ir.Height), bf);
-                        }
-                    }
-                    iy += itemH;
+        }
+    }
+}
+
+class OrbitBanner : Control
+{
+    string mode="Automatic", detail="Switch power plans when a game starts";
+    public OrbitBanner() { DoubleBuffered=true; ResizeRedraw=true; BackColor=Theme.Card; }
+    public void SetMode(string title,string hint)
+    {
+        if(title==mode && detail==hint)return;
+        mode=title; detail=hint; Invalidate();
+    }
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if(Width<4 || Height<4)return;
+        Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+        float k=Shell.K;
+        using(GraphicsPath clip=Theme.Round(new RectangleF(0,0,Width,Height),14*k))
+        using(LinearGradientBrush bg=new LinearGradientBrush(ClientRectangle,Color.FromArgb(90,28,30),Color.FromArgb(36,17,18),20f))
+        {
+            g.SetClip(clip);g.FillPath(bg,clip);
+            GraphicsState state=g.Save();
+            g.TranslateTransform(Width,0);
+            g.ScaleTransform(k,k);
+            using(Pen branch=new Pen(Color.FromArgb(21,10,12),5f)){
+                g.DrawBezier(branch,5,0,-103,57,-113,1,-208,58);
+                branch.Width=2;
+                g.DrawBezier(branch,-119,28,-139,28,-166,9,-202,15);
+            }
+            using(Pen silk=new Pen(Theme.Accent2,1.3f)){
+                g.DrawLine(silk,-69,0,-69,95);
+                using(LinearGradientBrush lamp=new LinearGradientBrush(new Rectangle(-94,26,50,48),Color.DarkRed,Theme.Accent2,0f)){
+                    lamp.SetBlendTriangularShape(.5f);
+                    g.FillEllipse(lamp,-94,26,50,48);
                 }
-                g.Restore(st);
+                g.DrawEllipse(silk,-84,26,30,48);
+                g.DrawEllipse(silk,-74,26,10,48);
+                silk.Width=4;
+                g.DrawLine(silk,-81,27,-57,27);
+                g.DrawLine(silk,-81,73,-57,73);
+                g.DrawLine(silk,-69,82,-69,96);
             }
-            y += vis + (int)(2 * k);
+            foreach(RectangleF flower in new RectangleF[]{new RectangleF(-176,16,34,34),new RectangleF(-201,6,18,18),new RectangleF(-130,18,21,21),new RectangleF(-47,1,29,29),new RectangleF(-214,47,19,19)})
+                Theme.Sparkle(g,flower,flower.Width>25?Theme.Accent:Color.Firebrick,Theme.Accent2,true);
+            g.Restore(state);
+            int width=Math.Max(1,Width-Shell.S(256));
+            using(Font f=Ui.Semi(8f))using(Font h=Ui.Semi(18f))using(Font v=Ui.Reg(9f))
+            {
+                TextFormatFlags flags=TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter;
+                TextRenderer.DrawText(g,"POWER MODE",f,new Rectangle(Shell.S(16),Shell.S(8),width,Shell.S(20)),Theme.Accent2,flags);
+                TextRenderer.DrawText(g,mode,h,new Rectangle(Shell.S(14),Shell.S(27),width,Shell.S(38)),Theme.Text,flags);
+                TextRenderer.DrawText(g,detail,v,new Rectangle(Shell.S(16),Shell.S(67),width,Shell.S(22)),Theme.Text,flags);
+            }
         }
     }
 }
@@ -342,7 +362,8 @@ class ShellBar : Control
         }
         if (Crumb.Length > 0) using (Font f = Ui.Semi(7.75f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) g.DrawString(Crumb.ToUpperInvariant(), f, b, tx, 13 * k);
         using (Font f = Ui.Semi(15.5f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(Title, f, b, tx - 1, 26 * k);
-        if (Sub.Length > 0) using (Font f = Ui.Reg(8.75f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Sub, f, b, tx, 56 * k);
+        if (Sub.Length > 0) using (Font f = Ui.Reg(8.75f))
+            TextRenderer.DrawText(g,Sub,f,new Rectangle((int)tx,Shell.S(54),Math.Max(1,Width-(int)tx-Shell.S(28)),Shell.S(24)),Theme.Muted,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
         DrawWin(g, MinRect, hover == 2, false); DrawWin(g, CloseRect, hover == 3, true);
         using (Pen line = new Pen(Theme.Line, 1f)) g.DrawLine(line, Shell.S(24), Height - 1, Width - Shell.S(24), Height - 1);
     }
@@ -368,7 +389,7 @@ class TransitionLayer : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics; g.Clear(Theme.Bg);
-        int slide = Shell.S(18);
+        int slide = Shell.S(12);
         if (From != null) Shell.Alpha(g, From, (int)(-Dir * slide * 0.4f * T), 0, 1f - Math.Min(1f, T * 1.7f));
         if (To != null) Shell.Alpha(g, To, (int)(Dir * slide * (1f - T)), 0, Math.Max(0f, (T - 0.15f) / 0.85f));
     }
@@ -513,7 +534,7 @@ class Hud : Form, IMessageFilter
         BuildPages();
         nav.Groups = groups;
         nav.PageClick += delegate(NavPage p) { Go(p.Id); };
-        nav.GroupClick += delegate(NavGroup gr) { if (nav.GroupOf(currentId) != gr) { NavPage first = gr.Pages.Count > 0 ? gr.Pages[0] : null; if (first != null) Go(first.Id); } else nav.Expand(gr, true); };
+        nav.GroupClick += delegate(NavGroup gr) { if (nav.GroupOf(currentId) != gr || gr.Pages[0].Id != currentId) { NavPage first = gr.Pages.Count > 0 ? gr.Pages[0] : null; if (first != null) Go(first.Id); } else nav.Expand(gr, true); };
         nav.SearchClick += delegate { OpenSearch(); };
         bar.BackClick += delegate { Back(); };
         bar.MinClick += delegate { WindowState = FormWindowState.Minimized; };
@@ -529,6 +550,10 @@ class Hud : Form, IMessageFilter
         {
             if (e.Control && e.KeyCode == Keys.K) { OpenSearch(); e.Handled = true; }
             else if (e.KeyCode == Keys.Escape && !search.Visible) { if (history.Count > 0) Back(); else HideHud(); e.Handled = true; }
+            else if (!search.Visible && e.Modifiers==Keys.Control && e.KeyValue>=(int)Keys.D1 && e.KeyValue<=(int)Keys.D9) {
+                int i=e.KeyValue-(int)Keys.D1;
+                if(i<groups.Count) { Go(groups[i].Pages[0].Id); e.SuppressKeyPress=true; }
+            }
             else if (e.Alt && e.KeyCode == Keys.Left) { Back(); e.Handled = true; }
             else if (!e.Control && !e.Alt && !(ActiveControl is TextBoxBase) && PageKey(e.KeyCode)) e.Handled = true;
         };
@@ -563,7 +588,7 @@ class Hud : Form, IMessageFilter
     }
     NavPage Tool(NavGroup g, string id, string title, string hint, string keys, Func<PWindow> make, string parent)
     {
-        NavPage p = Page(g, id, title, hint, keys, null); p.Embedded = true; p.Hidden = parent.Length > 0; p.Parent = parent;
+        NavPage p = Page(g, id, title, hint, keys, null); p.Embedded = true; p.Hidden = false; p.Parent = parent;
         p.Build = delegate
         {
             PWindow f = make(); EmbedHost eh = new EmbedHost(f);
@@ -574,97 +599,90 @@ class Hud : Form, IMessageFilter
     }
     void BuildPages()
     {
-        NavGroup home = Group("home", "Home");
-        Page(home, "home", "Dashboard", "Power mode, game automation and quick actions", "controls modes thread boost timer music eq", BuildHome);
-        Page(home, "welcome", "Welcome", "Four steps to set up CuteTool", "welcome setup first run start look games discord", delegate { return new WelcomePage(delegate(string id) { Go(id); }); }).NoCache = true;
-
-        NavGroup opt = Group("optimize", "Optimize");
-        Page(opt, "tweaks", "Windows tweaks", "Privacy, Explorer, sign-in and background settings: status, switch, undo", "tweaks optimize privacy telemetry ai copilot services registry policies status undo recommended", delegate { return new TweaksPage(delegate(string id) { Go(id); }); }).NoCache = true;
-        Page(opt, "tweak-history", "Tweak history", "Every change from the tweaks list, with undo", "history undo revert tweaks batch log", delegate { return new TweakHistoryPage(); }).NoCache = true;
-
-        NavGroup perf = Group("perf", "Performance");
-        Tool(perf, "power", "Power plans", "Every Windows power setting in plain words", "power plan cpu boost", delegate { return new PowerForm(); }, "");
-        Tool(perf, "scheduler", "CPU scheduler", "Processor sets and masks", "cores e-cores affinity cpu set", delegate { return SystemTools.NewScheduler(); }, "");
-        Tool(perf, "interrupts", "Interrupt affinity", "MSI and device CPU policy", "msi irq device affinity", delegate { return SystemTools.NewInterrupts(); }, "");
-        Page(perf, "diagnostics", "Diagnostics", "Latency, scan, thread log, timer test, match history", "dpc isr latency intelligence thread director timer diary", BuildDiagnostics);
-        Tool(perf, "latency", "DPC / ISR latency", "Per-driver execution time and CPU map", "dpc isr stutter", delegate { return new LatencyForm(app); }, "diagnostics");
-        Tool(perf, "intelligence", "CuteTool Intelligence", "System scan and recommendations", "scan advice", delegate { return new IntelligenceForm(app); }, "diagnostics");
-
-        NavGroup disp = Group("monitor", "Display");
-        Page(disp, "display", "Display profiles", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
-        Page(disp, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
-        Page(disp, "windisplay", "Scaling & modes", "Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
-        Page(disp, "desktopicons", "Desktop icons", "Save and restore icon positions", "desktop icons layout positions save restore resolution game scrambled", delegate { return new DesktopIconsPage(); }).NoCache = true;
-
-        NavGroup hw = Group("hw", "Hardware");
-        Tool(hw, "hardware", "Hardware Hub", "Specs, health checks, tuning, BIOS advisor", "gpu ram cpu temps bios advisor", delegate { HardwareForm.RunTool = delegate(string t) { app.Tool(t); }; return new HardwareForm(); }, "");
-        Page(hw, "gpu", "NVIDIA & GPU", "Profiles, driver installer, Afterburner", "nvidia driver afterburner nvcleanstall inspector", BuildGpu);
-        Page(hw, "firmware", "BIOS & firmware", "BIOS editor and hidden settings export", "bios scewin", BuildFirmware);
-        Page(hw, "audio", "Audio", "Music EQ profile", "equalizer apo eq music", BuildAudio);
-
-        NavGroup ap = Group("appearance", "Appearance");
-        Page(ap, "look", "Looks", "Presets, live preview and accent colour", "appearance theme look preset accent colour color preview", delegate { return new LooksPage(this, app); }).NoCache = true;
-        Page(ap, "colours", "Colours and windows", "Title bars, focus border, per-program rules, consoles, old tools", "window border focus rules terminal console regedit dark caption corner mica", delegate { return new WindowsPage(); });
-        Page(ap, "cursors", "Cursors", "Cursor packs, per-cursor files and pointer size", "cursor pointer mouse pack ani cur size", delegate { return new CursorPage(this); }).NoCache = true;
-        Page(ap, "sounds", "Sounds", "Every Windows event sound, packs, startup sound", "sound wav startup mute notification pack", delegate { return new SoundPage(this); }).NoCache = true;
-        Page(ap, "icons", "Icons", "Desktop, folder, file-type and drive icons", "icon ico recycle bin this pc folder drive pack", delegate { return new IconPage(this); }).NoCache = true;
-        Page(ap, "picker", "Colour picker", "Pick colours from the screen, palette and contrast check", "eyedropper colour color palette contrast hex", delegate { return new PalettePage(this); });
-        Page(ap, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
-        Page(ap, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
-        Page(ap, "lock", "Lock screen", "Lock screen picture and sign-in blur", "lock screen sign in blur picture", delegate { return new LockPage(this); });
-        Page(ap, "taskbar", "Taskbar", "Size, seconds, clock format, show-desktop corner", "taskbar size small large clock seconds format date time corner badges", delegate { return new TaskbarPage(); }).NoCache = true;
-        Page(ap, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
-        Tool(ap, "cuteshell", "CuteShell", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu", delegate { return new CuteShellForm(); }, "");
-
-        NavGroup files = Group("files", "Files");
-        Page(files, "hash", "Hash and unblock", "Check a download's hash, remove the internet mark", "hash sha256 md5 verify unblock zone identifier download", delegate { return new HashPage(); }).NoCache = true;
-        Page(files, "rename", "Bulk rename", "Find and replace, regex, numbering, case, with a live preview", "rename regex number files batch", delegate { return new RenamePage(); }).NoCache = true;
-        Page(files, "images", "Images", "Resize, convert and strip metadata", "image resize convert png jpg metadata exif", delegate { return new ImagePage(); }).NoCache = true;
-        Page(files, "filelock", "What is using this file", "Which programs hold a file open", "locked file in use restart manager handle", delegate { return new LockPage2(); }).NoCache = true;
-        Page(files, "movelink", "Move and link", "Move a big folder to another drive and leave a link", "move folder junction link drive game cache", delegate { return new MoveLinkPage(); }).NoCache = true;
-        Page(files, "folders", "Folder views", "One view everywhere, navigation pane cleanup", "explorer view details navigation pane onedrive network linux", delegate { return new FoldersPage(); }).NoCache = true;
-        Page(files, "context", "Right-click menu", "Copy path, Terminal here, New templates, Send to", "context menu copy path terminal new template send to", delegate { return new ContextPage(); }).NoCache = true;
-        Page(files, "space", "Space map", "A map of what takes the space on a drive", "disk space treemap largest folders", delegate { return new SpacePage(); }).NoCache = true;
-        Page(files, "dupes", "Duplicate finder", "Find identical files, keep the newest", "duplicate files copies hash recycle", delegate { return new DuplicatePage(); }).NoCache = true;
-        Page(files, "downloads", "Archive downloads", "Move everything in Downloads to a folder named old on the Desktop", "downloads old archive move clean empty desktop folder", delegate { return new DownloadsArchivePage(); }).NoCache = true;
-
-        NavGroup win = Group("windows", "Windows");
-        Page(win, "power-timer", "Timers and keep awake", "Restart to BIOS, sleep and shutdown timer, keep awake", "bios uefi advanced startup sleep shutdown timer keep awake", delegate { return new PowerPage(); });
-        Page(win, "signin", "Sign-in", "Lock screen and automatic sign-in", "sign in lock screen autologon password", delegate { return new SignInPage(); }).NoCache = true;
-        Page(win, "behaviour", "Snap, recents and previews", "Window snapping, recent items, taskbar previews", "snap layouts recent jump list thumbnail preview shake", delegate { return new WindowBehaviourPage(); }).NoCache = true;
-        Page(win, "winactions", "Window actions", "Keep on top, opacity, picture-in-picture, force close", "window pin top opacity transparent picture pip force close kill frozen", delegate { return new WinActionsPage(); }).NoCache = true;
-        Page(win, "notify", "Notifications", "Per-app notification rules", "notifications banner silent off apps toast", delegate { return new NotificationsPage(); }).NoCache = true;
-
-        NavGroup sys = Group("sys", "System");
-        Tool(sys, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
-        Page(sys, "apps", "Apps & tools", "Uninstaller, HWiNFO, Trinity", "uninstall hwinfo trinity", BuildApps);
-        Page(sys, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
-        Page(sys, "maintenance", "Maintenance", "Clean, check, repair, backup and logs", "clean dns repair backup restore logs manual", BuildMaintenance);
-        Page(sys, "restore", "Restore points", "Create and roll back restore points", "restore point system restore rollback", delegate { return new RestorePage(); }).NoCache = true;
-        Page(sys, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
-
-        NavGroup dev = Group("dev", "Developer");
-        Page(dev, "env", "Path and variables", "Edit PATH and your environment variables safely", "path environment variables env", delegate { return new EnvPage(); }).NoCache = true;
-        Page(dev, "hosts", "Hosts file", "Entries with switches and backups", "hosts dns block", delegate { return new HostsPage(); }).NoCache = true;
-        Page(dev, "ports", "Port owners", "Which program listens on which port", "port netstat listening tcp udp", delegate { return new PortsPage(); }).NoCache = true;
-        Page(dev, "regjump", "Registry jump", "Open Registry Editor at a key, favourites, export", "registry regedit favourites jump reg", delegate { return new RegistryPage(); }).NoCache = true;
-
-        NavGroup play = Group("play", "Play");
-        Page(play, "library", "Game library", "Steam, Epic, Riot and Prism games, play time", "games library steam epic riot prism minecraft launch play time sessions recap", delegate { return new GameLibraryPage(); }).NoCache = true;
-        Page(play, "clips", "Clip organizer", "Sort NVIDIA, Medal and Game Bar clips by game", "clips medal nvidia shadowplay game bar recordings sort organize", delegate { return new ClipPage(); }).NoCache = true;
-        Page(play, "streamer", "Streamer privacy mode", "Hide icons, silence popups and mask Discord", "streamer privacy stream obs share screen hide icons notifications", delegate { return new StreamerPage(); }).NoCache = true;
-        NavGroup dc = Group("discord", "Discord");
-        Page(dc, "rpc-extras", "Presence extras", "Away status, rotating lines, profiles, conflict helper", "discord rpc afk away rotate profile placeholder conflict riot", delegate { return new RpcExtrasPage(app); }).NoCache = true;
-        Page(dc, "discord-input", "Discord input", "Part of Thread boost: pause Discord's keyboard and mouse watcher thread while you play", "discord input thread keybind overlay push to talk suspend pause polling", delegate { return new DiscordInputPage(app); }).NoCache = true;
-        Page(dc, "rpc", "Rich Presence", "Status, preview and one-time setup", "discord rpc presence", BuildRpc);
-        Tool(dc, "rpc-edit", "Customize presence", "Title, details, timer and buttons", "discord application id timer", delegate { return app.NewRpcEditor(); }, "rpc");
-
-        NavGroup ct = Group("cutetool", "CuteTool");
-        Page(ct, "packs", "Settings packs", "Add your own switches from a JSON file", "packs json registry tweaks custom settings", delegate { return new PacksPage(); }).NoCache = true;
-        Page(ct, "cutetool", "Settings & updates", "Games, tray, GitHub updates, rollback", "update github rollback exit", BuildCuteTool);
-        Tool(ct, "games", "Games & apps", "Which programs are games, what closes while you play", "games close list", delegate { return app.NewGamesEditor(); }, "cutetool");
-        Tool(ct, "tray", "Tray customization", "Media bar, sensors and placement", "taskbar widget sensors", delegate { return new TrayForm(); }, "cutetool");
-        Tool(ct, "updates", "GitHub updates", "Version, token and update check", "update token", delegate { return new GitHubForm(app); }, "cutetool");
+        NavGroup area0 = Group("home", "Home");
+        Page(area0, "home", "Overview", "Power, shortcuts and game automation", "controls modes thread boost timer music eq Dashboard", BuildHome);
+        Page(area0, "welcome", "Welcome", "Four steps to set up CuteTool", "welcome setup first run start look games discord", delegate { return new WelcomePage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Tool(area0, "intelligence", "System scan", "System scan and recommendations", "scan advice CuteTool Intelligence", delegate { return new IntelligenceForm(app); }, "diagnostics");
+        Page(area0, "maintenance", "Maintenance", "Clean, check, repair, backup and logs", "clean dns repair backup restore logs manual", BuildMaintenance);
+        Page(area0, "restore", "Restore points", "Create and roll back restore points", "restore point system restore rollback", delegate { return new RestorePage(); }).NoCache = true;
+        Page(area0, "packs", "Settings packs", "Add your own switches from a JSON file", "packs json registry tweaks custom settings", delegate { return new PacksPage(); }).NoCache = true;
+        Page(area0, "cutetool", "Settings", "Games, tray, GitHub updates, rollback", "update github rollback exit Settings & updates", BuildCuteTool);
+        Tool(area0, "updates", "Updates", "Version, token and update check", "update token GitHub updates", delegate { return new GitHubForm(app); }, "cutetool");
+        NavGroup area1 = Group("play", "Play");
+        Page(area1, "gameprofiles", "Game profiles", "Fortnite, Roblox and KovaaK's", "graphics competitive balanced import orbit southtowne roblox fortnite kovaaks", OrbitGames);
+        Page(area1, "library", "Game library", "Steam, Epic, Riot and Prism games, play time", "games library steam epic riot prism minecraft launch play time sessions recap", delegate { return new GameLibraryPage(); }).NoCache = true;
+        Tool(area1, "games", "Game rules", "Which programs are games, what closes while you play", "games close list Games & apps", delegate { return app==null ? new SettingsForm(new Config(),"") : app.NewGamesEditor(); }, "cutetool");
+        Page(area1, "clips", "Clip organizer", "Sort NVIDIA, Medal and Game Bar clips by game", "clips medal nvidia shadowplay game bar recordings sort organize", delegate { return new ClipPage(); }).NoCache = true;
+        Page(area1, "streamer", "Stream privacy", "Hide icons, silence popups and mask Discord", "streamer privacy stream obs share screen hide icons notifications Streamer privacy mode", delegate { return new StreamerPage(); }).NoCache = true;
+        Page(area1, "discord-input", "Discord input", "Part of Thread boost: pause Discord's keyboard and mouse watcher thread while you play", "discord input thread keybind overlay push to talk suspend pause polling", delegate { return new DiscordInputPage(app); }).NoCache = true;
+        NavGroup area2 = Group("tune", "Tune");
+        Page(area2, "diagnostics", "Diagnostics", "Latency, scan, thread log, timer test, match history", "dpc isr latency intelligence thread director timer diary", BuildDiagnostics);
+        Page(area2, "threadboost", "ThreadBoost", "How game threads are placed, live view, anti-cheat choice", "thread boost scheduler e-cores core 0 adaptive thread director game threads diagnostics", delegate { return new ThreadBoostPage(app, delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area2, "compare", "Compare", "Test a setting in a match, compare matches, history", "benchmark compare ab test presentmon regression history frame times 1% low", delegate { return new ComparePage(app); }).NoCache = true;
+        Page(area2, "optimizations", "Optimizations", "Every performance setting: evidence, conflicts, restore", "optimizations inventory evidence conflicts registry tweak audit restore default", delegate { return new OptimizationsPage(); }).NoCache = true;
+        Tool(area2, "latency", "Driver latency", "Per-driver execution time and CPU map", "dpc isr stutter DPC / ISR latency", delegate { return new LatencyForm(app); }, "diagnostics");
+        Tool(area2, "power", "Power plans", "Every Windows power setting in plain words", "power plan cpu boost", delegate { return new PowerForm(); }, "");
+        Tool(area2, "scheduler", "CPU scheduler", "Processor sets and masks", "cores e-cores affinity cpu set", delegate { return SystemTools.NewScheduler(); }, "");
+        Tool(area2, "interrupts", "Interrupts", "MSI and device CPU policy", "msi irq device affinity Interrupt affinity", delegate { return SystemTools.NewInterrupts(); }, "");
+        Page(area2, "tweaks", "Windows tweaks", "Privacy, Explorer, sign-in and background settings: status, switch, undo", "tweaks optimize privacy telemetry ai copilot services registry policies status undo recommended", delegate { return new TweaksPage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area2, "tweak-history", "Tweak history", "Every change from the tweaks list, with undo", "history undo revert tweaks batch log", delegate { return new TweakHistoryPage(); }).NoCache = true;
+        NavGroup area3 = Group("devices", "Devices");
+        Tool(area3, "hardware", "Hardware Hub", "Specs, health checks, tuning, BIOS advisor", "gpu ram cpu temps bios advisor", delegate { HardwareForm.RunTool = delegate(string t) { app.Tool(t); }; return new HardwareForm(); }, "");
+        Page(area3, "gpu", "NVIDIA & GPU", "Profiles, driver installer, Afterburner", "nvidia driver afterburner nvcleanstall inspector", BuildGpu);
+        Page(area3, "gputune", "GPU tuning", "Clocks, scheduling, preemption, low latency", "gpu tuning hags preemption pstate clocks reflex low latency shader cache", delegate { return new GpuTunePage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area3, "drivers", "Driver manager", "Install, compare and go back", "nvidia driver install rollback physx hd audio control panel dependencies footprint", delegate { return new DriverPage(app); }).NoCache = true;
+        Page(area3, "network", "Network tuning", "Adapter settings, tests, recovery", "network ethernet realtek nic interrupt moderation rss buffers latency jitter udp", delegate { return new NetworkPage(app); }).NoCache = true;
+        Page(area3, "devicemap", "Device map", "Interrupts, controllers and what depends on what", "device map topology interrupts msi msi-x usb controller parent affinity dependencies", delegate { return new DeviceMapPage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area3, "windisplay", "Screen modes", "Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display Scaling & modes", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
+        Page(area3, "display", "Display profiles", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
+        Page(area3, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
+        Page(area3, "firmware", "Firmware", "BIOS editor and hidden settings export", "bios scewin BIOS & firmware", BuildFirmware);
+        NavGroup area4 = Group("design", "Design");
+        Page(area4, "look", "Themes", "Presets, live preview and accent colour", "appearance theme look preset accent colour color preview Looks", delegate { return new LooksPage(this, app); }).NoCache = true;
+        Page(area4, "colours", "Window colours", "Title bars, focus border, per-program rules, consoles, old tools", "window border focus rules terminal console regedit dark caption corner mica Colours and windows", delegate { return new WindowsPage(); });
+        Page(area4, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
+        Page(area4, "lock", "Lock screen", "Lock screen picture and sign-in blur", "lock screen sign in blur picture", delegate { return new LockPage(this); });
+        Page(area4, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
+        Page(area4, "cursors", "Cursors", "Cursor packs, per-cursor files and pointer size", "cursor pointer mouse pack ani cur size", delegate { return new CursorPage(this); }).NoCache = true;
+        Page(area4, "icons", "Icons", "Desktop, folder, file-type and drive icons", "icon ico recycle bin this pc folder drive pack", delegate { return new IconPage(this); }).NoCache = true;
+        Page(area4, "picker", "Colour picker", "Pick colours from the screen, palette and contrast check", "eyedropper colour color palette contrast hex", delegate { return new PalettePage(this); });
+        Page(area4, "sounds", "Sounds", "Every Windows event sound, packs, startup sound", "sound wav startup mute notification pack", delegate { return new SoundPage(this); }).NoCache = true;
+        NavGroup area5 = Group("desktop", "Desktop");
+        Tool(area5, "cuteshell", "Start & Run", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu CuteShell", delegate { return new CuteShellForm(); }, "");
+        Page(area5, "taskbar", "Taskbar", "Size, seconds, clock format, show-desktop corner", "taskbar size small large clock seconds format date time corner badges", delegate { return new TaskbarPage(); }).NoCache = true;
+        Page(area5, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
+        Tool(area5, "tray", "Media bar", "Media bar, sensors and placement", "taskbar widget sensors Tray customization", delegate { return new TrayForm(); }, "cutetool");
+        Page(area5, "desktopicons", "Desktop icons", "Save and restore icon positions", "desktop icons layout positions save restore resolution game scrambled", delegate { return new DesktopIconsPage(); }).NoCache = true;
+        Page(area5, "behaviour", "Snap & previews", "Window snapping, recent items, taskbar previews", "snap layouts recent jump list thumbnail preview shake Snap, recents and previews", delegate { return new WindowBehaviourPage(); }).NoCache = true;
+        Page(area5, "winactions", "Window actions", "Keep on top, opacity, picture-in-picture, force close", "window pin top opacity transparent picture pip force close kill frozen", delegate { return new WinActionsPage(); }).NoCache = true;
+        Page(area5, "folders", "Folder views", "One view everywhere, navigation pane cleanup", "explorer view details navigation pane onedrive network linux", delegate { return new FoldersPage(); }).NoCache = true;
+        Page(area5, "context", "Context menu", "Copy path, Terminal here, New templates, Send to", "context menu copy path terminal new template send to Right-click menu", delegate { return new ContextPage(); }).NoCache = true;
+        Page(area5, "notify", "Notifications", "Per-app notification rules", "notifications banner silent off apps toast", delegate { return new NotificationsPage(); }).NoCache = true;
+        NavGroup area6 = Group("media", "Media");
+        Page(area6, "audio", "Music & EQ", "Moondrop LAN and Spotify transfer", "equalizer apo eq music transfer soundcloud spotify liked songs Audio", BuildAudio);
+        Page(area6, "rpc", "Rich Presence", "Status, preview and one-time setup", "discord rpc presence", BuildRpc);
+        Tool(area6, "rpc-edit", "Edit presence", "Title, details, timer and buttons", "discord application id timer Customize presence", delegate { return app==null ? new RpcForm(new RpcSettings()) : app.NewRpcEditor(); }, "rpc");
+        Page(area6, "rpc-extras", "Presence extras", "Away status, rotating lines, profiles, conflict helper", "discord rpc afk away rotate profile placeholder conflict riot", delegate { return new RpcExtrasPage(app); }).NoCache = true;
+        NavGroup area7 = Group("storage", "Storage");
+        Page(area7, "space", "Storage map", "A map of what takes the space on a drive", "disk space treemap largest folders Space map", delegate { return new SpacePage(); }).NoCache = true;
+        Page(area7, "dupes", "Duplicate finder", "Find identical files, keep the newest", "duplicate files copies hash recycle", delegate { return new DuplicatePage(); }).NoCache = true;
+        Page(area7, "downloads", "Downloads", "Move everything in Downloads to a folder named old on the Desktop", "downloads old archive move clean empty desktop folder Archive downloads", delegate { return new DownloadsArchivePage(); }).NoCache = true;
+        Page(area7, "rename", "Bulk rename", "Find and replace, regex, numbering, case, with a live preview", "rename regex number files batch", delegate { return new RenamePage(); }).NoCache = true;
+        Page(area7, "images", "Images", "Resize, convert and strip metadata", "image resize convert png jpg metadata exif", delegate { return new ImagePage(); }).NoCache = true;
+        Page(area7, "hash", "Hash and unblock", "Check a download's hash, remove the internet mark", "hash sha256 md5 verify unblock zone identifier download", delegate { return new HashPage(); }).NoCache = true;
+        Page(area7, "filelock", "Locked files", "Which programs hold a file open", "locked file in use restart manager handle What is using this file", delegate { return new LockPage2(); }).NoCache = true;
+        Page(area7, "movelink", "Move & link", "Move a big folder to another drive and leave a link", "move folder junction link drive game cache Move and link", delegate { return new MoveLinkPage(); }).NoCache = true;
+        NavGroup area8 = Group("system", "System");
+        Tool(area8, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
+        Page(area8, "apps", "Apps & tools", "Uninstaller, HWiNFO, Trinity", "uninstall hwinfo trinity", BuildApps);
+        Page(area8, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
+        Page(area8, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
+        Page(area8, "signin", "Sign-in", "Lock screen and automatic sign-in", "sign in lock screen autologon password", delegate { return new SignInPage(); }).NoCache = true;
+        Page(area8, "power-timer", "Sleep timers", "Restart to BIOS, sleep and shutdown timer, keep awake", "bios uefi advanced startup sleep shutdown timer keep awake Timers and keep awake", delegate { return new PowerPage(); });
+        Page(area8, "env", "Environment", "Edit PATH and your environment variables safely", "path environment variables env Path and variables", delegate { return new EnvPage(); }).NoCache = true;
+        Page(area8, "hosts", "Hosts file", "Entries with switches and backups", "hosts dns block", delegate { return new HostsPage(); }).NoCache = true;
+        Page(area8, "ports", "Port owners", "Which program listens on which port", "port netstat listening tcp udp", delegate { return new PortsPage(); }).NoCache = true;
+        Page(area8, "regjump", "Registry jump", "Open Registry Editor at a key, favourites, export", "registry regedit favourites jump reg", delegate { return new RegistryPage(); }).NoCache = true;
 
         // quick actions in search (they run, they don't navigate)
         string[][] acts = new string[][] {
@@ -702,23 +720,28 @@ class Hud : Form, IMessageFilter
     VButton Link(string text, string sub, string pageId) { return Tile(text, sub, delegate { Go(pageId); }); }
     Label Note(string text) { Label l = new Label(); l.Text = text; l.Font = Ui.Reg(8.75f); l.ForeColor = Theme.Muted; l.BackColor = Color.Transparent; l.AutoSize = false; return l; }
 
+    OrbitBanner banner;
     Control BuildHome()
     {
         FlowPage p = new FlowPage();
-        bAuto = Tile("Automatic", "game-aware", delegate { app.SetMode("Auto"); });
-        bLow = Tile("Low latency", "gaming", delegate { app.SetMode("LowLatency"); });
-        bDesk = Tile("Desktop", "everyday", delegate { app.SetMode("Desktop"); });
+        bAuto = Tile("Automatic", "Switch with games", delegate { app.SetMode("Auto"); }); bAuto.Selected = true;
+        bLow = Tile("Low latency", "Stay in game mode", delegate { app.SetMode("LowLatency"); });
+        bDesk = Tile("Desktop", "Everyday use", delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
-        p.Card("POWER MODE").Add(104, bAuto, bLow, bDesk);
-        TweakDash.AddCards(p, delegate(string id) { Go(id); });
-        bBoost = Sw("Thread boost", "game scheduling", delegate { app.ToggleBoost(); });
+        banner=new OrbitBanner();
+        p.Card("").Add(100,banner).Add(55,bAuto,bLow,bDesk);
+        p.Card("Quick access").Add(58,Link("Game profiles","Fortnite and Roblox","gameprofiles"), Link("Driver latency","DPC and ISR","latency"),Link("Music & EQ","Moondrop LAN","audio"))
+            .Add(58,Link("Game library","Launch a game","library"),Link("System scan","Review your PC","intelligence"),Link("Themes","Change your look","look"));
+        bBoost = Sw("ThreadBoost", "Schedule game threads", delegate { app.ToggleBoost(); });
         bClose = Sw("Background apps", "close / lower apps", delegate { app.ToggleClose(); });
         bReport = Sw("Match report", "capture performance", delegate { app.ToggleReport(); });
         bTimer = Sw("Timer resolution", "game timer", delegate { app.ToggleTimer(); });
-        bEq = Sw("Music EQ", "desktop listening profile", delegate { app.Action("eq"); });
+        bEq = Sw("Music EQ", "system-wide listening", delegate { app.Action("eq"); });
         bRpcHome = Sw("Discord presence", "CuteOS Rich Presence", delegate { app.ToggleRpc(); });
-        p.Card("GAMING AUTOMATION").Add(52, bBoost, bClose).Add(52, bReport, bTimer).Add(52, bEq, bRpcHome);
-        p.Card("QUICK ACTIONS").Add(50, Act("Clean temporary files", "temporary files and caches", "clean"), Act("Flush DNS cache", "network name cache", "dns"))
+        p.Card("When a game starts").Add(52, bBoost, bClose).Add(52, bReport, bTimer);
+        p.Card("Desktop and games").Add(52, bEq, bRpcHome);
+        TweakDash.AddCards(p, delegate(string id) { Go(id); });
+        p.Card("Maintenance").Add(50, Act("Clean temporary files", "temporary files and caches", "clean"), Act("Flush DNS cache", "network name cache", "dns"))
             .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "re-apply supported settings", "repair"));
         bTray = Tile("Tray customization", "media bar, sensors and placement", delegate { Go("tray"); });
         p.Card("TASKBAR EXPERIENCE").Add(50, bTray);
@@ -729,6 +752,8 @@ class Hud : Form, IMessageFilter
     Control BuildDiagnostics()
     {
         FlowPage p = new FlowPage();
+        p.Card("COMPARE & CHECK").Add(50, Link("Compare", "test a setting in a match", "compare"), Link("Optimization conflicts", "evidence, conflicts, restore", "optimizations"))
+            .Add(50, Link("Driver analysis", "size, services, versions", "drivers"), Link("Device map", "interrupts and controllers", "devicemap"));
         p.Card("LATENCY & SCAN").Add(50, Link("DPC / ISR latency", "per-driver execution and CPU map", "latency"), Link("CuteTool Intelligence", "system scan and recommendations", "intelligence"));
         p.Card("GAME BEHAVIOUR").Add(50, Act("Thread Director log", "thread placement and history", "boostlog"), Act("Timer test", "measure timer behaviour", "timertest"))
             .Add(50, Act("Match diary", "compare saved match results", "diary"), Link("Game settings", "games and background app rules", "games"));
@@ -738,7 +763,7 @@ class Hud : Form, IMessageFilter
     {
         FlowPage p = new FlowPage();
         p.Card("PROFILES").Add(50, Tl("nvprofile", "NVIDIA profile", "re-import CuteOS profile"), Tl("nvpi", "Profile Inspector", "advanced driver profiles"), Tl("nvtoolkit", "NvToolKit", "driver utilities"));
-        p.Card("DRIVER & TUNING").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Act("Bare driver installer", "lean NVIDIA display driver", "driver"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
+        p.Card("DRIVER & TUNING").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Link("Driver manager", "install, compare, go back", "drivers"), Link("GPU tuning", "clocks, scheduling, evidence", "gputune"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
         return p;
     }
     Control BuildFirmware()
@@ -747,9 +772,209 @@ class Hud : Form, IMessageFilter
         p.Card("BIOS & FIRMWARE").Add(50, Tl("biosedit", "BIOS Editor", "firmware settings utility"), Tl("scewin", "SCEWIN export", "export hidden BIOS settings"));
         return p;
     }
+    Control OrbitGames()
+    {
+        FlowPage p = new FlowPage();
+        p.Card("Fortnite").Add(54,Tile("Competitive", "Lowest supported effects", delegate { OrbitEdit("Competitive",true); }),
+            Tile("Balanced", "Low effects and shadows", delegate { OrbitEdit("Balanced",true); }))
+            .Add(52,Tile("Import profile", "Graphics keys only", delegate { OrbitEdit("Import",true); }),Tile("Restore", "Undo last save", delegate { OrbitEdit("Restore",true); }));
+        p.Card("Roblox").Add(55,Tile("Competitive", "Quality 1", delegate { OrbitRoblox(1); }),Tile("Balanced", "Quality 5", delegate { OrbitRoblox(5); }),Tile("Restore", "Previous quality", delegate { OrbitRoblox(-1); }));
+        p.Card("KovaaK's").Add(58,Tile("Orbit theme", "Ivory targets and crimson sky", delegate { OrbitHelper("Kovaaks.py","orbit"); }),
+            Tile("Southtowne", "Full asset import", delegate { OrbitHelper("Kovaaks.py","full"); }),
+            Tile("Undo import", "Choose backup", delegate { OrbitHelper("Kovaaks.py","undo"); }));
+        p.Card("Other supported games").Add(48, Note("Close the game. Choose its existing GameUserSettings.ini (Unreal) or options.txt (Minecraft Java). Review the changes before saving."))
+            .Add(58, Tile("Competitive", "Reduce effects and shadows", delegate { OrbitEdit("Competitive"); }),
+                     Tile("Balanced", "Keep more visual detail", delegate { OrbitEdit("Balanced"); }))
+            .Add(54, Tile("Import settings", "Copy supported graphics keys", delegate { OrbitEdit("Import"); }),
+                     Tile("Restore previous", "Swap with the last backup", delegate { OrbitEdit("Restore"); }));
+        p.Card("Before playing").Add(52, Link("Driver latency", "Check DPC and ISR", "latency"), Link("Match history", "Compare captures", "diagnostics"))
+            .Add(52, Link("Display modes", "Resolution and refresh rate", "windisplay"), Link("Games and apps", "Manage background apps", "games"));
+        p.Card("Windows shortcuts").Add(54, OrbitSetting("Capture settings", "gaming-gamedvr"), OrbitSetting("Notifications", "notifications"))
+            .Add(54, OrbitSetting("Volume mixer", "apps-volume"), OrbitSetting("Game Mode", "gaming-gamemode"));
+        return p;
+    }
+    VButton OrbitSetting(string title, string name)
+    {
+        return Tile(title, "Open Windows settings", delegate {
+            try { System.Diagnostics.Process.Start("ms-settings:" + name); }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, title); }
+        });
+    }
+    static string OrbitRead(string path)
+    {
+        FileInfo f = new FileInfo(path);
+        if (!f.Exists || f.Length > 2097152 || (f.Attributes & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("Choose a local settings file under 2 MB.");
+        byte[] raw = File.ReadAllBytes(path);
+        string text = new System.Text.UTF8Encoding(false, true).GetString(raw);
+        if (text.IndexOf('\0') >= 0) throw new IOException("Expected UTF-8 game settings.");
+        return text;
+    }
+    static Dictionary<string, int> OrbitKeys(string[] lines, bool mc)
+    {
+        Dictionary<string, int> keys = new Dictionary<string, int>(StringComparer.Ordinal);
+        bool inGroup = mc;
+        for (int i=0;i<lines.Length;i++)
+        {
+            string l = lines[i].TrimStart('\uFEFF').Trim();
+            if (!mc && l.StartsWith("[")) inGroup = l.Equals("[ScalabilityGroups]", StringComparison.OrdinalIgnoreCase);
+            if (!inGroup) continue;
+            int k = l.IndexOf(mc ? ':' : '=');
+            if (k < 1) continue;
+            string name=l.Substring(0,k).Trim();
+            if (keys.ContainsKey(name)) keys[name]=-1; else keys[name]=i;
+        }
+        return keys;
+    }
+    void OrbitEdit(string mode, bool fortnite=false)
+    {
+        try {
+            using (OpenFileDialog dlg = new OpenFileDialog())
+            {
+                dlg.Filter="Supported game settings|GameUserSettings.ini;options.txt";
+                dlg.Title="Choose the game's current settings (close the game first)";
+                string path;
+                if (fortnite) {
+                    if (System.Diagnostics.Process.GetProcessesByName("FortniteClient-Win64-Shipping").Length>0) throw new IOException("Close Fortnite first.");
+                    path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini");
+                } else {
+                    if (dlg.ShowDialog(this)!=DialogResult.OK) return;
+                    path=dlg.FileName;
+                }
+                string name=Path.GetFileName(path);
+                bool mc=name.Equals("options.txt",StringComparison.OrdinalIgnoreCase);
+                if (!mc && !name.Equals("GameUserSettings.ini",StringComparison.OrdinalIgnoreCase)) throw new IOException("Unsupported settings file.");
+                string before=OrbitRead(path), backup=path+".orbit.bak", after;
+                string[] lines=before.Split('\n');
+                Dictionary<string,int> keys=OrbitKeys(lines,mc);
+                if (mc && (!keys.ContainsKey("version") || !keys.ContainsKey("renderDistance"))) throw new IOException("This is not a supported Minecraft Java options file.");
+                if (!mc && !keys.ContainsKey("sg.ShadowQuality")) throw new IOException("Missing Unreal scalability settings.");
+                List<string> changes=new List<string>();
+                string source=null;
+                if (mode=="Restore")
+                {
+                    if (!File.Exists(backup) || !File.Exists(path+".orbit.state")) throw new IOException("No Orbit backup for this file.");
+                    after=OrbitRead(backup);
+                    if (File.ReadAllText(path+".orbit.state")!=OrbitStamp(before,after)) throw new IOException("Settings changed since the last save. Compare the .orbit.bak manually to keep newer edits.");
+                    changes.Add("Restore the complete previous file. A second restore reverses this.");
+                }
+                else
+                {
+                    string[] src=null;
+                    Dictionary<string,int> srcKeys=null;
+                    if (mode=="Import")
+                    {
+                        dlg.Title="Select a reference config for the same game"; dlg.FileName="";
+                        dlg.Filter=mc ? "Minecraft settings|*.txt" : "Unreal settings|*.ini";
+                        if (dlg.ShowDialog(this)!=DialogResult.OK) return;
+                        source=dlg.FileName;
+                        src=OrbitRead(source).Split('\n'); srcKeys=OrbitKeys(src,mc);
+                    }
+                    char sep=mc?':':'=';
+                    string[] spec=mc ? new string[]{"renderDistance 8 12 2 32","simulationDistance 5 8 5 32","particles 2 1 0 2","biomeBlendRadius 0 2 0 7","entityShadows false true bool"} :
+                        new string[]{"sg.ShadowQuality 0 1 0 4","sg.PostProcessQuality 0 1 0 4","sg.EffectsQuality 0 1 0 4","sg.FoliageQuality 0 1 0 4","sg.ReflectionQuality 0 1 0 4","sg.GlobalIlluminationQuality 0 1 0 4"};
+                    foreach (string rule in spec)
+                    {
+                        string[] r=rule.Split(' '); string key=r[0]; int i;
+                        if (!keys.TryGetValue(key,out i) || i<0) continue;
+                        string value=r[mode=="Balanced"?2:1];
+                        if (src!=null) {
+                            int j; if (!srcKeys.TryGetValue(key,out j) || j<0) continue;
+                            value=src[j].Substring(src[j].IndexOf(sep)+1).Trim();
+                        }
+                        int pos=lines[i].IndexOf(sep)+1;
+                        string old=lines[i].Substring(pos).Trim();
+                        if (!OrbitValue(r,old) || !OrbitValue(r,value) || old==value) continue;
+                        changes.Add(key+"    "+old+"  ->  "+value);
+                        lines[i]=lines[i].Substring(0,pos)+value+(lines[i].EndsWith("\r")?"\r":"");
+                    }
+                    after=String.Join("\n",lines);
+                }
+                if (changes.Count==0) {MessageBox.Show(this,"No supported values need changing.","Game profiles");return;}
+                if (MessageBox.Show(this,path+"\r\n\r\n"+String.Join("\r\n",changes.ToArray())+"\r\n\r\nSave and replace the previous Orbit backup?","Game profiles",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+                string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+                try {
+                    File.WriteAllText(tmp,after,new System.Text.UTF8Encoding(false,true));
+                    if (OrbitRead(path)!=before) throw new IOException("Game settings changed. Retry.");
+                    if (File.Exists(backup) && (File.GetAttributes(backup)&FileAttributes.ReparsePoint)!=0) throw new IOException("Linked backup rejected.");
+                    File.Replace(tmp,path,backup);
+                    string state=path+".orbit.state";
+                    if (File.Exists(state)) File.Delete(state);
+                    using (FileStream fs=new FileStream(state,FileMode.CreateNew,FileAccess.Write))
+                    using (StreamWriter writer=new StreamWriter(fs)) writer.Write(OrbitStamp(after,before));
+                } finally { if (File.Exists(tmp)) File.Delete(tmp); }
+                MessageBox.Show(this,"Saved. Backup: "+backup,"Game profiles");
+            }
+        } catch(Exception ex) {MessageBox.Show(this,ex.Message,"Game profiles");}
+    }
+    static bool OrbitValue(string[] rule,string v)
+    {
+        if (rule[3]=="bool") return v=="true" || v=="false";
+        int n; return int.TryParse(v,out n) && v==n.ToString() && n>=int.Parse(rule[3]) && n<=int.Parse(rule[4]);
+    }
+    static string OrbitStamp(string a,string b)
+    {
+        using (var h=System.Security.Cryptography.SHA256.Create())
+            return Convert.ToBase64String(h.ComputeHash(System.Text.Encoding.UTF8.GetBytes(a+"\0"+b)));
+    }
+    void OrbitHelper(string script, string action)
+    {
+        try {
+            string path=Path.Combine(Config.Root,"PUPPYTOOL",script);
+            if (!File.Exists(path)) throw new IOException("Missing helper. Install the complete Orbit package.");
+            string python=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"py.exe");
+            string flags="-3 -I ";
+            if (!File.Exists(python)) {
+                python=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Python","Launcher","py.exe");
+                if (!File.Exists(python)) {
+                    using (OpenFileDialog d=new OpenFileDialog()) {
+                        d.Title="Choose your trusted Python 3.10+ interpreter"; d.Filter="Python|python.exe";
+                        if (d.ShowDialog(this)!=DialogResult.OK || !Path.GetFileName(d.FileName).Equals("python.exe",StringComparison.OrdinalIgnoreCase)) return;
+                        python=d.FileName; flags="-I ";
+                    }
+                }
+            }
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(python,flags+"\""+path+"\" "+action){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(path)});
+        } catch(Exception ex) {MessageBox.Show(this,ex.Message,"Orbit");}
+    }
+    void OrbitRoblox(int quality)
+    {
+        try {
+            if (System.Diagnostics.Process.GetProcessesByName("RobloxPlayerBeta").Length!=0) throw new IOException("Close Roblox first.");
+            string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Roblox","GlobalBasicSettings_13.xml");
+            string before=OrbitRead(path);
+            var re=new System.Text.RegularExpressions.Regex(@"(<token\s+name=""SavedQualityLevel""\s*>\s*)(10|[0-9])(\s*</token>)");
+            if (re.Matches(before).Count!=1) throw new IOException("Unknown Roblox format. Use Esc > Settings > Graphics Quality.");
+            string prev=re.Match(before).Groups[2].Value;
+            string marker=path+".orbit-quality";
+            if (quality<0) {
+                if (!File.Exists(marker)) throw new IOException("No saved quality level.");
+                string[] vals=File.ReadAllText(marker).Split(',');
+                if (vals.Length!=2 || vals[1]!=prev || !int.TryParse(vals[0],out quality) || quality<0 || quality>10)
+                    throw new IOException("Quality has changed since the last edit. No changes made.");
+            }
+            if (quality.ToString()==prev) { MessageBox.Show(this,"Already set.","Roblox"); return; }
+            if (MessageBox.Show(this,"Saved graphics quality: "+prev+" -> "+quality+" (0 = automatic).\r\nRoblox may reset this value. Apply?","Roblox",MessageBoxButtons.YesNo)!=DialogResult.Yes) return;
+            string tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+            try {
+                File.WriteAllText(tmp,re.Replace(before,"${1}"+quality+"${3}"),new System.Text.UTF8Encoding(false,true));
+                if (OrbitRead(path)!=before) throw new IOException("Roblox settings changed.");
+                if (File.Exists(marker)) File.Delete(marker);
+                using (FileStream fs=new FileStream(marker,FileMode.CreateNew,FileAccess.Write))
+                using (StreamWriter w=new StreamWriter(fs)) w.Write(prev+","+quality);
+                File.Replace(tmp,path,null);
+                MessageBox.Show(this,"Saved. Verify in Roblox > Settings.","Roblox");
+            } finally { if(File.Exists(tmp)) File.Delete(tmp); }
+        } catch(Exception ex) { MessageBox.Show(this,ex.Message,"Roblox"); }
+    }
     Control BuildAudio()
     {
         FlowPage p = new FlowPage();
+        p.Card("Moondrop LAN").Add(56, Act("Clarity", "Bass-boosted mixes", "eqclarity"),Act("Air", "Bladee and Ecco2k", "eqair"))
+            .Add(52,Act("Original", "Previous bundled tuning", "eqlegacy"),Act("Restore", "Undo profile change", "eqrestore"))
+            .Add(44,Note("System-wide while Music EQ is enabled. Start at low volume. Profile selection leaves the on/off switch unchanged."));
+        p.Card("Spotify").Add(56,Tile("Transfer liked songs", "Review public SoundCloud likes before saving",delegate { OrbitHelper("TransferLikes.py",""); }))
+            .Add(48,Note("Requires Python, SoundCloud API credentials and a Spotify developer app. No passwords. Only confirmed matches are added."));
         p.Card("MUSIC EQ").Add(50, Act("Music EQ setup", "install or re-attach audio profile", "eqsetup"));
         return p;
     }
@@ -777,7 +1002,7 @@ class Hud : Form, IMessageFilter
         preview = new RpcPreview();
         p.Card("LIVE PREVIEW").AddCapped(132, 560, preview);
         Label setup = Note("Create a Discord application named CUTEOS, copy its Application ID into Customize,\nupload the sparkle artwork using your configured image key, and enable activity sharing in Discord privacy settings.");
-        p.Card("ONE-TIME SETUP").Add(54, Tile("Save sparkle artwork", "1024 px Discord image", delegate { app.ExportBlob(); }), Tile("Discord developer portal", "create or manage your application", delegate { app.OpenUrl("https://discord.com/developers/applications"); })).Add(44, setup);
+        p.Card("ONE-TIME SETUP").Add(54, Tile("Save Orbit artwork", "1024 px Discord image", delegate { app.ExportBlob(); }), Tile("Discord developer portal", "create or manage your application", delegate { app.OpenUrl("https://discord.com/developers/applications"); })).Add(44, setup);
         return p;
     }
     Control BuildCuteTool()
@@ -873,7 +1098,7 @@ class Hud : Form, IMessageFilter
             {
                 layer.From = from; layer.To = to; layer.Dir = dir; layer.T = 0f; layer.Bounds = host.ClientRectangle; layer.Visible = true; layer.BringToFront();
                 old.Visible = false; next.Visible = false;
-                Motion.Run(230, delegate(float t) { layer.T = t; layer.Invalidate(); }, delegate
+                Motion.Run(165, delegate(float t) { layer.T = t; layer.Invalidate(); }, delegate
                 {
                     layer.Visible = false; layer.From = null; layer.To = null; from.Dispose(); to.Dispose();
                     if (current == next) { next.Visible = true; next.BringToFront(); }
@@ -912,7 +1137,7 @@ class Hud : Form, IMessageFilter
         if (nav == null) return;
         int cw = ClientSize.Width, ch = ClientSize.Height;
         if (IsHandleCreated && WindowState != FormWindowState.Minimized) { try { RECT r; if (GetClientRect(Handle, out r) && r.R - r.L > 200 && r.B - r.T > 200) { cw = r.R - r.L; ch = r.B - r.T; } } catch { } }   // what Windows really gave the window
-        int navW = Shell.S(248), barH = Shell.S(86), mx = Shell.S(28);
+        int navW = Shell.S(254), barH = Shell.S(86), mx = Shell.S(28);
         nav.SetBounds(0, 0, navW, ch);
         bar.SetBounds(navW, 0, cw - navW, barH);
         host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2 + Shell.S(8)), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)));
@@ -1094,6 +1319,7 @@ class Hud : Form, IMessageFilter
     public void Refresh2(string plan, string why, bool low, Config c)
     {
         string mode = c.Mode;
+        if (banner!=null) banner.SetMode(mode=="Auto"?"Automatic":mode=="LowLatency"?"Low latency":"Desktop",(String.IsNullOrEmpty(plan)?why:plan) ?? "");
         bAuto.Selected = mode == "Auto"; bLow.Selected = mode == "LowLatency"; bDesk.Selected = mode == "Desktop";
         bClose.On = c.CloseApps; bClose.Sub = c.CloseList.Count + " apps in close list";
         bReport.On = c.MatchReport; bReport.Sub = c.MatchReport ? "recording match data" : "match capture disabled";

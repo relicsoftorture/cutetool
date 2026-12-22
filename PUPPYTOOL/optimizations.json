@@ -1,0 +1,1784 @@
+{
+ "format": 1,
+ "checked": {
+  "windows": "26100.34034",
+  "nvidia": "621.47",
+  "realtek": "1125.031.50.0603",
+  "date": "2026-12-22"
+ },
+ "items": [
+  {
+   "id": "gpu.hags",
+   "area": "gpu",
+   "name": "Hardware GPU scheduling (HAGS)",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "HwSchMode",
+     "kind": "dword",
+     "cute": "2",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "A Windows graphics setting. Microsoft documents what it does, not a gain for games. When it is not set, Windows and the driver decide",
+   "effect": "Mixed: some games gain a little, some get worse 1% lows",
+   "mechanism": "The graphics card schedules its own work instead of a CPU thread",
+   "advice": "test",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "WDDM 2.7 driver, GTX 10 series and newer",
+   "builds": "Windows 10 2004 and newer",
+   "verify": "Settings > Display > Graphics shows it; dxdiag lists it too",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.hags-exp",
+   "area": "gpu",
+   "name": "Allow experimental GPU scheduling",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "HwSchTreatExperimentalAsStable",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "The name exists in dxgkrnl.sys; Microsoft does not document it",
+   "effect": "None on a card where HAGS is already offered",
+   "mechanism": "Lets Windows offer HAGS when the driver calls it experimental",
+   "advice": "default",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.preempt-win",
+   "area": "gpu",
+   "name": "Windows GPU preemption off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\Scheduler",
+     "name": "EnablePreemption",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Microsoft documents it for driver debugging only, not for gaming",
+   "effect": "Unknown. Can make the desktop, overlays and video wait behind a game",
+   "mechanism": "Stops Windows from interrupting long GPU work",
+   "advice": "test",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "dxgmms2.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.ctxdelay",
+   "area": "gpu",
+   "name": "GPU context delay off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\Scheduler",
+     "name": "EnableContextDelay",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Obsolete",
+   "evidence": "The name is only in dxgmms1.sys, the scheduler for old WDDM 1.x drivers",
+   "effect": "None on a current driver",
+   "mechanism": "Belonged to the old GPU scheduler",
+   "advice": "default",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "dxgmms2.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.preempt-nv",
+   "area": "gpu",
+   "name": "NVIDIA preemption switches off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "DisablePreemption",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "DisableCudaContextPreemption",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "EnableCEPreemption",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "DisablePreemptionOnS3S4",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "EnableMidGfxPreemption",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "EnableMidGfxPreemptionVGPU",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "EnableMidBufferPreemption",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "EnableMidBufferPreemptionForHighTdrTimeout",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "EnableAsyncMidBufferPreemption",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Driver-version dependent",
+   "evidence": "All nine names are in driver 621.47; NVIDIA does not document them and no measurement shows a gain",
+   "effect": "Unknown. With a recording, overlay or second screen it can cause stutter",
+   "mechanism": "Stops the driver from switching between programs in the middle of GPU work",
+   "advice": "test",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "nvlddmkm.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.pstate",
+   "area": "gpu",
+   "name": "Constant GPU clocks",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{gpu}",
+     "name": "DisableDynamicPstate",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Driver-version dependent",
+   "evidence": "Widely used and visible in the clock readout when it works, but the name was not found as text in driver 621.47. Check the clock on the GPU page",
+   "effect": "Fewer clock changes in light games; more heat and power on the desktop",
+   "mechanism": "Keeps the card in its top performance state",
+   "advice": "test",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "GPU tuning > Clock check: idle memory clock stays high when it works",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "nvlddmkm.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.deepc",
+   "area": "gpu",
+   "name": "No deep GPU sleep states",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{gpu}",
+     "name": "AllowDeepCStates",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unsupported",
+   "evidence": "The name does not appear in NVIDIA driver 621.47 (nvlddmkm.sys), so that driver cannot read it from here",
+   "effect": "None measured",
+   "mechanism": "Would keep the idle card from sleeping deeply",
+   "advice": "default",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "nvlddmkm.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.tdr",
+   "area": "gpu",
+   "name": "Longer GPU timeout",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "TdrDelay",
+     "kind": "dword",
+     "cute": "8",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "TdrDdiDelay",
+     "kind": "dword",
+     "cute": "8",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Microsoft documents both for driver developers and says users should not change them",
+   "effect": "No speed. A hung driver freezes the screen for 8 seconds instead of 2",
+   "mechanism": "Windows waits longer before it resets a stuck graphics driver",
+   "advice": "default",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.runtimepm",
+   "area": "gpu",
+   "name": "No runtime power-down of the graphics device",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "EnableRuntimePowerManagement",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "The name exists in dxgkrnl.sys; not documented",
+   "effect": "None on a desktop card that drives the screen",
+   "mechanism": "Keeps Windows from switching the graphics device off when idle",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.dpc",
+   "area": "gpu",
+   "name": "One GPU driver queue per core",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "RmGpsPsEnablePerCpuCoreDpc",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\NVAPI",
+     "name": "RmGpsPsEnablePerCpuCoreDpc",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\Global\\NVTweak",
+     "name": "RmGpsPsEnablePerCpuCoreDpc",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unsupported",
+   "evidence": "The name does not appear in NVIDIA driver 621.47 (nvlddmkm.sys), so that driver cannot read it from here",
+   "effect": "None",
+   "mechanism": "Often posted as a DPC tweak",
+   "advice": "default",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "nvlddmkm.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.absent",
+   "area": "gpu",
+   "name": "NVIDIA values the driver does not know",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "ComputePreemption",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "DisableWriteCombining",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "PowerSaverHsyncOn",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\Parameters",
+     "name": "AdaptiveShadingLevel",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\Global\\NVTweak",
+     "name": "DisplayPowerSaving",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unsupported",
+   "evidence": "The name does not appear in NVIDIA driver 621.47 (nvlddmkm.sys), so that driver cannot read it from here",
+   "effect": "None. If a driver did read it, no write combining would slow the card down",
+   "mechanism": "Collected from tweak lists",
+   "advice": "default",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "nvlddmkm.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.dma",
+   "area": "gpu",
+   "name": "GPU not marked for DMA protection",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\Parameters",
+     "name": "DmaRemappingCompatible",
+     "kind": "dword",
+     "cute": "0",
+     "default": "3"
+    }
+   ],
+   "level": "Driver-version dependent",
+   "evidence": "NVIDIA's own setup file writes 3 here. CuteOS writes 0 over it",
+   "effect": "None expected with virtualization security off",
+   "mechanism": "Tells Windows whether the driver supports DMA remapping, a security feature",
+   "advice": "default",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.tiled",
+   "area": "gpu",
+   "name": "Tiled display off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm",
+     "name": "EnableTiledDisplay",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Driver-version dependent",
+   "evidence": "The name is in driver 621.47; not documented",
+   "effect": "None with one normal monitor",
+   "mechanism": "Multi-tile monitors only",
+   "advice": "default",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "nvlddmkm.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.log",
+   "area": "gpu",
+   "name": "NVIDIA driver error log off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\Parameters",
+     "name": "LogErrorEntries",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\Parameters",
+     "name": "LogWarningEntries",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Driver-version dependent",
+   "evidence": "Both names are in driver 621.47",
+   "effect": "None in games. Driver crashes leave no trace in Event Viewer",
+   "mechanism": "Stops the driver from writing to the Windows event log",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "nvlddmkm.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.telemetry",
+   "area": "gpu",
+   "name": "NVIDIA driver telemetry off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\nvlddmkm\\Global\\Startup",
+     "name": "SendTelemetryData",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Obsolete",
+   "evidence": "This location is not read by current drivers. The driver's own setup file already turns telemetry off elsewhere",
+   "effect": "None",
+   "mechanism": "Privacy setting",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "nvlddmkm.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.miracast",
+   "area": "gpu",
+   "name": "Wireless display off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "MiracastForceDisable",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "PlatformSupportMiracast",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Both names are in dxgkrnl.sys; not documented",
+   "effect": "None in games. Wireless screens stop working",
+   "mechanism": "Removes the wireless display feature",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.hdcp",
+   "area": "gpu",
+   "name": "HDCP switched off (retired)",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{gpu}",
+     "name": "RmDisableHdcp22",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "{gpu}",
+     "name": "RMHdcpKeyglobZero",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unsupported",
+   "evidence": "The name does not appear in NVIDIA driver 621.47 (nvlddmkm.sys), so that driver cannot read it from here. CuteOS no longer writes these: they weaken content protection and gain nothing",
+   "effect": "None",
+   "mechanism": "Would block protected 4K video",
+   "advice": "default",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "NVIDIA cards",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "nvlddmkm.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.windowed",
+   "area": "gpu",
+   "name": "Optimizations for windowed games",
+   "regs": [
+    {
+     "hive": "HKCU",
+     "path": "Software\\Microsoft\\DirectX\\UserGpuPreferences",
+     "name": "DirectXUserGlobalSettings",
+     "kind": "string",
+     "cute": "SwapEffectUpgradeEnable=1;",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "A Windows 11 graphics setting, documented by Microsoft",
+   "effect": "Lower display latency for DirectX 10 and 11 games in a window or borderless",
+   "mechanism": "Moves old windowed games to the faster flip presentation",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "none",
+   "hardware": "Any PC",
+   "builds": "Windows 11 22H2 and newer",
+   "verify": "PresentMon shows Independent Flip in the match report",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.fse",
+   "area": "gpu",
+   "name": "Fullscreen optimizations off for all games",
+   "regs": [
+    {
+     "hive": "HKCU",
+     "path": "System\\GameConfigStore",
+     "name": "GameDVR_FSEBehavior",
+     "kind": "dword",
+     "cute": "2",
+     "default": null
+    },
+    {
+     "hive": "HKCU",
+     "path": "System\\GameConfigStore",
+     "name": "GameDVR_FSEBehaviorMode",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKCU",
+     "path": "System\\GameConfigStore",
+     "name": "GameDVR_HonorUserFSEBehaviorMode",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKCU",
+     "path": "System\\GameConfigStore",
+     "name": "GameDVR_DXGIHonorFSEWindowsCompatible",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKCU",
+     "path": "System\\GameConfigStore",
+     "name": "GameDVR_EFSEFeatureFlags",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Only the per-game compatibility switch is documented. These global values come from observation",
+   "effect": "None in borderless games such as Fortnite with DirectX 12. Old DirectX 9 and 11 games may use real fullscreen",
+   "mechanism": "Asks Windows for classic exclusive fullscreen",
+   "advice": "test",
+   "risk": "low",
+   "restart": "signout",
+   "hardware": "Any PC",
+   "builds": "Windows 10; partly ignored by Windows 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "gpu.mpo",
+   "area": "gpu",
+   "name": "Multiplane overlay off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows\\Dwm",
+     "name": "OverlayTestMode",
+     "kind": "dword",
+     "cute": "5",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "NVIDIA support published this value as a fix for flicker",
+   "effect": "Fixes flicker on some monitors, but windowed games lose the fastest display path",
+   "mechanism": "Turns off hardware overlay planes",
+   "advice": "default",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "PresentMon shows Composed instead of Independent Flip when this is on",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": true,
+   "setby": "you"
+  },
+  {
+   "id": "cpu.core0",
+   "area": "cpu",
+   "name": "Core 0 kept free for Windows",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "ReservedCpuSets",
+     "kind": "binary",
+     "cute": "(binary)",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Microsoft ships the tool that writes this value. No published result shows a gain for games",
+   "effect": "Depends on how busy core 0 really is. Games lose one fast core",
+   "mechanism": "All programs avoid the first performance core",
+   "advice": "test",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "ThreadBoost page: core 0 interrupt load",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": false,
+   "setby": "ThreadBoost"
+  },
+  {
+   "id": "cpu.prio",
+   "area": "cpu",
+   "name": "Foreground program scheduling",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\PriorityControl",
+     "name": "Win32PrioritySeparation",
+     "kind": "dword",
+     "cute": "42",
+     "default": "2"
+    }
+   ],
+   "level": "Documented",
+   "evidence": "The bits are documented: short, fixed time slices with a boost for the program in front",
+   "effect": "Small at most when many programs compete for the CPU",
+   "mechanism": "Shorter time slices for the program in front",
+   "advice": "test",
+   "risk": "low",
+   "restart": "none",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.mmcss",
+   "area": "cpu",
+   "name": "More CPU time for games in MMCSS",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "SystemResponsiveness",
+     "kind": "dword",
+     "cute": "10",
+     "default": "20"
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Documented by Microsoft: the share kept for background work, in steps of 10",
+   "effect": "Only for programs that register with MMCSS, mostly audio",
+   "mechanism": "Background work gets 10% instead of 20%",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "mmcss.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.lazy",
+   "area": "cpu",
+   "name": "MMCSS never idles",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "NoLazyMode",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "The name is in mmcss.sys; not documented",
+   "effect": "None measured. Adds a little constant CPU work",
+   "mechanism": "Keeps the multimedia scheduler awake",
+   "advice": "default",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "mmcss.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.netthrottle",
+   "area": "cpu",
+   "name": "Network throttling at the Windows default",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "NetworkThrottlingIndex",
+     "kind": "dword",
+     "cute": "10",
+     "default": "10"
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Documented; 10 is what Windows uses anyway",
+   "effect": "None. The often posted FFFFFFFF is not used here on purpose",
+   "mechanism": "Limits packets while multimedia plays",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "mmcss.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.timer-global",
+   "area": "cpu",
+   "name": "Timer requests count for every program",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "GlobalTimerResolutionRequests",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Experimentally verified",
+   "evidence": "The effect (requests apply system-wide again) can be measured with the Timer test. A gain in games is not proven",
+   "effect": "More even waits in programs that sleep; slightly more power",
+   "mechanism": "Brings back the timer behaviour from before Windows 10 2004",
+   "advice": "test",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 11 (all) and Server 2022",
+   "verify": "Diagnostics > Timer test before and after a restart",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.timer-other",
+   "area": "cpu",
+   "name": "Other timer switches",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "SerializeTimerExpiration",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "EnablePerCpuClockTickScheduling",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "TimerCheckFlags",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "DisableLowQosTimerResolution",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
+     "name": "SkipTickOverride",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "All names are in ntoskrnl.exe (build 26100); not documented",
+   "effect": "Unknown",
+   "mechanism": "Change how Windows spreads its timer work over the cores",
+   "advice": "test",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.steer",
+   "area": "cpu",
+   "name": "Interrupt steering flags",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "InterruptSteeringFlags",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "The name is in ntoskrnl.exe; the meaning of 1 is not documented",
+   "effect": "Unknown. Works against fixed interrupt placement if both act on one device",
+   "mechanism": "Windows moves interrupts between cores by itself",
+   "advice": "test",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.sched-other",
+   "area": "cpu",
+   "name": "Other scheduler switches",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "MaximumSharedReadyQueueSize",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "CacheAwareScheduling",
+     "kind": "dword",
+     "cute": "39",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "ForceParkingRequested",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel",
+     "name": "AlwaysTrackIoBoosting",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Executive",
+     "name": "ForceEnableMutantAutoboost",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "All names are in ntoskrnl.exe (build 26100); not documented",
+   "effect": "Unknown. A shared queue of 1 gives every core its own queue, which can help or hurt",
+   "mechanism": "Internal thread scheduler options",
+   "advice": "test",
+   "risk": "moderate",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.throttle",
+   "area": "cpu",
+   "name": "Power throttling off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling",
+     "name": "PowerThrottlingOff",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "A documented Windows policy. CuteOS removed it on purpose in 3.32.0",
+   "effect": "Background programs may use fast cores and full clocks. Not always good on a CPU with E-cores",
+   "mechanism": "Stops Windows from slowing background programs down",
+   "advice": "default",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "you"
+  },
+  {
+   "id": "cpu.idlescan",
+   "area": "cpu",
+   "name": "Idle scan off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
+     "name": "IdleScanInterval",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "The name is in ntoskrnl.exe; not documented",
+   "effect": "None measured",
+   "mechanism": "Fewer background idle checks",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.gamemode",
+   "area": "cpu",
+   "name": "Windows Game Mode off",
+   "regs": [
+    {
+     "hive": "HKCU",
+     "path": "SOFTWARE\\Microsoft\\GameBar",
+     "name": "AllowAutoGameMode",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKCU",
+     "path": "SOFTWARE\\Microsoft\\GameBar",
+     "name": "AutoGameModeEnabled",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Microsoft documents Game Mode and recommends it on. Results differ per game",
+   "effect": "Unknown on this PC. With ThreadBoost both try to help the same game",
+   "mechanism": "Game Mode holds back Windows Update and background work",
+   "advice": "test",
+   "risk": "low",
+   "restart": "none",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Settings > Gaming > Game Mode",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.mitig",
+   "area": "cpu",
+   "name": "CPU security protections off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+     "name": "FeatureSettingsOverride",
+     "kind": "dword",
+     "cute": "3",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+     "name": "FeatureSettingsOverrideMask",
+     "kind": "dword",
+     "cute": "3",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Documented by Microsoft (KB4073119)",
+   "effect": "Small on a 14th gen CPU; most fixes are in the chip. Lowers security",
+   "mechanism": "Turns off Spectre and Meltdown protections in Windows",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": false,
+   "setby": "playbook"
+  },
+  {
+   "id": "cpu.vbs",
+   "area": "cpu",
+   "name": "Memory integrity off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity",
+     "name": "Enabled",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\DeviceGuard",
+     "name": "EnableVirtualizationBasedSecurity",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Microsoft itself names it as an option for games. Some anti-cheats require it to be on on some PCs",
+   "effect": "Often a few percent more frames in CPU-limited games. Lowers security",
+   "mechanism": "No hypervisor between Windows and the hardware",
+   "advice": "keep",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "msinfo32: virtualization-based security",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": false,
+   "setby": "playbook"
+  },
+  {
+   "id": "mem.paging",
+   "area": "memory",
+   "name": "Kernel stays in memory",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+     "name": "DisablePagingExecutive",
+     "kind": "dword",
+     "cute": "1",
+     "default": "0"
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Documented by Microsoft, meant for driver debugging",
+   "effect": "None with enough free memory",
+   "mechanism": "Windows never moves its own code to the page file",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "mem.combine",
+   "area": "memory",
+   "name": "Page combining off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management",
+     "name": "DisablePageCombining",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "The name is in ntoskrnl.exe; the same feature is off with Disable-MMAgent, which is documented",
+   "effect": "Less background work, slightly more memory used",
+   "mechanism": "Windows stops merging identical memory pages",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "disk.nvme",
+   "area": "storage",
+   "name": "NVMe idle power saving off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\stornvme\\Parameters\\Device",
+     "name": "IdlePowerMode",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\stornvme\\Parameters\\Device",
+     "name": "DisableDSTThrottle",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Both names are in stornvme.sys; not documented",
+   "effect": "Avoids a wake-up delay on the first read after a pause; a warmer SSD",
+   "mechanism": "The drive stays awake",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "stornvme.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "disk.counters",
+   "area": "storage",
+   "name": "Disk counters off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\I/O System",
+     "name": "DisableDiskCounters",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "The name is in ntoskrnl.exe; not documented",
+   "effect": "Very small. Task Manager may show no disk activity",
+   "mechanism": "Windows stops counting disk work",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "disk.ntfs",
+   "area": "storage",
+   "name": "No last-access times and short names",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+     "name": "NtfsDisableLastAccessUpdate",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+     "name": "NtfsDisable8dot3NameCreation",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Documented by Microsoft (fsutil behavior)",
+   "effect": "Slightly fewer writes when many small files are touched",
+   "mechanism": "Fewer file system updates",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "usb.suspend",
+   "area": "input",
+   "name": "USB selective suspend off",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\USB",
+     "name": "DisableSelectiveSuspend",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\USBHUB3\\Parameters",
+     "name": "DisableLPM",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\USBHUB3\\Parameters",
+     "name": "D3ColdSupported",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Selective suspend is documented and also a power plan setting. The hub values are not documented",
+   "effect": "No wake-up delay on the first movement after a pause. No change while you play",
+   "mechanism": "USB devices never sleep",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "usbhub3.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "usb.hc",
+   "area": "input",
+   "name": "USB controller never idles",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\usbflags",
+     "name": "DisableHCS0Idle",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "The name is in a USB driver; not documented",
+   "effect": "None while a mouse at 1000 Hz or more is moving",
+   "mechanism": "Keeps the USB controller awake",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "usb.8k",
+   "area": "input",
+   "name": "Mouse reports in background windows limited",
+   "regs": [
+    {
+     "hive": "HKCU",
+     "path": "Control Panel\\Mouse",
+     "name": "RawMouseThrottleEnabled",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKCU",
+     "path": "Control Panel\\Mouse",
+     "name": "RawMouseThrottleForced",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKCU",
+     "path": "Control Panel\\Mouse",
+     "name": "RawMouseThrottleDuration",
+     "kind": "dword",
+     "cute": "20",
+     "default": null
+    },
+    {
+     "hive": "HKCU",
+     "path": "Control Panel\\Mouse",
+     "name": "RawMouseThrottleLeeway",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Microsoft announced this limit for background programs in Windows 11",
+   "effect": "Less CPU load with an 8000 Hz mouse. The game in front still gets every report",
+   "mechanism": "Background programs get mouse data at most every 20 ms",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "signout",
+   "hardware": "Any PC",
+   "builds": "Windows 11 22H2 and newer",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "win32kbase.sys",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "usb.accel",
+   "area": "input",
+   "name": "Mouse acceleration off",
+   "regs": [
+    {
+     "hive": "HKCU",
+     "path": "Control Panel\\Mouse",
+     "name": "MouseSpeed",
+     "kind": "string",
+     "cute": "0",
+     "default": "1"
+    },
+    {
+     "hive": "HKCU",
+     "path": "Control Panel\\Mouse",
+     "name": "MouseThreshold1",
+     "kind": "string",
+     "cute": "0",
+     "default": "6"
+    },
+    {
+     "hive": "HKCU",
+     "path": "Control Panel\\Mouse",
+     "name": "MouseThreshold2",
+     "kind": "string",
+     "cute": "0",
+     "default": "10"
+    }
+   ],
+   "level": "Documented",
+   "evidence": "The standard Windows setting",
+   "effect": "The pointer moves exactly as far as your hand. Games with raw input ignore it",
+   "mechanism": "No pointer acceleration",
+   "advice": "keep",
+   "risk": "low",
+   "restart": "signout",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "id": "disp.dwmport",
+   "area": "display",
+   "name": "DWM input values",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows\\Dwm",
+     "name": "DwmInputUsesIoCompletionPort",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows\\Dwm",
+     "name": "UseDMAForScreenCapture",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unsupported",
+   "evidence": "Neither name was found in the Windows files of build 26100 that were searched",
+   "effect": "None",
+   "mechanism": "Collected from tweak lists",
+   "advice": "default",
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "",
+   "experiment": true,
+   "setby": "playbook"
+  },
+  {
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "ntoskrnl.exe",
+   "experiment": true,
+   "setby": "playbook",
+   "id": "cpu.idleboot",
+   "area": "cpu",
+   "name": "CPU sleep states at boot",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\Power",
+     "name": "DisableIdleStatesAtBoot",
+     "kind": "dword",
+     "cute": "2",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "The name is in ntoskrnl.exe (build 26100); the meaning of 2 is not documented",
+   "effect": "Unknown. The power plan decides about sleep states once Windows runs",
+   "mechanism": "Changes how the CPU idles while Windows starts",
+   "advice": "test"
+  },
+  {
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "tcpip.sys",
+   "experiment": true,
+   "setby": "playbook",
+   "id": "net.ack",
+   "area": "network",
+   "name": "TCP answers at once",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{tcpif}",
+     "name": "TcpAckFrequency",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "{tcpif}",
+     "name": "TcpDelAckTicks",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "TcpAckFrequency is documented by Microsoft (KB328890). TcpDelAckTicks was documented for older Windows; both names are still in tcpip.sys (build 26100)",
+   "effect": "Only for TCP. Fortnite, Valorant and Roblox send game traffic over UDP, so nothing changes there",
+   "mechanism": "Every TCP packet is confirmed right away instead of every second one",
+   "advice": "keep"
+  },
+  {
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "tcpip.sys",
+   "experiment": true,
+   "setby": "playbook",
+   "id": "net.nodelay",
+   "area": "network",
+   "name": "TCP no delay value",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{tcpif}",
+     "name": "TCPNoDelay",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unsupported",
+   "evidence": "TCPNoDelay belongs to the old message queue service. The name is not in tcpip.sys (build 26100)",
+   "effect": "None in games",
+   "mechanism": "Copied from old guides",
+   "advice": "default"
+  },
+  {
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "tcpip.sys",
+   "experiment": true,
+   "setby": "playbook",
+   "id": "net.ports",
+   "area": "network",
+   "name": "More outgoing ports",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters",
+     "name": "MaxUserPort",
+     "kind": "dword",
+     "cute": "65534",
+     "default": null
+    }
+   ],
+   "level": "Obsolete",
+   "evidence": "Documented for Windows Server 2003. The name is not in tcpip.sys (build 26100); newer Windows uses netsh for the port range",
+   "effect": "None in games",
+   "mechanism": "For servers with thousands of connections",
+   "advice": "default"
+  },
+  {
+   "risk": "low",
+   "restart": "reboot",
+   "hardware": "Any PC",
+   "builds": "Windows 10 and 11",
+   "verify": "Read the value back, then compare matches on the Compare page",
+   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "file": "tcpip.sys",
+   "experiment": true,
+   "setby": "playbook",
+   "id": "net.timewait",
+   "area": "network",
+   "name": "Closed connections are freed sooner",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters",
+     "name": "TcpTimedWaitDelay",
+     "kind": "dword",
+     "cute": "30",
+     "default": null
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Documented for Windows Server; the name is still in tcpip.sys (build 26100)",
+   "effect": "None in games",
+   "mechanism": "A closed TCP connection keeps its port for 30 seconds",
+   "advice": "keep"
+  }
+ ]
+}

@@ -1,0 +1,99 @@
+{
+  "themeName": "Orbit",
+  "wallMaterial": "DRYWALL",
+  "wallRoughness": 1,
+  "wallMetallic": 0,
+  "wallFullBright": 1,
+  "wallTint": {
+    "x": 0.07,
+    "y": 0.027,
+    "z": 0.029
+  },
+  "wallTextureScale": 1,
+  "floorMaterial": "DRYWALL",
+  "floorRoughness": 1,
+  "floorMetallic": 0,
+  "floorFullBright": 1,
+  "floorTint": {
+    "x": 0.043,
+    "y": 0.017,
+    "z": 0.018
+  },
+  "floorTextureScale": 1,
+  "ceilingMaterial": "DRYWALL",
+  "ceilingRoughness": 1,
+  "ceilingMetallic": 0,
+  "ceilingFullBright": 1,
+  "ceilingTint": {
+    "x": 0.095,
+    "y": 0.037,
+    "z": 0.039
+  },
+  "ceilingTextureScale": 1,
+  "rampMaterial": "DRYWALL",
+  "rampRoughness": 1,
+  "rampMetallic": 0,
+  "rampFullBright": 1,
+  "rampTint": {
+    "x": 0.058,
+    "y": 0.023,
+    "z": 0.024
+  },
+  "rampTextureScale": 1,
+  "overrideEnemyHeadColor": true,
+  "overrideEnemyBodyColor": true,
+  "setEnemyBodyColorAsAttackColor": false,
+  "enemyColorRoughness": 1,
+  "enemyColorMetallic": 0,
+  "enemyColorFullBright": 1,
+  "enemyHeadColor": {
+    "x": 1,
+    "y": 0.78,
+    "z": 0.45
+  },
+  "enemyHeadColorOnHit": {
+    "x": 1,
+    "y": 0.78,
+    "z": 0.45
+  },
+  "enemyHeadColorOnLookAt": {
+    "x": 1,
+    "y": 0.78,
+    "z": 0.45
+  },
+  "enemyBodyColor": {
+    "x": 1,
+    "y": 0.78,
+    "z": 0.45
+  },
+  "enemyBodyColorOnHit": {
+    "x": 1,
+    "y": 0.78,
+    "z": 0.45
+  },
+  "enemyBodyColorOnLookAt": {
+    "x": 1,
+    "y": 0.78,
+    "z": 0.45
+  },
+  "changeEnemyColorOnHit": false,
+  "changeEnemyColorOnLookAt": false,
+  "teamGlowUpHead": 1,
+  "teamGlowUpBody": 1,
+  "enemyGlowUpHead": 1,
+  "enemyGlowUpBody": 1,
+  "enemyGlowUpHeadOnHit": 1,
+  "enemyGlowUpBodyOnHit": 1,
+  "enemyGlowUpHeadOnLookAt": 1,
+  "enemyGlowUpBodyOnLookAt": 1,
+  "skyPresetId": 6,
+  "cloudCoverId": 0,
+  "solidSkyColor": true,
+  "sunVisible": false,
+  "skyColor": {
+    "r": 110,
+    "g": 37,
+    "b": 44,
+    "a": 255
+  }
+}

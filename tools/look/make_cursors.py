@@ -1,6 +1,6 @@
 """CuteOS cursor set - minimal, premium (original art, drawn here).
 
-Small (75% of a standard cursor), clean white silhouettes with a thin graphite outline (CuteTool Theme.Bg family) and a soft,
+Small (75% of a standard cursor), ivory silhouettes with a thin oxblood outline (CuteTool Theme.Bg family) and a soft,
 small shadow, so every cursor reads on dark and light backgrounds. One stroke weight, one
 shadow, one grid for every role. Only the busy/working spinners animate (a thin arc).
 Every cursor ships at 32/48/64/96/128 px (.ani at 32-96) for any cursor size / DPI.
@@ -14,8 +14,8 @@ from scipy import ndimage
 U = 16                 # master pixels per design unit
 G = 32                 # design grid (units)
 M = G * U              # master canvas 512 px
-WHITE = np.array([255, 255, 255], np.float32)
-INK = np.array([24, 22, 29], np.float32)        # CuteTool Theme.Panel - outline and details
+WHITE = np.array([255, 233, 196], np.float32)
+INK = np.array([56, 19, 23], np.float32)        # CuteTool Theme.Panel - outline and details
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 SIZES = [32, 48, 64, 96, 128]
 ANI_SIZES = [32, 48, 64, 96]

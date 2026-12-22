@@ -123,7 +123,7 @@ class PalettePage : Panel
         pal.Add(46, Shell.Button("Use as title text", false, delegate { Use("theme.text"); }), Shell.Button("Use as Explorer pane", false, delegate { Use("theme.explorer_bg_color"); }), Shell.Button("Remove from palette", false, delegate { Remove(); }));
         pal.Add(30, LookUi.Note("\"Use as\" fills the colour on the Appearance pages. Nothing changes in Windows until you press Apply there."));
         FlowCard cc = flow.Card("CONTRAST CHECK");
-        fg = new PInput(null, "#F1EDF3", 0, 0, 100, 38, false); fg.Cue = "Text #RRGGBB"; bg = new PInput(null, "#0C0B10", 0, 0, 100, 38, false); bg.Cue = "Background #RRGGBB";
+        fg = new PInput(null, "#FFF1D9", 0, 0, 100, 38, false); fg.Cue = "Text #RRGGBB"; bg = new PInput(null, "#160F11", 0, 0, 100, 38, false); bg.Cue = "Background #RRGGBB";
         fg.Box.TextChanged += delegate { Check(); }; bg.Box.TextChanged += delegate { Check(); };
         cc.Add(44, fg, bg, Shell.Button("Use the selected swatch as text", false, delegate { if (sel >= 0) fg.Text = palette[sel]; }));
         cc.Add(44, Shell.Button("Use the selected swatch as background", false, delegate { if (sel >= 0) bg.Text = palette[sel]; }), Shell.Button("Swap", false, delegate { string t = fg.Text; fg.Text = bg.Text; bg.Text = t; }));
@@ -136,7 +136,7 @@ class PalettePage : Panel
         ScreenPicker sp = new ScreenPicker(); sp.ShowDialog(); if (f != null) f.Opacity = 1;
         if (sp.Chosen) { hex.Text = Look.Hex(sp.Picked); Add(Look.Hex(sp.Picked)); }
     }
-    void AddHex() { Color c; if (Look.TryColor(hex.Text.Trim().ToUpperInvariant(), out c)) Add(Look.Hex(c)); else result.Text = "Type a colour like #BEA9C7 first."; }
+    void AddHex() { Color c; if (Look.TryColor(hex.Text.Trim().ToUpperInvariant(), out c)) Add(Look.Hex(c)); else result.Text = "Type a colour like #FF796D first."; }
     void Add(string h) { if (!palette.Contains(h)) palette.Add(h); if (palette.Count > 24) palette.RemoveAt(0); sel = palette.IndexOf(h); Save(); swatches.Invalidate(); }
     void Remove() { if (sel >= 0 && sel < palette.Count) { palette.RemoveAt(sel); sel = -1; Save(); swatches.Invalidate(); } }
     void Save() { try { Directory.CreateDirectory(CuteIni.Dir); File.WriteAllLines(File_, palette.ToArray()); } catch { } }
@@ -156,7 +156,7 @@ class PalettePage : Panel
     void SwatchClick(object s, MouseEventArgs e) { for (int i = 0; i < palette.Count; i++) if (Cell(i).Contains(e.Location)) { sel = i; hex.Text = palette[i]; swatches.Invalidate(); return; } }
     void Check()
     {
-        Color a, b; if (!Look.TryColor(fg.Text.Trim().ToUpperInvariant(), out a) || !Look.TryColor(bg.Text.Trim().ToUpperInvariant(), out b)) { result.Text = "Enter two colours like #F1EDF3."; return; }
+        Color a, b; if (!Look.TryColor(fg.Text.Trim().ToUpperInvariant(), out a) || !Look.TryColor(bg.Text.Trim().ToUpperInvariant(), out b)) { result.Text = "Enter two colours like #FFF1D9."; return; }
         double r = Contrast.Ratio(a, b); sample.Fg = a; sample.Bg = b; sample.Info = r.ToString("0.0") + " : 1"; sample.Invalidate();
         result.Text = "Contrast " + r.ToString("0.0") + " : 1.  Body text " + (r >= 7 ? "passes AAA" : r >= 4.5 ? "passes AA" : "fails AA (needs 4.5)") + "; large text " + (r >= 4.5 ? "passes AAA" : r >= 3 ? "passes AA" : "fails (needs 3)") + ".";
     }

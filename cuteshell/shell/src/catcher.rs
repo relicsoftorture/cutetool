@@ -47,12 +47,20 @@ impl Catcher {
                   mem_dc: CreateCompatibleDC(0), bmp: 0, old: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0 }
     }
 
+    pub unsafe fn root_reset(&mut self) {
+        self.hide();
+        release(self.root);
+        self.root = std::ptr::null_mut();
+        self.root_for = 0;
+        self.logged = false;
+    }
+
     /// Screen rectangle of the taskbar's Start button (physical pixels), if it is on screen.
     pub unsafe fn find(&mut self) -> Option<RECT> {
         if self.uia.is_null() || self.cond.is_null() { return None; }
         let tb = taskbar();
         if tb == 0 { return None; }
-        if self.root_for != tb {
+        if self.root_for != tb || self.root.is_null() {
             release(self.root);
             self.root = std::ptr::null_mut();
             // IUIAutomation::ElementFromHandle (slot 6)
@@ -73,7 +81,7 @@ impl Catcher {
         let ok = hr == 0;
         if !self.logged { log(&format!("Start button at {},{} - {},{} (0x{:08X})", r.left, r.top, r.right, r.bottom, hr as u32)); self.logged = true; }
         release(el);
-        if ok && r.right > r.left && r.bottom > r.top { Some(r) } else { None }
+        if ok && r.right > r.left && r.bottom > r.top { Some(r) } else { self.root_for = 0; None }
     }
 
     unsafe fn render(&mut self) {
@@ -88,6 +96,9 @@ impl Catcher {
         if self.bits.is_null() { return; }
         // alpha 1/255 everywhere: invisible, but it still receives the mouse; a soft highlight on hover
         let mut f = vec![0x0100_0000u32; (w * h) as usize];
+        let size = w.min(h) as f32;
+        fill_rrect(&mut f, w, h, 0.0, 0.0, w as f32, h as f32, size * 0.22, rgb(0x160F11), 1.0);
+        crate::start::sparkle(&mut f, w, h, w as f32 * 0.5, h as f32 * 0.5, size * 0.34, rgb(0xFF796D), 1.0);
         if self.hover {
             let m = (h as f32 * 0.08).max(2.0);
             fill_rrect(&mut f, w, h, m, m, w as f32 - 2.0 * m, h as f32 - 2.0 * m, (h as f32) * 0.18, rgb(0xFFFFFF), 0.10);

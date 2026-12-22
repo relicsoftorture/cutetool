@@ -8,13 +8,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Exercise Orbit helpers with local fixtures
+        run: python -B checks/verify.py
       - name: Compile native PUPPYTOOL (including system tools)
         shell: pwsh
         run: |
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           $wpf = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\WPF'
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
-          & $csc /nologo /target:winexe /optimize+ /platform:x64 /out:PUPPYTOOL.exe $uia /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /win32manifest:PUPPYTOOL\PUPPYTOOL.manifest PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs
+          & $csc /nologo /target:winexe /optimize+ /platform:x64 /out:PUPPYTOOL.exe $uia /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /win32manifest:PUPPYTOOL\PUPPYTOOL.manifest PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs PUPPYTOOL\PUPPYTOOL-Sched.cs PUPPYTOOL\PUPPYTOOL-Bench.cs PUPPYTOOL\PUPPYTOOL-NetProbe.cs PUPPYTOOL\PUPPYTOOL-Driver.cs PUPPYTOOL\PUPPYTOOL-Inventory.cs PUPPYTOOL\PUPPYTOOL-PerfPages.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Latency check runs for real (kernel ETW trace)
         shell: pwsh
@@ -22,9 +24,37 @@ jobs:
           $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           & $csc /nologo /target:exe /platform:x64 /main:LatencyTest /out:LatencyTest.exe `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs ci\LatencyTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs PUPPYTOOL\PUPPYTOOL-Sched.cs PUPPYTOOL\PUPPYTOOL-Bench.cs PUPPYTOOL\PUPPYTOOL-NetProbe.cs PUPPYTOOL\PUPPYTOOL-Driver.cs PUPPYTOOL\PUPPYTOOL-Inventory.cs PUPPYTOOL\PUPPYTOOL-PerfPages.cs ci\LatencyTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\LatencyTest.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: ThreadBoost for real (native layouts, thread rights, topology, restore, cost)
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /main:SchedTest /out:SchedTest.exe `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs PUPPYTOOL\PUPPYTOOL-Sched.cs PUPPYTOOL\PUPPYTOOL-Bench.cs PUPPYTOOL\PUPPYTOOL-NetProbe.cs PUPPYTOOL\PUPPYTOOL-Driver.cs PUPPYTOOL\PUPPYTOOL-Inventory.cs PUPPYTOOL\PUPPYTOOL-PerfPages.cs ci\SchedTest.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\SchedTest.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Optimization list, conflicts, apply and restore, device map
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /main:InventoryTest /out:InventoryTest.exe `
+            /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs PUPPYTOOL\PUPPYTOOL-Sched.cs PUPPYTOOL\PUPPYTOOL-Bench.cs PUPPYTOOL\PUPPYTOOL-NetProbe.cs PUPPYTOOL\PUPPYTOOL-Driver.cs PUPPYTOOL\PUPPYTOOL-Inventory.cs PUPPYTOOL\PUPPYTOOL-PerfPages.cs ci\InventoryTest.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\InventoryTest.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: NVIDIA package logic and driver catalog check (made-up packages, a real driver of this Windows)
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:SystemRoot 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:exe /platform:x64 /main:DriverTest /out:DriverTest.exe /r:System.Xml.dll PUPPYTOOL\PUPPYTOOL-Driver.cs ci\DriverTest.cs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          .\DriverTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Tray parts run (TraySense readings, bar + graph + tray icon drawing)
         shell: pwsh
@@ -34,7 +64,7 @@ jobs:
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
           & $csc /nologo /target:exe /platform:x64 /main:TrayTest /out:TrayTest.exe $uia `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs ci\TrayTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs PUPPYTOOL\PUPPYTOOL-Sched.cs PUPPYTOOL\PUPPYTOOL-Bench.cs PUPPYTOOL\PUPPYTOOL-NetProbe.cs PUPPYTOOL\PUPPYTOOL-Driver.cs PUPPYTOOL\PUPPYTOOL-Inventory.cs PUPPYTOOL\PUPPYTOOL-PerfPages.cs ci\TrayTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\TrayTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -46,7 +76,7 @@ jobs:
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
           & $csc /nologo /target:exe /platform:x64 /main:PlanTest /out:PlanTest.exe $uia `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs ci\PlanTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs PUPPYTOOL\PUPPYTOOL-Sched.cs PUPPYTOOL\PUPPYTOOL-Bench.cs PUPPYTOOL\PUPPYTOOL-NetProbe.cs PUPPYTOOL\PUPPYTOOL-Driver.cs PUPPYTOOL\PUPPYTOOL-Inventory.cs PUPPYTOOL\PUPPYTOOL-PerfPages.cs ci\PlanTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\PlanTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -58,7 +88,7 @@ jobs:
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
           & $csc /nologo /target:exe /platform:x64 /main:UiTest /out:UiTest.exe $uia `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs ci\UiTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs PUPPYTOOL\PUPPYTOOL-Sched.cs PUPPYTOOL\PUPPYTOOL-Bench.cs PUPPYTOOL\PUPPYTOOL-NetProbe.cs PUPPYTOOL\PUPPYTOOL-Driver.cs PUPPYTOOL\PUPPYTOOL-Inventory.cs PUPPYTOOL\PUPPYTOOL-PerfPages.cs ci\UiTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\UiTest.exe
           Write-Host "UiTest exit code $LASTEXITCODE"
@@ -71,7 +101,7 @@ jobs:
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
           & $csc /nologo /target:exe /platform:x64 /main:HardwareTest /out:HardwareTest.exe $uia `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs ci\HardwareTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs PUPPYTOOL\PUPPYTOOL-Sched.cs PUPPYTOOL\PUPPYTOOL-Bench.cs PUPPYTOOL\PUPPYTOOL-NetProbe.cs PUPPYTOOL\PUPPYTOOL-Driver.cs PUPPYTOOL\PUPPYTOOL-Inventory.cs PUPPYTOOL\PUPPYTOOL-PerfPages.cs ci\HardwareTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\HardwareTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -83,7 +113,7 @@ jobs:
           $uia = @('/define:UIA', "/r:$wpf\UIAutomationClient.dll", "/r:$wpf\UIAutomationTypes.dll", "/r:$wpf\WindowsBase.dll")
           & $csc /nologo /target:exe /platform:x64 /main:ReliabilityTest /out:ReliabilityTest.exe $uia `
             /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll /r:System.Management.dll /r:System.Xml.dll `
-            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs ci\ReliabilityTest.cs
+            /r:System.Security.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll PUPPYTOOL\PUPPYTOOL.cs PUPPYTOOL\PUPPYTOOL-SystemTools.cs PUPPYTOOL\PUPPYTOOL-Hardware.cs PUPPYTOOL\PUPPYTOOL-HardwareTune.cs PUPPYTOOL\PUPPYTOOL-HardwareLow.cs PUPPYTOOL\PUPPYTOOL-HardwareRam.cs PUPPYTOOL\PUPPYTOOL-Shell.cs PUPPYTOOL\PUPPYTOOL-Display.cs PUPPYTOOL\PUPPYTOOL-Pages.cs PUPPYTOOL\PUPPYTOOL-Appearance.cs PUPPYTOOL\PUPPYTOOL-Wallpaper.cs PUPPYTOOL\PUPPYTOOL-Studios.cs PUPPYTOOL\PUPPYTOOL-FileTools.cs PUPPYTOOL\PUPPYTOOL-SysUtils.cs PUPPYTOOL\PUPPYTOOL-Rpc.cs PUPPYTOOL\PUPPYTOOL-WinActions.cs PUPPYTOOL\PUPPYTOOL-Play.cs PUPPYTOOL\PUPPYTOOL-Tweaks.cs PUPPYTOOL\PUPPYTOOL-DiscordInput.cs PUPPYTOOL\PUPPYTOOL-Controls.cs PUPPYTOOL\PUPPYTOOL-Desktop.cs PUPPYTOOL\PUPPYTOOL-Edid.cs PUPPYTOOL\PUPPYTOOL-Cru.cs PUPPYTOOL\PUPPYTOOL-WinDisplay.cs PUPPYTOOL\PUPPYTOOL-Sched.cs PUPPYTOOL\PUPPYTOOL-Bench.cs PUPPYTOOL\PUPPYTOOL-NetProbe.cs PUPPYTOOL\PUPPYTOOL-Driver.cs PUPPYTOOL\PUPPYTOOL-Inventory.cs PUPPYTOOL\PUPPYTOOL-PerfPages.cs ci\ReliabilityTest.cs
           if ($LASTEXITCODE -ne 0) { exit 1 }
           .\ReliabilityTest.exe
           if ($LASTEXITCODE -ne 0) { exit 1 }
@@ -136,6 +166,10 @@ jobs:
           if (-not $p.Contains('Extract $z $exe $dir @()')) { throw 'NVIDIA installer must extract the complete package tree' }
           $packageNeedle = '$packages = @(' + [char]39 + 'Display.Driver' + [char]39 + ')'
           if (-not $p.Contains($packageNeedle)) { throw 'NVIDIA installer must select Display.Driver through NVIDIA Setup' }
+          if ($p.Contains("'Display.ControlPanel'")) { throw 'Display.ControlPanel is not in current packages: ask DriverLib.ControlPanelPackage' }
+          foreach ($must in 'CheckUrl', 'FindInf', 'CheckPackage', 'Backup-Driver', 'Restore-Driver') { if (-not $p.Contains($must)) { throw "NVIDIA installer lost a safety step: $must" } }
+          powershell -NoProfile -ExecutionPolicy Bypass -File PUPPYTOOL\PUPPYTOOL-DriverModder.ps1 -Verify
+          if ($LASTEXITCODE -ne 0) { throw 'driver manager does not start in Windows PowerShell' }
           if ($p.Contains("Remove-Item (Join-Path `$dir 'NvApp')")) { throw 'NVIDIA installer must not delete NvApp referenced by the installer manifest' }
           if ($p.Contains('Get-ChildItem $dir -Directory | Where-Object')) { throw 'NVIDIA installer must not prune sibling package directories' }
           Write-Host 'NVIDIA package integrity checks passed.'
@@ -157,7 +191,7 @@ jobs:
           if (-not (Test-Path $s)) { Write-Host "notification sound missing: $s"; $bad++ }
           foreach ($w in Get-ChildItem (Join-Path $env:SystemRoot 'Media\CuteOS')) { try { (New-Object Media.SoundPlayer $w.FullName).Load() } catch { Write-Host "WAV FAIL $($w.Name)"; $bad++ } }
           $a = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\DWM').AccentColor
-          if ((([int64]$a + 4294967296) % 4294967296) -ne 4291275198) { Write-Host "accent wrong: $a"; $bad++ }
+          if ((([int64]$a + 4294967296) % 4294967296) -ne 4285364735) { Write-Host "accent wrong: $a"; $bad++ }
           if (-not (Test-Path (Join-Path $env:SystemRoot 'Resources\Themes\CuteOS.theme'))) { Write-Host 'theme missing'; $bad++ }
           $wp = (Get-ItemProperty 'HKCU:\Control Panel\Desktop').WallPaper
           if ($wp -notlike '*\Web\Wallpaper\CuteOS\CuteOS-Wallpaper.png' -or -not (Test-Path $wp)) { Write-Host "wallpaper not applied: $wp"; $bad++ } else { "wallpaper: $wp" }
@@ -205,6 +239,12 @@ jobs:
           Get-Content (Join-Path $env:ProgramData 'PUPPYOS\copilot-removal.log')
           if ($bad) { exit 1 }
           Write-Host 'Privacy + Copilot OK'
+      - name: Network adapter engine (allowed values, rollback, recovery, UDP test) on a made-up adapter
+        shell: powershell
+        run: |
+          & .\ci\NicTest.ps1
+          if ($LASTEXITCODE) { exit 1 }
+          & .\PUPPYTOOL\CuteOS-Network.ps1 -Caps
       - name: Merged network script runs (no stack reset), RSS pin mode, then undo (Windows PowerShell 5.1)
         shell: powershell
         run: |
@@ -215,7 +255,10 @@ jobs:
           if ((netsh int tcp show global | Out-String) -notmatch 'Receive Window Auto-Tuning Level\s*:\s*normal') { Write-Host 'autotuning not normal'; $bad++ }
           if ((netsh int tcp show supplemental template=internet | Out-String) -notmatch '(?i)bbr2') { Write-Host 'bbr2 not set'; $bad++ }
           & .\PUPPYTOOL\CuteOS-Network.ps1 -RssPin
+          $g1 = (netsh int tcp show global | Out-String)
           & .\PUPPYTOOL\CuteOS-Network.ps1 -Undo
+          if ((netsh int tcp show supplemental template=internet | Out-String) -match '(?i)bbr2') { Write-Host 'undo left bbr2 on'; $bad++ }
+          netsh int tcp show global
           Get-Content $log | Select-Object -Last 60
           if ($bad) { exit 1 }
           Write-Host 'Network script OK'
@@ -343,10 +386,12 @@ jobs:
           CS @('set', 'terminal.scheme', '0'); CS @('apply')
           Check 'scheme removed, file back to the original' ((Get-Content "$wt\settings.json" -Raw) -eq $sample)
           "== console colours"
-          CS @('set', 'terminal.console_colors', '1'); CS @('apply')
-          Check 'console background colour' ((Get-ItemProperty 'HKCU:\Console').ColorTable00 -eq 0x100B0C)
           CS @('set', 'terminal.console_colors', '0'); CS @('apply')
-          Check 'console colours back' ((Get-ItemProperty 'HKCU:\Console' -ErrorAction SilentlyContinue).ColorTable00 -ne 0x100B0C)
+          $consoleBefore = (Get-ItemProperty 'HKCU:\Console' -ErrorAction SilentlyContinue).ColorTable00
+          CS @('set', 'terminal.console_colors', '1'); CS @('apply')
+          Check 'console background colour' ((Get-ItemProperty 'HKCU:\Console').ColorTable00 -eq 0x110F16)
+          CS @('set', 'terminal.console_colors', '0'); CS @('apply')
+          Check 'console colours back' ((Get-ItemProperty 'HKCU:\Console' -ErrorAction SilentlyContinue).ColorTable00 -eq $consoleBefore)
           "== per-program window rule (agent + a real window)"
           $ini = "$d\cuteshell.ini"
           (Get-Content $ini) -replace '^\[rules\]', "[rules]`r`npwsh = caption=#112233 corner=square" | Set-Content $ini

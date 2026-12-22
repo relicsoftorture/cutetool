@@ -13,8 +13,7 @@
               has Equalizer APO attached - new device / driver reinstall).
     -Register (Install-PUPPYTOOL) creates that task and runs it once, if Equalizer APO is installed.
 
-    Preset for Moondrop LAN: balanced AutoEQ correction derived from crinacle measurements. Includes
-    a -2.7 dB preamp for headroom, modest sub-bass shaping, fuller lower mids and controlled presence.
+    Orbit Clarity is the default for new installs. Keep existing edits.
     EQ remains system-wide as before; toggle Music EQ off for an un-EQ'd signal.
     Log: C:\ProgramData\PUPPYOS\music-eq.log
 #>
@@ -27,26 +26,19 @@ $EqRoot = Join-Path $env:ProgramFiles 'EqualizerAPO'
 $Cfg = Join-Path $EqRoot 'config'
 
 $preset = @'
-# CuteOS music EQ - Moondrop LAN balanced correction.
-# Source: AutoEQ / crinacle measurement-derived correction, adapted for Equalizer APO.
-# A neutral starting point: fuller lower mids, controlled presence/treble, preserved bass detail.
-# User taste and ear-tip seal vary; edit or switch profiles in CuteTool when desired.
-Preamp: -2.7 dB
-Filter: ON LSC Fc 105 Hz Gain -1.5 dB Q 0.70
-Filter: ON PK Fc 449 Hz Gain 2.7 dB Q 1.33
-Filter: ON PK Fc 1900 Hz Gain -2.4 dB Q 1.33
-Filter: ON PK Fc 70 Hz Gain 3.1 dB Q 1.07
-Filter: ON PK Fc 4930 Hz Gain -3.9 dB Q 3.24
-Filter: ON HSC Fc 10000 Hz Gain 2.3 dB Q 0.70
-Filter: ON PK Fc 126 Hz Gain -1.1 dB Q 3.93
-Filter: ON PK Fc 106 Hz Gain 1.8 dB Q 4.07
-Filter: ON PK Fc 131 Hz Gain -0.6 dB Q 3.16
-Filter: ON PK Fc 205 Hz Gain -0.4 dB Q 2.90
+# Orbit / Moondrop LAN / Clarity
+Preamp: -3.5 dB
+Filter: ON PK Fc 54 Hz Gain -0.8 dB Q 0.72
+Filter: ON PK Fc 165 Hz Gain -2.3 dB Q 0.83
+Filter: ON PK Fc 360 Hz Gain -0.7 dB Q 1
+Filter: ON PK Fc 1480 Hz Gain 1.35 dB Q 0.86
+Filter: ON PK Fc 2650 Hz Gain 0.65 dB Q 1.2
+Filter: ON PK Fc 5750 Hz Gain -1.1 dB Q 1.6
 '@
 
 function Write-Presets([switch]$KeepEdits) {
     $mus = Join-Path $Cfg 'puppyos-music.txt'
-    $writePreset = (-not $KeepEdits) -or (-not (Test-Path $mus))
+    $writePreset = -not (Test-Path $mus)
     if ($KeepEdits -and (Test-Path $mus)) {
         # Migrate the previous bundled preset once, but never overwrite a user's custom EQ.
         $existing = Get-Content -LiteralPath $mus -Raw -ErrorAction SilentlyContinue
@@ -58,7 +50,7 @@ function Write-Presets([switch]$KeepEdits) {
     if (Test-Path $oldfs) { Remove-Item $oldfs -Force -ErrorAction SilentlyContinue }
     $sw = Join-Path $Cfg 'puppyos-switch.txt'
     # the music EQ is on by default (PUPPYTOOL toggles it from the HUD)
-    Set-Content -LiteralPath $sw -Value "# CuteOS: music EQ on`r`nInclude: puppyos-music.txt" -Encoding ASCII
+    if (-not (Test-Path -LiteralPath $sw)) { Set-Content -LiteralPath $sw -Value "# CuteOS: music EQ on`r`nInclude: puppyos-music.txt" -Encoding ASCII }
     $main = Join-Path $Cfg 'config.txt'
     $want = "# PUPPYOS - the music EQ is always on (PUPPYTOOL > Music EQ)`r`nInclude: puppyos-switch.txt"
     $has = (Test-Path $main) -and ((Get-Content $main -Raw) -match 'Include:\s*puppyos-switch\.txt')
@@ -67,7 +59,7 @@ function Write-Presets([switch]$KeepEdits) {
         Set-Content -LiteralPath $main -Value $want -Encoding ASCII
         L 'config.txt include written'
     }
-    L 'presets ok (puppyos-music.txt, puppyos-switch.txt on, config.txt include)'
+    L 'presets ok (puppyos-music.txt, puppyos-switch.txt preserved, config.txt include)'
 }
 
 # playback devices Equalizer APO is attached to: its "Child APOs" key (one subkey per device GUID)

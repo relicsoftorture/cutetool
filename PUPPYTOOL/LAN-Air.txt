@@ -1,0 +1,9 @@
+# Orbit / Moondrop LAN / Air
+Preamp: -3.5 dB
+Filter: ON PK Fc 52 Hz Gain 1.65 dB Q 0.78
+Filter: ON PK Fc 185 Hz Gain -1.5 dB Q 0.9
+Filter: ON PK Fc 420 Hz Gain -0.45 dB Q 0.95
+Filter: ON PK Fc 1550 Hz Gain 1.25 dB Q 0.84
+Filter: ON PK Fc 2950 Hz Gain 0.45 dB Q 1.15
+Filter: ON PK Fc 5900 Hz Gain -0.85 dB Q 1.75
+Filter: ON PK Fc 9900 Hz Gain 0.55 dB Q 1.1

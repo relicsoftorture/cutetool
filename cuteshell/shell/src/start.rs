@@ -1,4 +1,4 @@
-// CuteShell Start menu - CuteTool's design (graphite panels, lavender accent, four-point sparkle).
+// CuteShell Start menu - CuteTool's design (Orbit surfaces and orbital mark).
 // Pinned apps, every app (shell:AppsFolder), type-to-search, power menu. Per-pixel-alpha layered window.
 use crate::apps::{self, App};
 use crate::cfg::Cfg;
@@ -7,16 +7,16 @@ use crate::gfx::{self, *};
 use crate::win::*;
 
 // CuteTool Theme.*
-pub const BG: u32 = 0x0C0B10;
-pub const PANEL: u32 = 0x18161D;
-pub const PANEL_HI: u32 = 0x27242E;
-pub const ACCENT: u32 = 0xBEA9C7;
+pub const BG: u32 = 0x160F11;
+pub const PANEL: u32 = 0x241719;
+pub const PANEL_HI: u32 = 0x4B282B;
+pub const ACCENT: u32 = 0xFF796D;
 #[allow(dead_code)]
-pub const ACCENT2: u32 = 0xD3AECA;
-pub const TEXT: u32 = 0xF1EDF3;
-pub const MUTED: u32 = 0xABA4B1;
+pub const ACCENT2: u32 = 0xF5C47E;
+pub const TEXT: u32 = 0xFFF1D9;
+pub const MUTED: u32 = 0xD6B6AA;
 #[allow(dead_code)]
-pub const LINE: u32 = 0x4C4652;
+pub const LINE: u32 = 0x61373A;
 
 const COLS: usize = 6;
 const ROWS: usize = 3;
@@ -33,6 +33,7 @@ pub struct Start {
     pub sel: usize,
     pub hover: Option<Hit>,
     pub scroll: i32,
+    pub target: Option<i32>,
     pub s: f32,
     pub w: i32, pub h: i32,
     pub x: i32, pub y: i32,
@@ -50,15 +51,17 @@ pub enum SearchResult { App(usize), File(usize) }
 pub enum Hit { Pinned(usize), Result(usize), All(usize), Shutdown, Restart, Search }
 
 pub fn sparkle(dst: &mut [u32], dw: i32, dh: i32, cx: f32, cy: f32, r: f32, c: [f32; 3], a: f32) {
-    // CuteTool emblem: |x|^p + |y|^p <= 1 with concave sides, 3x3 supersampled
-    let p = 0.52f32;
+    // Supersampled Orbit emblem
     for py in ((cy - r) as i32).max(0)..((cy + r) as i32 + 1).min(dh) {
         for px in ((cx - r) as i32).max(0)..((cx + r) as i32 + 1).min(dw) {
             let mut cov = 0.0;
             for sy in 0..3 { for sx in 0..3 {
-                let x = ((px as f32 + (sx as f32 + 0.5) / 3.0) - cx).abs() / r;
-                let y = ((py as f32 + (sy as f32 + 0.5) / 3.0) - cy).abs() / r;
-                if x.powf(p) + y.powf(p) <= 1.0 { cov += 1.0 / 9.0; }
+                let x = ((px as f32 + (sx as f32 + 0.5) / 3.0) - cx) / r;
+                let y = ((py as f32 + (sy as f32 + 0.5) / 3.0) - cy) / r;
+                let angle=x.atan2(-y);
+                let radius=0.76+0.20*(5.0*angle).cos();
+                let d=x*x+y*y;
+                if d<=radius*radius && d>0.025 { cov+=1.0/9.0; }
             } }
             if cov > 0.0 { let i = (py * dw + px) as usize; dst[i] = over(dst[i], pm(c, a * cov)); }
         }
@@ -69,7 +72,7 @@ impl Start {
     pub unsafe fn new(hwnd: HWND, cfg: &Cfg) -> Start {
         let mut st = Start {
             hwnd, pinned: Vec::new(), all: Vec::new(), all_loaded: false, file_results: Vec::new(), query: String::new(), results: Vec::new(), file_generation: 0, sel: 0, hover: None,
-            scroll: 0, s: 1.0, w: 1, h: 1, x: 0, y: 0, shown: false, t: 0.0,
+            scroll: 0, target: None, s: 1.0, w: 1, h: 1, x: 0, y: 0, shown: false, t: 0.0,
             mem_dc: CreateCompatibleDC(0), bmp: 0, old_bmp: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0, cache: None,
             labels: std::collections::HashMap::new(),
         };
@@ -141,7 +144,7 @@ impl Start {
         let mut f = vec![0u32; (w * h) as usize];
         let sh = self.u(14.0);
         let (x0, y0, pw, ph) = (sh, sh * 0.6, w as f32 - 2.0 * sh, h as f32 - sh * 1.6);
-        let r = self.u(14.0);
+        let r = self.u(19.0);
         // soft shadow
         for py in 0..h { for px in 0..w {
             let d = sd_rrect(px as f32 + 0.5, py as f32 + 0.5 - 3.0 * s, x0 + pw / 2.0, y0 + ph / 2.0, pw / 2.0, ph / 2.0, r);
@@ -201,12 +204,12 @@ impl Start {
         fill_rrect(&mut f, w, h, sx, sy, sw, shh, self.u(10.0), rgb(if focus { ACCENT } else { PANEL_HI }), if focus { 0.55 } else { 1.0 });
         fill_rrect(&mut f, w, h, sx + self.s, sy + self.s, sw - 2.0 * self.s, shh - 2.0 * self.s, self.u(9.0), rgb(BG), 1.0);
         sparkle(&mut f, w, h, sx + self.u(20.0), sy + shh / 2.0, self.u(6.5), rgb(ACCENT), 0.95);
-        let q = if self.query.is_empty() { self.label("Search apps & files", 14.0, 400, MUTED) } else { let t = self.query.clone() + "|"; self.fit(&t, 14.0, 400, TEXT, (sw - self.u(52.0)) as i32) };
+        let q = if self.query.is_empty() { self.label("Find apps and files", 14.0, 400, MUTED) } else { let t = self.query.clone() + "|"; self.fit(&t, 14.0, 400, TEXT, (sw - self.u(52.0)) as i32) };
         draw_img(&mut f, w, h, &q, (sx + self.u(38.0)) as i32, (sy + (shh - q.h as f32) / 2.0) as i32, 1.0);
 
         let icon_px = self.ui(36.0);
         if self.query.is_empty() {
-            let hd = self.label("Pinned", 12.5, 600, MUTED);
+            let hd = self.label("Pinned apps", 12.5, 600, MUTED);
             draw_img(&mut f, w, h, &hd, (x0 + self.u(26.0)) as i32, (y0 + self.u(80.0)) as i32, 1.0);
             for i in 0..self.pinned.len() {
                 let (cx, cy, cw, chh) = self.pinned_cell(i);
@@ -371,7 +374,7 @@ impl Start {
         self.layout();
         if !self.all_loaded { self.refresh_apps(); }
         files::refresh_priority_roots();
-        self.query.clear(); self.results.clear(); self.file_results.clear(); self.sel = 0; self.scroll = 0; self.hover = None;
+        self.query.clear(); self.results.clear(); self.file_results.clear(); self.sel = 0; self.scroll = 0; self.target = None; self.hover = None;
         self.shown = true;
         self.t = 0.0;
         self.render();
@@ -383,7 +386,7 @@ impl Start {
     pub unsafe fn hide(&mut self) {
         if !self.shown { return; }
         self.shown = false;
-        KillTimer(self.hwnd, 7);
+        KillTimer(self.hwnd, 7); KillTimer(self.hwnd, 8); self.target = None;
         ShowWindow(self.hwnd, 0);
     }
 
@@ -418,7 +421,7 @@ impl Start {
         self.query = q;
         self.rebuild_results();
         self.sel = 0;
-        self.scroll = 0;
+        self.scroll = 0; self.target = None;
     }
 
     /// Refresh visible search results when the background filesystem index adds entries.
