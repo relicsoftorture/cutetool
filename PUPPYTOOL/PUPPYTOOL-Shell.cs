@@ -793,7 +793,7 @@ class Hud : Form, IMessageFilter
     {
         FlowPage p = new FlowPage();
         p.Card("Profiles").Add(50, Tl("nvprofile", "NVIDIA profile", "re-import CuteOS profile"), Tl("nvpi", "Profile Inspector", "advanced driver profiles"), Tl("nvtoolkit", "NvToolKit", "driver utilities"));
-        p.Card("Driver & tuning").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Link("Driver manager", "install, compare, go back", "drivers"), Link("GPU tuning", "clocks, scheduling, evidence", "gputune"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
+        p.Card("Driver & tuning").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Link("Drivers", "install, compare, go back", "drivers"), Link("GPU Tuning", "clocks, scheduling, evidence", "gputune"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
         return p;
     }
     Control BuildFirmware()
@@ -817,8 +817,8 @@ class Hud : Form, IMessageFilter
                      Tile("Balanced", "Keep more visual detail", delegate { OrbitEdit("Balanced"); }))
             .Add(54, Tile("Import settings", "Copy supported graphics keys", delegate { OrbitEdit("Import"); }),
                      Tile("Restore previous", "Swap with the last backup", delegate { OrbitEdit("Restore"); }));
-        p.Card("Before playing").Add(52, Link("Driver latency", "Check DPC and ISR", "latency"), Link("Match history", "Compare captures", "diagnostics"))
-            .Add(52, Link("Display modes", "Resolution and refresh rate", "windisplay"), Link("Games and apps", "Manage background apps", "games"));
+        p.Card("Before playing").Add(52, Link("Driver Latency", "Check DPC and ISR", "latency"), Link("Match History", "Compare captures", "diagnostics"))
+            .Add(52, Link("Display", "Resolution and refresh rate", "windisplay"), Link("Games", "Manage background apps", "games"));
         p.Card("Windows shortcuts").Add(54, OrbitSetting("Capture settings", "gaming-gamedvr"), OrbitSetting("Notifications", "notifications"))
             .Add(54, OrbitSetting("Volume mixer", "apps-volume"), OrbitSetting("Game Mode", "gaming-gamemode"));
         return p;
@@ -1031,7 +1031,7 @@ class Hud : Form, IMessageFilter
         p.Card("Discord Status").Add(58, bRpcTab, Link("Edit Status", "text, timer and buttons", "rpc-edit"), Link("Status Options", "away, rotating lines, profiles", "rpc-extras")).Add(30, rpcStatus);
         preview = new RpcPreview();
         p.Card("Live preview").AddCapped(132, 560, preview);
-        Label setup = Note("Create a Discord application named CuteOS, copy its Application ID into Customize,\nupload the sparkle artwork using your configured image key, and enable activity sharing in Discord privacy settings.");
+        Label setup = Note("Create a Discord application named CuteOS, copy its Application ID into Edit Status,\nupload the Orbit artwork using your configured image key, and enable activity sharing in Discord privacy settings.");
         p.Card("One-time setup").Add(54, Tile("Save Orbit artwork", "1024 px Discord image", delegate { app.ExportBlob(); }), Tile("Discord developer portal", "create or manage your application", delegate { app.OpenUrl("https://discord.com/developers/applications"); })).Add(44, setup);
         return p;
     }

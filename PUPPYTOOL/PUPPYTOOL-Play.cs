@@ -198,7 +198,7 @@ class GameLibraryPage : ToolPage
         Flow.Card("Cover").AddCapped(250, 190, cover);
         FlowCard s = Flow.Card("Recent sessions");
         sessions = new RowList(new string[] { "Date", "Game", "Length" }, new int[] { 150, 0, 110 }); sessions.EmptyText = "No sessions recorded yet."; s.Add(180, sessions);
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
         list.SelectionChanged += delegate { RowItem it = list.Selected; if (it == null) { cover.Show(null, ""); return; } LibGame g = (LibGame)it.Tag; cover.Show(g.Cover, g.Name.Length > 0 ? g.Name.Substring(0, 1).ToUpperInvariant() : ""); };
         FillSessions(); Scan();
     }
@@ -243,7 +243,7 @@ class ClipPage : ToolPage
         list = new RowList(new string[] { "Clip", "Game", "Goes to" }, new int[] { 0, 170, 200 }); list.Boxes = true; list.EmptyText = "Nothing to sort."; p.Add(260, list);
         p.Add(46, Shell.Button("Scan", false, delegate { Preview(); }), Shell.Button("Move the ticked clips", true, delegate { MoveTicked(); }), Shell.Button("Undo the last move", false, delegate { Undo(); }));
         p.Add(30, LookUi.Note("Clips go to <folder>\\<game>\\<year-month>. The game comes from the folder NVIDIA and Medal put it in, or from the name before the date in Game Bar clips. Nothing is overwritten, and clips changed in the last two minutes are skipped."));
-        Flow.Card("State").Add(30, Status); Finish(); Preview();
+        Flow.Card("Result").Add(30, Status); Finish(); Preview();
     }
     static string GameOf(string file, string root)
     {
@@ -357,12 +357,12 @@ class StreamerPage : ToolPage
     readonly VButton tile;
     public StreamerPage()
     {
-        FlowCard c = Flow.Card("Streamer privacy mode");
-        tile = new VButton(); tile.Text = "Streamer privacy mode"; tile.Sub = "for screen sharing and streams"; tile.Toggle = true; tile.On = Streamer.On;
+        FlowCard c = Flow.Card("Stream Privacy");
+        tile = new VButton(); tile.Text = "Stream Privacy"; tile.Sub = "for screen sharing and streams"; tile.Toggle = true; tile.On = Streamer.On;
         tile.Click += delegate { Say(Streamer.Set(!Streamer.On)); tile.On = Streamer.On; tile.Invalidate(); };
         c.Add(64, tile);
-        c.Add(120, LookUi.Note("While it is on:\r\n\u2022 Desktop icons are hidden.\r\n\u2022 Windows notification banners are turned off, so messages cannot pop up on stream.\r\n\u2022 Discord Discord Status shows only \"Online\" or \"In a game\": no title, no track, no buttons, no timer.\r\nTurning it off puts each of these back as it was. It does not touch any game or the capture software."));
-        Flow.Card("State").Add(30, Status); Finish();
+        c.Add(120, LookUi.Note("While it is on:\r\n\u2022 Desktop icons are hidden.\r\n\u2022 Windows notification banners are turned off, so messages cannot pop up on stream.\r\n\u2022 Discord Status shows only \"Online\" or \"In a game\": no title, no track, no buttons, no timer.\r\nTurning it off puts each of these back as it was. It does not touch any game or the capture software."));
+        Flow.Card("Result").Add(30, Status); Finish();
     }
 }
 
@@ -443,7 +443,7 @@ class WelcomePage : ToolPage
 {
     public WelcomePage(Action<string> go)
     {
-        FlowCard a = Flow.Card("1  pick a look");
+        FlowCard a = Flow.Card("1  Pick a look");
         a.Add(30, LookUi.Note("This colours the taskbar, Start menu, windows and tools. You can change it any time under Design."));
         string[] names = Look.BuiltinNames();
         for (int row = 0; row < names.Length; row += 2)
@@ -452,16 +452,16 @@ class WelcomePage : ToolPage
             for (int j = row; j < Math.Min(names.Length, row + 2); j++) { int i = j; r.Add(Shell.Button(names[i], false, delegate { Say("Applying " + names[i] + "..."); Run(delegate { CuteIni.SetMany(Look.BuiltinMap(i)); CuteIni.Run("apply"); Post(delegate { Say("Look applied: " + names[i] + "."); }); }); })); }
             a.Add(46, r.ToArray());
         }
-        FlowCard b = Flow.Card("2  mark your games");
+        FlowCard b = Flow.Card("2  Mark your games");
         b.Add(30, LookUi.Note("CuteTool treats a program as a game when it is fullscreen from a game library, and you can add or remove programs by hand."));
-        b.Add(46, Shell.Button("Open Games and apps", false, delegate { go("games"); }), Shell.Button("Open Game library", false, delegate { go("library"); }));
-        FlowCard c = Flow.Card("3  Discord rich presence");
+        b.Add(46, Shell.Button("Open Games", false, delegate { go("games"); }), Shell.Button("Open Game Library", false, delegate { go("library"); }));
+        FlowCard c = Flow.Card("3  Discord Status");
         c.Add(30, LookUi.Note("Optional. Shows what you are playing on your Discord profile. Needs a Discord application id once."));
         c.Add(46, Shell.Button("Set up Discord Status", false, delegate { go("rpc-edit"); }));
-        FlowCard d = Flow.Card("4  done");
+        FlowCard d = Flow.Card("4  Done");
         d.Add(30, LookUi.Note("The tray icon stays in the corner of the taskbar. Press Ctrl+K inside CuteTool to search every page and setting."));
-        d.Add(46, Shell.Button("Go to the dashboard", true, delegate { go("home"); }));
-        Flow.Card("State").Add(30, Status); Finish();
+        d.Add(46, Shell.Button("Go to Overview", true, delegate { go("home"); }));
+        Flow.Card("Result").Add(30, Status); Finish();
     }
 }
 
@@ -546,6 +546,6 @@ class PacksPage : ToolPage
                 c.Add(58, t);
             }
         }
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
 }

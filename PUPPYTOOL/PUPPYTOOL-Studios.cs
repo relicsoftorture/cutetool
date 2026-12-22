@@ -417,7 +417,7 @@ class CursorPage : Panel
         int[] sizes = new int[] { 1, 3, 6, 10, 15 };
         size.Changed += delegate { CursorCore.SetSize(sizes[size.Selected]); status.Text = "Pointer size set (some programs pick it up after you sign in again)."; grid.Reload(); };
         sz.Add(38, size); sz.Add(30, LookUi.Note("This is the same pointer size Windows Settings > Accessibility changes."));
-        flow.Card("State").Add(30, status);
+        flow.Card("Result").Add(30, status);
         flow.Relayout();
     }
     CursorRole Sel() { return grid.Selected >= 0 ? CursorCore.Roles[grid.Selected] : null; }
@@ -461,7 +461,7 @@ class IconPage : Panel
         drive = new PInput(null, "", 0, 0, 100, 38, false); drive.Cue = "Drive letter, e.g. D";
         fo.Add(46, drive, Shell.Button("Set icon for this drive...", false, delegate { DriveIcon(false); }), Shell.Button("Reset drive", false, delegate { DriveIcon(true); }));
         fo.Add(30, LookUi.Note("Desktop, file-type and folder icons are saved in your own user settings. A drive icon is a machine-wide setting, so Windows asks for permission once. A few protected file types ignore custom icons."));
-        flow.Card("State").Add(46, Shell.Button("Refresh icons now", false, delegate { Win.RefreshIcons(); status.Text = "Icons refreshed."; })).Add(30, status);
+        flow.Card("Result").Add(46, Shell.Button("Refresh icons now", false, delegate { Win.RefreshIcons(); status.Text = "Icons refreshed."; })).Add(30, status);
         flow.Relayout(); Fill();
     }
     string Current(IconTarget t) { try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Base(t))) { string v = k == null ? null : k.GetValue(ValueName(t)) as string; return string.IsNullOrEmpty(v) ? "Windows default" : v; } } catch { return "Windows default"; } }
@@ -594,7 +594,7 @@ class LockPage : Panel
         };
         so.Add(52, blur);
         so.Add(30, LookUi.Note("Your account picture can only be changed in Windows Settings > Accounts > Your info; Windows has no supported way for other programs to set it."));
-        flow.Card("State").Add(30, status); flow.Relayout();
+        flow.Card("Result").Add(30, status); flow.Relayout();
     }
     static bool BlurOff() { try { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\System")) { object v = k == null ? null : k.GetValue("DisableAcrylicBackgroundOnLogon"); return v != null && Convert.ToInt32(v) == 1; } } catch { return false; } }
     void SetLock()

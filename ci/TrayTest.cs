@@ -39,7 +39,7 @@ static class TrayTest
     static int Main()
     {
         int fail = 0;
-        Ts.Mask = (1 << Ts.N) - 1;
+        Ts.Mask = Ts.BarMask = (1 << Ts.N) - 1;
         Ts.InitOnce(); Ts.SampleOnce(); Thread.Sleep(1200); Ts.SampleOnce(); Ts.HistPush(); Ts.SampleOnce(); Ts.HistPush();
         for (int m = 0; m < Ts.N; m++) Console.WriteLine(Ts.Names[m] + ": " + (Ts.Ok[m] ? Ts.Val[m].ToString("0.0") : "n/a"));
         Console.WriteLine("GPU: " + Ts.GpuName + ", PawnIO state " + Ts.pioState);
@@ -52,7 +52,8 @@ static class TrayTest
         {
             b.Rows = 1; b.Draw(true); Save(b, "bar-one-row.png");
             Console.WriteLine("bar one row: " + b.W + " x " + b.H + ", groups " + b.Grc.Count);
-            if (b.W < 40 || b.H < 16 || b.Grc.Count < 3) { Console.WriteLine("FAIL: bar drawing"); fail++; }
+            if (b.W < 40 || b.H < 16 || b.Grc.Count < 3) // CPU, RAM, storage exist everywhere
+                { Console.WriteLine("FAIL: bar drawing"); fail++; }
             int one = b.W;
             b.Compact = true; b.Draw(true); Save(b, "bar-two-rows.png");
             Console.WriteLine("bar two rows: " + b.W + " x " + b.H);

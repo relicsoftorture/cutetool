@@ -476,7 +476,7 @@ class VButton : Control
             if (Sub.Length > 0)
             {
                 g.DrawString(Text, f, tb, new RectangleF(x, 3, Width - x - right, Height / 2f), sf);
-                g.DrawString(Sub, fs, mb, new RectangleF(x, Height / 2f - 3, Width - x - right, Height / 2f), sf);
+                g.DrawString(Char.ToUpperInvariant(Sub[0]) + Sub.Substring(1), fs, mb, new RectangleF(x, Height / 2f - 3, Width - x - right, Height / 2f), sf);
             }
             else g.DrawString(Text, f, tb, new RectangleF(x, 0, Width - x - right, Height), sf);
         }
@@ -808,7 +808,7 @@ class PWindow : Form
         using (Pen p = new Pen(Theme.Line, 1f)) g.DrawLine(p, 20 * k, (HeadH - 4) * k, W - 20 * k, (HeadH - 4) * k);
         DrawBtn(g, CloseRect, hoverBtn == 1, true);
         if (canMin) DrawBtn(g, MinRect, hoverBtn == 2, false);
-        if (!dwmRound) using (Pen p = new Pen(Color.FromArgb(70, Theme.Accent), 1f)) g.DrawRectangle(p, 0, 0, W - 1, H - 1);
+        if (!dwmRound && !Embedded) using (Pen p = new Pen(Color.FromArgb(70, Theme.Accent), 1f)) g.DrawRectangle(p, 0, 0, W - 1, H - 1);
     }
     void DrawBtn(Graphics g, Rectangle r, bool hot, bool close)
     {
@@ -2312,7 +2312,7 @@ class LatencyForm : PWindow
         lc.Controls.Add(list);
         bSave = Btn("Copy report", "to the clipboard", 20, 632, 170); bSave.Click += delegate { if (last != null) { try { Clipboard.SetText(last.Text()); view.Status = "Report copied."; view.Invalidate(); } catch { } } };
         bFolder = Btn("Reports folder", "every check is saved", 198, 632, 170); bFolder.Click += delegate { try { Directory.CreateDirectory(Dir); Process.Start("explorer.exe", "\"" + Dir + "\""); } catch { } };
-        VButton bDirector = Btn("Thread Director", "current assignments", 376, 632, 170);
+        VButton bDirector = Btn("ThreadBoost", "current assignments", 376, 632, 170);
         bDirector.Click += delegate { MessageBox.Show(Booster.DirectorStatus(), "CuteTool - Thread Director", MessageBoxButtons.OK, MessageBoxIcon.Information); };
         Pick(30);
         Finish();
@@ -2556,14 +2556,14 @@ class IntelligenceForm : PWindow
     public IntelligenceForm(TrayApp a) : base("System Scan", "Evidence-led diagnostics and recommendations · read-only scan", 820, 760, true)
     {
         app = a;
-        PCard intro = new PCard(this, "System intelligence", 20, 82, 780, 66);
+        PCard intro = new PCard(this, "System Scan", 20, 82, 780, 66);
         Label note = new Label(); note.Text = "Scan hardware, device health, active processes, power mode and the latest latency evidence. Nothing is changed."; note.Location = new Point(14, 38); note.Size = new Size(748, 22); note.ForeColor = Theme.Muted; note.BackColor = Color.Transparent; note.Font = Ui.Reg(8.5f); intro.Controls.Add(note);
         report.Location = new Point(20, 160); report.Size = new Size(780, 510); report.Multiline = true; report.ReadOnly = true; report.WordWrap = true; report.ScrollBars = ScrollBars.Vertical;
         report.BackColor = Theme.Card; report.ForeColor = Theme.Text; report.BorderStyle = BorderStyle.FixedSingle; report.Font = Ui.Reg(8.5f); report.TabStop = false;
         report.Text = "Select Run scan to collect a lightweight system snapshot. The scan is read-only and takes approximately 1–3 seconds.";
         report.HandleCreated += delegate { Ui.DarkScroll(report); }; Controls.Add(report);
         scan = Btn("Run scan", "collect fresh evidence", 20, 682, 184); scan.Primary = true; scan.Click += delegate { RunScan(); };
-        latency = Btn("DPC / ISR check", "measure during a game", 216, 682, 184); latency.Click += delegate { if (app == null) MessageBox.Show(this, "The latency check is unavailable in this UI preview.", "CuteTool"); else new LatencyForm(app).Show(); };
+        latency = Btn("Driver Latency", "measure during a game", 216, 682, 184); latency.Click += delegate { if (app == null) MessageBox.Show(this, "The latency check is unavailable in this UI preview.", "CuteTool"); else new LatencyForm(app).Show(); };
         copy = Btn("Copy report", "clipboard", 412, 682, 184); copy.Click += delegate { try { Clipboard.SetText(report.Text); } catch { } };
         save = Btn("Save report", "text file", 608, 682, 192); save.Click += delegate { SaveReport(); };
         Finish();
@@ -6683,7 +6683,7 @@ class TrayApp : ApplicationContext
             Ui.StyleMenu(profMenu.DropDown);
         };
         m.Items.Add(profMenu);
-        ToolStripMenuItem strm = new ToolStripMenuItem("Streamer privacy mode", null, delegate { Balloon(Streamer.Set(!Streamer.On)); }); strm.ForeColor = Theme.Text; m.Opening += delegate { strm.Checked = Streamer.On; }; m.Items.Add(strm);
+        ToolStripMenuItem strm = new ToolStripMenuItem("Stream Privacy", null, delegate { Balloon(Streamer.Set(!Streamer.On)); }); strm.ForeColor = Theme.Text; m.Opening += delegate { strm.Checked = Streamer.On; }; m.Items.Add(strm);
         m.Items.Add(WinMenu.Build(this, delegate(string t) { Balloon(t); }));
         ToolStripMenuItem awakeItem = Item(m, "Keep awake (no sleep)", delegate { if (PowerTimer.KeepingAwake) PowerTimer.AwakeOff(); else PowerTimer.AwakeOn(0); });
         m.Opening += delegate { awakeItem.Checked = PowerTimer.KeepingAwake; };

@@ -228,7 +228,7 @@ class DiscordInputPage : ToolPage
         s.Add(44, state);
         s.Add(46, Shell.Button("Scan Discord", false, delegate { ScanNow(); }), Shell.Button("Test: pause for 5 seconds", false, delegate { TestPause(); }));
         s.Add(50, LookUi.Note("Not made or endorsed by Discord, and pausing parts of a running client is not something Discord supports, so it is your choice and risk. It does not touch the game, so it does not interact with anti-cheat, but that is not something CuteTool can guarantee for every game."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
         ScanNow();
     }
     void SetMode(int m)

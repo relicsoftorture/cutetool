@@ -36,7 +36,12 @@ class ToolPage : Panel
         catch { }
     }
     protected void Run(MethodInvoker work) { Thread t = new Thread(delegate() { try { work(); } catch (Exception e) { Post(delegate { Say("Failed: " + e.Message); }); } }); t.IsBackground = true; t.Start(); }
-    protected void Finish() { Flow.Relayout(); }
+    protected void Finish()
+    {
+        // the card that only holds the result line takes no room while there is nothing to say
+        FlowCard c = Status.Parent as FlowCard; if (c != null && c.Controls.Count == 1) { c.SetShown(Status.Text.Length > 0); Status.TextChanged += delegate { bool on = Status.Text.Length > 0; if (on == c.Hidden) { c.SetShown(on); Flow.Relayout(); } }; }
+        Flow.Relayout();
+    }
     protected override void OnResize(EventArgs e) { base.OnResize(e); Flow.SetBounds(0, 0, Width, Height); }
     public static string FileLabel(long bytes) { string[] u = new string[] { "B", "KB", "MB", "GB", "TB" }; double v = bytes; int i = 0; while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; } return v.ToString(i == 0 ? "0" : "0.0") + " " + u[i]; }
     // pick files / a folder
@@ -85,7 +90,7 @@ class HashPage : ToolPage
         FlowCard u = Flow.Card("Unblock downloads");
         u.Add(46, Shell.Button("Unblock the files in the list", false, delegate { Unblock(); }), Shell.Button("Unblock a whole folder...", false, delegate { UnblockFolder(); }));
         u.Add(30, LookUi.Note("Removes the \"downloaded from the internet\" mark (Zone.Identifier) so scripts and DLLs stop being refused. Only unblock files you trust."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     // the mark is an alternate data stream; File.Exists refuses paths with ':' so ask Windows directly
     internal static bool Blocked(string f) { try { return GetFileAttributesW(f + ":Zone.Identifier") != 0xFFFFFFFF; } catch { return false; } }
@@ -153,7 +158,7 @@ class RenamePage : ToolPage
         r.Add(52, numberSw, start);
         foreach (PInput p in new PInput[] { find, repl, prefix, suffix, start }) p.Box.TextChanged += delegate { Preview(); };
         r.Add(46, Shell.Button("Rename now", true, delegate { Do(); }), Shell.Button("Undo last rename", false, delegate { Undo(); }));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     void Add(string[] fs) { foreach (string f in fs) if (File.Exists(f) && !paths.Contains(f)) paths.Add(f); Preview(); }
     string NewName(string f, int index)
@@ -216,7 +221,7 @@ class ImagePage : ToolPage
         strip = new VButton(); strip.Text = "Remove metadata"; strip.Sub = "camera info, location and other tags are not copied"; strip.Toggle = true; strip.On = true; strip.Click += delegate { strip.On = !strip.On; strip.Invalidate(); }; o.Add(52, strip);
         o.Add(46, Shell.Button("Save copies next to the originals", true, delegate { Go(); }));
         o.Add(30, LookUi.Note("Originals are never changed; each result is saved as a new file with \"-cute\" added to its name. Re-saving always drops the metadata."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     void Add(string[] fs) { List<RowItem> rows = new List<RowItem>(list.Items); foreach (string f in fs) { if (!File.Exists(f)) continue; bool dup = false; foreach (RowItem r in rows) if ((string)r.Tag == f) dup = true; if (!dup) { RowItem ri = new RowItem(f, Path.GetFileName(f), FileLabel(new FileInfo(f).Length)); ri.Checked = true; rows.Add(ri); } } list.SetItems(rows); }
     void Go()
@@ -274,7 +279,7 @@ class LockPage2 : ToolPage
         r.Add(180, list);
         r.Add(46, Shell.Button("End the selected program", false, delegate { End(); }), Shell.Button("Open its folder", false, delegate { Folder(); }));
         r.Add(30, LookUi.Note("Uses Windows' Restart Manager, the same list Windows shows in \"file is open in another program\". Games are never ended from here."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     // programs that hold a file open (Windows Restart Manager); null = Windows could not check
     internal static List<KeyValuePair<int, string>> Holders(string f)
@@ -327,7 +332,7 @@ class MoveLinkPage : ToolPage
         FlowCard m = Flow.Card("Moved folders");
         m.Add(170, log);
         m.Add(46, Shell.Button("Move the selected folder back", false, delegate { Back(); }));
-        Flow.Card("State").Add(30, Status); Finish(); Load();
+        Flow.Card("Result").Add(30, Status); Finish(); Load();
     }
     void Load()
     {
@@ -406,7 +411,7 @@ class ContextPage : ToolPage
         FlowCard st = Flow.Card("Send to");
         st.Add(180, sendTo);
         st.Add(46, Shell.Button("Add a program or folder...", true, delegate { AddSendTo(); }), Shell.Button("Remove selected", false, delegate { RemoveSendTo(); }));
-        Flow.Card("State").Add(30, Status); Finish(); FillTemplates(); FillSendTo();
+        Flow.Card("Result").Add(30, Status); Finish(); FillTemplates(); FillSendTo();
     }
     static string Exe { get { return Process.GetCurrentProcess().MainModule.FileName; } }
     VButton Verb(string t, string sub, string name) { return VerbTile(t, sub, name); }
@@ -534,7 +539,7 @@ class FoldersPage : ToolPage
         v.Add(30, LookUi.Note("Changes apply to Explorer windows opened afterwards. Forgetting views resets every folder to the choice above; per-folder sort and column choices are lost."));
         FlowCard n = Flow.Card("Navigation pane");
         foreach (string[] it in Nav) { string[] item = it; VButton b = new VButton(); b.Text = "Show " + item[0]; b.Sub = item[2]; b.Toggle = true; b.On = Pinned(item[1]); b.Click += delegate { SetPinned(item[1], !b.On); b.On = Pinned(item[1]); b.Invalidate(); Say(item[0] + (b.On ? " shown" : " hidden") + " (reopen Explorer to see it)."); }; n.Add(52, b); }
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     internal static bool DetailsOn() { try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Bags + @"Bags\AllFolders\Shell")) { return k != null && Convert.ToInt32(k.GetValue("Mode", 0)) == 4 && (k.GetValue("FolderType") as string) == "NotSpecified"; } } catch { return false; } }
     internal static void SetDetails(bool on)
@@ -604,7 +609,7 @@ class SpacePage : ToolPage
         m.Add(46, Shell.Button("Open the folder up (double-click)", false, delegate { if (map.Selected != null && map.Selected.IsDir && map.Selected.Kids.Count > 0) { map.Shown = map.Selected; map.Selected = null; map.Invalidate(); Nav(); } }), Shell.Button("Up one level (right-click)", false, delegate { if (map.Shown != null && map.Shown.Parent != null) { map.Shown = map.Shown.Parent; map.Selected = null; map.Invalidate(); Nav(); } }), Shell.Button("Show in Explorer", false, delegate { if (map.Selected != null) try { Process.Start("explorer.exe", "/select,\"" + map.Selected.Path + "\""); } catch { } }));
         m.Add(46, Shell.Button("Send the selected item to the Recycle Bin", false, delegate { Recycle(); }));
         m.Add(30, LookUi.Note("Deleting only sends to the Recycle Bin, so it can be restored. Large folders are shown by size; click a block to select, double-click to go inside."));
-        Flow.Card("State").Add(30, Status); Finish(); map.Navigated += delegate { Nav(); };
+        Flow.Card("Result").Add(30, Status); Finish(); map.Navigated += delegate { Nav(); };
     }
     void Nav() { path.Text = map.Selected != null ? map.Selected.Path + "   " + FileLabel(map.Selected.Size) : (map.Shown != null ? map.Shown.Path + "   " + FileLabel(map.Shown.Size) : ""); }
     static SpaceNode Walk(string dir, SpaceNode parent, int depth, ref long counter, volatile_ cancelFlag)
@@ -656,7 +661,7 @@ class DuplicatePage : ToolPage
         r.Add(300, list);
         r.Add(46, Shell.Button("Tick every copy except the newest", false, delegate { Newest(); }), Shell.Button("Send ticked files to the Recycle Bin", true, delegate { Trash(); }));
         r.Add(30, LookUi.Note("Files are grouped by size, then by a content hash, so only exact copies are listed. Nothing is deleted outright: ticked files go to the Recycle Bin."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     void Search()
     {
@@ -769,7 +774,7 @@ class DownloadsArchivePage : ToolPage
         c.Add(60, info);
         c.Add(46, Shell.Button("Move downloads to old", true, delegate { Start(); }), Shell.Button("Undo the last move", false, delegate { Undo(); }), Shell.Button("Open old", false, delegate { OpenOld(); }), Shell.Button("Refresh", false, delegate { Scan(); }));
         c.Add(50, LookUi.Note("Files that are still downloading (.crdownload, .part, .tmp) and anything changed in the last 30 seconds stay where they are. A file another program has open is skipped and listed in the result. Only your own Downloads and Desktop folders are touched."));
-        Flow.Card("State").Add(30, Status); Finish(); Scan();
+        Flow.Card("Result").Add(30, Status); Finish(); Scan();
     }
     void Scan()
     {

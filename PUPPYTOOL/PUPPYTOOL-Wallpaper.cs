@@ -289,7 +289,7 @@ class WallpaperPage : Panel
         night = Row(td, "Night", "night", "nightHour", "19", out nh);
         td.Add(30, LookUi.Note("The hour is when that image starts (0-23). It changes at that hour while Windows is running."));
 
-        flow.Card("State").Add(34, status);
+        flow.Card("Result").Add(34, status);
         status.Text = "Changes apply at once. The schedule waits while a game is running and never touches the game.";
         thumbs.SelectionChanged += delegate { };
         flow.Relayout();

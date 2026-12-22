@@ -910,7 +910,7 @@ static partial class HwNvml
 // ---------------------------------------------------------------- sections for the UI and the text report
 static class HwSections
 {
-    public static readonly string[] Names = { "Overview", "Health & fixes", "GPU tuning", "RAM tuning", "Device power", "Network", "BIOS advisor", "BIOS settings", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows", "History" };
+    public static readonly string[] Names = { "Overview", "Health & fixes", "GPU Tuning", "RAM tuning", "Device power", "Network", "BIOS advisor", "BIOS settings", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows", "History" };
     static string YesNo(int v) { return v < 0 ? "unknown" : v == 1 ? "yes" : "no"; }
     public static List<HwGroup> Build(HwSnapshot s, string name)
     {
@@ -1104,7 +1104,7 @@ partial class HardwareForm : PWindow
 
     static readonly string[][] Groups = {
         new string[] { "START", "Overview", "Health & fixes" },
-        new string[] { "TUNE", "GPU tuning", "RAM tuning", "Device power", "Network" },
+        new string[] { "TUNE", "GPU Tuning", "RAM tuning", "Device power", "Network" },
         new string[] { "BIOS", "BIOS advisor", "BIOS settings" },
         new string[] { "HARDWARE", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows" },
         new string[] { "LOG", "History" } };
@@ -1191,7 +1191,7 @@ partial class HardwareForm : PWindow
     }
     static readonly Dictionary<string, string> About = new Dictionary<string, string> {
         { "Overview", "Your PC at a glance, what needs attention, and one-click optimizations." }, { "Health & fixes", "Everything the Hub checked, worst first." },
-        { "GPU tuning", "Power limit and clock offsets. New settings are tested while you play and undone automatically if they cause a problem." },
+        { "GPU Tuning", "Power limit and clock offsets. New settings are tested while you play and undone automatically if they cause a problem." },
         { "RAM tuning", "The timings your RAM really runs, its temperature, a benchmark, a stress test, and the auto-tuner." },
         { "Device power", "Keep Windows from powering down your mouse, keyboard and receiver." }, { "Network", "Link, cable errors, adapter settings and latency." },
         { "BIOS advisor", "Fixes only the BIOS can make, in order." }, { "BIOS settings", "Every BIOS setting read through SCEWIN, and the safe one-click fixes." },

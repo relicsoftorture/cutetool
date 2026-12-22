@@ -149,7 +149,7 @@ class DesktopIconsPage : ToolPage
         auto = new VButton(); auto.Text = "Keep icons in place"; auto.Sub = "after a game or a resolution change"; auto.Toggle = true; auto.On = DesktopLayout.Auto; auto.Click += delegate { DesktopLayout.Auto = !DesktopLayout.Auto; auto.On = DesktopLayout.Auto; auto.Invalidate(); };
         a.Add(64, auto);
         a.Add(70, LookUi.Note("When on: the layout is saved when a game starts and put back a few seconds after it ends, and a layout is remembered for each resolution (saved every 5 minutes while the resolution is steady, put back after you change it). Icons added after saving are left where Windows put them."));
-        Flow.Card("State").Add(30, Status); Finish(); Fill();
+        Flow.Card("Result").Add(30, Status); Finish(); Fill();
     }
     void Fill() { List<RowItem> rows = new List<RowItem>(); foreach (string n in DesktopLayout.Names()) rows.Add(new RowItem(n, n, DesktopLayout.Info(n))); list.SetItems(rows); }
 }

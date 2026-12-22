@@ -96,7 +96,7 @@ class PowerPage : ToolPage
         awakeBtn.Click += delegate { if (PowerTimer.KeepingAwake) PowerTimer.AwakeOff(); else PowerTimer.AwakeOn(0); };
         k.Add(52, awakeBtn);
         k.Add(46, Shell.Button("For 30 minutes", false, delegate { PowerTimer.AwakeOn(30); }), Shell.Button("For 2 hours", false, delegate { PowerTimer.AwakeOn(120); }), Shell.Button("For 8 hours", false, delegate { PowerTimer.AwakeOn(480); }));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
         PowerTimer.Changed += Refresh_; Disposed += delegate { PowerTimer.Changed -= Refresh_; }; Refresh_(null, null);
     }
     void Refresh_(object s, EventArgs e) { pending.Text = PowerTimer.Pending.Length > 0 ? "Planned: " + PowerTimer.Pending + "." : "No timer is set."; awakeBtn.On = PowerTimer.KeepingAwake; awakeBtn.Sub = PowerTimer.KeepingAwake ? "awake " + PowerTimer.AwakeText : "no sleep or screen-off; your power plan is not changed"; awakeBtn.Invalidate(); }
@@ -115,7 +115,7 @@ class SignInPage : ToolPage
         c.Add(52, lk);
         c.Add(46, Shell.Button("Open Windows' automatic sign-in settings", false, delegate { try { Process.Start("netplwiz.exe"); } catch { } }));
         c.Add(30, LookUi.Note("Automatic sign-in lets anyone who starts the PC straight in. CuteTool never stores your password itself, so it opens Windows' own page for that choice (untick \"Users must enter a user name and password\")."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     static bool NoLock() { try { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\Personalization")) { object v = k == null ? null : k.GetValue("NoLockScreen"); return v != null && Convert.ToInt32(v) == 1; } } catch { return false; } }
 }
@@ -144,7 +144,7 @@ class EnvPage : ToolPage
         PInput n = new PInput(null, "", 0, 0, 100, 38, false); n.Cue = "Name"; PInput val = new PInput(null, "", 0, 0, 100, 38, false); val.Cue = "Value";
         v.Add(44, n, val);
         v.Add(46, Shell.Button("Add or change", true, delegate { SetVar(n.Text.Trim(), val.Text); FillVars(); }), Shell.Button("Delete selected", false, delegate { RowItem r = vars.Selected; if (r != null) { try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey("Environment", true)) k.DeleteValue((string)r.Tag, false); RegUi.BroadcastSetting("Environment"); } catch { } FillVars(); } }));
-        Flow.Card("State").Add(30, Status); Finish(); Load(); Fill(); FillVars();
+        Flow.Card("Result").Add(30, Status); Finish(); Load(); Fill(); FillVars();
     }
     static string Raw(RegistryKey root, string sub) { try { using (RegistryKey k = root.OpenSubKey(sub)) return k == null ? "" : (k.GetValue("Path", "", RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? ""); } catch { return ""; } }
     static List<string> Split(string p) { List<string> l = new List<string>(); foreach (string x in p.Split(';')) if (x.Trim().Length > 0) l.Add(x.Trim()); return l; }
@@ -191,7 +191,7 @@ class HostsPage : ToolPage
         c.Add(46, Shell.Button("Add entry", false, delegate { Add(); }), Shell.Button("Remove selected", false, delegate { Remove(); }), Shell.Button("Save (asks Windows for permission)", true, delegate { Save(); }));
         c.Add(46, Shell.Button("Reload from disk", false, delegate { Load(); }), Shell.Button("Open backups folder", false, delegate { try { Process.Start("explorer.exe", "\"" + BackDir + "\""); } catch { } }));
         c.Add(30, LookUi.Note("A copy of the file is saved before every change. Comments and lines this editor does not understand are kept exactly as they are."));
-        Flow.Card("State").Add(30, Status); Finish(); Load();
+        Flow.Card("Result").Add(30, Status); Finish(); Load();
     }
     static string BackDir { get { string d = Path.Combine(CuteIni.Dir, "hosts-backups"); try { Directory.CreateDirectory(d); } catch { } return d; } }
     List<string> raw = new List<string>();
@@ -247,7 +247,7 @@ class PortsPage : ToolPage
         c.Add(340, list);
         c.Add(46, Shell.Button("End the selected program", false, delegate { End(); }), Shell.Button("Open its folder", false, delegate { Open(); }));
         c.Add(30, LookUi.Note("Shows every program waiting for connections (TCP) or listening (UDP), from Windows' own network table. Games are never ended from here."));
-        Flow.Card("State").Add(30, Status); Finish(); Scan();
+        Flow.Card("Result").Add(30, Status); Finish(); Scan();
     }
     void Scan()
     {
@@ -298,7 +298,7 @@ class RegistryPage : ToolPage
         FlowCard f = Flow.Card("Favourites");
         f.Add(200, favs);
         f.Add(46, Shell.Button("Open the selected", true, delegate { RowItem r = favs.Selected; if (r != null) Jump((string)r.Tag); }), Shell.Button("Remove the selected", false, delegate { RowItem r = favs.Selected; if (r != null) { List<string> l = Read(); l.Remove((string)r.Tag); Write(l); Fill(); } }));
-        Flow.Card("State").Add(30, Status); Finish(); Fill();
+        Flow.Card("Result").Add(30, Status); Finish(); Fill();
     }
     static List<string> Read() { try { return File.Exists(FavFile) ? new List<string>(File.ReadAllLines(FavFile)) : new List<string>(); } catch { return new List<string>(); } }
     static void Write(List<string> l) { try { Directory.CreateDirectory(CuteIni.Dir); File.WriteAllLines(FavFile, l.ToArray()); } catch { } }
@@ -339,7 +339,7 @@ class FeaturesPage : ToolPage
         c.Add(340, list);
         c.Add(46, Shell.Button("Turn on the selected", false, delegate { Change(true); }), Shell.Button("Turn off the selected", false, delegate { Change(false); }));
         c.Add(30, LookUi.Note("Uses Windows' own DISM servicing, the same as Turn Windows features on or off. Some features are not available on Windows 11 Home, and some need a restart."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     void Load()
     {
@@ -380,7 +380,7 @@ class RestorePage : ToolPage
         desc = new PInput(null, "Before a CuteTool change", 0, 0, 100, 38, false); desc.Cue = "Name for the new restore point";
         c.Add(44, desc, Shell.Button("Create a restore point now", true, delegate { Create(); }));
         c.Add(30, LookUi.Note("Rolling back runs in Windows' own System Restore wizard, which shows exactly what will change. System Restore must be turned on for the system drive (CuteOS may have left it off); Windows normally allows one new point per day."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     void Load()
     {
@@ -429,7 +429,7 @@ class WindowBehaviourPage : ToolPage
         delay.Changed += delegate { RegUi.Set(Adv, "ExtendedUIHoverTime", ms[delay.Selected]); Say("Thumbnail delay set; it applies after Explorer restarts or you sign in again."); };
         t.Add(38, delay);
         t.Add(30, LookUi.Note("How long the pointer rests on a taskbar button before its thumbnail appears. Almost never hides thumbnails in practice."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     static int Idx(int v) { return v <= 5 ? 0 : v <= 10 ? 1 : v <= 15 ? 2 : 3; }
     static int DelayIdx(int v) { return v <= 50 ? 0 : v <= 250 ? 1 : v <= 600 ? 2 : v <= 3000 ? 3 : 4; }
@@ -456,7 +456,7 @@ class NotificationsPage : ToolPage
         c.Add(340, list);
         c.Add(46, Shell.Button("Normal", false, delegate { Set("normal"); }), Shell.Button("Silent (no banner)", false, delegate { Set("silent"); }), Shell.Button("Off", false, delegate { Set("off"); }));
         c.Add(30, LookUi.Note("Normal shows banners and sounds. Silent keeps them in the notification centre without pop-ups. Off blocks the app. This is the same setting as Windows Settings > Notifications."));
-        Flow.Card("State").Add(30, Status); Finish(); Load();
+        Flow.Card("Result").Add(30, Status); Finish(); Load();
     }
     static string Pretty(string id) { string s = id; int bang = s.IndexOf('!'); if (bang > 0) s = s.Substring(0, bang); int us = s.IndexOf("_8wekyb3d8bbwe"); if (us > 0) s = s.Substring(0, us); if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) s = s.Substring(0, s.Length - 4); int slash = s.LastIndexOf('\\'); if (slash >= 0) s = s.Substring(slash + 1); return s.Replace("Microsoft.", "").Replace("_", " "); }
     void Load()
@@ -495,7 +495,7 @@ class TrayIconsPage : ToolPage
         c.Add(340, list);
         c.Add(46, Shell.Button("Show on the taskbar", false, delegate { Set(true); }), Shell.Button("Hide in the overflow", false, delegate { Set(false); }), Shell.Button("Reload", false, delegate { Load(); }));
         c.Add(30, LookUi.Note("The same per-icon switch as Windows Settings > Personalization > Taskbar > Other system tray icons. Hidden icons are still running; they sit behind the overflow arrow."));
-        Flow.Card("State").Add(30, Status); Finish(); Load();
+        Flow.Card("Result").Add(30, Status); Finish(); Load();
     }
     void Load()
     {
@@ -578,7 +578,7 @@ class TaskbarPage : ToolPage
         c.Add(46, Shell.Button("Use 24-hour time", false, delegate { timeFmt.Text = "HH:mm"; }), Shell.Button("Date like Wed 16", false, delegate { dateFmt.Text = "ddd d"; }), Shell.Button("Date like 16 Dec 2026", false, delegate { dateFmt.Text = "d MMM yyyy"; }));
         c.Add(46, Shell.Button("Apply to Windows", true, delegate { Apply(); }), Shell.Button("Put the old format back", false, delegate { Restore(); }));
         c.Add(54, LookUi.Note("The taskbar clock uses Windows' short time and short date formats, so this also changes how File Explorer and many programs show times and dates. Letters: HH hours, mm minutes, ss seconds, ddd weekday, d day, MMM month, yyyy year. A second time-zone line is not possible on the taskbar; Windows keeps extra clocks in the calendar pop-up."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
     }
     static string Read(string name, string def) { try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Intl)) { string v = k == null ? null : k.GetValue(name) as string; return string.IsNullOrEmpty(v) ? def : v; } } catch { return def; } }
     void Apply()

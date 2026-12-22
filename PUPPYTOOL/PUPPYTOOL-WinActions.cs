@@ -295,7 +295,7 @@ class WinActionsPage : ToolPage
         crop = new PSeg(null, new string[] { "Whole", "Top", "Bottom", "Left", "Right", "Centre" }, 0, 0, 0, 100); p.Add(38, crop);
         p.Add(46, Shell.Button("Float the selected window", true, delegate { With(delegate(WinInfo w) { Say(PinRegistry.Pip(w, crop.Selected)); }); }));
         p.Add(44, LookUi.Note("A small live copy of the window that stays on top. It uses Windows' own window previews, never the game. It works over borderless games, not exclusive fullscreen. Right-click it for crops and click-through."));
-        Flow.Card("State").Add(30, Status); Finish(); Fill(); FillRules();
+        Flow.Card("Result").Add(30, Status); Finish(); Fill(); FillRules();
     }
     void With(Action<WinInfo> a) { RowItem it = list.Selected; if (it == null) { Say("Select a window first."); return; } a((WinInfo)it.Tag); }
     void Fill()

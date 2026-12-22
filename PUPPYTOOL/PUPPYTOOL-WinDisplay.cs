@@ -211,7 +211,7 @@ class WinDisplayPage : ToolPage
         FlowCard mc = Flow.Card("Resolution, refresh rate and orientation");
         mc.Add(18, LookUi.Note("Resolution"), LookUi.Note("Refresh rate")); mc.Add(38, cRes, cHz); mc.Add(38, orient);
         mc.Add(40, Shell.Button("Apply mode", true, delegate { ApplyMode(); }), Shell.Button("Make this the primary display", false, delegate { MakePrimary(); }));
-        mc.Add(46, LookUi.Note("Only modes the graphics driver offers are listed, and the driver builds that list from the monitor's EDID. To add a mode, use the Display editor, then come back here. Every change is tested first and reverts by itself after 15 seconds unless you keep it."));
+        mc.Add(46, LookUi.Note("Only modes the graphics driver offers are listed, and the driver builds that list from the monitor's EDID. To add a mode, use the Display Editor, then come back here. Every change is tested first and reverts by itself after 15 seconds unless you keep it."));
 
         cDpi = new DarkCombo();
         FlowCard sc = Flow.Card("Scaling");
@@ -226,7 +226,7 @@ class WinDisplayPage : ToolPage
         gc.Add(38, cScale);
         gc.Add(40, Shell.Button("Set for the selected row", true, delegate { SetScaling(false); }), Shell.Button("Set for all", false, delegate { SetScaling(true); }));
         gc.Add(60, LookUi.Note("This is how the GPU fits a lower resolution onto the panel (stretch, keep aspect, or centre with bars). It is stored per monitor configuration and takes effect after the next mode change or restart. NVIDIA's own 'perform scaling on GPU / display' switch lives in the NVIDIA Control Panel."));
-        Flow.Card("State").Add(30, Status); Finish();
+        Flow.Card("Result").Add(30, Status); Finish();
 
         lbScreen.SelectedChanged += delegate { FillMode(); };
         RefreshScaling();
