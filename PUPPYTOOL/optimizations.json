@@ -18,11 +18,11 @@
      "name": "HwSchMode",
      "kind": "dword",
      "cute": "2",
-     "default": "2"
+     "default": null
     }
    ],
    "level": "Documented",
-   "evidence": "A Windows graphics setting. Microsoft documents what it does, not a gain for games",
+   "evidence": "A Windows graphics setting. Microsoft documents what it does, not a gain for games. When it is not set, Windows and the driver decide",
    "effect": "Mixed: some games gain a little, some get worse 1% lows",
    "mechanism": "The graphics card schedules its own work instead of a CPU thread",
    "advice": "test",

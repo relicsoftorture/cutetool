@@ -64,7 +64,7 @@ static class Inventory
     public static string Current(OptItem o)
     {
         int cute = 0, def = 0, gone = 0; foreach (OptReg r in o.Regs) { string k, d; Read(r, out k, out d); if (k == "missing") { gone++; continue; } if (IsCute(r, k, d)) cute++; else if (IsDefault(r, k, d)) def++; }
-        int n = o.Regs.Count; if (gone == n) return "Not on this PC"; if (cute == n) return o.SetBy == "playbook" ? "CuteOS value" : "Set"; if (def == n) return "Windows default"; return cute == 0 && def == 0 ? "Other value" : "Mixed";
+        int n = o.Regs.Count; if (gone == n) return "Not on this PC"; if (cute == n) return o.SetBy == "playbook" ? "CuteOS value" : "Set"; if (def == n) return "Default"; return cute == 0 && def == 0 ? "Other value" : "Mixed";
     }
     public static string CurrentText(OptItem o)
     {
@@ -75,7 +75,7 @@ static class Inventory
     {
         StringBuilder sb = new StringBuilder(); bool any = false;
         foreach (OptReg r in o.Regs) { string p = Resolve(r.Path), was = null; foreach (TwLogEntry e in hist) if (e.Hive == r.Hive && string.Equals(e.Path, p, StringComparison.OrdinalIgnoreCase) && string.Equals(e.Name, r.Name, StringComparison.OrdinalIgnoreCase)) { was = e.OldKind == "none" ? "not set" : e.OldData; break; } if (was != null) any = true; if (sb.Length > 0) sb.Append("; "); sb.Append(r.Name).Append(" = ").Append(was ?? "not recorded (Windows: " + (r.Default ?? "not set") + ")"); }
-        return any ? sb.ToString() : "Set during the CuteOS install, so the earlier value was not recorded. A fresh Windows has: " + Defaults(o);
+        if (!any && Current(o) != "CuteOS value") return "no change recorded. A fresh Windows has: " + Defaults(o); return any ? sb.ToString() : "Set during the CuteOS install, so the earlier value was not recorded. A fresh Windows has: " + Defaults(o);
     }
     static string Defaults(OptItem o) { List<string> l = new List<string>(); foreach (OptReg r in o.Regs) l.Add(r.Name + " " + (r.Default == null ? "not set" : "= " + r.Default)); return string.Join("; ", l.ToArray()); }
     public static Tweak AsTweak(OptItem o)
@@ -149,7 +149,7 @@ static class Inventory
 sealed class DevNode
 {
     public string Id = "", Name = "", Kind = "", Parent = "", ParentName = "", Driver = ""; public int MsiSupport = -1, MsiOn = -1, Limit, MaxMessages, Policy; public List<int> Cpus = new List<int>(); public int IrqMsi, IrqLine; public bool Pci;
-    public string InterruptText { get { if (!Pci) return "through its controller"; string t = IrqMsi > 0 ? ((MsiSupport & 4) != 0 && MaxMessages > 1 && IrqMsi > 1 ? "MSI-X" : "MSI") + ", " + IrqMsi + (IrqMsi == 1 ? " message" : " messages") : IrqLine > 0 ? "line-based" : MsiOn == 1 ? "MSI allowed" : "none seen"; return t; } }
+    public string InterruptText { get { if (!Pci) return "via controller"; string t = IrqMsi > 0 ? ((MsiSupport & 4) != 0 && MaxMessages > 1 && IrqMsi > 1 ? "MSI-X" : "MSI") + ", " + IrqMsi + (IrqMsi == 1 ? " message" : " messages") : IrqLine > 0 ? "line-based" : MsiOn == 1 ? "MSI allowed" : "none seen"; return t; } }
     public string PlaceText { get { return !Pci ? "" : Policy == 4 && Cpus.Count > 0 ? "fixed: LP " + string.Join(", ", Cpus.ConvertAll<string>(delegate(int x) { return x.ToString(); }).ToArray()) : Policy == 0 ? "Windows decides" : Policy == 5 ? "spread" : "policy " + Policy; } }
 }
 static class DeviceMap
