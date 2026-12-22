@@ -278,12 +278,12 @@ class WinActionsPage : ToolPage
     readonly RowList list, rules; readonly PSeg opacity, crop; static readonly int[] Pct = new int[] { 100, 90, 75, 50, 30 };
     public WinActionsPage()
     {
-        FlowCard c = Flow.Card("OPEN WINDOWS");
+        FlowCard c = Flow.Card("Open Windows");
         list = new RowList(new string[] { "Window", "Program", "Pinned" }, new int[] { 0, 150, 80 }); list.EmptyText = "No windows."; c.Add(220, list);
         c.Add(46, Shell.Button("Refresh", false, delegate { Fill(); }), Shell.Button("Keep on top / unpin", true, delegate { With(delegate(WinInfo w) { Say(PinRegistry.Toggle(w)); Fill(); }); }));
         c.Add(46, Shell.Button("Force close…", false, delegate { With(delegate(WinInfo w) { if (MessageBox.Show("End " + w.Exe + "? Unsaved work in it is lost.", "CuteTool", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) { Say(WinTools.ForceClose(w)); Fill(); } }); }));
 
-        FlowCard o = Flow.Card("OPACITY");
+        FlowCard o = Flow.Card("Opacity");
         opacity = new PSeg(null, new string[] { "100%", "90%", "75%", "50%", "30%" }, 1, 0, 0, 100); o.Add(38, opacity);
         o.Add(46, Shell.Button("Set on the selected window", false, delegate { With(delegate(WinInfo w) { string why = WinTools.Refuse(w); Say(why != null ? why : (WinTools.SetOpacity(w.Hwnd, Pct[opacity.Selected]) ? "Opacity set." : "Windows refused.")); }); }),
             Shell.Button("Always use it for this program", true, delegate { With(delegate(WinInfo w) { OpacityRules.Set(w.Exe, Pct[opacity.Selected]); Say(w.Exe + " opens at " + Pct[opacity.Selected] + "% from now on."); FillRules(); }); }));
@@ -291,11 +291,11 @@ class WinActionsPage : ToolPage
         o.Add(46, Shell.Button("Remove the selected rule", false, delegate { RowItem it = rules.Selected; if (it != null) { OpacityRules.Set((string)it.Tag, 100); FillRules(); Say("Rule removed. Windows already changed stay as they are until reopened."); } }));
         o.Add(30, LookUi.Note("A rule is applied again every few seconds to that program's windows, and is paused while a game is running."));
 
-        FlowCard p = Flow.Card("PICTURE-IN-PICTURE");
+        FlowCard p = Flow.Card("Picture-in-picture");
         crop = new PSeg(null, new string[] { "Whole", "Top", "Bottom", "Left", "Right", "Centre" }, 0, 0, 0, 100); p.Add(38, crop);
         p.Add(46, Shell.Button("Float the selected window", true, delegate { With(delegate(WinInfo w) { Say(PinRegistry.Pip(w, crop.Selected)); }); }));
         p.Add(44, LookUi.Note("A small live copy of the window that stays on top. It uses Windows' own window previews, never the game. It works over borderless games, not exclusive fullscreen. Right-click it for crops and click-through."));
-        Flow.Card("STATE").Add(30, Status); Finish(); Fill(); FillRules();
+        Flow.Card("State").Add(30, Status); Finish(); Fill(); FillRules();
     }
     void With(Action<WinInfo> a) { RowItem it = list.Selected; if (it == null) { Say("Select a window first."); return; } a((WinInfo)it.Tag); }
     void Fill()

@@ -478,7 +478,7 @@ class TweaksPage : ToolPage
         if (Status.Parent != null) Status.Parent.Controls.Remove(Status);
         Flow.Clear();
         int[] counts; string[] chips = Chips(TweakCatalog.All, states, out counts);
-        FlowCard top = Flow.Card("WINDOWS TWEAKS");
+        FlowCard top = Flow.Card("Windows tweaks");
         top.Add(40, LookUi.Note("Plain Windows settings, each with its status on this PC. Everything CuteOS sets is here, so you can check it, turn it off or put it back. Games and anti-cheat are never touched."));
         search = new PInput(null, filterText, 0, 0, 100, 34, false); search.Cue = "Search tweaks";
         PSeg seg = new PSeg(null, chips, filterIdx, 0, 0, 100);
@@ -498,14 +498,14 @@ class TweaksPage : ToolPage
             }
             list.Invalidate(); UpdateBar();
         };
-        Flow.Card("LIST").Add(430, list);
+        Flow.Card("List").Add(430, list);
 
         details = LookUi.Note(""); details.Font = Ui.Reg(8.75f); details.ForeColor = Theme.Text;
-        Flow.Card("DETAILS").Add(230, details);
+        Flow.Card("Details").Add(230, details);
 
         applyBtn = Shell.Button("Apply changes", true, delegate { ApplyNow(); });
         discardBtn = Shell.Button("Discard", false, delegate { Reload(true); Rebuild(); });
-        FlowCard bar = Flow.Card("CHANGES");
+        FlowCard bar = Flow.Card("Changes");
         bar.Add(46, applyBtn, discardBtn, Shell.Button("History and undo", false, delegate { go("tweak-history"); }));
         bar.Add(30, Status);
         FillRows(); Finish();
@@ -539,7 +539,7 @@ class TweakHistoryPage : ToolPage
     {
         if (Status.Parent != null) Status.Parent.Controls.Remove(Status);
         Flow.Clear(); batches.Clear();
-        FlowCard top = Flow.Card("TWEAK HISTORY");
+        FlowCard top = Flow.Card("Tweak history");
         top.Add(40, LookUi.Note("Every change made from the Windows tweaks list, with the value it replaced. Undo puts one batch back exactly as it was."));
         List<TwLogEntry> hist = TweakEngine.ReadLog();
         List<RowItem> rows = new List<RowItem>(); Dictionary<string, List<TwLogEntry>> by = new Dictionary<string, List<TwLogEntry>>(); List<string> order = new List<string>();
@@ -555,10 +555,10 @@ class TweakHistoryPage : ToolPage
         list = new RowList(new string[] { "When", "What", "Values", "State" }, new int[] { 150, 0, 70, 80 }); list.SetItems(rows);
         details = LookUi.Note(rows.Count == 0 ? "Nothing yet. Changes you apply from Windows tweaks show up here." : "Select a batch to see the values it changed."); details.ForeColor = Theme.Text;
         list.SelectionChanged += delegate { Show(list.Selected == null ? "" : (string)list.Selected.Tag, hist); };
-        Flow.Card("BATCHES").Add(300, list);
-        Flow.Card("DETAILS").Add(200, details);
+        Flow.Card("Batches").Add(300, list);
+        Flow.Card("Details").Add(200, details);
         undoBtn = Shell.Button("Undo this batch", true, delegate { DoUndo(); });
-        FlowCard bar = Flow.Card("ACTIONS");
+        FlowCard bar = Flow.Card("Actions");
         bar.Add(46, undoBtn, Shell.Button("Open the log file", false, delegate { try { if (File.Exists(TweakEngine.LogFile)) System.Diagnostics.Process.Start("notepad.exe", "\"" + TweakEngine.LogFile + "\""); } catch { } }));
         bar.Add(30, Status);
         Finish();
@@ -631,12 +631,12 @@ static class TweakDash
     public static void AddCards(FlowPage p, Action<string> go)
     {
         AreaBars bars = new AreaBars();
-        p.Card("OPTIMIZATION BY AREA").Add(AreaCount() * 30 + 6, bars);
+        p.Card("Optimization by area").Add(AreaCount() * 30 + 6, bars);
         Label info = LookUi.Note("");
         RowList recs = new RowList(new string[] { "Tweak", "Area" }, new int[] { 0, 130 }); recs.Boxes = true;
         VButton apply = Shell.Button("Apply selected", true, null);
         Label result = LookUi.Note("");
-        FlowCard c = p.Card("RECOMMENDED FOR THIS PC");
+        FlowCard c = p.Card("Recommended for this PC");
         c.Add(24, info); c.Add(34 + 38 * 5 + 6, recs); c.Add(46, apply, Shell.Button("Open Windows tweaks", false, delegate { go("tweaks"); })); c.Add(26, result);
 
         MethodInvoker reload = delegate

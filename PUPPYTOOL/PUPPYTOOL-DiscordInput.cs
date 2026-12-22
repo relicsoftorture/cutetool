@@ -218,24 +218,24 @@ class DiscordInputPage : ToolPage
     public DiscordInputPage(TrayApp a)
     {
         app = a;
-        FlowCard c = Flow.Card("DISCORD INPUT THREAD (PART OF THREAD BOOST)");
+        FlowCard c = Flow.Card("Discord input thread (part of ThreadBoost)");
         c.Add(56, LookUi.Note("Discord's keybind and overlay module (discord_utils.node) keeps a thread watching your keyboard and mouse. Pausing that one thread stops the extra input polling while you play. Only Discord's own process is touched: no game process is ever opened, nothing is injected and no Discord file is changed."));
-        mode = new PSeg(null, new string[] { "Off", "On with Thread boost" }, a != null && !a.Cfg.DiscordInBoost ? 0 : 1, 0, 0, 100);
+        mode = new PSeg(null, new string[] { "Off", "On with ThreadBoost" }, a != null && !a.Cfg.DiscordInBoost ? 0 : 1, 0, 0, 100);
         mode.Changed += delegate { SetMode(mode.Selected); };
         c.Add(38, mode);
         c.Add(56, LookUi.Note("While it is paused, push-to-talk, Discord's global keybinds and the overlay's keyboard and mouse handling do not work. Use voice activity instead, or leave this Off. Every paused thread is resumed when you choose Off, when Discord closes and when CuteTool exits."));
-        FlowCard s = Flow.Card("STATUS");
+        FlowCard s = Flow.Card("Status");
         s.Add(44, state);
         s.Add(46, Shell.Button("Scan Discord", false, delegate { ScanNow(); }), Shell.Button("Test: pause for 5 seconds", false, delegate { TestPause(); }));
         s.Add(50, LookUi.Note("Not made or endorsed by Discord, and pausing parts of a running client is not something Discord supports, so it is your choice and risk. It does not touch the game, so it does not interact with anti-cheat, but that is not something CuteTool can guarantee for every game."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
         ScanNow();
     }
     void SetMode(int m)
     {
         if (app != null) { app.Cfg.DiscordInBoost = m == 1; DiscordInput.Mode = app.Cfg.DiscordMode; app.Cfg.Save(); }
         if (m == 0) Run(delegate { DiscordInput.ResumeAll(); Post(delegate { ScanNow(); }); });
-        Say(m == 0 ? "Off. Discord's input thread keeps running as normal." : app != null && !app.Cfg.ThreadBoost ? "On, but Thread boost is off: switch Thread boost on (Home) and it pauses at once." : "On: paused all the time while Thread boost is on.");
+        Say(m == 0 ? "Off. Discord's input thread keeps running as normal." : app != null && !app.Cfg.ThreadBoost ? "On, but ThreadBoost is off: switch ThreadBoost on (Home) and it pauses at once." : "On: paused all the time while ThreadBoost is on.");
     }
     void ScanNow()
     {

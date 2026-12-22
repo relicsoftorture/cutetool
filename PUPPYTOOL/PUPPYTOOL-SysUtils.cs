@@ -80,10 +80,10 @@ class PowerPage : ToolPage
     readonly Label pending = LookUi.Note(""); readonly PInput mins, clock; PSeg act; VButton awakeBtn;
     public PowerPage()
     {
-        FlowCard r = Flow.Card("RESTART OPTIONS");
+        FlowCard r = Flow.Card("Restart options");
         r.Add(46, Shell.Button("Restart into the BIOS / UEFI setup", true, delegate { if (Confirm("Restart now into the firmware setup? Save your work first.")) PowerTimer.Reboot("/r /fw /t 3"); }), Shell.Button("Restart into Advanced startup", false, delegate { if (Confirm("Restart now into the Advanced startup menu? Save your work first.")) PowerTimer.Reboot("/r /o /t 3"); }));
         r.Add(30, LookUi.Note("Restart to BIOS needs a UEFI PC; on older BIOS-mode systems Windows refuses it. Handy while you tune BIOS settings."));
-        FlowCard t = Flow.Card("TIMER");
+        FlowCard t = Flow.Card("Timer");
         act = new PSeg(null, new string[] { "Sleep", "Shut down", "Restart", "Lock" }, 0, 0, 0, 100); t.Add(38, act);
         mins = new PInput(null, "30", 0, 0, 100, 38, false); mins.Cue = "Minutes from now";
         t.Add(44, mins, Shell.Button("Start", true, delegate { int m; if (!int.TryParse(mins.Text.Trim(), out m) || m < 1 || m > 1440) { Say("Enter minutes between 1 and 1440."); return; } PowerTimer.Schedule(Act(), DateTime.Now.AddMinutes(m)); }));
@@ -91,12 +91,12 @@ class PowerPage : ToolPage
         t.Add(44, clock, Shell.Button("At that time", true, delegate { DateTime d; if (!DateTime.TryParse(clock.Text.Trim(), out d)) { Say("Enter a time like 03:00."); return; } if (d <= DateTime.Now) d = d.AddDays(1); PowerTimer.Schedule(Act(), d); }));
         t.Add(46, Shell.Button("Cancel the timer", false, delegate { PowerTimer.Cancel(); }));
         t.Add(30, pending);
-        FlowCard k = Flow.Card("KEEP AWAKE");
+        FlowCard k = Flow.Card("Keep awake");
         awakeBtn = new VButton(); awakeBtn.Text = "Keep the PC awake"; awakeBtn.Sub = "no sleep or screen-off; your power plan is not changed"; awakeBtn.Toggle = true; awakeBtn.On = PowerTimer.KeepingAwake;
         awakeBtn.Click += delegate { if (PowerTimer.KeepingAwake) PowerTimer.AwakeOff(); else PowerTimer.AwakeOn(0); };
         k.Add(52, awakeBtn);
         k.Add(46, Shell.Button("For 30 minutes", false, delegate { PowerTimer.AwakeOn(30); }), Shell.Button("For 2 hours", false, delegate { PowerTimer.AwakeOn(120); }), Shell.Button("For 8 hours", false, delegate { PowerTimer.AwakeOn(480); }));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
         PowerTimer.Changed += Refresh_; Disposed += delegate { PowerTimer.Changed -= Refresh_; }; Refresh_(null, null);
     }
     void Refresh_(object s, EventArgs e) { pending.Text = PowerTimer.Pending.Length > 0 ? "Planned: " + PowerTimer.Pending + "." : "No timer is set."; awakeBtn.On = PowerTimer.KeepingAwake; awakeBtn.Sub = PowerTimer.KeepingAwake ? "awake " + PowerTimer.AwakeText : "no sleep or screen-off; your power plan is not changed"; awakeBtn.Invalidate(); }
@@ -109,13 +109,13 @@ class SignInPage : ToolPage
 {
     public SignInPage()
     {
-        FlowCard c = Flow.Card("SIGN-IN");
+        FlowCard c = Flow.Card("Sign-in");
         VButton lk = new VButton(); lk.Text = "Skip the lock screen"; lk.Sub = "goes straight to the password box; asks Windows for permission"; lk.Toggle = true; lk.On = NoLock();
         lk.Click += delegate { string err = NoLock() ? Elevated.Reg(@"delete ""HKLM\SOFTWARE\Policies\Microsoft\Windows\Personalization"" /v NoLockScreen /f") : Elevated.Reg(@"add ""HKLM\SOFTWARE\Policies\Microsoft\Windows\Personalization"" /v NoLockScreen /t REG_DWORD /d 1 /f"); lk.On = NoLock(); lk.Invalidate(); Say(err.Length > 0 ? err : (lk.On ? "The lock screen is skipped." : "The lock screen is back.")); };
         c.Add(52, lk);
         c.Add(46, Shell.Button("Open Windows' automatic sign-in settings", false, delegate { try { Process.Start("netplwiz.exe"); } catch { } }));
         c.Add(30, LookUi.Note("Automatic sign-in lets anyone who starts the PC straight in. CuteTool never stores your password itself, so it opens Windows' own page for that choice (untick \"Users must enter a user name and password\")."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     static bool NoLock() { try { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\Personalization")) { object v = k == null ? null : k.GetValue("NoLockScreen"); return v != null && Convert.ToInt32(v) == 1; } } catch { return false; } }
 }
@@ -128,23 +128,23 @@ class EnvPage : ToolPage
     public EnvPage()
     {
         user = new RowList(new string[] { "Folder", "Status" }, new int[] { 0, 130 }); user.EmptyText = "Empty.";
-        FlowCard u = Flow.Card("YOUR PATH");
+        FlowCard u = Flow.Card("Your PATH");
         u.Add(200, user);
         u.Add(46, Shell.Button("Move up", false, delegate { Move(user, userPaths, -1); }), Shell.Button("Move down", false, delegate { Move(user, userPaths, 1); }), Shell.Button("Add a folder...", false, delegate { string d = PickFolder(); if (d != null) { userPaths.Add(d); Fill(); } }));
         u.Add(46, Shell.Button("Remove selected", false, delegate { Del(user, userPaths); }), Shell.Button("Remove missing and duplicate folders", false, delegate { Clean(userPaths); Fill(); }), Shell.Button("Save my path", true, delegate { SaveUser(); }));
         sys = new RowList(new string[] { "Folder", "Status" }, new int[] { 0, 130 }); sys.EmptyText = "Empty.";
-        FlowCard s = Flow.Card("SYSTEM PATH (all users)");
+        FlowCard s = Flow.Card("System PATH (all users)");
         s.Add(200, sys);
         s.Add(46, Shell.Button("Move up", false, delegate { Move(sys, sysPaths, -1); }), Shell.Button("Move down", false, delegate { Move(sys, sysPaths, 1); }), Shell.Button("Add a folder...", false, delegate { string d = PickFolder(); if (d != null) { sysPaths.Add(d); Fill(); } }));
         s.Add(46, Shell.Button("Remove selected", false, delegate { Del(sys, sysPaths); }), Shell.Button("Remove missing and duplicate folders", false, delegate { Clean(sysPaths); Fill(); }), Shell.Button("Save system path (asks permission)", true, delegate { SaveSys(); }));
         s.Add(30, LookUi.Note("A backup of both lists is written to your CuteOS folder before every save. Programs already open keep the old path until they are restarted."));
         vars = new RowList(new string[] { "Variable", "Value" }, new int[] { 200, 0 }); vars.EmptyText = "No user variables.";
-        FlowCard v = Flow.Card("YOUR VARIABLES");
+        FlowCard v = Flow.Card("Your variables");
         v.Add(150, vars);
         PInput n = new PInput(null, "", 0, 0, 100, 38, false); n.Cue = "Name"; PInput val = new PInput(null, "", 0, 0, 100, 38, false); val.Cue = "Value";
         v.Add(44, n, val);
         v.Add(46, Shell.Button("Add or change", true, delegate { SetVar(n.Text.Trim(), val.Text); FillVars(); }), Shell.Button("Delete selected", false, delegate { RowItem r = vars.Selected; if (r != null) { try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey("Environment", true)) k.DeleteValue((string)r.Tag, false); RegUi.BroadcastSetting("Environment"); } catch { } FillVars(); } }));
-        Flow.Card("STATE").Add(30, Status); Finish(); Load(); Fill(); FillVars();
+        Flow.Card("State").Add(30, Status); Finish(); Load(); Fill(); FillVars();
     }
     static string Raw(RegistryKey root, string sub) { try { using (RegistryKey k = root.OpenSubKey(sub)) return k == null ? "" : (k.GetValue("Path", "", RegistryValueOptions.DoNotExpandEnvironmentNames) as string ?? ""); } catch { return ""; } }
     static List<string> Split(string p) { List<string> l = new List<string>(); foreach (string x in p.Split(';')) if (x.Trim().Length > 0) l.Add(x.Trim()); return l; }
@@ -184,14 +184,14 @@ class HostsPage : ToolPage
     public HostsPage()
     {
         list = new RowList(new string[] { "Address", "Name", "Note" }, new int[] { 170, 0, 220 }); list.Boxes = true; list.EmptyText = "The hosts file has no entries.";
-        FlowCard c = Flow.Card("ENTRIES (ticked = active)");
+        FlowCard c = Flow.Card("Entries (ticked = active)");
         c.Add(260, list);
         ip = new PInput(null, "127.0.0.1", 0, 0, 100, 38, false); ip.Cue = "Address"; host = new PInput(null, "", 0, 0, 100, 38, false); host.Cue = "Name, e.g. example.com"; note = new PInput(null, "", 0, 0, 100, 38, false); note.Cue = "Note (optional)";
         c.Add(44, ip, host, note);
         c.Add(46, Shell.Button("Add entry", false, delegate { Add(); }), Shell.Button("Remove selected", false, delegate { Remove(); }), Shell.Button("Save (asks Windows for permission)", true, delegate { Save(); }));
         c.Add(46, Shell.Button("Reload from disk", false, delegate { Load(); }), Shell.Button("Open backups folder", false, delegate { try { Process.Start("explorer.exe", "\"" + BackDir + "\""); } catch { } }));
         c.Add(30, LookUi.Note("A copy of the file is saved before every change. Comments and lines this editor does not understand are kept exactly as they are."));
-        Flow.Card("STATE").Add(30, Status); Finish(); Load();
+        Flow.Card("State").Add(30, Status); Finish(); Load();
     }
     static string BackDir { get { string d = Path.Combine(CuteIni.Dir, "hosts-backups"); try { Directory.CreateDirectory(d); } catch { } return d; } }
     List<string> raw = new List<string>();
@@ -242,12 +242,12 @@ class PortsPage : ToolPage
     {
         filter = new PInput(null, "", 0, 0, 100, 38, false); filter.Cue = "Filter by port, address or program"; filter.Box.TextChanged += delegate { Fill(); };
         list = new RowList(new string[] { "Program", "Port", "Address", "Protocol", "Process id" }, new int[] { 0, 80, 190, 90, 100 }); list.EmptyText = "Press Refresh.";
-        FlowCard c = Flow.Card("LISTENING PORTS");
+        FlowCard c = Flow.Card("Listening ports");
         c.Add(44, filter, Shell.Button("Refresh", true, delegate { Scan(); }));
         c.Add(340, list);
         c.Add(46, Shell.Button("End the selected program", false, delegate { End(); }), Shell.Button("Open its folder", false, delegate { Open(); }));
         c.Add(30, LookUi.Note("Shows every program waiting for connections (TCP) or listening (UDP), from Windows' own network table. Games are never ended from here."));
-        Flow.Card("STATE").Add(30, Status); Finish(); Scan();
+        Flow.Card("State").Add(30, Status); Finish(); Scan();
     }
     void Scan()
     {
@@ -289,16 +289,16 @@ class RegistryPage : ToolPage
     readonly PInput path; readonly RowList favs; static string FavFile { get { return Path.Combine(CuteIni.Dir, "registry-favourites.txt"); } }
     public RegistryPage()
     {
-        FlowCard c = Flow.Card("OPEN REGEDIT AT A KEY");
+        FlowCard c = Flow.Card("Open Registry Editor at a key");
         path = new PInput(null, "", 0, 0, 100, 38, false); path.Cue = @"Paste a path, e.g. HKEY_CURRENT_USER\Software\Microsoft";
         c.Add(44, path, Shell.Button("Open in Registry Editor", true, delegate { Jump(path.Text); }));
         c.Add(46, Shell.Button("Add to favourites", false, delegate { AddFav(); }), Shell.Button("Copy the key as a .reg file...", false, delegate { Export(); }));
         c.Add(30, LookUi.Note("Registry Editor asks Windows for permission itself. If it is already open it keeps its window; close it first so it opens at the new key."));
         favs = new RowList(new string[] { "Favourite keys" }, new int[] { 0 }); favs.EmptyText = "No favourites yet.";
-        FlowCard f = Flow.Card("FAVOURITES");
+        FlowCard f = Flow.Card("Favourites");
         f.Add(200, favs);
         f.Add(46, Shell.Button("Open the selected", true, delegate { RowItem r = favs.Selected; if (r != null) Jump((string)r.Tag); }), Shell.Button("Remove the selected", false, delegate { RowItem r = favs.Selected; if (r != null) { List<string> l = Read(); l.Remove((string)r.Tag); Write(l); Fill(); } }));
-        Flow.Card("STATE").Add(30, Status); Finish(); Fill();
+        Flow.Card("State").Add(30, Status); Finish(); Fill();
     }
     static List<string> Read() { try { return File.Exists(FavFile) ? new List<string>(File.ReadAllLines(FavFile)) : new List<string>(); } catch { return new List<string>(); } }
     static void Write(List<string> l) { try { Directory.CreateDirectory(CuteIni.Dir); File.WriteAllLines(FavFile, l.ToArray()); } catch { } }
@@ -334,12 +334,12 @@ class FeaturesPage : ToolPage
     {
         filter = new PInput(null, "", 0, 0, 100, 38, false); filter.Cue = "Filter"; filter.Box.TextChanged += delegate { Fill(); };
         list = new RowList(new string[] { "Feature", "State" }, new int[] { 0, 140 }); list.EmptyText = "Press Load features. Windows asks for permission because it reads the system image.";
-        FlowCard c = Flow.Card("OPTIONAL WINDOWS FEATURES");
+        FlowCard c = Flow.Card("Optional Windows features");
         c.Add(44, filter, Shell.Button("Load features", true, delegate { Load(); }));
         c.Add(340, list);
         c.Add(46, Shell.Button("Turn on the selected", false, delegate { Change(true); }), Shell.Button("Turn off the selected", false, delegate { Change(false); }));
         c.Add(30, LookUi.Note("Uses Windows' own DISM servicing, the same as Turn Windows features on or off. Some features are not available on Windows 11 Home, and some need a restart."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     void Load()
     {
@@ -374,13 +374,13 @@ class RestorePage : ToolPage
     public RestorePage()
     {
         list = new RowList(new string[] { "Restore point", "Created" }, new int[] { 0, 180 }); list.EmptyText = "Press Load restore points (Windows asks for permission).";
-        FlowCard c = Flow.Card("RESTORE POINTS");
+        FlowCard c = Flow.Card("Restore points");
         c.Add(240, list);
         c.Add(46, Shell.Button("Load restore points", false, delegate { Load(); }), Shell.Button("Open System Restore to roll back", true, delegate { try { Process.Start("rstrui.exe"); } catch (Exception e) { Say("Could not open it: " + e.Message); } }));
         desc = new PInput(null, "Before a CuteTool change", 0, 0, 100, 38, false); desc.Cue = "Name for the new restore point";
         c.Add(44, desc, Shell.Button("Create a restore point now", true, delegate { Create(); }));
         c.Add(30, LookUi.Note("Rolling back runs in Windows' own System Restore wizard, which shows exactly what will change. System Restore must be turned on for the system drive (CuteOS may have left it off); Windows normally allows one new point per day."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     void Load()
     {
@@ -412,24 +412,24 @@ class WindowBehaviourPage : ToolPage
     const string Adv = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
     public WindowBehaviourPage()
     {
-        FlowCard s = Flow.Card("SNAP");
+        FlowCard s = Flow.Card("Snap");
         s.Add(52, RegUi.Tile("Snap windows to edges", "drag a window to a screen edge to tile it", @"Control Panel\Desktop", "WindowArrangementActive", 1, 0, true, null), RegUi.Tile("Snap layouts on the maximise button", "the layout box when you hover it", Adv, "EnableSnapAssistFlyout", 1, 0, true, null));
         s.Add(52, RegUi.Tile("Snap assist suggestions", "offers other windows to fill the free space", Adv, "SnapAssist", 1, 0, true, null), RegUi.Tile("Snap bar when dragging to the top", "layout strip at the top of the screen", Adv, "EnableSnapBar", 1, 0, true, null));
         s.Add(52, RegUi.Tile("Shake to minimise", "shake a window's title bar to minimise the rest", Adv, "DisallowShaking", 0, 1, false, null));
         s.Add(30, LookUi.Note("Windows reads some of these at sign-in; sign out and in once if a change does not show."));
-        FlowCard r = Flow.Card("RECENT ITEMS AND JUMP LISTS");
+        FlowCard r = Flow.Card("Recent items and jump lists");
         r.Add(52, RegUi.Tile("Remember recent files", "recent files in Start, File Explorer and jump lists", Adv, "Start_TrackDocs", 1, 0, true, null), RegUi.Tile("Remember most used apps", "the app list in Start", Adv, "Start_TrackProgs", 1, 0, true, null));
         PSeg count = new PSeg(null, new string[] { "5", "10", "15", "20" }, Idx(RegUi.Get(Adv, "JumpListItems_Maximum", 10)), 0, 0, 100);
         count.Changed += delegate { RegUi.Set(Adv, "JumpListItems_Maximum", new int[] { 5, 10, 15, 20 }[count.Selected]); Say("Jump lists show up to " + new int[] { 5, 10, 15, 20 }[count.Selected] + " items."); };
         r.Add(38, count);
         r.Add(46, Shell.Button("Clear recent items and jump lists now", false, delegate { ClearRecents(); }));
-        FlowCard t = Flow.Card("TASKBAR PREVIEWS");
+        FlowCard t = Flow.Card("Taskbar previews");
         PSeg delay = new PSeg(null, new string[] { "Instant", "Quick", "Windows default", "Slow", "Almost never" }, DelayIdx(RegUi.Get(Adv, "ExtendedUIHoverTime", 400)), 0, 0, 100);
         int[] ms = new int[] { 0, 150, 400, 900, 20000 };
         delay.Changed += delegate { RegUi.Set(Adv, "ExtendedUIHoverTime", ms[delay.Selected]); Say("Thumbnail delay set; it applies after Explorer restarts or you sign in again."); };
         t.Add(38, delay);
         t.Add(30, LookUi.Note("How long the pointer rests on a taskbar button before its thumbnail appears. Almost never hides thumbnails in practice."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     static int Idx(int v) { return v <= 5 ? 0 : v <= 10 ? 1 : v <= 15 ? 2 : 3; }
     static int DelayIdx(int v) { return v <= 50 ? 0 : v <= 250 ? 1 : v <= 600 ? 2 : v <= 3000 ? 3 : 4; }
@@ -451,12 +451,12 @@ class NotificationsPage : ToolPage
     {
         filter = new PInput(null, "", 0, 0, 100, 38, false); filter.Cue = "Filter apps"; filter.Box.TextChanged += delegate { Fill(); };
         list = new RowList(new string[] { "App", "Notifications" }, new int[] { 0, 150 }); list.EmptyText = "No app has asked to show notifications yet.";
-        FlowCard c = Flow.Card("EVERY APP THAT CAN NOTIFY");
+        FlowCard c = Flow.Card("Every app that can notify");
         c.Add(44, filter);
         c.Add(340, list);
         c.Add(46, Shell.Button("Normal", false, delegate { Set("normal"); }), Shell.Button("Silent (no banner)", false, delegate { Set("silent"); }), Shell.Button("Off", false, delegate { Set("off"); }));
         c.Add(30, LookUi.Note("Normal shows banners and sounds. Silent keeps them in the notification centre without pop-ups. Off blocks the app. This is the same setting as Windows Settings > Notifications."));
-        Flow.Card("STATE").Add(30, Status); Finish(); Load();
+        Flow.Card("State").Add(30, Status); Finish(); Load();
     }
     static string Pretty(string id) { string s = id; int bang = s.IndexOf('!'); if (bang > 0) s = s.Substring(0, bang); int us = s.IndexOf("_8wekyb3d8bbwe"); if (us > 0) s = s.Substring(0, us); if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) s = s.Substring(0, s.Length - 4); int slash = s.LastIndexOf('\\'); if (slash >= 0) s = s.Substring(slash + 1); return s.Replace("Microsoft.", "").Replace("_", " "); }
     void Load()
@@ -491,11 +491,11 @@ class TrayIconsPage : ToolPage
     public TrayIconsPage()
     {
         list = new RowList(new string[] { "Icon", "Program", "Shown on the taskbar" }, new int[] { 0, 260, 160 }); list.EmptyText = "Windows has not recorded any tray icons (this needs Windows 11).";
-        FlowCard c = Flow.Card("TASKBAR CORNER ICONS");
+        FlowCard c = Flow.Card("Taskbar corner icons");
         c.Add(340, list);
         c.Add(46, Shell.Button("Show on the taskbar", false, delegate { Set(true); }), Shell.Button("Hide in the overflow", false, delegate { Set(false); }), Shell.Button("Reload", false, delegate { Load(); }));
         c.Add(30, LookUi.Note("The same per-icon switch as Windows Settings > Personalization > Taskbar > Other system tray icons. Hidden icons are still running; they sit behind the overflow arrow."));
-        Flow.Card("STATE").Add(30, Status); Finish(); Load();
+        Flow.Card("State").Add(30, Status); Finish(); Load();
     }
     void Load()
     {
@@ -563,7 +563,7 @@ class TaskbarPage : ToolPage
     readonly PInput timeFmt, dateFmt;
     public TaskbarPage()
     {
-        FlowCard s = Flow.Card("SIZE AND BUTTONS");
+        FlowCard s = Flow.Card("Size and buttons");
         PSeg size = new PSeg(null, new string[] { "Small", "Default", "Large" }, Math.Max(0, Math.Min(2, RegUi.Get(Adv, "TaskbarSi", 1))), 0, 0, 100);
         size.Changed += delegate { RegUi.Set(Adv, "TaskbarSi", size.Selected); Say("Size saved. The taskbar changes after Explorer restarts (Maintenance > Restart Explorer) or after you sign out."); };
         s.Add(38, size);
@@ -571,14 +571,14 @@ class TaskbarPage : ToolPage
         s.Add(52, RegUi.Tile("Badges on taskbar buttons", "unread counts and flashing", Adv, "TaskbarBadges", 1, 0, true, null));
         s.Add(30, LookUi.Note("Small and Large taskbar sizes and seconds in the clock are honoured by Windows 11 22H2 and newer. Alignment (left or centred) is under CuteShell."));
 
-        FlowCard c = Flow.Card("CLOCK FORMAT");
+        FlowCard c = Flow.Card("Clock format");
         timeFmt = new PInput(null, Read("sShortTime", "HH:mm"), 0, 0, 100, 38, false); timeFmt.Cue = "Time, e.g. HH:mm or HH:mm:ss";
         dateFmt = new PInput(null, Read("sShortDate", "dd/MM/yyyy"), 0, 0, 100, 38, false); dateFmt.Cue = "Date, e.g. ddd d MMM";
         c.Add(44, timeFmt, dateFmt);
         c.Add(46, Shell.Button("Use 24-hour time", false, delegate { timeFmt.Text = "HH:mm"; }), Shell.Button("Date like Wed 16", false, delegate { dateFmt.Text = "ddd d"; }), Shell.Button("Date like 16 Dec 2026", false, delegate { dateFmt.Text = "d MMM yyyy"; }));
         c.Add(46, Shell.Button("Apply to Windows", true, delegate { Apply(); }), Shell.Button("Put the old format back", false, delegate { Restore(); }));
         c.Add(54, LookUi.Note("The taskbar clock uses Windows' short time and short date formats, so this also changes how File Explorer and many programs show times and dates. Letters: HH hours, mm minutes, ss seconds, ddd weekday, d day, MMM month, yyyy year. A second time-zone line is not possible on the taskbar; Windows keeps extra clocks in the calendar pop-up."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     static string Read(string name, string def) { try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Intl)) { string v = k == null ? null : k.GetValue(name) as string; return string.IsNullOrEmpty(v) ? def : v; } } catch { return def; } }
     void Apply()

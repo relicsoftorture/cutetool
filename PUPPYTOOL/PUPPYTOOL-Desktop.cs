@@ -139,17 +139,17 @@ class DesktopIconsPage : ToolPage
     readonly RowList list; readonly PInput name; readonly VButton auto;
     public DesktopIconsPage()
     {
-        FlowCard c = Flow.Card("SAVED LAYOUTS");
+        FlowCard c = Flow.Card("Saved layouts");
         list = new RowList(new string[] { "Layout", "Saved with" }, new int[] { 0, 220 }); list.EmptyText = "No layouts saved yet."; c.Add(190, list);
         c.Add(46, Shell.Button("Put the selected layout back", true, delegate { RowItem it = list.Selected; if (it == null) { Say("Select a layout first."); return; } int n = DesktopLayout.Restore((string)it.Tag); Say(n < 0 ? "Could not reach the desktop." : n + " icons moved back."); }),
             Shell.Button("Delete", false, delegate { RowItem it = list.Selected; if (it != null) { DesktopLayout.Delete((string)it.Tag); Fill(); } }));
         name = new PInput(null, "My layout", 0, 0, 100, 38, false); name.Cue = "Name";
         c.Add(44, name, Shell.Button("Save the icons as they are now", false, delegate { string n = name.Text.Trim(); if (n.Length == 0) { Say("Type a name first."); return; } int k = DesktopLayout.Save(n); Say(k < 0 ? "Could not reach the desktop (Explorer must be running)." : "Saved " + k + " icon positions as " + n + "."); Fill(); }));
-        FlowCard a = Flow.Card("AUTOMATIC");
+        FlowCard a = Flow.Card("Automatic");
         auto = new VButton(); auto.Text = "Keep icons in place"; auto.Sub = "after a game or a resolution change"; auto.Toggle = true; auto.On = DesktopLayout.Auto; auto.Click += delegate { DesktopLayout.Auto = !DesktopLayout.Auto; auto.On = DesktopLayout.Auto; auto.Invalidate(); };
         a.Add(64, auto);
         a.Add(70, LookUi.Note("When on: the layout is saved when a game starts and put back a few seconds after it ends, and a layout is remembered for each resolution (saved every 5 minutes while the resolution is steady, put back after you change it). Icons added after saving are left where Windows put them."));
-        Flow.Card("STATE").Add(30, Status); Finish(); Fill();
+        Flow.Card("State").Add(30, Status); Finish(); Fill();
     }
     void Fill() { List<RowItem> rows = new List<RowItem>(); foreach (string n in DesktopLayout.Names()) rows.Add(new RowItem(n, n, DesktopLayout.Info(n))); list.SetItems(rows); }
 }

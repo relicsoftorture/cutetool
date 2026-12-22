@@ -360,7 +360,7 @@ static class HwRamTuner
                 p.Active = false; p.Phase = "stopped";
                 p.Note = "The BIOS no longer has the tuned values - it probably reset after a failed memory training (or CMOS was cleared). " + (t != null ? t.Name + " " + p.Pending + " counts as failed. " : "") + "Press 'Resume' to write back the values that passed and continue, or 'Restore original timings'.";
                 if (t != null) { t.Fails++; t.Done = true; Record(p, t.Name, t.Best, p.Pending, "BIOS reset (no boot / training failed)", 0, 0); }
-                p.Save(); Say("RAM tuner stopped: the BIOS reset its memory settings. Open the Hardware Hub."); return;
+                p.Save(); Say("RAM tuner stopped: the BIOS reset its memory settings. Open the Hardware page."); return;
             }
             if (p.Phase == "revert-reboot") { t.Done = true; Record(p, t.Name, p.Pending, t.Best, "back on " + t.Best, 0, 0); p.Index++; string se = Step(p); if (se.Length > 0) { Say("RAM tuner stopped: " + se); return; } if (p.Phase == "await-reboot") { if (p.Auto) Restart("next step."); else Say("RAM tuner: restart to continue."); } return; }
             // does the memory controller actually run it?
@@ -398,7 +398,7 @@ static class HwRamTuner
                 p.Note = pass ? "Done. " + p.FinalHours + " h final test passed. Latency " + p.BaseLat.ToString("0.0") + " -> " + lat.ToString("0.0") + " ns, bandwidth " + p.BaseBw.ToString("0.0") + " -> " + bw.ToString("0.0") + " GB/s. Run TestMem5 or Karhu overnight once more before trusting it fully."
                               : "The final " + p.FinalHours + " h test failed (" + why + "). One of the tightened timings is marginal: restore the original timings, or loosen the last ones in the BIOS.";
                 Record(p, "final", 0, 0, pass ? "passed" : "FAILED: " + why, lat, bw);
-                HwStore st = HwStore.Load(); st.Record("RAM tuner", p.Note); st.Save(); Say("RAM tuner: " + (pass ? "finished" : "final test failed") + " - open the Hardware Hub."); return;
+                HwStore st = HwStore.Load(); st.Record("RAM tuner", p.Note); st.Save(); Say("RAM tuner: " + (pass ? "finished" : "final test failed") + " - open the Hardware page."); return;
             }
             if (pass)
             {
@@ -415,10 +415,10 @@ static class HwRamTuner
     static void Fail(HwRamPlan p, HwRamTiming t, string why)
     {
         p.TestStartUtc = DateTime.MinValue;
-        if (p.Phase == "final") { p.Phase = "stopped"; p.Active = false; p.Note = "The final test failed (" + why + "). One of the tightened timings is marginal: restore the original timings, or loosen the last ones in the BIOS."; p.Save(); Say("RAM tuner: final test failed - open the Hardware Hub."); return; }
+        if (p.Phase == "final") { p.Phase = "stopped"; p.Active = false; p.Note = "The final test failed (" + why + "). One of the tightened timings is marginal: restore the original timings, or loosen the last ones in the BIOS."; p.Save(); Say("RAM tuner: final test failed - open the Hardware page."); return; }
         Record(p, t.Name, t.Best, p.Pending, "FAILED: " + why, 0, 0); t.Fails++;
         string e = Write(p, Vals(t, t.Best));
-        if (e.Length > 0) { p.Phase = "stopped"; p.Active = false; p.Note = "Couldn't put " + t.Name + " back to " + t.Best + ": " + e + ". Set it in the BIOS by hand."; p.Save(); Say("RAM tuner stopped - open the Hardware Hub."); return; }
+        if (e.Length > 0) { p.Phase = "stopped"; p.Active = false; p.Note = "Couldn't put " + t.Name + " back to " + t.Best + ": " + e + ". Set it in the BIOS by hand."; p.Save(); Say("RAM tuner stopped - open the Hardware page."); return; }
         p.Phase = "revert-reboot"; p.PendingUtc = DateTime.UtcNow; p.Save();
         if (p.Auto) Restart(t.Name + " failed, going back to " + t.Best + "."); else Say("RAM tuner: " + t.Name + " " + p.Pending + " failed. Restart to go back to " + t.Best + ".");
     }

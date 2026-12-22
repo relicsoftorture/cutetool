@@ -234,18 +234,18 @@ static class HwGpu
                 HwStore st = HwStore.Load();
                 if (st.Applied)
                 {
-                    if ((Control.ModifierKeys & Keys.Shift) != 0) { st.Record("GPU", "Shift held at start: tuning not re-applied this session"); st.Save(); Say("Hardware Hub: GPU tuning skipped this session (Shift held)."); }
+                    if ((Control.ModifierKeys & Keys.Shift) != 0) { st.Record("GPU", "Shift held at start: tuning not re-applied this session"); st.Save(); Say("GPU tuning skipped this session (Shift held)."); }
                     else
                     {
                         string why; HwNvml.Now n = HwNvml.Open(out why) ? HwNvml.ReadNow() : null;
                         if (n == null) { st.Record("GPU", "not re-applied: " + why); st.Save(); }
-                        else if (Fp(n) != st.Fingerprint) { st.Applied = false; st.State = "hardware changed"; st.Record("GPU", "not re-applied: the GPU or its VBIOS changed (" + st.Fingerprint + " -> " + Fp(n) + ")"); st.Save(); Say("Hardware Hub: GPU tuning was not applied because the GPU changed. Check it in the Hardware Hub."); }
+                        else if (Fp(n) != st.Fingerprint) { st.Applied = false; st.State = "hardware changed"; st.Record("GPU", "not re-applied: the GPU or its VBIOS changed (" + st.Fingerprint + " -> " + Fp(n) + ")"); st.Save(); Say("GPU tuning was not applied because the GPU changed. Check it in the Hardware page."); }
                         else if (st.State == "testing" && HwEvents.Since(st.AppliedUtc, out why))
-                        { st.Applied = false; st.State = "reverted"; st.Note = why; st.Record("GPU", "undone automatically while testing: " + why); st.Save(); Say("Hardware Hub: GPU tuning was undone - " + why + " happened while it was being tested."); }
+                        { st.Applied = false; st.State = "reverted"; st.Note = why; st.Record("GPU", "undone automatically while testing: " + why); st.Save(); Say("GPU tuning was undone - " + why + " happened while it was being tested."); }
                         else
                         {
                             string e = Apply(st.PowerW, st.Core, st.Mem, st.Profile, "re-applied at start");
-                            if (e.Length > 0) Say("Hardware Hub: couldn't re-apply GPU tuning: " + e);
+                            if (e.Length > 0) Say("couldn't re-apply GPU tuning: " + e);
                             else if (st.State == "testing") { HwStore s2 = HwStore.Load(); s2.State = "testing"; s2.AppliedUtc = st.AppliedUtc; s2.TestedMin = st.TestedMin; s2.Save(); }
                             else { HwStore s2 = HwStore.Load(); s2.State = st.State; s2.Save(); }
                         }
@@ -255,7 +255,7 @@ static class HwGpu
             catch (Exception ex) { Log.W("hardware hub: startup: " + ex.Message); }
             if (watch == null) watch = new System.Threading.Timer(delegate { Tick(); }, null, 300000, 300000);
         });
-        t.IsBackground = true; t.Priority = ThreadPriority.BelowNormal; t.Name = "Hardware Hub startup"; t.Start();
+        t.IsBackground = true; t.Priority = ThreadPriority.BelowNormal; t.Name = "Hardware page startup"; t.Start();
     }
     static void Say(string m) { Action<string> n = notify; if (n != null) try { n(m); } catch { } }
     // every 5 min: while testing, undo on a driver reset / hardware error; count gaming minutes towards "validated"
@@ -270,12 +270,12 @@ static class HwGpu
             {
                 string e = Restore("undone automatically: " + why);
                 st = HwStore.Load(); st.State = "reverted"; st.Note = why; st.Save();
-                Say("Hardware Hub: GPU tuning undone - " + why + (e.Length > 0 ? " (restore failed: " + e + "; a reboot resets it)" : "."));
+                Say("GPU tuning undone - " + why + (e.Length > 0 ? " (restore failed: " + e + "; a reboot resets it)" : "."));
                 return;
             }
             Func<bool> g = gaming;
             if (g != null && g()) st.TestedMin += 5;
-            if (st.TestedMin >= ValidateMinutes) { st.State = "validated"; st.Record("GPU", "validated after " + st.TestedMin.ToString("0") + " min of gaming with no driver reset or hardware error"); Say("Hardware Hub: GPU tuning passed testing and is now validated."); }
+            if (st.TestedMin >= ValidateMinutes) { st.State = "validated"; st.Record("GPU", "validated after " + st.TestedMin.ToString("0") + " min of gaming with no driver reset or hardware error"); Say("GPU tuning passed testing and is now validated."); }
             st.Save();
         }
         catch (Exception ex) { Log.W("hardware hub: watch: " + ex.Message); }
@@ -663,11 +663,11 @@ partial class HardwareForm
         Thread t = new Thread(delegate()
         {
             string e; try { e = work(); } catch (Exception ex) { e = ex.Message; }
-            Post(delegate { status.Text = e.Length > 0 ? "Not done: " + e : okMsg; if (e.Length > 0) MessageBox.Show(this, e, "Hardware Hub", MessageBoxButtons.OK, MessageBoxIcon.Warning); ShowSection(current); });
+            Post(delegate { status.Text = e.Length > 0 ? "Not done: " + e : okMsg; if (e.Length > 0) MessageBox.Show(this, e, "Hardware", MessageBoxButtons.OK, MessageBoxIcon.Warning); ShowSection(current); });
         });
         t.IsBackground = true; t.Start();
     }
-    bool Ask(string text) { return MessageBox.Show(this, text, "Hardware Hub", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes; }
+    bool Ask(string text) { return MessageBox.Show(this, text, "Hardware", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes; }
 
     // ---- GPU
     int GpuPage(int y, int W, float k)
@@ -730,7 +730,7 @@ partial class HardwareForm
                 }
         });
         ry += (int)(46 * k);
-        ry = Para(pr, "The active profile is written into Match report results, so the Match diary compares games played with and without it.", ry, W, k, Theme.Muted);
+        ry = Para(pr, "The active profile is written into Match report results, so the Match History compares games played with and without it.", ry, W, k, Theme.Muted);
         pr.Height = ry + (int)(6 * k);
         return y + pr.Height + (int)(12 * k);
     }
@@ -807,7 +807,7 @@ partial class HardwareForm
     int HistoryPage(int y, int W, float k)
     {
         HwStore st = HwStore.Load();
-        PCard c = new PCard(body, "Changes made by the Hardware Hub", 0, y, W, 10); int ry = (int)(42 * k);
+        PCard c = new PCard(body, "Changes made on the Hardware page", 0, y, W, 10); int ry = (int)(42 * k);
         if (st.OrigSaved) ry = Para(c, "Original GPU settings (what Restore defaults goes back to): " + st.OrigPowerW.ToString("0") + " W, core " + st.OrigCore + ", memory " + st.OrigMem + ".", ry, W, k, Theme.Accent2);
         for (int i = st.History.Count - 1; i >= 0; i--) ry = Para(c, st.History[i], ry, W, k, Theme.Text);
         if (st.History.Count == 0) ry = Para(c, "Nothing changed yet.", ry, W, k, Theme.Muted);

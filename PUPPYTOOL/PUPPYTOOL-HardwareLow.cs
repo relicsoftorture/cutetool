@@ -34,7 +34,7 @@ class HwPawn : IDisposable
         byte[] blob = File.ReadAllBytes(file);
         if (sha != null && Sha(blob) != sha) { Error = Path.GetFileName(file) + " doesn't match its known checksum - reinstall CuteTool"; return; }
         h = CreateFile(@"\\?\GLOBALROOT\Device\PawnIO", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-        if (h.IsInvalid) { int e = Marshal.GetLastWin32Error(); Error = e == 5 ? "PawnIO needs CuteTool running as administrator" : "PawnIO isn't installed (TraySense installs it when CPU temperature is on)"; h.Dispose(); h = null; return; }
+        if (h.IsInvalid) { int e = Marshal.GetLastWin32Error(); Error = e == 5 ? "PawnIO needs CuteTool running as administrator" : "PawnIO isn't installed (System Monitor installs it when CPU temperature is on)"; h.Dispose(); h = null; return; }
         int got;
         if (!DeviceIoControl(h, 0xA1B22084, blob, blob.Length, null, 0, out got, IntPtr.Zero))
         { Error = "PawnIO refused the module (error " + Marshal.GetLastWin32Error() + ") - PawnIO may be too old for it; updating PawnIO usually fixes this"; h.Dispose(); h = null; }

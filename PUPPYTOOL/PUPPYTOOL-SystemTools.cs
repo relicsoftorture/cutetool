@@ -66,7 +66,7 @@ static class SystemTools
     }
     static void RequireAdmin(IWin32Window owner)
     {
-        if (!Admin()) MessageBox.Show(owner, "Run CUTETOOL as administrator to change system startup, CPU scheduler or device settings.", "Administrator required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        if (!Admin()) MessageBox.Show(owner, "Run CuteTool as administrator to change system startup, CPU scheduler or device settings.", "Administrator required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
     static Label Label(Control p, string s, int x, int y, int w, int h, Color? color)
     {

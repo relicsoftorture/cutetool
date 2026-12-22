@@ -74,18 +74,18 @@ class HashPage : ToolPage
         AllowDrop = true; DragEnter += delegate(object s, DragEventArgs e) { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += delegate(object s, DragEventArgs e) { AddFiles((string[])e.Data.GetData(DataFormats.FileDrop)); };
         files = new RowList(new string[] { "File", "Size", "Blocked" }, new int[] { 0, 100, 90 }); files.EmptyText = "Drop files here or press Add files.";
-        FlowCard c = Flow.Card("FILES");
+        FlowCard c = Flow.Card("Files");
         c.Add(240, files);
         c.Add(46, Shell.Button("Add files...", true, delegate { AddFiles(PickFiles("All files|*.*")); }), Shell.Button("Clear list", false, delegate { files.SetItems(new RowItem[0]); }));
-        FlowCard h = Flow.Card("CHECK A DOWNLOAD");
+        FlowCard h = Flow.Card("Check a download");
         expect = new PInput(null, "", 0, 0, 100, 38, false); expect.Cue = "Paste the hash the download page shows";
         h.Add(44, expect, Shell.Button("Check selected file", true, delegate { Check(); }));
         h.Add(46, Shell.Button("Show SHA-256, SHA-1 and MD5", false, delegate { ShowHashes(); }));
         h.Add(60, result);
-        FlowCard u = Flow.Card("UNBLOCK DOWNLOADS");
+        FlowCard u = Flow.Card("Unblock downloads");
         u.Add(46, Shell.Button("Unblock the files in the list", false, delegate { Unblock(); }), Shell.Button("Unblock a whole folder...", false, delegate { UnblockFolder(); }));
         u.Add(30, LookUi.Note("Removes the \"downloaded from the internet\" mark (Zone.Identifier) so scripts and DLLs stop being refused. Only unblock files you trust."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     // the mark is an alternate data stream; File.Exists refuses paths with ':' so ask Windows directly
     internal static bool Blocked(string f) { try { return GetFileAttributesW(f + ":Zone.Identifier") != 0xFFFFFFFF; } catch { return false; } }
@@ -136,10 +136,10 @@ class RenamePage : ToolPage
         AllowDrop = true; DragEnter += delegate(object s, DragEventArgs e) { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += delegate(object s, DragEventArgs e) { Add((string[])e.Data.GetData(DataFormats.FileDrop)); };
         list = new RowList(new string[] { "Before", "After" }, new int[] { 0, 0 }); list.EmptyText = "Drop files here or press Add files.";
-        FlowCard c = Flow.Card("FILES");
+        FlowCard c = Flow.Card("Files");
         c.Add(260, list);
         c.Add(46, Shell.Button("Add files...", true, delegate { Add(PickFiles("All files|*.*")); }), Shell.Button("Add a folder's files...", false, delegate { string d = PickFolder(); if (d != null) Add(Directory.GetFiles(d)); }), Shell.Button("Clear", false, delegate { paths.Clear(); Preview(); }));
-        FlowCard r = Flow.Card("RULES");
+        FlowCard r = Flow.Card("Rules");
         find = new PInput(null, "", 0, 0, 100, 38, false); find.Cue = "Find"; repl = new PInput(null, "", 0, 0, 100, 38, false); repl.Cue = "Replace with";
         r.Add(44, find, repl);
         regexSw = new VButton(); regexSw.Text = "Regular expression"; regexSw.Sub = "Find is a pattern, Replace can use $1"; regexSw.Toggle = true; regexSw.Click += delegate { regexSw.On = !regexSw.On; regexSw.Invalidate(); Preview(); };
@@ -153,7 +153,7 @@ class RenamePage : ToolPage
         r.Add(52, numberSw, start);
         foreach (PInput p in new PInput[] { find, repl, prefix, suffix, start }) p.Box.TextChanged += delegate { Preview(); };
         r.Add(46, Shell.Button("Rename now", true, delegate { Do(); }), Shell.Button("Undo last rename", false, delegate { Undo(); }));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     void Add(string[] fs) { foreach (string f in fs) if (File.Exists(f) && !paths.Contains(f)) paths.Add(f); Preview(); }
     string NewName(string f, int index)
@@ -206,17 +206,17 @@ class ImagePage : ToolPage
         AllowDrop = true; DragEnter += delegate(object s, DragEventArgs e) { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += delegate(object s, DragEventArgs e) { Add((string[])e.Data.GetData(DataFormats.FileDrop)); };
         list = new RowList(new string[] { "Image", "Size" }, new int[] { 0, 110 }); list.Boxes = true; list.EmptyText = "Drop images here or press Add images.";
-        FlowCard c = Flow.Card("IMAGES");
+        FlowCard c = Flow.Card("Images");
         c.Add(220, list);
         c.Add(46, Shell.Button("Add images...", true, delegate { Add(PickFiles("Images|*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif")); }), Shell.Button("Clear", false, delegate { list.SetItems(new RowItem[0]); }));
-        FlowCard o = Flow.Card("WHAT TO DO");
+        FlowCard o = Flow.Card("What to do");
         fmt = new PSeg(null, new string[] { "Keep format", "PNG", "JPG", "BMP", "TIFF" }, 0, 0, 0, 100); o.Add(38, fmt);
         sizeSeg = new PSeg(null, new string[] { "Original size", "Max 1920 wide", "Max 1280 wide", "Max 800 wide", "Custom" }, 0, 0, 0, 100); o.Add(38, sizeSeg);
         maxw = new PInput(null, "", 0, 0, 100, 38, false); maxw.Cue = "Custom maximum width in pixels"; o.Add(44, maxw);
         strip = new VButton(); strip.Text = "Remove metadata"; strip.Sub = "camera info, location and other tags are not copied"; strip.Toggle = true; strip.On = true; strip.Click += delegate { strip.On = !strip.On; strip.Invalidate(); }; o.Add(52, strip);
         o.Add(46, Shell.Button("Save copies next to the originals", true, delegate { Go(); }));
         o.Add(30, LookUi.Note("Originals are never changed; each result is saved as a new file with \"-cute\" added to its name. Re-saving always drops the metadata."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     void Add(string[] fs) { List<RowItem> rows = new List<RowItem>(list.Items); foreach (string f in fs) { if (!File.Exists(f)) continue; bool dup = false; foreach (RowItem r in rows) if ((string)r.Tag == f) dup = true; if (!dup) { RowItem ri = new RowItem(f, Path.GetFileName(f), FileLabel(new FileInfo(f).Length)); ri.Checked = true; rows.Add(ri); } } list.SetItems(rows); }
     void Go()
@@ -266,15 +266,15 @@ class LockPage2 : ToolPage
     {
         AllowDrop = true; DragEnter += delegate(object s, DragEventArgs e) { if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy; };
         DragDrop += delegate(object s, DragEventArgs e) { string[] f = (string[])e.Data.GetData(DataFormats.FileDrop); if (f.Length > 0) { path.Text = f[0]; Find(); } };
-        FlowCard c = Flow.Card("FILE OR FOLDER");
+        FlowCard c = Flow.Card("File or folder");
         path = new PInput(null, "", 0, 0, 100, 38, false); path.Cue = "Path (or drop a file here)";
         c.Add(44, path, Shell.Button("Browse...", false, delegate { string[] f = PickFiles("All files|*.*"); if (f.Length > 0) path.Text = f[0]; }), Shell.Button("Who is using it?", true, delegate { Find(); }));
         list = new RowList(new string[] { "Program", "Process id" }, new int[] { 0, 110 }); list.EmptyText = "Nothing listed yet.";
-        FlowCard r = Flow.Card("PROGRAMS HOLDING IT");
+        FlowCard r = Flow.Card("Programs holding it");
         r.Add(180, list);
         r.Add(46, Shell.Button("End the selected program", false, delegate { End(); }), Shell.Button("Open its folder", false, delegate { Folder(); }));
         r.Add(30, LookUi.Note("Uses Windows' Restart Manager, the same list Windows shows in \"file is open in another program\". Games are never ended from here."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     // programs that hold a file open (Windows Restart Manager); null = Windows could not check
     internal static List<KeyValuePair<int, string>> Holders(string f)
@@ -316,7 +316,7 @@ class MoveLinkPage : ToolPage
     static string LogFile { get { return Path.Combine(CuteIni.Dir, "moved-folders.txt"); } }
     public MoveLinkPage()
     {
-        FlowCard c = Flow.Card("MOVE A FOLDER AND LEAVE A LINK");
+        FlowCard c = Flow.Card("Move a folder and leave a link");
         src = new PInput(null, "", 0, 0, 100, 38, false); src.Cue = "Folder to move (a game, a cache)";
         dst = new PInput(null, "", 0, 0, 100, 38, false); dst.Cue = "Destination folder on the other drive";
         c.Add(44, src, Shell.Button("Browse...", false, delegate { string d = PickFolder(); if (d != null) src.Text = d; }));
@@ -324,10 +324,10 @@ class MoveLinkPage : ToolPage
         c.Add(46, Shell.Button("Move and leave a link", true, delegate { Move(); }));
         c.Add(30, LookUi.Note("Launchers keep finding the game at the old path because a junction points there. No admin rights are needed. Not for anti-cheat folders such as Riot Vanguard, Easy Anti-Cheat or BattlEye: those refuse to run through links."));
         log = new RowList(new string[] { "Original place", "Now stored in" }, new int[] { 0, 0 }); log.EmptyText = "Nothing moved yet.";
-        FlowCard m = Flow.Card("MOVED FOLDERS");
+        FlowCard m = Flow.Card("Moved folders");
         m.Add(170, log);
         m.Add(46, Shell.Button("Move the selected folder back", false, delegate { Back(); }));
-        Flow.Card("STATE").Add(30, Status); Finish(); Load();
+        Flow.Card("State").Add(30, Status); Finish(); Load();
     }
     void Load()
     {
@@ -391,22 +391,22 @@ class ContextPage : ToolPage
     static string SendToDir { get { return Environment.GetFolderPath(Environment.SpecialFolder.SendTo); } }
     public ContextPage()
     {
-        FlowCard cp = Flow.Card("COPY PATH");
+        FlowCard cp = Flow.Card("Copy PATH");
         VButton v = Verb("Copy path variants", "quoted, forward slashes, name only, folder", "CuteCopyPath");
         cp.Add(52, v);
-        FlowCard tm = Flow.Card("TERMINAL HERE");
+        FlowCard tm = Flow.Card("Terminal here");
         tm.Add(52, VerbTile("Open Terminal here", "folder background and folders", "CuteTerminalHere"), VerbTile("Open Terminal here as administrator", "asks Windows for permission", "CuteTerminalAdmin"));
         tm.Add(30, LookUi.Note("These are normal shell entries in your own user settings. In the Windows 11 menu they sit under Show more options (Shift + right-click shows them directly)."));
         templates = new RowList(new string[] { "New file type", "Template" }, new int[] { 160, 0 }); templates.EmptyText = "No templates yet.";
-        FlowCard nt = Flow.Card("NEW FILE TEMPLATES");
+        FlowCard nt = Flow.Card("New file templates");
         nt.Add(150, templates);
         nt.Add(46, Shell.Button("Add a template file...", true, delegate { AddTemplate(); }), Shell.Button("Remove selected", false, delegate { RemoveTemplate(); }), Shell.Button("Open templates folder", false, delegate { try { Process.Start("explorer.exe", "\"" + TemplateDir + "\""); } catch { } }));
         nt.Add(30, LookUi.Note("Each template appears in the right-click New menu with its file extension (a .ps1, a .md or any file you keep as a starting point)."));
         sendTo = new RowList(new string[] { "Send to entry", "Points to" }, new int[] { 220, 0 }); sendTo.EmptyText = "Empty.";
-        FlowCard st = Flow.Card("SEND TO");
+        FlowCard st = Flow.Card("Send to");
         st.Add(180, sendTo);
         st.Add(46, Shell.Button("Add a program or folder...", true, delegate { AddSendTo(); }), Shell.Button("Remove selected", false, delegate { RemoveSendTo(); }));
-        Flow.Card("STATE").Add(30, Status); Finish(); FillTemplates(); FillSendTo();
+        Flow.Card("State").Add(30, Status); Finish(); FillTemplates(); FillSendTo();
     }
     static string Exe { get { return Process.GetCurrentProcess().MainModule.FileName; } }
     VButton Verb(string t, string sub, string name) { return VerbTile(t, sub, name); }
@@ -526,15 +526,15 @@ class FoldersPage : ToolPage
     const string Bags = @"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\";
     public FoldersPage()
     {
-        FlowCard v = Flow.Card("ONE FOLDER VIEW EVERYWHERE");
+        FlowCard v = Flow.Card("One folder view everywhere");
         VButton det = new VButton(); det.Text = "Details view in every folder"; det.Sub = "turns off folder-type guessing so big folders open faster"; det.Toggle = true; det.On = DetailsOn();
         det.Click += delegate { SetDetails(!det.On); det.On = DetailsOn(); det.Invalidate(); };
         v.Add(52, det);
         v.Add(46, Shell.Button("Forget all remembered folder views", false, delegate { Forget(); }));
         v.Add(30, LookUi.Note("Changes apply to Explorer windows opened afterwards. Forgetting views resets every folder to the choice above; per-folder sort and column choices are lost."));
-        FlowCard n = Flow.Card("NAVIGATION PANE");
+        FlowCard n = Flow.Card("Navigation pane");
         foreach (string[] it in Nav) { string[] item = it; VButton b = new VButton(); b.Text = "Show " + item[0]; b.Sub = item[2]; b.Toggle = true; b.On = Pinned(item[1]); b.Click += delegate { SetPinned(item[1], !b.On); b.On = Pinned(item[1]); b.Invalidate(); Say(item[0] + (b.On ? " shown" : " hidden") + " (reopen Explorer to see it)."); }; n.Add(52, b); }
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     internal static bool DetailsOn() { try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Bags + @"Bags\AllFolders\Shell")) { return k != null && Convert.ToInt32(k.GetValue("Mode", 0)) == 4 && (k.GetValue("FolderType") as string) == "NotSpecified"; } } catch { return false; } }
     internal static void SetDetails(bool on)
@@ -596,15 +596,15 @@ class SpacePage : ToolPage
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
     public SpacePage()
     {
-        FlowCard c = Flow.Card("SCAN");
+        FlowCard c = Flow.Card("Scan");
         folder = new PInput(null, "", 0, 0, 100, 38, false); folder.Cue = "Drive or folder, e.g. D:\\";
         c.Add(44, folder, Shell.Button("Browse...", false, delegate { string d = PickFolder(); if (d != null) folder.Text = d; }), Shell.Button("Scan", true, delegate { Scan(); }));
-        FlowCard m = Flow.Card("MAP");
+        FlowCard m = Flow.Card("Map");
         m.Add(380, map); m.Add(24, path);
         m.Add(46, Shell.Button("Open the folder up (double-click)", false, delegate { if (map.Selected != null && map.Selected.IsDir && map.Selected.Kids.Count > 0) { map.Shown = map.Selected; map.Selected = null; map.Invalidate(); Nav(); } }), Shell.Button("Up one level (right-click)", false, delegate { if (map.Shown != null && map.Shown.Parent != null) { map.Shown = map.Shown.Parent; map.Selected = null; map.Invalidate(); Nav(); } }), Shell.Button("Show in Explorer", false, delegate { if (map.Selected != null) try { Process.Start("explorer.exe", "/select,\"" + map.Selected.Path + "\""); } catch { } }));
         m.Add(46, Shell.Button("Send the selected item to the Recycle Bin", false, delegate { Recycle(); }));
         m.Add(30, LookUi.Note("Deleting only sends to the Recycle Bin, so it can be restored. Large folders are shown by size; click a block to select, double-click to go inside."));
-        Flow.Card("STATE").Add(30, Status); Finish(); map.Navigated += delegate { Nav(); };
+        Flow.Card("State").Add(30, Status); Finish(); map.Navigated += delegate { Nav(); };
     }
     void Nav() { path.Text = map.Selected != null ? map.Selected.Path + "   " + FileLabel(map.Selected.Size) : (map.Shown != null ? map.Shown.Path + "   " + FileLabel(map.Shown.Size) : ""); }
     static SpaceNode Walk(string dir, SpaceNode parent, int depth, ref long counter, volatile_ cancelFlag)
@@ -648,15 +648,15 @@ class DuplicatePage : ToolPage
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
     public DuplicatePage()
     {
-        FlowCard c = Flow.Card("FIND DUPLICATES");
+        FlowCard c = Flow.Card("Find duplicates");
         folder = new PInput(null, "", 0, 0, 100, 38, false); folder.Cue = "Folder to search (including subfolders)";
         c.Add(44, folder, Shell.Button("Browse...", false, delegate { string d = PickFolder(); if (d != null) folder.Text = d; }), Shell.Button("Search", true, delegate { Search(); }));
         list = new RowList(new string[] { "File", "Size", "Changed" }, new int[] { 0, 100, 150 }); list.Boxes = true; list.EmptyText = "No search yet.";
-        FlowCard r = Flow.Card("RESULTS");
+        FlowCard r = Flow.Card("Results");
         r.Add(300, list);
         r.Add(46, Shell.Button("Tick every copy except the newest", false, delegate { Newest(); }), Shell.Button("Send ticked files to the Recycle Bin", true, delegate { Trash(); }));
         r.Add(30, LookUi.Note("Files are grouped by size, then by a content hash, so only exact copies are listed. Nothing is deleted outright: ticked files go to the Recycle Bin."));
-        Flow.Card("STATE").Add(30, Status); Finish();
+        Flow.Card("State").Add(30, Status); Finish();
     }
     void Search()
     {
@@ -764,12 +764,12 @@ class DownloadsArchivePage : ToolPage
     }
     public DownloadsArchivePage()
     {
-        FlowCard c = Flow.Card("ARCHIVE DOWNLOADS");
+        FlowCard c = Flow.Card("Archive downloads");
         c.Add(50, LookUi.Note("Moves everything in your Downloads folder into a folder named \"old\" on your Desktop, so Downloads is empty again. The folder is created the first time and reused every time after. Nothing is deleted for good, and a name that already exists in old gets \" (2)\" added."));
         c.Add(60, info);
         c.Add(46, Shell.Button("Move downloads to old", true, delegate { Start(); }), Shell.Button("Undo the last move", false, delegate { Undo(); }), Shell.Button("Open old", false, delegate { OpenOld(); }), Shell.Button("Refresh", false, delegate { Scan(); }));
         c.Add(50, LookUi.Note("Files that are still downloading (.crdownload, .part, .tmp) and anything changed in the last 30 seconds stay where they are. A file another program has open is skipped and listed in the result. Only your own Downloads and Desktop folders are touched."));
-        Flow.Card("STATE").Add(30, Status); Finish(); Scan();
+        Flow.Card("State").Add(30, Status); Finish(); Scan();
     }
     void Scan()
     {

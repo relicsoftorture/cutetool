@@ -260,7 +260,7 @@ class WallpaperPage : Panel
     {
         BackColor = Theme.Bg; Controls.Add(flow);
         WallpaperSettings.Load();
-        FlowCard cur = flow.Card("MONITORS");
+        FlowCard cur = flow.Card("Monitors");
         cur.Add(150, thumbs);
         cur.Add(30, LookUi.Note("Click a monitor to give it its own image, or click empty space to set all of them."));
         fitSeg = new PSeg(null, new string[] { "Fill", "Fit", "Stretch", "Tile", "Center", "Span" }, Math.Max(0, Array.IndexOf(WallpaperCore.Fits, WallpaperSettings.Get("fit", "fill"))), 0, 0, 100);
@@ -268,7 +268,7 @@ class WallpaperPage : Panel
         cur.Add(38, fitSeg);
         cur.Add(46, Shell.Button("Choose image...", true, delegate { Choose(); }), Shell.Button("Windows default wallpaper folder", false, delegate { OpenPictures(); }));
 
-        FlowCard sl = flow.Card("AUTOMATIC CHANGE");
+        FlowCard sl = flow.Card("Automatic change");
         modeSeg = new PSeg(null, new string[] { "Off", "Slideshow", "Time of day" }, Math.Max(0, Array.IndexOf(Modes, WallpaperSettings.Get("mode", "off"))), 0, 0, 100);
         modeSeg.Changed += delegate { if (!loading) { WallpaperSettings.Set("mode", Modes[modeSeg.Selected]); WallpaperEngine.Reset(); WallpaperEngine.Tick(false); Refresh(); } };
         sl.Add(38, modeSeg);
@@ -283,13 +283,13 @@ class WallpaperPage : Panel
         shuf.Click += delegate { bool on = WallpaperSettings.Get("shuffle", "1") != "1"; WallpaperSettings.Set("shuffle", on ? "1" : "0"); shuf.On = on; shuf.Invalidate(); };
         sl.Add(52, shuf, Shell.Button("Next image now", false, delegate { WallpaperEngine.Tick(true); Refresh(); }));
 
-        FlowCard td = flow.Card("TIME OF DAY");
+        FlowCard td = flow.Card("Time of day");
         morning = Row(td, "Morning", "morning", "morningHour", "6", out mh);
         day = Row(td, "Day", "day", "dayHour", "11", out dh);
         night = Row(td, "Night", "night", "nightHour", "19", out nh);
         td.Add(30, LookUi.Note("The hour is when that image starts (0-23). It changes at that hour while Windows is running."));
 
-        flow.Card("STATE").Add(34, status);
+        flow.Card("State").Add(34, status);
         status.Text = "Changes apply at once. The schedule waits while a game is running and never touches the game.";
         thumbs.SelectionChanged += delegate { };
         flow.Relayout();

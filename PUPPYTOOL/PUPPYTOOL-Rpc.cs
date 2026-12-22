@@ -57,7 +57,7 @@ class RpcExtrasPage : ToolPage
     public RpcExtrasPage(TrayApp a)
     {
         app = a; RpcSettings r = Cur; loading = true;
-        FlowCard af = Flow.Card("AWAY STATUS");
+        FlowCard af = Flow.Card("Away status");
         afk = new PSeg(null, new string[] { "Off", "After 5 min", "After 10 min", "After 20 min" }, Math.Max(0, Array.IndexOf(Afk, r.AfkMinutes)), 0, 0, 100); afk.Changed += delegate { if (!loading) { Cur.AfkMinutes = Afk[afk.Selected]; Save(); } };
         af.Add(38, afk);
         afkD = new PInput(null, r.AfkDetails, 0, 0, 100, 38, false); afkD.Cue = "Details while away"; afkS = new PInput(null, r.AfkState, 0, 0, 100, 38, false); afkS.Cue = "State while away";
@@ -65,7 +65,7 @@ class RpcExtrasPage : ToolPage
         af.Add(44, afkD, afkS);
         af.Add(30, LookUi.Note("After no keyboard or mouse input for that long, the presence switches to the away lines and the timer stops. It comes back at your next input. Not used while a game is running."));
 
-        FlowCard ro = Flow.Card("ROTATING LINES");
+        FlowCard ro = Flow.Card("Rotating lines");
         rotate = new PInput(null, r.Rotate.Replace("\r", "").Replace("\n", "\r\n"), 0, 0, 100, 120, true); rotate.Cue = "One line each:  details | state";
         rotate.Box.Leave += delegate { Cur.Rotate = rotate.Text; Save(); };
         ro.Add(120, rotate);
@@ -73,21 +73,21 @@ class RpcExtrasPage : ToolPage
         ro.Add(38, rotSec);
         ro.Add(30, LookUi.Note("Lines cycle in order. Leave the box empty to turn this off. 30 seconds is the fastest, which stays within Discord's update limit."));
 
-        FlowCard pr = Flow.Card("PROFILES");
+        FlowCard pr = Flow.Card("Profiles");
         profiles = new RowList(new string[] { "Profile" }, new int[] { 0 }); profiles.EmptyText = "No profiles."; pr.Add(130, profiles);
         pr.Add(46, Shell.Button("Switch to the selected", true, delegate { RowItem it = profiles.Selected; if (it == null) { Say("Select a profile first."); return; } RpcProfiles.Apply(Cur, (string)it.Tag); Save(); Say("Presence profile: " + (string)it.Tag + "."); Load(); }), Shell.Button("Delete the selected", false, delegate { RowItem it = profiles.Selected; if (it != null) { RpcProfiles.Delete((string)it.Tag); FillProfiles(); } }));
         profName = new PInput(null, "", 0, 0, 100, 38, false); profName.Cue = "Name for the current presence";
         pr.Add(44, profName, Shell.Button("Save current as a profile", false, delegate { string n = profName.Text.Trim(); if (n.Length == 0) { Say("Type a name first."); return; } RpcProfiles.Save(Cur, n); Cur.Profile = n; Save(); FillProfiles(); Say("Saved profile " + n + "."); }));
         pr.Add(30, LookUi.Note("A profile keeps the text, timer, buttons and rotating lines. Switch profiles from the tray menu too. Your Discord application id and token stay as they are."));
 
-        FlowCard ph = Flow.Card("PLACEHOLDERS");
+        FlowCard ph = Flow.Card("Placeholders");
         ph.Add(60, LookUi.Note("{game}  {plan}  {version}  {song}  {artist}  {spotify}  {playtime}  {time}  {lastfps}\r\nA line that uses {song}, {artist} or {spotify} is left out while nothing is playing. {playtime} is the time in the current game, or since CuteTool started on the desktop."));
 
-        FlowCard cf = Flow.Card("DISCORD CONFLICT HELPER");
+        FlowCard cf = Flow.Card("Discord conflict helper");
         cf.Add(96, LookUi.Note("Discord can show its own detected game next to, or instead of, this presence. Discord has no switch that lets another program win, so these are the settings that remove the conflict:\r\n1. Discord > Settings > Registered Games: remove the game, or turn off \"Display current game as a status message\" for it.\r\n2. Discord > Settings > Connections > Riot Games: turn off the toggle that shows Riot activity on your profile.\r\n3. Discord > Settings > Activity Privacy: keep \"Share my activity\" on (this presence is also an activity)."));
         cf.Add(46, Shell.Button("Open Discord", false, delegate { try { Process.Start(new ProcessStartInfo("discord://") { UseShellExecute = true }); } catch { Say("Discord does not seem to be installed."); } }), Shell.Button("Check that Discord is running", false, delegate { Process[] p = Process.GetProcessesByName("Discord"); Say(p.Length > 0 ? "Discord is running; presence needs Discord open on this PC." : "Discord is not running, so no presence can be shown."); foreach (Process x in p) x.Dispose(); }));
         cf.Add(30, LookUi.Note("Scripts or client mods that force the status would break Discord's terms, so none are used. Everything above is done inside Discord's own settings."));
-        Flow.Card("STATE").Add(30, Status); Finish(); FillProfiles(); loading = false;
+        Flow.Card("State").Add(30, Status); Finish(); FillProfiles(); loading = false;
     }
     void Load() { loading = true; RpcSettings r = Cur; rotate.Text = r.Rotate.Replace("\r", "").Replace("\n", "\r\n"); loading = false; }
     void FillProfiles() { List<RowItem> rows = new List<RowItem>(); foreach (string n in RpcProfiles.Names()) rows.Add(new RowItem(n, n == Cur.Profile ? n + "   (current)" : n)); profiles.SetItems(rows); }

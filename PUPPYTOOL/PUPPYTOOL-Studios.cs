@@ -112,17 +112,17 @@ class PalettePage : Panel
     {
         BackColor = Theme.Bg; Controls.Add(flow);
         try { if (File.Exists(File_)) foreach (string l in File.ReadAllLines(File_)) { Color c; if (Look.TryColor(l.Trim().ToUpperInvariant(), out c)) palette.Add(Look.Hex(c)); } } catch { }
-        FlowCard pc = flow.Card("PICK FROM THE SCREEN");
+        FlowCard pc = flow.Card("Pick from the screen");
         hex = new PInput(null, "", 0, 0, 100, 38, false); hex.Cue = "#RRGGBB";
         pc.Add(46, Shell.Button("Pick a colour on screen", true, delegate { PickScreen(); }), hex, Shell.Button("Add to palette", false, delegate { AddHex(); }));
         pc.Add(30, LookUi.Note("The picker takes a snapshot of your screen and lets you click a pixel. It never reads or touches any program."));
-        FlowCard pal = flow.Card("PALETTE");
+        FlowCard pal = flow.Card("Palette");
         swatches.BackColor = Theme.Card; swatches.Paint += PaintSwatches; swatches.MouseUp += SwatchClick; swatches.Cursor = Cursors.Hand;
         pal.Add(120, swatches);
         pal.Add(46, Shell.Button("Use as accent", false, delegate { Use("accent.color"); }), Shell.Button("Use as title bar", false, delegate { Use("theme.caption"); }), Shell.Button("Use as border", false, delegate { Use("theme.border"); }));
         pal.Add(46, Shell.Button("Use as title text", false, delegate { Use("theme.text"); }), Shell.Button("Use as Explorer pane", false, delegate { Use("theme.explorer_bg_color"); }), Shell.Button("Remove from palette", false, delegate { Remove(); }));
         pal.Add(30, LookUi.Note("\"Use as\" fills the colour on the Appearance pages. Nothing changes in Windows until you press Apply there."));
-        FlowCard cc = flow.Card("CONTRAST CHECK");
+        FlowCard cc = flow.Card("Contrast check");
         fg = new PInput(null, "#FFF1D9", 0, 0, 100, 38, false); fg.Cue = "Text #RRGGBB"; bg = new PInput(null, "#160F11", 0, 0, 100, 38, false); bg.Cue = "Background #RRGGBB";
         fg.Box.TextChanged += delegate { Check(); }; bg.Box.TextChanged += delegate { Check(); };
         cc.Add(44, fg, bg, Shell.Button("Use the selected swatch as text", false, delegate { if (sel >= 0) fg.Text = palette[sel]; }));
@@ -236,13 +236,13 @@ class SoundPage : Panel
     {
         BackColor = Theme.Bg; Controls.Add(flow);
         list = new RowList(new string[] { "Event", "Sound" }, new int[] { 230, 0 }); list.EmptyText = "No sound events found.";
-        flow.Card("WINDOWS SOUNDS").Add(330, list).Add(30, status);
-        FlowCard act = flow.Card("CHANGE");
+        flow.Card("Windows sounds").Add(330, list).Add(30, status);
+        FlowCard act = flow.Card("Change");
         act.Add(46, Shell.Button("Play", false, delegate { PlaySel(); }), Shell.Button("Choose .wav...", true, delegate { Choose(); }), Shell.Button("Silence it", false, delegate { SetSel(""); }));
         act.Add(46, Shell.Button("Mute everything except the selected one", false, delegate { MuteExcept(); }), Shell.Button("Restore my original sounds", false, delegate { int n = SoundCore.RestoreAll(); status.Text = n > 0 ? "Restored " + n + " sounds." : "There is no backup yet (nothing was changed)."; Fill(); }));
         act.Add(46, Shell.Button("Import a sound pack folder...", false, delegate { Pack(); }));
         act.Add(30, LookUi.Note("Your original scheme is saved the first time you change anything. A pack folder fills events from files named like the event (for example Notification.wav, Close.wav)."));
-        FlowCard st = flow.Card("STARTUP SOUND");
+        FlowCard st = flow.Card("Startup sound");
         startup = new VButton(); startup.Text = "Windows startup sound"; startup.Sub = "plays before sign-in; changing it asks Windows for permission"; startup.Toggle = true; startup.On = !SoundCore.StartupMuted();
         startup.Click += delegate
         {
@@ -406,18 +406,18 @@ class CursorPage : Panel
     public CursorPage(Hud hud)
     {
         BackColor = Theme.Bg; Controls.Add(flow);
-        FlowCard c = flow.Card("CURSORS");
+        FlowCard c = flow.Card("Cursors");
         c.Add(Shell.S(86) * 4 + Shell.S(20), grid);
         c.Add(46, Shell.Button("Choose a file for the selected cursor...", true, delegate { Choose(); }), Shell.Button("Windows default for this one", false, delegate { Reset1(); }));
         c.Add(46, Shell.Button("Install a cursor pack folder...", false, delegate { Pack(); }), Shell.Button("Back to my original cursors", false, delegate { CursorCore.Restore(false); grid.Reload(); status.Text = "Your original cursors are back."; }), Shell.Button("Windows default scheme", false, delegate { CursorCore.Restore(true); grid.Reload(); status.Text = "Windows default cursors."; }));
         c.Add(30, LookUi.Note("A pack can be a folder of .cur and .ani files, with or without an .inf file. Packs are copied to your own profile, so nothing in Windows' folders is changed."));
-        FlowCard sz = flow.Card("POINTER SIZE");
+        FlowCard sz = flow.Card("Pointer size");
         int s = Math.Max(1, Math.Min(15, CursorCore.Size()));
         size = new PSeg(null, new string[] { "Small", "Medium", "Large", "Larger", "Huge" }, s <= 1 ? 0 : s <= 3 ? 1 : s <= 6 ? 2 : s <= 10 ? 3 : 4, 0, 0, 100);
         int[] sizes = new int[] { 1, 3, 6, 10, 15 };
         size.Changed += delegate { CursorCore.SetSize(sizes[size.Selected]); status.Text = "Pointer size set (some programs pick it up after you sign in again)."; grid.Reload(); };
         sz.Add(38, size); sz.Add(30, LookUi.Note("This is the same pointer size Windows Settings > Accessibility changes."));
-        flow.Card("STATE").Add(30, status);
+        flow.Card("State").Add(30, status);
         flow.Relayout();
     }
     CursorRole Sel() { return grid.Selected >= 0 ? CursorCore.Roles[grid.Selected] : null; }
@@ -453,15 +453,15 @@ class IconPage : Panel
     {
         BackColor = Theme.Bg; Controls.Add(flow);
         list = new RowList(new string[] { "Item", "Icon" }, new int[] { 220, 0 }); list.EmptyText = "";
-        flow.Card("DESKTOP ICONS").Add(Shell.S(40) * 5 + Shell.S(40), list).Add(46, Shell.Button("Choose an .ico...", true, delegate { Choose(); }), Shell.Button("Reset this one", false, delegate { Reset(); }), Shell.Button("Import an icon pack folder...", false, delegate { Pack(); }));
-        FlowCard fo = flow.Card("FOLDERS, FILE TYPES AND DRIVES");
+        flow.Card("Desktop icons").Add(Shell.S(40) * 5 + Shell.S(40), list).Add(46, Shell.Button("Choose an .ico...", true, delegate { Choose(); }), Shell.Button("Reset this one", false, delegate { Reset(); }), Shell.Button("Import an icon pack folder...", false, delegate { Pack(); }));
+        FlowCard fo = flow.Card("Folders, file types and drives");
         fo.Add(46, Shell.Button("Give a folder its own icon...", false, delegate { FolderIcon(false); }), Shell.Button("Remove a folder's custom icon...", false, delegate { FolderIcon(true); }));
         ext = new PInput(null, "", 0, 0, 100, 38, false); ext.Cue = "File type, e.g. .txt";
         fo.Add(46, ext, Shell.Button("Set icon for this file type...", false, delegate { FileTypeIcon(false); }), Shell.Button("Reset file type", false, delegate { FileTypeIcon(true); }));
         drive = new PInput(null, "", 0, 0, 100, 38, false); drive.Cue = "Drive letter, e.g. D";
         fo.Add(46, drive, Shell.Button("Set icon for this drive...", false, delegate { DriveIcon(false); }), Shell.Button("Reset drive", false, delegate { DriveIcon(true); }));
         fo.Add(30, LookUi.Note("Desktop, file-type and folder icons are saved in your own user settings. A drive icon is a machine-wide setting, so Windows asks for permission once. A few protected file types ignore custom icons."));
-        flow.Card("STATE").Add(46, Shell.Button("Refresh icons now", false, delegate { Win.RefreshIcons(); status.Text = "Icons refreshed."; })).Add(30, status);
+        flow.Card("State").Add(46, Shell.Button("Refresh icons now", false, delegate { Win.RefreshIcons(); status.Text = "Icons refreshed."; })).Add(30, status);
         flow.Relayout(); Fill();
     }
     string Current(IconTarget t) { try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Base(t))) { string v = k == null ? null : k.GetValue(ValueName(t)) as string; return string.IsNullOrEmpty(v) ? "Windows default" : v; } } catch { return "Windows default"; } }
@@ -580,12 +580,12 @@ class LockPage : Panel
     public LockPage(Hud hud)
     {
         BackColor = Theme.Bg; Controls.Add(flow);
-        FlowCard lk = flow.Card("LOCK SCREEN PICTURE");
+        FlowCard lk = flow.Card("Lock screen picture");
         img = new PInput(null, "", 0, 0, 100, 38, false); img.Cue = "Picture (.jpg or .png)";
         lk.Add(44, img, Shell.Button("Browse...", false, delegate { using (OpenFileDialog d = new OpenFileDialog()) { d.Filter = "Images (*.jpg;*.jpeg;*.png)|*.jpg;*.jpeg;*.png"; if (d.ShowDialog() == DialogResult.OK) img.Text = d.FileName; } }));
         lk.Add(46, Shell.Button("Set as lock screen picture", true, delegate { SetLock(); }));
         lk.Add(30, LookUi.Note("Uses Windows' own per-user lock screen API (the same one Settings uses). If Windows Spotlight is on, switch the lock screen to Picture in Settings once first."));
-        FlowCard so = flow.Card("SIGN-IN SCREEN");
+        FlowCard so = flow.Card("Sign-in screen");
         VButton blur = new VButton(); blur.Text = "Blur the sign-in background"; blur.Sub = "off = the picture shows sharp; asks Windows for permission"; blur.Toggle = true; blur.On = !BlurOff();
         blur.Click += delegate
         {
@@ -594,7 +594,7 @@ class LockPage : Panel
         };
         so.Add(52, blur);
         so.Add(30, LookUi.Note("Your account picture can only be changed in Windows Settings > Accounts > Your info; Windows has no supported way for other programs to set it."));
-        flow.Card("STATE").Add(30, status); flow.Relayout();
+        flow.Card("State").Add(30, status); flow.Relayout();
     }
     static bool BlurOff() { try { using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\System")) { object v = k == null ? null : k.GetValue("DisableAcrylicBackgroundOnLogon"); return v != null && Convert.ToInt32(v) == 1; } } catch { return false; } }
     void SetLock()
@@ -668,7 +668,7 @@ class LookSchedulePanel
     // adds the schedule card to a FlowPage (Looks page)
     public static void AddTo(FlowPage flow)
     {
-        FlowCard c = flow.Card("DAY AND NIGHT LOOK");
+        FlowCard c = flow.Card("Day and night look");
         List<string> ids = new List<string>(), names = new List<string>();
         string[] b = Look.BuiltinNames(); for (int i = 0; i < b.Length; i++) { ids.Add("builtin:" + i); names.Add(b[i]); }
         foreach (string f in Look.UserLooks()) { ids.Add(f); names.Add(Path.GetFileNameWithoutExtension(f)); }

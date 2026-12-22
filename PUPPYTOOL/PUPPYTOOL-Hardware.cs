@@ -179,7 +179,7 @@ static class HwText
     public static string Gb(double gb) { return gb >= 1000 ? (gb / 1000).ToString("0.0#") + " TB" : gb.ToString("0") + " GB"; }
     public static string PioNote(int st)
     {
-        return st == 2 ? "PawnIO isn't installed (TraySense installs it when CPU temperature is turned on)" : st == 4 ? "needs CuteTool running as administrator" :
+        return st == 2 ? "PawnIO isn't installed (System Monitor installs it when CPU temperature is turned on)" : st == 4 ? "needs CuteTool running as administrator" :
                st == 3 ? "PawnIO module missing or changed - reinstall CuteTool" : st == 6 ? "CPU register reads are only implemented for Intel CPUs" : "PawnIO isn't usable right now";
     }
 }
@@ -1073,7 +1073,7 @@ static class HwSections
     public static string Report(HwSnapshot s)
     {
         StringBuilder sb = new StringBuilder();
-        sb.AppendLine("CuteTool Hardware Hub report - " + s.Taken.ToString("yyyy-MM-dd HH:mm"));
+        sb.AppendLine("CuteTool Hardware report - " + s.Taken.ToString("yyyy-MM-dd HH:mm"));
         List<HwFinding> fs = HwAdvisor.Analyze(s);
         sb.AppendLine(); sb.AppendLine("== Health & fixes");
         foreach (HwFinding f in fs) { sb.AppendLine("[" + HwText.Sev(f.Sev) + "] " + f.Area + ": " + f.Title); if (f.Detail.Length > 0) sb.AppendLine("    " + f.Detail); if (f.Fix.Length > 0) sb.AppendLine("    Fix: " + f.Fix); if (f.Where.Length > 0) sb.AppendLine("    Where: " + f.Where); }
@@ -1108,7 +1108,7 @@ partial class HardwareForm : PWindow
         new string[] { "BIOS", "BIOS advisor", "BIOS settings" },
         new string[] { "HARDWARE", "CPU", "Memory", "GPU", "Motherboard", "Sensors", "Storage", "PCIe", "USB", "Displays", "Power & Windows" },
         new string[] { "LOG", "History" } };
-    public HardwareForm() : base("Hardware Hub", "Check, fix and tune this PC's hardware. Every change is recorded, verified and can be undone.", 1160, 840, true)
+    public HardwareForm() : base("Hardware", "Check, fix and tune this PC's hardware. Every change is recorded, verified and can be undone.", 1160, 840, true)
     {
         int y = 82;
         foreach (string[] grp in Groups)
@@ -1150,7 +1150,7 @@ partial class HardwareForm : PWindow
                 ShowSection(current);
             });
         });
-        t.IsBackground = true; t.Name = "Hardware Hub scan"; t.Priority = ThreadPriority.BelowNormal; t.Start();
+        t.IsBackground = true; t.Name = "Hardware scan"; t.Priority = ThreadPriority.BelowNormal; t.Start();
     }
     // CI: render every section from a given snapshot without showing the window
     public void TestRender(HwSnapshot s) { snap = s; findings = HwAdvisor.Analyze(s); foreach (string n in HwSections.Names) ShowSection(n); }
