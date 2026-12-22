@@ -72,7 +72,7 @@ pub fn sparkle(dst: &mut [u32], dw: i32, dh: i32, cx: f32, cy: f32, r: f32, c: [
                 }
             } }
             if cov > 0.0 { let i = (py * dw + px) as usize; let mut ink=c;
-                for k in 0..3 { ink[k]=(c[k]*tone/cov).min(1.0)*(1.0-gold/cov)+rgb(ACCENT2)[k]*gold/cov; }
+                for k in 0..3 { ink[k]=(c[k]*tone/cov).min(255.0)*(1.0-gold/cov)+rgb(ACCENT2)[k]*gold/cov; }
                 dst[i] = over(dst[i], pm(ink, a * cov)); }
         }
     }
