@@ -72,6 +72,14 @@ fn out(lines: &[String]) {
 }
 
 // ---------------------------------------------------------------- Windows key (low-level hook, removed during fullscreen)
+// Only accessed by the dedicated hook thread.
+static mut MASKED: bool = false;
+unsafe fn mask_start() -> bool {
+    let ki = |flags: u32| INPUT { kind: 1, ki: KEYBDINPUT { wVk: 0xE8, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
+    let ins = [ki(0), ki(2)];
+    SendInput(2, ins.as_ptr(), std::mem::size_of::<INPUT>() as i32) == 2
+}
+
 unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
     if code >= 0 {
         let k = &*(l as *const KBDLLHOOKSTRUCT);
@@ -89,16 +97,17 @@ unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
                 }
             }
             if k.vkCode == 0x5B || k.vkCode == 0x5C {
-                if down && !WIN_DOWN { WIN_DOWN = true; WIN_COMBO = false; }
+                if down && !WIN_DOWN { WIN_DOWN = true; WIN_COMBO = false;
+                    // Queue the mask while Win is held, before a physical release can open native Start.
+                    MASKED = START_KEY.load(std::sync::atomic::Ordering::Relaxed) && mask_start();
+                 }
                 if up {
                     let start_key = START_KEY.load(std::sync::atomic::Ordering::Relaxed);
                     // a harmless unassigned key between Win down/up stops Windows' own Start from opening. Also after
                     // Win+R: we swallowed the R, so Windows saw a lone Windows key and would open its removed Start
                     // ("Critical Error - Your Start menu isn't working").
                     if WIN_DOWN && ((!WIN_COMBO && start_key) || RUN_SWALLOWED) {
-                        let ki = |flags: u32| INPUT { kind: 1, ki: KEYBDINPUT { wVk: 0xE8, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
-                        let ins = [ki(0), ki(2)];
-                        SendInput(2, ins.as_ptr(), std::mem::size_of::<INPUT>() as i32);
+                        if !MASKED && !mask_start() { PostMessageW(AGENT_HWND, 0x8006, 0, 0); }
                     }
                     if WIN_DOWN && !WIN_COMBO && start_key { PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0); }
                     RUN_SWALLOWED = false;
@@ -158,6 +167,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
             }
             0
         }
+        0x8006 => { log("Start key mask failed: check session and integrity level"); 0 }
         WM_APP_RELOAD => { with(|a| a.reload()); SetTimer(h, 2, 50, std::ptr::null()); 0 }
         WM_APP_THEME => { with(|a| a.theme.apply(w as HWND)); 0 }
         WM_APP_RUN => { panels::show_run(); 0 }   // always our own Run box (also from a game), like the Start menu
@@ -169,7 +179,8 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
         WM_APP_TOGGLE => {
             with(|a| {
                 if !a.cfg.on("start.enabled") { return; }
-                if a.start.shown { a.start.hide(); } else { a.start.show(); }   // like Windows' Start: also from a game
+                if a.start.shown { a.start.hide(); } else { a.start.show(); }
+                a.catcher.raise();   // like Windows' Start: also from a game
             });
             0
         }
