@@ -8,7 +8,7 @@ jobs:
       - name: driver manager window
         shell: powershell
         run: |
-          $p = Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File PUPPYTOOL\PUPPYTOOL-DriverModder.ps1' -PassThru -WindowStyle Minimized
+          $p = Start-Process powershell.exe -ArgumentList '-NoProfile -ExecutionPolicy Bypass -File PUPPYTOOL\PUPPYTOOL-DriverModder.ps1' -PassThru
           Start-Sleep 30
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$PWD\modder.png")
