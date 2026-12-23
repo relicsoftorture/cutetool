@@ -153,6 +153,26 @@ function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusT
     return $e
 }
 
+# Profile Inspector is a GUI executable. PowerShell's call operator can return
+# before it exits and leave LASTEXITCODE unset (or carrying an unrelated value).
+# NVPI 3.0.2.3 also returns normally when an import reports warnings; keep its
+# result dialog visible and never treat a zero exit code as proof of import.
+function Invoke-NvidiaProfileImport([string]$exePath, [string]$profilePath) {
+    $exe = Get-Item -LiteralPath $exePath -ErrorAction Stop
+    $nipFile = Get-Item -LiteralPath $profilePath -ErrorAction Stop
+    if ($nipFile.PSIsContainer -or $nipFile.Extension -ne '.nip') { throw 'Expected a .nip profile file.' }
+    $doc = [xml](Get-Content -LiteralPath $nipFile.FullName -Raw -ErrorAction Stop)
+    if ($doc.DocumentElement.LocalName -ne 'ArrayOfProfile' -or -not $doc.ArrayOfProfile.Profile) { throw 'Invalid NVIDIA profile XML.' }
+    if (Get-Process -Name 'nvidiaProfileInspector' -ErrorAction SilentlyContinue) {
+        throw 'Close NVIDIA Profile Inspector, then try the import again (otherwise it may forward the import to an existing instance).'
+    }
+    # Preserve the old silent-import replacement mode but show the actual result.
+    # Absolute, quoted filename is needed for Windows paths containing spaces.
+    $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -ArgumentList @('-replaceImport', ('"{0}"' -f $nipFile.FullName)) -Wait -PassThru -ErrorAction Stop
+    if ($null -eq $p.ExitCode) { throw 'Inspector exited without a readable process exit code.' }
+    if ($p.ExitCode -ne 0) { throw "Inspector process exited with code $($p.ExitCode)." }
+}
+
 # CRU (ToastyX): newest version from the monitortests.com thread; used by 'cru' and 'restart64'
 function Update-Cru {
     $inst = Get-Installed 'cru'; L ("installed: {0}" -f $(if ($inst) { $inst } else { 'not installed' }))
@@ -199,10 +219,12 @@ switch ($Tool) {
             # One canonical copy is shared with PUPPYOS setup and its manual importer.
             $nip = Join-Path $Root 'PUPPYOS-Base.nip'
             if (-not (Test-Path $nip)) { Fail 'PUPPYOS-Base.nip not found in %ProgramData%\PUPPYOS - run the CuteTool installer to stage the shared profile' }
+            if ($NoLaunch) { L 'Profile staged; import skipped (NoLaunch).' 'Yellow'; exit 0 }
             L ('Importing NVIDIA profile: ' + $nip)
-            & $e.FullName -silentImport $nip
-            if ($LASTEXITCODE -ne 0) { Fail ('NVIDIA Profile Inspector import failed with exit code ' + $LASTEXITCODE) }
-            L 'CuteOS NVIDIA profile imported - restart your games' 'Green'; Start-Sleep 2; exit 0
+            L 'Inspector will show the actual import result. Review any warnings before restarting games.' 'Cyan'
+            try { Invoke-NvidiaProfileImport $e.FullName $nip }
+            catch { Fail ('NVIDIA profile import process failed: ' + $_.Exception.Message) }
+            L 'Inspector process exited (code 0). If its result dialog confirmed success, restart your games.' 'Green'; Start-Sleep 2; exit 0
         }
         if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
     }
