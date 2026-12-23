@@ -393,6 +393,9 @@ jobs:
       - name: Build CuteShell (engine + Explorer module)
         working-directory: cuteshell
         run: cargo build --release
+      - name: Test Start key release ordering
+        working-directory: cuteshell
+        run: cargo test -p cuteshell --release start_key_tests
       - name: Appearance engine for real (accent, colours, effects, fonts, Terminal scheme, window rules, undo)
         shell: pwsh
         run: |
