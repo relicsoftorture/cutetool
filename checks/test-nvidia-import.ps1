@@ -30,6 +30,7 @@ public static class FakeNvpi {
     $xml = '<ArrayOfProfile><Profile><ProfileName>Base Profile</ProfileName></Profile></ArrayOfProfile>'
     Set-Content -LiteralPath $ok -Value $xml
     Set-Content -LiteralPath $bad -Value $xml
+    # Simulate the stale value that used to confuse the importer.
     $global:LASTEXITCODE = 77
     Invoke-NvidiaProfileImport $exe $ok
     if (!(Test-Path -LiteralPath "$ok.done")) { throw 'Importer returned before GUI process completed' }
@@ -43,3 +44,7 @@ public static class FakeNvpi {
     if (!$failed -or (Test-Path -LiteralPath "$invalid.done")) { throw 'Invalid profile reached the GUI process' }
     Write-Host 'GUI process wait, quoted NIP path, exit status, and XML validation passed.'
 } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+
+# Actions' PowerShell wrapper propagates LASTEXITCODE, including our deliberately stale fixture.
+# Only reach this after every assertion succeeds.
+exit 0
