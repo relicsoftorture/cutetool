@@ -72,14 +72,34 @@ fn out(lines: &[String]) {
     let _ = std::fs::write(format!("{}\\cuteshell-last.txt", root()), text + "\r\n");
 }
 
-// ---------------------------------------------------------------- Windows key (low-level hook, removed during fullscreen)
+// ---------------------------------------------------------------- Windows key (low-level hook)
 // Only accessed by the dedicated hook thread.
-static mut MASKED: bool = false;
-unsafe fn mask_start() -> bool {
-    let ki = |flags: u32| INPUT { kind: 1, ki: KEYBDINPUT { wVk: 0xE8, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
-    let ins = [ki(0), ki(2)];
-    SendInput(2, ins.as_ptr(), std::mem::size_of::<INPUT>() as i32) == 2
+// The physical Win-down was delivered. Replace its up with one serialized mask + matching up.
+// Do not swallow the physical up if SendInput cannot queue the entire sequence (e.g. UIPI).
+fn masked_release_inputs(k: &KBDLLHOOKSTRUCT) -> [INPUT; 3] {
+    let ki = |vk: u16, scan: u16, flags: u32| INPUT { kind: 1, ki: KEYBDINPUT { wVk: vk, wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 }, _pad: [0; 8] };
+    [ki(0xE8, 0, 0), ki(0xE8, 0, 2),
+     ki(k.vkCode as u16, k.scanCode as u16, 2 | (k.flags & 1))]
 }
+unsafe fn mask_start_release(k: &KBDLLHOOKSTRUCT) -> bool {
+    let ins = masked_release_inputs(k);
+    SendInput(ins.len() as u32, ins.as_ptr(), std::mem::size_of::<INPUT>() as i32) == ins.len() as u32
+}
+
+#[cfg(test)]
+mod start_key_tests {
+    use super::*;
+    #[test]
+    fn mask_precedes_matching_extended_win_release() {
+        for (vk, scan) in [(0x5B, 0x5B), (0x5C, 0x5C)] {
+            let k = KBDLLHOOKSTRUCT { vkCode: vk, scanCode: scan, flags: 0x81, time: 0, dwExtraInfo: 0 };
+            let seq = masked_release_inputs(&k);
+            assert_eq!(seq.map(|e| (e.ki.wVk, e.ki.dwFlags)), [(0xE8, 0), (0xE8, 2), (vk as u16, 3)]);
+            assert_eq!(seq[2].ki.wScan, scan as u16);
+        }
+    }
+}
+
 
 unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
     if code >= 0 {
@@ -98,24 +118,22 @@ unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
                 }
             }
             if k.vkCode == 0x5B || k.vkCode == 0x5C {
-                if down && !WIN_DOWN { WIN_DOWN = true; WIN_COMBO = false;
-                    // Queue the mask while Win is held, before a physical release can open native Start.
-                    MASKED = START_KEY.load(std::sync::atomic::Ordering::Relaxed) && mask_start();
-                 }
+                if down && !WIN_DOWN { WIN_DOWN = true; WIN_COMBO = false; }
                 if up {
                     let start_key = START_KEY.load(std::sync::atomic::Ordering::Relaxed);
-                    // a harmless unassigned key between Win down/up stops Windows' own Start from opening. Also after
-                    // Win+R: we swallowed the R, so Windows saw a lone Windows key and would open its removed Start
-                    // ("Critical Error - Your Start menu isn't working").
-                    if WIN_DOWN && ((!WIN_COMBO && start_key) || RUN_SWALLOWED) {
-                        if !MASKED { MASKED = mask_start(); }
-                        PostMessageW(AGENT_HWND, 0x8006, if MASKED { 1 } else { 0 }, 0);
-                    }
-                    if WIN_DOWN && !WIN_COMBO && start_key {
-                        PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 1, 0);
-                    }
+                    let toggle = WIN_DOWN && !WIN_COMBO && start_key;
+                    let replace_release = WIN_DOWN && (toggle || RUN_SWALLOWED);
                     RUN_SWALLOWED = false;
                     WIN_DOWN = false;
+                    // The old down-time mask could be queued before Windows observed Win-down.
+                    // Queue a single ordered batch while Win is down, then consume the original up.
+                    // Ordinary Win shortcuts have no synthetic input on their press or release.
+                    if replace_release {
+                        let masked = mask_start_release(k);
+                        PostMessageW(AGENT_HWND, 0x8006, if masked { 1 } else { 0 }, 0);
+                        if toggle { PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 1, 0); }
+                        if masked { return 1; }
+                    }
                 }
             } else if k.vkCode == 0x52 && WIN_DOWN && RUN_KEY.load(std::sync::atomic::Ordering::Relaxed) && (down || up) {
                 // Win+R: CuteShell's own Run box (also from a game, like the Start menu)
@@ -192,7 +210,7 @@ unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
             }
             0
         }
-        0x8006 => { log(if w == 1 { "Start key mask accepted by SendInput (native suppression not confirmed)" } else { "Start key mask failed: check session and integrity level" }); 0 }
+        0x8006 => { log(if w == 1 { "Start key mask and replacement release queued (native suppression not confirmed)" } else { "Start key mask failed: physical release passed through; check session and integrity level" }); 0 }
         WM_APP_RELOAD => { with(|a| a.reload()); SetTimer(h, 2, 50, std::ptr::null()); 0 }
         WM_APP_THEME => { with(|a| a.theme.apply(w as HWND)); 0 }
         WM_APP_RUN => { panels::show_run(); 0 }   // always our own Run box (also from a game), like the Start menu
@@ -313,8 +331,7 @@ unsafe extern "system" fn start_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
 unsafe extern "system" fn catcher_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
     match m {
         0x0021 => 3,   // WM_MOUSEACTIVATE: MA_NOACTIVATE - never steal focus from the Start menu or apps
-        0x0200 => { with(|a| a.catcher.set_hover(true)); 0 }                 // WM_MOUSEMOVE
-        0x02A3 => { with(|a| a.catcher.set_hover(false)); 0 }                // WM_MOUSELEAVE
+        0x0200 => 0,                                                        // leave native artwork unchanged
         0x0201 | 0x0204 => 0,                                                 // button down: swallowed
         0x0202 => { PostMessageW(AGENT_HWND, WM_APP_TOGGLE, 0, 0); 0 }       // left click: CuteShell Start
         0x0205 => {                                                           // right click: Windows' Win+X menu, as on the real button

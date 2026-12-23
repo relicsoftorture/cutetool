@@ -34,7 +34,7 @@ $build=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
  EventLogService=(Get-Service -Name EventLog -ErrorAction SilentlyContinue).Status
 }
 $log=Join-Path $env:LOCALAPPDATA 'CuteOS\cuteshell.log'
-try { if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 1000 | Select-String 'Start button|Windows-key hook|Start key mask|Start key toggle processed|agent started|agent stopped' | Select-Object -Last 30} } catch { Write-Output 'CuteShell log unavailable.' }
+try { if(Test-Path -LiteralPath $log){Get-Content -LiteralPath $log -Tail 1000 | Select-String 'Start button|Windows-key hook|Start key mask|Start key toggle processed|agent started|agent stopped' | Select-Object -Last 30 | ForEach-Object {$_.Line}} } catch { Write-Output 'CuteShell log unavailable.' }
 
 # Read only: record boot/login timing and the relevant configuration, with no keyboard capture.
 try {
@@ -82,5 +82,5 @@ foreach ($event in $events) {
     }
 }
 if (!$pkg -and (Test-Path -LiteralPath $manifest)) { Write-Output 'Native Start missing for this account. The Microsoft manifest is available for current-user registration.' }
-elseif (!$pkg) { Write-Warning 'Start files are missing. Registration alone cannot fix this installation.' }
+elseif (!$pkg) { Write-Warning 'Start files are missing. Registration alone cannot fix this installation. Restore the Windows component using a supported Windows repair or a known-good backup; CuteOS customizations may need reapplication.' }
 elseif ($pkg.Status -ne 'Ok') { Write-Warning 'Native Start package is present but unhealthy. Inspect deployment events before attempting repairs.' }

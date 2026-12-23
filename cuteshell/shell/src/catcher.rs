@@ -3,7 +3,7 @@
 // and keeps an almost-invisible, non-activating window exactly over it. Clicks land on that window instead of
 // Explorer's button, so Windows' Start (or its "Critical Error" when Start was removed) never opens.
 // No hooks, nothing injected: if CuteShell Start is off or a fullscreen app runs, the window just hides.
-use crate::gfx::{fill_rrect, pm, rgb, dib};
+use crate::gfx::dib;
 use crate::win::*;
 use std::ffi::c_void;
 
@@ -14,33 +14,14 @@ const UIA_AUTOMATIONID: i32 = 30011;
 unsafe fn slot<T: Copy>(p: *mut c_void, i: usize) -> T { let vt = *(p as *const *const usize); std::mem::transmute_copy(&*vt.add(i)) }
 unsafe fn release(p: *mut c_void) { if !p.is_null() { let f: unsafe extern "system" fn(*mut c_void) -> u32 = slot(p, 2); f(p); } }
 
-fn windows_mark(f: &mut [u32], w: i32, h: i32, accent: u32) {
-    let edge = w.min(h);
-    let gap = ((edge + 12) / 24).max(1);
-    let pane = ((edge * 5 / 10 - gap) / 2).max(1);
-    let side = pane * 2 + gap;
-    if side > edge { return; }
-    let ink = pm(rgb(accent), 1.0);
-    for dy in [0, pane + gap] {
-        for dx in [0, pane + gap] {
-            for y in 0..pane {
-                let i = (((h-side)/2 + dy + y)*w + (w-side)/2 + dx) as usize;
-                f[i..i+pane as usize].fill(ink);
-            }
-        }
-    }
-}
-
 pub struct Catcher {
     pub hwnd: HWND,
-    pub accent: u32,
     uia: *mut c_void,
     cond: *mut c_void,
     root: *mut c_void,
     root_for: HWND,
     pub rect: RECT,
     pub shown: bool,
-    pub hover: bool,
     covered_since: Option<std::time::Instant>,
     anchor: Option<(HWND, RECT, std::time::Instant)>,
     logged: bool,
@@ -63,7 +44,7 @@ impl Catcher {
             if f(uia, UIA_AUTOMATIONID, v, &mut cond) != 0 { cond = std::ptr::null_mut(); }
             SysFreeString(b);
         }
-        Catcher { accent: 0xFF851B,  hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, hover: false, covered_since: None, anchor: None, logged: false, state: String::new(),
+        Catcher { hwnd, uia, cond, root: std::ptr::null_mut(), root_for: 0, rect: RECT::default(), shown: false, covered_since: None, anchor: None, logged: false, state: String::new(),
                   mem_dc: CreateCompatibleDC(0), bmp: 0, old: 0, bits: std::ptr::null_mut(), bw: 0, bh: 0 }
     }
 
@@ -114,17 +95,9 @@ impl Catcher {
             self.bw = w; self.bh = h;
         }
         if self.bits.is_null() { return false; }
-        // alpha 1/255 everywhere: invisible, but it still receives the mouse; a soft highlight on hover
-        let mut f = vec![0x0100_0000u32; (w * h) as usize];
-        let size = w.min(h) as f32;
-        fill_rrect(&mut f, w, h, 0.0, 0.0, w as f32, h as f32, size * 0.22, rgb(0x160F11), 1.0);
-        windows_mark(&mut f, w, h, self.accent);
-        if self.hover {
-            let m = (h as f32 * 0.08).max(2.0);
-            fill_rrect(&mut f, w, h, m, m, w as f32 - 2.0 * m, h as f32 - 2.0 * m, (h as f32) * 0.18, rgb(0xFFFFFF), 0.10);
-            for p in f.iter_mut() { if *p >> 24 == 0 { *p = pm([0.0, 0.0, 0.0], 1.0 / 255.0); } }
-        }
-        std::ptr::copy_nonoverlapping(f.as_ptr(), self.bits, f.len());
+        // Win32 layered windows require nonzero per-pixel alpha for hit testing.
+        // Leave Explorer's actual Start icon and background visible; draw no replacement.
+        std::slice::from_raw_parts_mut(self.bits, (w * h) as usize).fill(0x0100_0000);
         let (pt, sz, src) = (POINT { x: self.rect.left, y: self.rect.top }, SIZE { cx: w, cy: h }, POINT::default());
         let bf = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: 1 };
         let screen = GetDC(0);
@@ -133,7 +106,7 @@ impl Catcher {
         painted != 0
     }
 
-    pub unsafe fn hide(&mut self) { self.anchor = None; self.hover = false; if self.shown { ShowWindow(self.hwnd, 0); self.shown = false; } }
+    pub unsafe fn hide(&mut self) { self.anchor = None; if self.shown { ShowWindow(self.hwnd, 0); self.shown = false; } }
 
     /// Called every couple of seconds (and after Explorer restarts): follow the Start button.
     fn note(&mut self, st: String) { if st != self.state { log(&format!("Start button catcher: {}", st)); self.state = st; } }
@@ -186,14 +159,4 @@ impl Catcher {
         if self.shown { SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010); }   // NOSIZE | NOMOVE | NOACTIVATE
     }
 
-    pub unsafe fn set_hover(&mut self, on: bool) {
-        if self.hover == on { return; }
-        self.hover = on;
-        if on {
-            let mut t = TRACKMOUSEEVENT { cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: 2, hwndTrack: self.hwnd, dwHoverTime: 0 };
-            TrackMouseEvent(&mut t);
-        }
-        if !self.render() { self.note("Start hover render failed".into()); }
-        self.raise();
-    }
 }
