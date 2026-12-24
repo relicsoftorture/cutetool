@@ -583,13 +583,13 @@ static class SystemTools
     }
     sealed class InterruptForm : PWindow
     {
-        DataGridView grid; FormScrollPanel content; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); PSwitch msi; DarkSpin limit; DarkCombo policy; CoreGrid cpus; Label info; PSwitch showAll; bool loading;
+        DataGridView grid; FormScrollPanel content; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); PSwitch msi; DarkSpin limit; DarkCombo policy; CoreGrid cpus; Label info; PSwitch showAll; PInput filter; bool loading;
         static bool Important(string n){return Regex.IsMatch(n??"",@"(?i)NVIDIA|Radeon|\bAMD\b|Intel.*(Arc|Graphics)|Ethernet|Network|Realtek|Wi-?Fi|Wireless|USB|xHCI|NVM|Audio|Thunderbolt");}
         public InterruptForm():base("Device affinity","Pick a device, tick the CPU it should use, press Apply. (Restart afterwards.)",1120,760,true)
         {
             content=new FormScrollPanel(); content.SetBounds(20,82,1080,484); content.BackColor=Theme.Bg; Controls.Add(content);
             grid=Grid(content,0,0,1080,238); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=26;
-            AddCol(grid,"device","Device",270); AddCol(grid,"msi","MSI",65); AddCol(grid,"limit","Limit",85); AddCol(grid,"hwmax","HW max",85); AddCol(grid,"policy","CPU policy",175); AddCol(grid,"hwstatus","Support",240);
+            AddCol(grid,"device","Device",250); AddCol(grid,"msi","MSI",58); AddCol(grid,"limit","Limit",70); AddCol(grid,"hwmax","HW max",75); AddCol(grid,"policy","CPU policy",120); AddCol(grid,"hwstatus","Support",135); AddCol(grid,"inputs","Connected input",230);
             grid.SelectionChanged+=delegate{LoadSelected();};
 
             editCard=new PCard(content,"SELECTED DEVICE",0,254,1080,224);
@@ -613,6 +613,7 @@ static class SystemTools
             Ui.Button(this,"Restore",418,646,120,40,false,delegate{Restore();});
             showAll=new PSwitch(this,"Show all PCI devices",false,560,652,240);
             showAll.Changed+=delegate{FillGrid(lastScanError);};
+            filter=new PInput(this,"",810,650,174,32,false);filter.Cue="Find device";filter.Box.TextChanged+=delegate{FillGrid(lastScanError);};
             Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
             Finish();Load+=delegate{Scan();};
         }
@@ -902,15 +903,16 @@ static class SystemTools
             devices=scanned;lastScanError=scanError;grid.Rows.Clear();
             int verified=0,eligible=0;
             foreach(DeviceRow d in devices) {
-                if(showAll!=null&&!showAll.Checked&&!d.IsImportant)continue;   // bridges, SMBus, etc. hidden unless asked
+                if(showAll!=null&&!showAll.Checked&&!d.IsImportant)continue;
+                string query=filter==null?"":filter.Text.Trim();if(query.Length>0&&(d.Name+" "+d.Id+" "+d.InputDevices).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;   // bridges, SMBus, etc. hidden unless asked
                 if(d.HardwareMaxKnown)verified++;
                 if(d.HardwareEligible)eligible++;
                 string maxText=d.HardwareMax>0?(d.HardwareMaxKnown?d.HardwareMax.ToString():d.HardwareMax+" (unverified)"):"—";
                 string policyText=d.Policy>=0&&d.Policy<6?new string[]{"Default","All close","One close","All CPUs","Specified","Spread"}[d.Policy]:"Default";
                 string supportText=d.HardwareMaxKnown?(d.HardwareMsix?"MSI-X verified":"MSI verified"):(d.HardwareStatus.IndexOf("line-based",StringComparison.OrdinalIgnoreCase)>=0?"Line only":"Unverified");
-                int n=grid.Rows.Add(d.Name,d.Msi?"On":"Off",d.Limit>0?d.Limit.ToString():"Default",maxText,policyText,supportText);
+                int n=grid.Rows.Add(d.Name,d.Msi?"On":"Off",d.Limit>0?d.Limit.ToString():"Default",maxText,policyText,supportText,d.InputDevices??"—");
                 grid.Rows[n].Tag=d;
-                if(!String.IsNullOrEmpty(d.InputDevices)){grid.Rows[n].Cells[0].Value=d.Name+" (input)";grid.Rows[n].Cells[0].ToolTipText=d.Name+"\n"+d.InputDevices+"\nThese devices share the controller interrupt.";}
+                if(!String.IsNullOrEmpty(d.InputDevices)){grid.Rows[n].Cells[6].ToolTipText=d.InputDevices+"\nThese devices share the controller interrupt.";}
                 grid.Rows[n].Cells[4].ToolTipText="Interrupt priority: "+PriorityText(d.Priority);
             }
             int gridHeight=grid.ColumnHeadersHeight+4;
@@ -923,6 +925,8 @@ static class SystemTools
                 info.Text=devices.Count+" devices loaded · "+eligible+" safe-max eligible · "+scanError.Trim();
             else if(devices.Count==0)
                 info.Text="No PCI devices found.";
+            else if(grid.Rows.Count==0)
+                info.Text="No matching devices. Clear search or show all PCI devices.";
             else
                 info.Text=devices.Count+" devices · "+verified+" verified limits · "+eligible+" safe-max eligible";
             if(grid.Rows.Count>0){DataGridViewRow target=grid.Rows[0];foreach(DataGridViewRow r in grid.Rows){DeviceRow item=r.Tag as DeviceRow;if(item!=null&&item.Id==selectedId){target=r;break;}}grid.ClearSelection();grid.CurrentCell=target.Cells[0];target.Selected=true;LoadSelected();}
