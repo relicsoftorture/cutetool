@@ -53,10 +53,11 @@ if (Test-Path $ab) {
 } else { L 'Afterburner not installed - skipped' }
 
 # 4. PUPPYTOOL itself + Desktop power plan
-if (-not (Get-ScheduledTask -TaskName 'PUPPYTOOL' -ErrorAction SilentlyContinue)) {
+# Re-register on explicit Repair so existing installations migrate to the administrator principal.
+try {
     PT-RegisterPuppytoolTask
-    L 'PUPPYTOOL logon task re-created'
-}
+    L 'PUPPYTOOL elevated logon task registered'
+} catch { L ('PUPPYTOOL logon task registration failed: ' + $_.Exception.Message) }
 if (-not (Get-ScheduledTask -TaskName 'PUPPYTOOL Clean' -ErrorAction SilentlyContinue)) {
     PT-RegisterLogonTask 'PUPPYTOOL Clean' 'wscript.exe' ('"{0}" "{1}"' -f (Join-Path $PT.Dir 'PUPPYTOOL-Hidden.vbs'), (Join-Path $PT.Dir 'PUPPYTOOL-Clean.ps1')) $PT.Dir 'PT5S'
     L 'PUPPYTOOL Clean logon task re-created'
