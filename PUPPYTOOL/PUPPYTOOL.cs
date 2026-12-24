@@ -405,7 +405,7 @@ class VButton : Control
         StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
         if (Primary || Compact)
         {
-            using (GraphicsPath p = Theme.Round(r, Math.Min(10f * Ui.K(g), Height / 2f - 1)))
+            using (GraphicsPath p = Theme.Round(r, Math.Min(6f * Ui.K(g), Height / 2f - 1)))
             {
                 if (Primary && Enabled)
                 {
@@ -433,7 +433,7 @@ class VButton : Control
             return;
         }
         bool hi = Selected || (Toggle && On);
-        using (GraphicsPath p = Theme.Round(r, Math.Min(13f * Ui.K(g), Height / 2f - 1)))
+        using (GraphicsPath p = Theme.Round(r, Math.Min(7f * Ui.K(g), Height / 2f - 1)))
         {
             Color fill = down || Selected ? Theme.PanelHi : (hoverAmount > 0.01f ? Theme.PanelHi : Theme.Panel);
             if (Selected && !down) fill = Theme.PanelHi;
@@ -834,17 +834,15 @@ class PCard : Panel
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         float k = Ui.K(g);
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using (GraphicsPath p = Theme.Round(r, 16 * k))
+        using (GraphicsPath p = Theme.Round(r, 8 * k))
         {
-            using (LinearGradientBrush fill = new LinearGradientBrush(new RectangleF(0, 0, Width, Math.Max(2, Height)), Theme.CardTop, Theme.Card, 90f)) g.FillPath(fill, p);
+            using (SolidBrush fill = new SolidBrush(Theme.Card)) g.FillPath(fill, p);
             using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
         }
         if (Title.Length == 0) return;
-        using (Pen ring = new Pen(Theme.Accent, 1.6f*k))
-            g.DrawEllipse(ring, 12*k, 16*k, 8*k, 8*k);
         string t = Ui.Nice(Title); float tw;
-        using (Font f = Ui.Semi(10.5f)) using (SolidBrush b = new SolidBrush(Theme.Text)) { g.DrawString(t, f, b, 26 * k, 9 * k); tw = g.MeasureString(t, f).Width; }
-        if (Hint.Length > 0) using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 32 * k + tw, 12 * k);
+        using (Font f = Ui.Semi(10.5f)) using (SolidBrush b = new SolidBrush(Theme.Text)) { g.DrawString(t, f, b, 14 * k, 9 * k); tw = g.MeasureString(t, f).Width; }
+        if (Hint.Length > 0) using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 20 * k + tw, 12 * k);
         using (Pen rule = new Pen(Color.FromArgb(70, Theme.Line), 1f)) g.DrawLine(rule, 14 * k, 36 * k, Width - 14 * k, 36 * k);
     }
 }
@@ -916,7 +914,7 @@ class PSwitch : Control
         RectangleF tr = new RectangleF(1, Height / 2f - 9 * k, 34 * k, 18 * k);
         using (GraphicsPath tp = Theme.Round(tr, 9 * k))
         {
-            if (on && Enabled) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(tr.X, tr.Y, tr.Width + 1, tr.Height), Theme.Low, Theme.Accent2, 0f)) g.FillPath(lb, tp);
+            if (on && Enabled) using (SolidBrush lb = new SolidBrush(Theme.Accent)) g.FillPath(lb, tp);
             else using (SolidBrush ob = new SolidBrush(hover && Enabled ? Color.FromArgb(65, 58, 72) : Color.FromArgb(43, 40, 49))) g.FillPath(ob, tp);
         }
         float kn = 14 * k;
@@ -8426,6 +8424,12 @@ class TrayApp : ApplicationContext
         switch (id)
         {
             case "repair": RunReport("Repair CuteOS", Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "", ""); break;
+            case "health-stability": RunReport("Stability report", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Stability", ""); break;
+            case "health-snapshot": RunReport("Configuration snapshot", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Snapshot", ""); break;
+            case "health-compare": RunReport("Compare configuration", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Compare", ""); break;
+            case "health-drivers": RunReport("Driver-store audit", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Drivers", ""); break;
+            case "health-clean": Ps(Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action DriverClean", true); break;
+            case "health-experiment": Ps(Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Menu", true); break;
             case "clean": Balloon("Cleaning temp files and caches in the background..."); Ps(Path.Combine(Dir, "PUPPYTOOL-Clean.ps1"), "-Now", false); break;
             case "backup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup", true); break;
             case "restore": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore", true); break;
