@@ -583,18 +583,18 @@ static class SystemTools
     }
     sealed class InterruptForm : PWindow
     {
-        DataGridView grid; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); PSwitch msi; DarkSpin limit; DarkCombo policy,priority,category; CoreGrid cpus; Label info,deviceTitle,deviceDetail,maskLabel,hardwareLabel; PSwitch showAll; PInput filter; bool loading; readonly CpuTopology topology=CpuTopology.Current; readonly List<int> cpuIds=new List<int>(); bool manualSupported; sealed class Draft { public bool? Msi; public int? Limit,Policy,Priority; public ulong? Mask; }
+        DataGridView grid; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); PSwitch msi; DarkSpin limit; DarkCombo policy,priority,category; CoreGrid cpus; Label info,deviceTitle,deviceDetail,maskLabel,hardwareLabel; PSwitch showAll; PInput filter; bool loading; readonly CpuTopology topology=CpuTopology.Current; readonly List<int> cpuIds=new List<int>(); bool manualSupported; Label topoLabel,cpuLabel,limitLabel,priorityLabel,policyLabel; VButton suggestButton,clearButton,rescanButton,maxButton,restoreButton,doneButton,applyButton; bool layoutReady,layingOut; sealed class Draft { public bool? Msi; public int? Limit,Policy,Priority; public ulong? Mask; }
         readonly Dictionary<string,Draft> drafts=new Dictionary<string,Draft>(StringComparer.OrdinalIgnoreCase);
         void SaveDraft(){if(loading)return;DeviceRow d=Selected();if(d==null)return;int value=(int)limit.Value;ulong mask=SelectedMask();drafts[d.Id]=new Draft{Msi=msi.Checked==d.Msi?(bool?)null:msi.Checked,Limit=value==Math.Max(0,Math.Min(2048,d.Limit))?(int?)null:value,Policy=policy.SelectedIndex==d.Policy?(int?)null:policy.SelectedIndex,Priority=priority.SelectedIndex==Math.Max(0,Math.Min(3,d.Priority))?(int?)null:priority.SelectedIndex,Mask=mask==d.Mask?(ulong?)null:mask};}
         static bool Important(string n){return Regex.IsMatch(n??"",@"(?i)NVIDIA|Radeon|\bAMD\b|Intel.*(Arc|Graphics)|Ethernet|Network|Realtek|Wi-?Fi|Wireless|USB|xHCI|NVM|Audio|Thunderbolt");}
-        public InterruptForm():base("Device affinity","Configure device interrupt placement and MSI independently.",1120,760,true)
+        public InterruptForm():base("Device affinity","Configure device interrupt placement and MSI independently.",980,740,true)
         {
             filter=new PInput(this,"",20,82,300,34,false);filter.Cue="Search device or input (Ctrl+F)";
             category=new DarkCombo();category.SetBounds(332,82,235,34);
             category.Items.AddRange(new object[]{"All categories","Mouse / keyboard","USB","Graphics","Network","Audio","Storage","Other"});
             category.SelectedIndex=0;Controls.Add(category);
             showAll=new PSwitch(this,"Include other PCI devices",false,586,85,230);
-            Label topo=Label(this,topology.Summary(),20,124,1080,22,Theme.Muted);
+            topoLabel=Label(this,topology.Summary(),20,124,1080,22,Theme.Muted);
             grid=Grid(this,20,154,320,480);grid.ScrollBars=ScrollBars.Vertical;grid.RowTemplate.Height=42;
             grid.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
             AddCol(grid,"device","Device",230);AddCol(grid,"type","Type",90);
@@ -603,7 +603,7 @@ static class SystemTools
             editCard=new PCard(this,"Interrupt configuration",352,154,748,480);
             deviceTitle=Label(editCard,"Select a device",16,43,716,27,Theme.Text);deviceTitle.Font=Ui.Semi(12f);deviceTitle.AutoEllipsis=true;
             deviceDetail=Label(editCard,"",16,75,716,42,Theme.Muted);deviceDetail.AutoEllipsis=true;
-            Label(editCard,"Logical processors",16,121,440,20,Theme.Text);
+            cpuLabel=Label(editCard,"Logical processors",16,121,440,20,Theme.Text);
             cpus=new CoreGrid();cpus.NeutralSelection=true;cpus.Fit=false;cpus.ChipWidth=104;cpus.ChipHeight=29;cpus.Spacing=5;cpus.SetBounds(16,144,450,261);
             manualSupported=topology.Groups==1&&Environment.ProcessorCount<=64;
             if(topology.Trusted&&topology.Groups==1){
@@ -617,15 +617,15 @@ static class SystemTools
             }
             editCard.Controls.Add(cpus);
             maskLabel=Label(editCard,"Affinity mask: Windows managed",16,412,450,23,Theme.Muted);
-            Ui.Button(editCard,"Suggest cores",16,440,136,30,false,delegate{Suggest();});
-            Ui.Button(editCard,"Clear selection",162,440,146,30,false,delegate{ClearSelection();});
+            suggestButton=Ui.Button(editCard,"Suggest cores",16,440,136,30,false,delegate{Suggest();});
+            clearButton=Ui.Button(editCard,"Clear selection",162,440,146,30,false,delegate{ClearSelection();});
             msi=new PSwitch(editCard,"MSI registry setting",false,478,121,252);
-            Label(editCard,"Message limit (0 = driver default)",478,158,252,20,Theme.Muted);
+            limitLabel=Label(editCard,"Message limit (0 = driver default)",478,158,252,20,Theme.Muted);
             limit=new DarkSpin();limit.SetBounds(478,180,252,34);limit.Minimum=0;limit.Maximum=2048;editCard.Controls.Add(limit);
-            Label(editCard,"Interrupt priority",478,224,252,18,Theme.Muted);
+            priorityLabel=Label(editCard,"Interrupt priority",478,224,252,18,Theme.Muted);
             priority=new DarkCombo();priority.SetBounds(478,245,252,34);
             priority.Items.AddRange(new object[]{"Driver / Windows default","Low","Normal","High"});editCard.Controls.Add(priority);
-            Label(editCard,"Interrupt placement",478,290,252,18,Theme.Muted);
+            policyLabel=Label(editCard,"Interrupt placement",478,290,252,18,Theme.Muted);
             policy=new DarkCombo();policy.SetBounds(478,310,252,34);
             policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});editCard.Controls.Add(policy);
             hardwareLabel=Label(editCard,"Hardware capability: not read",478,354,252,72,Theme.Muted);
@@ -633,15 +633,60 @@ static class SystemTools
             policy.SelectedIndexChanged+=delegate{if(!loading){if(policy.SelectedIndex!=4)for(int i=0;i<cpus.Items.Count;i++)cpus.SetItemChecked(i,false);RefreshMask();SaveDraft();}};
             msi.Changed+=delegate{SaveDraft();};limit.ValueChanged+=delegate{SaveDraft();};priority.SelectedIndexChanged+=delegate{SaveDraft();};
             info=Label(this,"Scanning devices...",20,642,1080,34,Theme.Muted);
-            Ui.Button(this,"Rescan",20,687,112,40,false,delegate{Scan(true);});
-            Ui.Button(this,"Safe max",144,687,130,40,false,delegate{SetVerifiedMaximums();});
-            Ui.Button(this,"Restore",286,687,120,40,false,delegate{Restore();});
-            Ui.Button(this,"Done",842,687,122,40,false,delegate{Close();});
-            Ui.Button(this,"Apply device",976,687,124,40,true,delegate{Apply();});
+            rescanButton=Ui.Button(this,"Rescan",20,687,112,40,false,delegate{Scan(true);});
+            maxButton=Ui.Button(this,"Safe max",144,687,130,40,false,delegate{SetVerifiedMaximums();});
+            restoreButton=Ui.Button(this,"Restore",286,687,120,40,false,delegate{Restore();});
+            doneButton=Ui.Button(this,"Done",842,687,122,40,false,delegate{Close();});
+            applyButton=Ui.Button(this,"Apply device",976,687,124,40,true,delegate{Apply();});
             showAll.Changed+=delegate{FillGrid(lastScanError);};
             filter.Box.TextChanged+=delegate{FillGrid(lastScanError);};
             category.SelectedIndexChanged+=delegate{FillGrid(lastScanError);};
-            editCard.Enabled=false;Finish();Load+=delegate{Scan();};
+            editCard.Enabled=false;Finish();
+            ClientSize=new Size(Math.Min(ClientSize.Width,Math.Max(600,Screen.FromControl(this).WorkingArea.Width-24)),ClientSize.Height);
+            layoutReady=true;LayoutWorkspace();Load+=delegate{LayoutWorkspace();Scan();};
+        }
+        // Reflow rather than scaling the nested editor: the embedded host can be much narrower
+        // than the standalone dialog. Leave a scrollbar gutter inside the embedded viewport.
+        protected override void OnResize(EventArgs e){base.OnResize(e);LayoutWorkspace();}
+        void LayoutWorkspace()
+        {
+            if(!layoutReady||layingOut||ClientSize.Width<360)return;
+            layingOut=true;try{
+                float k=Dpi;Func<int,int> S=delegate(int v){return (int)Math.Round(v*k);};
+                int w=ClientSize.Width-(Embedded?S(14):0), margin=S(14), gap=S(10), inner=w-margin*2;
+                bool narrow=inner<S(790);
+                int filterW=(inner-gap*2)*37/100,catW=(inner-gap*2)*29/100;
+                filter.SetBounds(margin,S(82),filterW,S(34));category.SetBounds(margin+filterW+gap,S(82),catW,S(34));
+                showAll.SetBounds(margin+filterW+catW+gap*2,S(85),inner-filterW-catW-gap*2,S(28));
+                showAll.Text=narrow?"All PCI":"Include other PCI devices";
+                topoLabel.SetBounds(margin,S(124),inner,S(20));
+                int editorTop,editorW,editorX,editorH;
+                if(narrow){
+                    grid.SetBounds(margin,S(151),inner,S(116));editorTop=S(277);editorX=margin;editorW=inner;editorH=S(345);
+                }else{
+                    int listW=inner*29/100;grid.SetBounds(margin,S(151),listW,S(471));editorTop=S(151);editorX=margin+listW+gap;editorW=inner-listW-gap;editorH=S(471);
+                }
+                editCard.SetBounds(editorX,editorTop,editorW,editorH);
+                int pad=S(12), usable=editorW-pad*2-gap, left=usable*53/100,right=usable-left,rightX=pad+left+gap;
+                deviceTitle.SetBounds(pad,S(40),editorW-pad*2,S(26));deviceDetail.SetBounds(pad,S(68),editorW-pad*2,S(34));
+                cpuLabel.SetBounds(pad,S(105),left,S(20));
+                int cpuBottom=narrow?S(282):S(400);
+                cpus.SetBounds(pad,S(126),left,Math.Max(S(40),cpuBottom-S(126)));
+                cpus.ChipWidth=104;cpus.FitNow();
+                maskLabel.SetBounds(pad,cpuBottom+S(2),left,S(22));
+                int bw=(left-gap)/2;suggestButton.SetBounds(pad,cpuBottom+S(25),bw,S(30));clearButton.SetBounds(pad+bw+gap,cpuBottom+S(25),left-bw-gap,S(30));
+                suggestButton.Text="Suggest";clearButton.Text="Clear";
+                msi.SetBounds(rightX,S(102),right,S(27));msi.Text="MSI enabled";
+                limitLabel.SetBounds(rightX,S(130),right,S(18));limitLabel.Text="MSI limit (0 = default)";
+                limit.SetBounds(rightX,S(148),right,S(30));
+                priorityLabel.SetBounds(rightX,S(183),right,S(17));priority.SetBounds(rightX,S(200),right,S(30));
+                policyLabel.SetBounds(rightX,S(235),right,S(17));policy.SetBounds(rightX,S(252),right,S(30));
+                hardwareLabel.SetBounds(rightX,S(287),right,Math.Max(S(36),editorH-S(295)));
+                info.SetBounds(margin,S(630),inner,S(34));
+                VButton[] actions={rescanButton,maxButton,restoreButton,doneButton,applyButton};
+                int buttonW=Math.Min(S(124),(inner-gap*(actions.Length-1))/actions.Length);
+                for(int i=0;i<actions.Length;i++){int x=i<3?margin+i*(buttonW+gap):w-margin-(actions.Length-i)*(buttonW+gap)+gap;actions[i].SetBounds(x,S(676),buttonW,S(40));}
+            }finally{layingOut=false;}
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
         {

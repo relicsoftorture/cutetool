@@ -196,7 +196,14 @@ static class UiTest
             fixture.Groups=2;
             if((ulong)suggest.Invoke(null,new object[]{fixture,1,0UL})!=0)throw new Exception("Multi-group affinity suggestion must be blocked");
             using (Form f = (Form)Activator.CreateInstance(autorunsType, true)) Snap(f, "autoruns.png", null);
-            using (Form f = (Form)Activator.CreateInstance(affinityType, true)) Snap(f, "affinity.png", null);
+            using (Form f = (Form)Activator.CreateInstance(affinityType, true)) {
+                Snap(f, "affinity.png", null);
+                f.ClientSize=new Size(680,740);Pump(150);
+                PCard card=Get<PCard>(f,"editCard");
+                foreach(Control c in f.Controls) if(c.Right>f.ClientSize.Width||c.Bottom>f.ClientSize.Height)throw new Exception("Affinity narrow page clips "+c.Text);
+                foreach(Control c in card.Controls) if(c.Right>card.ClientSize.Width||c.Bottom>card.ClientSize.Height)throw new Exception("Affinity narrow inspector clips "+c.Text);
+                Shot(new Rectangle(f.Location,f.Size),"affinity-narrow.png");
+            }
         }
         catch (Exception e) { Console.WriteLine("FAIL system-tool UI: " + e); fail++; }
 
