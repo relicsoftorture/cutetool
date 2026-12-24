@@ -705,6 +705,12 @@ class Hud : Form, IMessageFilter
             new string[] { "dns", "Flush DNS cache", "network name cache", "network" },
             new string[] { "check", "Check CuteOS", "verify applied configuration", "verify" },
             new string[] { "repair", "Repair CuteOS", "re-apply supported settings", "fix" },
+            new string[] { "health-stability", "Stability report", "WHEA, crash events and ZIP", "diagnostics health" },
+            new string[] { "health-snapshot", "Configuration snapshot", "save current configuration", "diagnostics health" },
+            new string[] { "health-compare", "Compare configuration", "changes since baseline", "diagnostics health" },
+            new string[] { "health-drivers", "Driver-store audit", "older unbound packages", "diagnostics health" },
+            new string[] { "health-clean", "Selective cleanup", "export before removal", "diagnostics health" },
+            new string[] { "health-experiment", "Latency experiments", "scheduler and packet coalescing", "diagnostics health" },
             new string[] { "backup", "Create backup", "settings, Hub, curves, GPU, plans, BIOS", "" },
             new string[] { "restore", "Restore backup", "checked, pick what to restore", "" },
             new string[] { "screenshot", "Screenshot", "capture the screen", "snip" },
@@ -1004,6 +1010,9 @@ class Hud : Form, IMessageFilter
         FlowPage p = new FlowPage();
         p.Card("CLEAN & REPAIR").Add(50, Act("Clean temporary files", "temporary files and caches", "clean"), Act("Flush DNS cache", "network name cache", "dns"))
             .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "re-apply supported settings", "repair"));
+        p.Card("STABILITY & CONFIGURATION").Add(50, Act("Stability report", "WHEA, crash events and ZIP", "health-stability"), Act("Configuration snapshot", "save current configuration", "health-snapshot"))
+            .Add(50, Act("Compare configuration", "changes since baseline", "health-compare"), Act("Latency experiments", "scheduler and packet coalescing", "health-experiment"));
+        p.Card("DRIVER STORE").Add(50, Act("Driver-store audit", "older unbound packages", "health-drivers"), Act("Selective cleanup", "export before removal", "health-clean"));
         p.Card("BACKUP").Add(50, Act("Create backup", "settings, Hub, curves, GPU, plans, BIOS", "backup"), Act("Restore backup", "checked, pick what to restore", "restore"));
         p.Card("DATA & HELP").Add(50, Act("Logs & data", "open CuteOS data folder", "logs"), Act("CuteOS Manual", "open documentation folder", "manual"));
         return p;

@@ -1779,6 +1779,35 @@
    "effect": "None in games",
    "mechanism": "A closed TCP connection keeps its port for 30 seconds",
    "advice": "keep"
+  },
+  {
+   "id": "storage.ntfs-memory",
+   "area": "storage",
+   "name": "NTFS larger memory pools (experiment)",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "SYSTEM\\CurrentControlSet\\Control\\FileSystem",
+     "name": "NtfsMemoryUsage",
+     "kind": "dword",
+     "cute": "2",
+     "default": "1"
+    }
+   ],
+   "level": "Documented",
+   "evidence": "Microsoft fsutil behavior memoryusage documentation: value 2 increases NTFS pool limits; it can reduce performance when other processes need memory.",
+   "effect": "May help repeated file access; no established gaming latency improvement.",
+   "mechanism": "Raises NTFS paged and nonpaged pool limits.",
+   "advice": "test",
+   "risk": "medium",
+   "restart": "reboot",
+   "hardware": "Only consider when ample free RAM remains; not for memory-constrained PCs.",
+   "builds": "Windows 10 and 11",
+   "verify": "Compare game loading and frametimes; monitor memory pressure.",
+   "rollback": "Restore returns the previously captured value.",
+   "file": "ntfs.sys",
+   "experiment": true,
+   "setby": "you"
   }
  ]
 }

@@ -8426,6 +8426,12 @@ class TrayApp : ApplicationContext
         switch (id)
         {
             case "repair": RunReport("Repair CuteOS", Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "", ""); break;
+            case "health-stability": RunReport("Stability report", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Stability", ""); break;
+            case "health-snapshot": RunReport("Configuration snapshot", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Snapshot", ""); break;
+            case "health-compare": RunReport("Compare configuration", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Compare", ""); break;
+            case "health-drivers": RunReport("Driver-store audit", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Drivers", ""); break;
+            case "health-clean": Ps(Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action DriverClean", true); break;
+            case "health-experiment": Ps(Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Menu", true); break;
             case "clean": Balloon("Cleaning temp files and caches in the background..."); Ps(Path.Combine(Dir, "PUPPYTOOL-Clean.ps1"), "-Now", false); break;
             case "backup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup", true); break;
             case "restore": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore", true); break;
