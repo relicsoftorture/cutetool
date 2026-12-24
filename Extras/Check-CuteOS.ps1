@@ -13,6 +13,24 @@ function Row([string]$what, [bool]$ok, [string]$detail) {
 function Reg($path, $name) { (Get-ItemProperty -Path $path -Name $name -ErrorAction SilentlyContinue).$name }
 $PD = Join-Path $env:ProgramData 'PUPPYOS'
 
+# Administrator access: report the actual caller token, not just group membership.
+$uacPath = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
+$uac = Reg $uacPath 'EnableLUA'
+$consent = Reg $uacPath 'ConsentPromptBehaviorAdmin'
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$elevated = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+Row 'Administrator token' $elevated $(if ($elevated) { 'full administrator token' } else { 'not elevated; run this check as administrator' })
+Row 'UAC policy' ($null -ne $uac -and $uac -eq 0) ("EnableLUA={0}; ConsentPromptBehaviorAdmin={1}; reboot needed after policy changes" -f $uac, $consent)
+$ptTask = Get-ScheduledTask -TaskName 'PUPPYTOOL' -ErrorAction SilentlyContinue
+if ($ptTask) {
+    $groupId = [string]$ptTask.Principal.GroupId
+    $groupSid = $groupId
+    if ($groupId -and $groupId -notmatch '^S-1-') {
+        try { $groupSid = ([Security.Principal.NTAccount]$groupId).Translate([Security.Principal.SecurityIdentifier]).Value } catch {}
+    }
+    Row 'CuteTool logon elevation' ($groupSid -eq 'S-1-5-32-544' -and [string]$ptTask.Principal.RunLevel -eq 'Highest') ("group={0}; level={1}" -f $groupId, $ptTask.Principal.RunLevel)
+} else { Row 'CuteTool logon elevation' $false 'logon task not found' }
+
 # wallpaper
 $wp = Reg 'HKCU:\Control Panel\Desktop' 'Wallpaper'
 Row 'Wallpaper' ($wp -like '*CuteOS*') "$wp"
