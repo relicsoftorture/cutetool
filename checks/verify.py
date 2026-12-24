@@ -52,3 +52,13 @@ with patch.object(t,'request') as r:
 with patch.object(t,'request',side_effect=[dict(access_token='test'),dict(tracks=dict(items=[x]))]),patch.object(t,'spotify',return_value='mock'),patch.object(t,'likes',return_value=[track]),patch.object(t,'match',return_value=x),patch.object(t,'save') as save,patch.object(t.getpass,'getpass',return_value='mock'),patch('builtins.input',side_effect=['https://soundcloud.com/user','client','spotify','','no']):
     t.main();save.assert_not_called()
 print('Transfer fixture tests OK')
+
+# MMCSS preset contract (signed DWORD representation for the .NET registry writer).
+preset = json.loads((Path(__file__).resolve().parents[1] / 'PUPPYTOOL/optimizations.json').read_text(encoding='utf-8'))
+entries = [r for o in preset['items'] for r in o['regs'] if r['path'] == r'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile']
+expected_mmcss = {"NetworkThrottlingIndex":10,"SystemResponsiveness":20,"MaxThreadsPerProcess":8,"MaxThreadsTotal":64,"NoLazyMode":0,"SchedulerTimerResolution":10000,"LazyModeTimeout":-1,"SchedulerPeriod":1000000,"IdleDetectionCycles":31}
+assert len(entries) == len(expected_mmcss)
+assert {r['name']: int(r['cute']) for r in entries} == expected_mmcss
+assert all(r['hive'] == 'HKLM' and r['kind'] == 'dword' for r in entries)
+assert next(o for o in preset['items'] if o['id'] == 'cpu.mmcss')['advice'] == 'test'
+print('MMCSS preset contract OK')

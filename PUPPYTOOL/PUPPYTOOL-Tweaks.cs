@@ -286,11 +286,17 @@ static class TweakEngine
         }
         catch (Exception e) { return e.Message; }
     }
-    static string RegLine(TwChange c)
+    internal static string RegLine(TwChange c)
     {
         string key = "\"HKLM\\" + c.R.Path + "\" /v \"" + c.R.Name + "\"";
         if (c.NewKind == "none") return "delete " + key + " /f /reg:64";
-        if (c.NewKind == "dword") return "add " + key + " /t REG_DWORD /d " + c.NewData + " /f /reg:64";
+        if (c.NewKind == "dword")
+        {
+            // RegistryKey returns signed Int32 DWORDs. reg.exe accepts the unsigned bit pattern.
+            int signed; string data = c.NewData;
+            if (int.TryParse(data, out signed) && signed < 0) data = "0x" + unchecked((uint)signed).ToString("X8");
+            return "add " + key + " /t REG_DWORD /d " + data + " /f /reg:64";
+        }
         return "add " + key + " /t REG_SZ /d \"" + c.NewData + "\" /f /reg:64";
     }
 
