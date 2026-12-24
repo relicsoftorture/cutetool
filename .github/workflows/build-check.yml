@@ -8,6 +8,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Test NVIDIA profile GUI process handling
+        shell: powershell
+        run: .\checks\test-nvidia-import.ps1 -ToolsScript 'PUPPYTOOL/PUPPYTOOL-Tools.ps1'
       - name: Test CuteOS health helpers (read-only fixtures and live reports)
         shell: powershell
         run: |
