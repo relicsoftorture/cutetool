@@ -824,65 +824,7 @@
   {
    "id": "cpu.mmcss",
    "area": "cpu",
-   "name": "More CPU time for games in MMCSS",
-   "regs": [
-    {
-     "hive": "HKLM",
-     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
-     "name": "SystemResponsiveness",
-     "kind": "dword",
-     "cute": "10",
-     "default": "20"
-    }
-   ],
-   "level": "Documented",
-   "evidence": "Documented by Microsoft: the share kept for background work, in steps of 10",
-   "effect": "Only for programs that register with MMCSS, mostly audio",
-   "mechanism": "Background work gets 10% instead of 20%",
-   "advice": "keep",
-   "risk": "low",
-   "restart": "reboot",
-   "hardware": "Any PC",
-   "builds": "Windows 10 and 11",
-   "verify": "Read the value back, then compare matches on the Compare page",
-   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
-   "file": "mmcss.sys",
-   "experiment": true,
-   "setby": "playbook"
-  },
-  {
-   "id": "cpu.lazy",
-   "area": "cpu",
-   "name": "MMCSS never idles",
-   "regs": [
-    {
-     "hive": "HKLM",
-     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
-     "name": "NoLazyMode",
-     "kind": "dword",
-     "cute": "1",
-     "default": null
-    }
-   ],
-   "level": "Unknown",
-   "evidence": "The name is in mmcss.sys; not documented",
-   "effect": "None measured. Adds a little constant CPU work",
-   "mechanism": "Keeps the multimedia scheduler awake",
-   "advice": "default",
-   "risk": "low",
-   "restart": "reboot",
-   "hardware": "Any PC",
-   "builds": "Windows 10 and 11",
-   "verify": "Read the value back, then compare matches on the Compare page",
-   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
-   "file": "mmcss.sys",
-   "experiment": true,
-   "setby": "playbook"
-  },
-  {
-   "id": "cpu.netthrottle",
-   "area": "cpu",
-   "name": "Network throttling at the Windows default",
+   "name": "MMCSS scheduler profile",
    "regs": [
     {
      "hive": "HKLM",
@@ -891,19 +833,83 @@
      "kind": "dword",
      "cute": "10",
      "default": "10"
+    },
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "SystemResponsiveness",
+     "kind": "dword",
+     "cute": "20",
+     "default": "20"
+    },
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "MaxThreadsPerProcess",
+     "kind": "dword",
+     "cute": "8",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "MaxThreadsTotal",
+     "kind": "dword",
+     "cute": "64",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "NoLazyMode",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "SchedulerTimerResolution",
+     "kind": "dword",
+     "cute": "10000",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "LazyModeTimeout",
+     "kind": "dword",
+     "cute": "-1",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "SchedulerPeriod",
+     "kind": "dword",
+     "cute": "1000000",
+     "default": null
+    },
+    {
+     "hive": "HKLM",
+     "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
+     "name": "IdleDetectionCycles",
+     "kind": "dword",
+     "cute": "31",
+     "default": null
     }
    ],
-   "level": "Documented",
-   "evidence": "Documented; 10 is what Windows uses anyway",
-   "effect": "None. The often posted FFFFFFFF is not used here on purpose",
-   "mechanism": "Limits packets while multimedia plays",
-   "advice": "keep",
-   "risk": "low",
+   "level": "Unknown",
+   "evidence": "Shared values from arsenzaaa/MMCSS-TWEAKER; only SystemResponsiveness is documented by Microsoft. No verified latency gain",
+   "effect": "May change multimedia scheduling; compare audio dropouts and frametimes after reboot",
+   "mechanism": "Uses the editor's global scheduler timings and limits; leaves audio tasks and network worker affinity intact",
+   "advice": "test",
+   "risk": "moderate",
    "restart": "reboot",
-   "hardware": "Any PC",
-   "builds": "Windows 10 and 11",
-   "verify": "Read the value back, then compare matches on the Compare page",
-   "rollback": "Use default removes the value or writes the Windows default; Restore puts back what was there before",
+   "hardware": "Windows 11; independent of NIC driver",
+   "builds": "Windows 11; undocumented fields may vary by build",
+   "verify": "Compare registry values (LazyModeTimeout -1 is 0xFFFFFFFF) and measure after reboot",
+   "rollback": "Restore returns the previously recorded values, including absent entries; Windows default removes the undocumented extras",
    "file": "mmcss.sys",
    "experiment": true,
    "setby": "playbook"

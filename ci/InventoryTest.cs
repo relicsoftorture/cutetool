@@ -32,6 +32,27 @@ static class InventoryTest
             using (RegistryKey k = Registry.CurrentUser.CreateSubKey(K)) k.SetValue("B", 7); List<Tweak> none = new List<Tweak>(), one = new List<Tweak>(); one.Add(Inventory.AsTweak(oi)); Ok(Inventory.Current(oi) == "Mixed" || Inventory.Current(oi) == "Other value", "before: " + Inventory.CurrentText(oi)); TweakEngine.Apply(one, none); Ok(Inventory.Current(oi) == "CuteOS value", "CuteOS value applied and read back"); List<TwLogEntry> h = TweakEngine.ReadLog(); Ok(Inventory.OriginalText(oi, h).Contains("B = 7") && Inventory.OriginalText(oi, h).Contains("A = not set"), "original recorded: " + Inventory.OriginalText(oi, h));
             string b = Inventory.LastBatch(oi, h); Ok(b.Length > 0, "restore is offered"); TweakEngine.Undo(b); Ok(Inventory.CurrentText(oi) == "A = not set; B = 7", "restore brings back exactly what was there: " + Inventory.CurrentText(oi)); Ok(Inventory.LastBatch(oi, TweakEngine.ReadLog()).Length == 0, "nothing left to restore"); Registry.CurrentUser.DeleteSubKeyTree(K, false);
 
+            // The profile is applied in a temporary HKCU key, never the real MMCSS or network keys.
+            const string MK = @"Software\CuteOSMmcssOptTest";
+            Registry.CurrentUser.DeleteSubKeyTree(MK, false);
+            OptItem global = all.Find(delegate(OptItem o) { return o.Id == "cpu.mmcss"; });
+            Ok(global != null && global.Regs.Count == 9, "MMCSS profile contains nine global DWORDs");
+            OptItem mf = new OptItem { Id = "ci-mmcss", Name = "MMCSS fixture", SetBy = "playbook" };
+            foreach (OptReg rr in global.Regs) mf.Regs.Add(new OptReg { Hive = "HKCU", Path = MK, Name = rr.Name, Kind = rr.Kind, Cute = rr.Cute, Default = rr.Default });
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(MK)) { k.SetValue("SystemResponsiveness", 10); k.SetValue("NetworkThrottlingIndex", 10); k.SetValue("NoLazyMode", 1); }
+                List<Tweak> mt = new List<Tweak> { Inventory.AsTweak(mf) };
+                TweakEngine.Apply(mt, new List<Tweak>());
+                Ok(Inventory.Current(mf) == "CuteOS value", "all MMCSS values read back");
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(MK)) Ok(k.GetValueKind("LazyModeTimeout") == RegistryValueKind.DWord && (int)k.GetValue("LazyModeTimeout") == -1, "full DWORD 0xFFFFFFFF");
+                TwChange dword = new TwChange { R = new TwReg { Hive = "HKLM", Path = MK, Name = "LazyModeTimeout" }, NewKind = "dword", NewData = "-1" };
+                Ok(TweakEngine.RegLine(dword).Contains("/d 0xFFFFFFFF "), "elevated reg.exe uses the unsigned DWORD bit pattern");
+                string batch = Inventory.LastBatch(mf, TweakEngine.ReadLog()); Ok(batch.Length > 0, "MMCSS rollback exists"); TweakEngine.Undo(batch);
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(MK)) Ok(k.ValueCount == 3 && (int)k.GetValue("SystemResponsiveness") == 10 && (int)k.GetValue("NoLazyMode") == 1 && (int)k.GetValue("NetworkThrottlingIndex") == 10, "exact observed baseline restored, including missing values");
+            }
+            finally { Registry.CurrentUser.DeleteSubKeyTree(MK, false); }
+
             // a settings file from 3.47: an existing core-0 reservation stays, nothing risky turns on
             string cf = Path.Combine(Config.Root, "puppytool.json"), save = File.Exists(cf) ? File.ReadAllText(cf) : null; Directory.CreateDirectory(Config.Root); File.WriteAllText(cf, "{\"mode\":\"Auto\",\"threadBoost\":true,\"core0Owned\":true}"); Config old = Config.Load(); Ok(old.ThreadBoost && old.BoostMode == SchedMode.Adaptive && old.ReserveCore0 && !old.BoostAntiCheat, "3.47 settings: reservation kept, anti-cheat choice off"); File.WriteAllText(cf, "{\"mode\":\"Auto\",\"boostMode\":99,\"threadBoost\":true}"); old = Config.Load(); Ok(old.BoostMode <= 3 && !old.ReserveCore0, "a wrong mode number is limited"); if (save != null) File.WriteAllText(cf, save); else File.Delete(cf);
 
