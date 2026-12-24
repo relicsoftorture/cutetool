@@ -222,6 +222,7 @@ class CoreGrid : Control
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         BackColor = Theme.Card; Font = Ui.Reg(9f);
     }
+    public bool NeutralSelection; // same text color for all CPU classes; selection uses an outline
     public bool Loading;   // set while code fills the grid (no Toggled event)
     public void SetItemChecked(int i, bool v) { if (i >= 0 && i < on.Count && on[i] != v) { on[i] = v; Invalidate(); } }
     public bool GetItemChecked(int i) { return i >= 0 && i < on.Count && on[i]; }
@@ -274,12 +275,13 @@ class CoreGrid : Control
             Rectangle r = Chip(i); if (r.Bottom < 0 || r.Y > Height) continue;
             using (GraphicsPath p = Theme.Round(new RectangleF(r.X + .5f, r.Y + .5f, r.Width - 1, r.Height - 1), 8 * Ui.K(g)))
             {
-                if (on[i]) { using (SolidBrush b = new SolidBrush(Color.FromArgb(i == hover ? 255 : 235, Theme.Accent))) g.FillPath(b, p); }
+                if (on[i] && NeutralSelection) { using (SolidBrush b = new SolidBrush(Theme.PanelHi)) g.FillPath(b,p); using(Pen pen=new Pen(Theme.Accent,2f))g.DrawPath(pen,p); }
+                else if (on[i]) { using (SolidBrush b = new SolidBrush(Color.FromArgb(i == hover ? 255 : 235, Theme.Accent))) g.FillPath(b, p); }
                 else { using (SolidBrush b = new SolidBrush(i == hover ? Theme.PanelHi : Theme.Panel)) g.FillPath(b, p); using (Pen pen = new Pen(Theme.Line)) g.DrawPath(pen, p); }
             }
             int cls = Cls(i);
-            if (cls >= 0) using (SolidBrush dot = new SolidBrush(on[i] ? Theme.Bg : (cls == 0 ? Theme.Accent : Theme.Low))) g.FillEllipse(dot, r.Right - Shell.S(12), r.Y + Shell.S(6), Shell.S(5), Shell.S(5));   // P-core: accent dot, E-core: muted dot
-            using (Font cf = (Fit && ChipW < Shell.S(94)) ? Ui.Reg(8f) : null) g.DrawString(labels[i], cf ?? Font, new SolidBrush(on[i] ? Theme.Bg : Theme.Text), r, sf);
+            if (!NeutralSelection && cls >= 0) using (SolidBrush dot = new SolidBrush(on[i] ? Theme.Bg : (cls == 0 ? Theme.Accent : Theme.Low))) g.FillEllipse(dot, r.Right - Shell.S(12), r.Y + Shell.S(6), Shell.S(5), Shell.S(5));   // P-core: accent dot, E-core: muted dot
+            using (Font cf = (Fit && ChipW < Shell.S(94)) ? Ui.Reg(8f) : null) using(SolidBrush ink=new SolidBrush(on[i] && !NeutralSelection ? Theme.Bg : Theme.Text))g.DrawString(labels[i], cf ?? Font, ink, r, sf);
         }
         if (MaxScroll > 0) { int h = Math.Max(Shell.S(24), Height * Height / Content); int y = (int)((long)(Height - h) * scroll / MaxScroll); using (GraphicsPath p = Theme.Round(new RectangleF(Width - Shell.S(7), y + 2, Shell.S(4), h - 4), Shell.S(2))) g.FillPath(new SolidBrush(Color.FromArgb(110, Theme.Accent)), p); }
     }

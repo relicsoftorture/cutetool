@@ -183,6 +183,18 @@ static class UiTest
             if((string)simplify.Invoke(null,new object[]{controller})!=controller)throw new Exception("USB controller name lost");
             if(!(bool)usb.Invoke(null,new object[]{"PCI device",new string[]{@"PCI\CC_0C0330"}}))throw new Exception("USB class fallback failed");
             if((bool)usb.Invoke(null,new object[]{"PCI bridge",new string[]{@"PCI\CC_060400"}}))throw new Exception("PCI bridge falsely classified");
+            MethodInfo decode=affinityType.GetMethod("DecodeMask",BindingFlags.Static|BindingFlags.NonPublic);
+            if((ulong)decode.Invoke(null,new object[]{new byte[]{0x00,0x03}})!=0x300UL)throw new Exception("Short affinity mask readback");
+            if((ulong)decode.Invoke(null,new object[]{(int)0x400})!=0x400UL)throw new Exception("DWORD affinity mask readback");
+            MethodInfo classify=affinityType.GetMethod("Classify",BindingFlags.Static|BindingFlags.NonPublic);
+            if((string)classify.Invoke(null,new object[]{"PCI device",new string[]{@"PCI\CC_020000"}})!="Network")throw new Exception("NIC class fallback");
+            CpuTopology fixture=new CpuTopology();fixture.Trusted=true;fixture.Groups=1;fixture.Hybrid=true;fixture.MaxEff=1;
+            for(int j=0;j<8;j++)fixture.Lps.Add(new CpuLp{Group=0,Number=j,Core=j/2,Eff=1,SmtIndex=j%2});
+            MethodInfo suggest=affinityType.GetMethod("SuggestedMask",BindingFlags.Static|BindingFlags.NonPublic);
+            ulong preview=(ulong)suggest.Invoke(null,new object[]{fixture,2,1UL<<3});
+            if(preview!=((1UL<<4)|(1UL<<6)))throw new Exception("Affinity suggestion must avoid CPU0 and a pinned SMT sibling");
+            fixture.Groups=2;
+            if((ulong)suggest.Invoke(null,new object[]{fixture,1,0UL})!=0)throw new Exception("Multi-group affinity suggestion must be blocked");
             using (Form f = (Form)Activator.CreateInstance(autorunsType, true)) Snap(f, "autoruns.png", null);
             using (Form f = (Form)Activator.CreateInstance(affinityType, true)) Snap(f, "affinity.png", null);
         }

@@ -155,7 +155,7 @@ static class SystemTools
         using(RegistryKey pci=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI")) if(pci!=null) foreach(string dev in pci.GetSubKeyNames()) using(RegistryKey d=pci.OpenSubKey(dev)) foreach(string inst in d.GetSubKeyNames())
         {
             string id="PCI\\"+dev+"\\"+inst, key=DeviceKey(id), p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management"; bool irq=have.Contains("IRQ-"+key), msi=have.Contains("MSI-"+key); if(!irq&&!msi) continue; n++;
-            if(irq) using(RegistryKey k=Registry.LocalMachine.CreateSubKey(p+@"\Affinity Policy")){RestoreValue("IRQ-"+key,k,"DevicePolicy");RestoreValue("IRQ-"+key,k,"AssignmentSetOverride");}
+            if(irq) using(RegistryKey k=Registry.LocalMachine.CreateSubKey(p+@"\Affinity Policy")){RestoreValue("IRQ-"+key,k,"DevicePolicy");RestoreValue("IRQ-"+key,k,"AssignmentSetOverride");RestoreValue("IRQ-"+key,k,"DevicePriority");}
             if(msi) using(RegistryKey k=Registry.LocalMachine.CreateSubKey(p+@"\MessageSignaledInterruptProperties")){RestoreValue("MSI-"+key,k,"MSISupported");RestoreValue("MSI-"+key,k,"MessageNumberLimit");}
         }
         return n;
@@ -579,43 +579,98 @@ static class SystemTools
 
     sealed class DeviceRow
     {
-        public string Name,Id,Path,HardwareStatus,InputDevices; public bool IsImportant; public int Priority; public bool Msi; public int Limit,Policy,HardwareMax; public bool HardwareMaxKnown,HardwareMsix,HardwareMsiActive,HardwareEligible;
+        public string Name,Id,Path,HardwareStatus,InputDevices,Category; public ulong Mask; public bool IsImportant; public int Priority; public bool Msi; public int Limit,Policy,HardwareMax; public bool HardwareMaxKnown,HardwareMsix,HardwareMsiActive,HardwareEligible;
     }
     sealed class InterruptForm : PWindow
     {
-        DataGridView grid; FormScrollPanel content; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); PSwitch msi; DarkSpin limit; DarkCombo policy; CoreGrid cpus; Label info; PSwitch showAll; PInput filter; bool loading;
+        DataGridView grid; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); PSwitch msi; DarkSpin limit; DarkCombo policy,priority,category; CoreGrid cpus; Label info,deviceTitle,deviceDetail,maskLabel,hardwareLabel; PSwitch showAll; PInput filter; bool loading; readonly CpuTopology topology=CpuTopology.Current; readonly List<int> cpuIds=new List<int>(); bool manualSupported; sealed class Draft { public bool? Msi; public int? Limit,Policy,Priority; public ulong? Mask; }
+        readonly Dictionary<string,Draft> drafts=new Dictionary<string,Draft>(StringComparer.OrdinalIgnoreCase);
+        void SaveDraft(){if(loading)return;DeviceRow d=Selected();if(d==null)return;int value=(int)limit.Value;ulong mask=SelectedMask();drafts[d.Id]=new Draft{Msi=msi.Checked==d.Msi?(bool?)null:msi.Checked,Limit=value==Math.Max(0,Math.Min(2048,d.Limit))?(int?)null:value,Policy=policy.SelectedIndex==d.Policy?(int?)null:policy.SelectedIndex,Priority=priority.SelectedIndex==Math.Max(0,Math.Min(3,d.Priority))?(int?)null:priority.SelectedIndex,Mask=mask==d.Mask?(ulong?)null:mask};}
         static bool Important(string n){return Regex.IsMatch(n??"",@"(?i)NVIDIA|Radeon|\bAMD\b|Intel.*(Arc|Graphics)|Ethernet|Network|Realtek|Wi-?Fi|Wireless|USB|xHCI|NVM|Audio|Thunderbolt");}
-        public InterruptForm():base("Device affinity","Pick a device, tick the CPU it should use, press Apply. (Restart afterwards.)",1120,760,true)
+        public InterruptForm():base("Device affinity","Configure device interrupt placement and MSI independently.",1120,760,true)
         {
-            content=new FormScrollPanel(); content.SetBounds(20,82,1080,484); content.BackColor=Theme.Bg; Controls.Add(content);
-            grid=Grid(content,0,0,1080,238); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=26;
-            AddCol(grid,"device","Device",250); AddCol(grid,"msi","MSI",58); AddCol(grid,"limit","Limit",70); AddCol(grid,"hwmax","HW max",75); AddCol(grid,"policy","CPU policy",120); AddCol(grid,"hwstatus","Support",135); AddCol(grid,"inputs","Connected input",230);
-            grid.SelectionChanged+=delegate{LoadSelected();};
+            filter=new PInput(this,"",20,82,300,34,false);filter.Cue="Search device or input (Ctrl+F)";
+            category=new DarkCombo();category.SetBounds(332,82,235,34);
+            category.Items.AddRange(new object[]{"All categories","Mouse / keyboard","USB","Graphics","Network","Audio","Storage","Other"});
+            category.SelectedIndex=0;Controls.Add(category);
+            showAll=new PSwitch(this,"Include other PCI devices",false,586,85,230);
+            Label topo=Label(this,topology.Summary(),20,124,1080,22,Theme.Muted);
+            grid=Grid(this,20,154,320,480);grid.ScrollBars=ScrollBars.Vertical;grid.RowTemplate.Height=42;
+            grid.DefaultCellStyle.WrapMode=DataGridViewTriState.True;
+            AddCol(grid,"device","Device",230);AddCol(grid,"type","Type",90);
+            grid.SelectionChanged+=delegate{if(!loading)LoadSelected();};
 
-            editCard=new PCard(content,"SELECTED DEVICE",0,254,1080,224);
-            msi=new PSwitch(editCard,"Enable MSI",false,16,52,190);
-            Label(editCard,"Message limit",230,42,150,18,Theme.Muted);
-            limit=new DarkSpin();limit.Location=new Point(230,64);limit.Size=new Size(120,34);limit.Minimum=1;limit.Maximum=2048;limit.Increment=1;editCard.Controls.Add(limit);
-            Label(editCard,"CPU policy",390,42,150,18,Theme.Muted);
-            policy=new DarkCombo();policy.Location=new Point(390,64);policy.Size=new Size(430,34);
-            policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});
-            editCard.Controls.Add(policy);
-            Label(editCard,"Logical processors",16,106,180,18,Theme.Muted);
-            cpus=new CoreGrid();cpus.Fit=true;cpus.ChipWidth=98;cpus.ChipHeight=26;cpus.Spacing=6;cpus.Location=new Point(16,128);cpus.Size=new Size(1048,76);
-            string[] cpuNames=CpuLabels();
-            for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++)cpus.Items.Add(i<cpuNames.Length?cpuNames[i]:"CPU "+i);editCard.Controls.Add(cpus);
-            // ticking a CPU means "use this CPU" - switch the policy to Specified processors automatically
-            cpus.Toggled+=delegate{ if(!loading&&cpus.CheckedCount>0&&policy.SelectedIndex!=4)policy.SelectedIndex=4; };
-            info=Label(this,"Select a device.",20,572,1080,36,Theme.Muted);
-            Ui.Button(this,"Rescan",20,646,112,40,false,delegate{Scan(true);});
-            Ui.Button(this,"Safe max",144,646,130,40,true,delegate{SetVerifiedMaximums();});
-            Ui.Button(this,"Apply",286,646,120,40,false,delegate{Apply();});
-            Ui.Button(this,"Restore",418,646,120,40,false,delegate{Restore();});
-            showAll=new PSwitch(this,"Show all PCI devices",false,560,652,240);
+            editCard=new PCard(this,"Interrupt configuration",352,154,748,480);
+            deviceTitle=Label(editCard,"Select a device",16,43,716,27,Theme.Text);deviceTitle.Font=Ui.Semi(12f);deviceTitle.AutoEllipsis=true;
+            deviceDetail=Label(editCard,"",16,75,716,42,Theme.Muted);deviceDetail.AutoEllipsis=true;
+            Label(editCard,"Logical processors",16,121,440,20,Theme.Text);
+            cpus=new CoreGrid();cpus.NeutralSelection=true;cpus.Fit=false;cpus.ChipWidth=104;cpus.ChipHeight=29;cpus.Spacing=5;cpus.SetBounds(16,144,450,261);
+            manualSupported=topology.Groups==1&&Environment.ProcessorCount<=64;
+            if(topology.Trusted&&topology.Groups==1){
+                foreach(CpuLp lp in topology.Lps.OrderBy(x=>x.Number)){
+                    cpuIds.Add(lp.Number);
+                    string role=topology.Hybrid?(topology.IsP(lp)?"P-core":"E-core"):"Core";
+                    cpus.Items.Add(lp.Number+" · "+role+(lp.SmtIndex>0?"/SMT":""));
+                }
+            }else if(manualSupported){
+                for(int i=0;i<Math.Min(64,Environment.ProcessorCount);i++){cpuIds.Add(i);cpus.Items.Add("CPU "+i);}
+            }
+            editCard.Controls.Add(cpus);
+            maskLabel=Label(editCard,"Affinity mask: Windows managed",16,412,450,23,Theme.Muted);
+            Ui.Button(editCard,"Suggest cores",16,440,136,30,false,delegate{Suggest();});
+            Ui.Button(editCard,"Clear selection",162,440,146,30,false,delegate{ClearSelection();});
+            msi=new PSwitch(editCard,"MSI registry setting",false,478,121,252);
+            Label(editCard,"Message limit (0 = driver default)",478,158,252,20,Theme.Muted);
+            limit=new DarkSpin();limit.SetBounds(478,180,252,34);limit.Minimum=0;limit.Maximum=2048;editCard.Controls.Add(limit);
+            Label(editCard,"Interrupt priority",478,224,252,18,Theme.Muted);
+            priority=new DarkCombo();priority.SetBounds(478,245,252,34);
+            priority.Items.AddRange(new object[]{"Driver / Windows default","Low","Normal","High"});editCard.Controls.Add(priority);
+            Label(editCard,"Interrupt placement",478,290,252,18,Theme.Muted);
+            policy=new DarkCombo();policy.SetBounds(478,310,252,34);
+            policy.Items.AddRange(new object[]{"Machine default","All close processors","One close processor","All processors","Specified processors","Spread messages"});editCard.Controls.Add(policy);
+            hardwareLabel=Label(editCard,"Hardware capability: not read",478,354,252,72,Theme.Muted);
+            cpus.Toggled+=delegate{if(!loading){if(cpus.CheckedCount>0&&policy.SelectedIndex!=4)policy.SelectedIndex=4;RefreshMask();SaveDraft();}};
+            policy.SelectedIndexChanged+=delegate{if(!loading){if(policy.SelectedIndex!=4)for(int i=0;i<cpus.Items.Count;i++)cpus.SetItemChecked(i,false);RefreshMask();SaveDraft();}};
+            msi.Changed+=delegate{SaveDraft();};limit.ValueChanged+=delegate{SaveDraft();};priority.SelectedIndexChanged+=delegate{SaveDraft();};
+            info=Label(this,"Scanning devices...",20,642,1080,34,Theme.Muted);
+            Ui.Button(this,"Rescan",20,687,112,40,false,delegate{Scan(true);});
+            Ui.Button(this,"Safe max",144,687,130,40,false,delegate{SetVerifiedMaximums();});
+            Ui.Button(this,"Restore",286,687,120,40,false,delegate{Restore();});
+            Ui.Button(this,"Done",842,687,122,40,false,delegate{Close();});
+            Ui.Button(this,"Apply device",976,687,124,40,true,delegate{Apply();});
             showAll.Changed+=delegate{FillGrid(lastScanError);};
-            filter=new PInput(this,"",810,650,174,32,false);filter.Cue="Find device";filter.Box.TextChanged+=delegate{FillGrid(lastScanError);};
-            Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
-            Finish();Load+=delegate{Scan();};
+            filter.Box.TextChanged+=delegate{FillGrid(lastScanError);};
+            category.SelectedIndexChanged+=delegate{FillGrid(lastScanError);};
+            editCard.Enabled=false;Finish();Load+=delegate{Scan();};
+        }
+        protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
+        {
+            if(keyData==(Keys.Control|Keys.F)){filter.Box.Focus();filter.Box.SelectAll();return true;}
+            return base.ProcessCmdKey(ref msg,keyData);
+        }
+        ulong SelectedMask(){ulong mask=0;for(int i=0;i<cpuIds.Count;i++)if(cpus.GetItemChecked(i))mask|=1UL<<cpuIds[i];return mask;}
+        void RefreshMask(){maskLabel.Text=policy.SelectedIndex==4?"Affinity mask: 0x"+SelectedMask().ToString("X")+" · "+cpus.CheckedCount+" logical CPUs":"Affinity mask: Windows managed";}
+        void ClearSelection(){if(!manualSupported)return;for(int i=0;i<cpus.Items.Count;i++)cpus.SetItemChecked(i,false);policy.SelectedIndex=0;RefreshMask();SaveDraft();}
+        internal static ulong SuggestedMask(CpuTopology t,int count,ulong blocked)
+        {
+            if(t==null||!t.Trusted||t.Groups!=1||count<1||count>2)return 0;
+            HashSet<string> avoid=new HashSet<string>();CpuLp first=t.Find(0,0);if(first!=null)avoid.Add(first.CoreKey);
+            foreach(CpuLp lp in t.Lps)if(lp.Group==0&&((blocked&(1UL<<lp.Number))!=0||lp.Allocated||lp.Reserved||lp.Parked))avoid.Add(lp.CoreKey);
+            List<CpuLp> options=t.Lps.Where(lp=>lp.Group==0&&lp.SmtIndex==0&&(!t.Hybrid||t.IsP(lp))&&!avoid.Contains(lp.CoreKey)).OrderByDescending(lp=>lp.Number).ToList();
+            if(options.Count<count)return 0;
+            ulong mask=0;for(int i=0;i<count;i++)mask|=1UL<<options[i].Number;return mask;
+        }
+        void Suggest()
+        {
+            DeviceRow d=Selected();if(d==null)return;
+            if(!manualSupported){info.Text="Manual affinity is unavailable for this processor layout.";return;}
+            if(d.Category!="Graphics"&&d.Category!="USB"&&d.Category!="Network"&&d.Category!="Audio"){info.Text="No automatic suggestion for this device class.";return;}
+            if(d.Category=="Graphics"&&!Regex.IsMatch(d.Name??"",@"(?i)NVIDIA|Radeon|\bAMD\s+[0-9]")){info.Text="Integrated or unknown graphics: keep Windows placement.";return;}
+            ulong occupied=0;foreach(DeviceRow other in devices)if(other.Id!=d.Id&&other.Policy==4)occupied|=other.Mask;
+            ulong mask=SuggestedMask(topology,d.Category=="Graphics"?2:1,occupied);
+            if(mask==0){info.Text="No reliable unused physical-core candidate; keep the existing policy.";return;}
+            for(int i=0;i<cpuIds.Count;i++)cpus.SetItemChecked(i,(mask&(1UL<<cpuIds[i]))!=0);
+            policy.SelectedIndex=4;RefreshMask();SaveDraft();info.Text="Preview only. Apply device to save; compare against the original using ETW.";
         }
         [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
         static extern uint CM_Locate_DevNodeW(out uint node,string id,uint flags);
@@ -642,6 +697,26 @@ static class SystemTools
         {
             return Regex.IsMatch(name??"",@"(?i)USB|xHCI|eHCI|oHCI|uHCI") ||
                 (compatible!=null&&compatible.Any(x=>x.StartsWith(@"PCI\CC_0C03",StringComparison.OrdinalIgnoreCase)));
+        }
+        internal static string Classify(string name,string[] ids)
+        {
+            if(IsUsbController(name,ids))return "USB";
+            string cc=String.Join(" ",ids??new string[0]);
+            if(Regex.IsMatch(cc,@"(?i)PCI\\CC_03"))return "Graphics";
+            if(Regex.IsMatch(cc,@"(?i)PCI\\CC_02"))return "Network";
+            if(Regex.IsMatch(cc,@"(?i)PCI\\CC_04"))return "Audio";
+            if(Regex.IsMatch(cc,@"(?i)PCI\\CC_01"))return "Storage";
+            if(Regex.IsMatch(name??"",@"(?i)RTX|GTX|Radeon|Arc"))return "Graphics";
+            if(Regex.IsMatch(name??"",@"(?i)Ethernet|Network|Wi-?Fi|Wireless"))return "Network";
+            if(Regex.IsMatch(name??"",@"(?i)Audio"))return "Audio";
+            if(Regex.IsMatch(name??"",@"(?i)NVM|SATA|AHCI"))return "Storage";
+            return "Other";
+        }
+        internal static ulong DecodeMask(object value)
+        {
+            byte[] data=value as byte[];if(value is int)data=BitConverter.GetBytes((int)value);else if(value is long)data=BitConverter.GetBytes((long)value);
+            if(data==null||data.Length>8)return 0;ulong mask=0;
+            for(int i=0;i<data.Length;i++)mask|=(ulong)data[i]<<(8*i);return mask;
         }
         static string PciLocationKey(string location)
         {
@@ -874,15 +949,15 @@ static class SystemTools
                 foreach(Tuple<string,string,string> row in pnpRows) {
                     string id=row.Item2;if(String.IsNullOrEmpty(id))continue;
                     string p=@"SYSTEM\CurrentControlSet\Enum\"+id+@"\Device Parameters\Interrupt Management";
-                    bool on=false;int lim=0,pol=0,priority=0;
+                    bool on=false;int lim=0,pol=0,priority=0;ulong mask=0;
                     try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\MessageSignaledInterruptProperties",false)){if(k!=null){on=Convert.ToInt32(k.GetValue("MSISupported",0))==1;lim=Convert.ToInt32(k.GetValue("MessageNumberLimit",0));}}}catch{}
-                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null){pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));priority=Convert.ToInt32(k.GetValue("DevicePriority",0));}}}catch{}
+                    try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(p+@"\Affinity Policy",false)){if(k!=null){pol=Convert.ToInt32(k.GetValue("DevicePolicy",0));priority=Convert.ToInt32(k.GetValue("DevicePriority",0));mask=DecodeMask(k.GetValue("AssignmentSetOverride"));}}}catch{}
                     string rawName=videoNames.ContainsKey(id)?videoNames[id]:(pnpNames.ContainsKey(id)?pnpNames[id]:row.Item1);
-                    DeviceRow d=new DeviceRow();d.Name=SimplifyDeviceName(rawName);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;d.Priority=priority;
+                    DeviceRow d=new DeviceRow();d.Name=SimplifyDeviceName(rawName);d.Id=id;d.Path=p;d.Msi=on;d.Limit=lim;d.Policy=pol;d.Priority=priority;d.Mask=mask;
                     string[] compatible=null;
                     try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\"+id,false)){if(k!=null)compatible=k.GetValue("CompatibleIDs") as string[];}}catch{}
                     lock(nameLock){string inputs;if(inputCache.TryGetValue(id,out inputs))d.InputDevices=inputs;}
-                    d.IsImportant=Important(rawName)||IsUsbController(rawName,compatible)||!String.IsNullOrEmpty(d.InputDevices);
+                    d.Category=Classify(rawName,compatible);d.IsImportant=Important(rawName)||d.Category!="Other"||!String.IsNullOrEmpty(d.InputDevices);
                     HardwareInfo hw;
                     if(hardware.TryGetValue(id,out hw)) {
                         d.HardwareMax=hw.ReportedMax;d.HardwareMsix=hw.Msix;d.HardwareMaxKnown=hw.Verified;
@@ -899,37 +974,26 @@ static class SystemTools
         // UI thread: puts the scanned devices in the grid
         void FillGrid(string scanError)
         {
-            DeviceRow prior=Selected(); string selectedId=prior==null?null:prior.Id;
-            devices=scanned;lastScanError=scanError;grid.Rows.Clear();
-            int verified=0,eligible=0;
-            foreach(DeviceRow d in devices) {
-                if(showAll!=null&&!showAll.Checked&&!d.IsImportant)continue;
-                string query=filter==null?"":filter.Text.Trim();if(query.Length>0&&(d.Name+" "+d.Id+" "+d.InputDevices).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;   // bridges, SMBus, etc. hidden unless asked
-                if(d.HardwareMaxKnown)verified++;
-                if(d.HardwareEligible)eligible++;
-                string maxText=d.HardwareMax>0?(d.HardwareMaxKnown?d.HardwareMax.ToString():d.HardwareMax+" (unverified)"):"—";
-                string policyText=d.Policy>=0&&d.Policy<6?new string[]{"Default","All close","One close","All CPUs","Specified","Spread"}[d.Policy]:"Default";
-                string supportText=d.HardwareMaxKnown?(d.HardwareMsix?"MSI-X verified":"MSI verified"):(d.HardwareStatus.IndexOf("line-based",StringComparison.OrdinalIgnoreCase)>=0?"Line only":"Unverified");
-                int n=grid.Rows.Add(d.Name,d.Msi?"On":"Off",d.Limit>0?d.Limit.ToString():"Default",maxText,policyText,supportText,d.InputDevices??"—");
-                grid.Rows[n].Tag=d;
-                if(!String.IsNullOrEmpty(d.InputDevices)){grid.Rows[n].Cells[6].ToolTipText=d.InputDevices+"\nThese devices share the controller interrupt.";}
-                grid.Rows[n].Cells[4].ToolTipText="Interrupt priority: "+PriorityText(d.Priority);
-            }
-            int gridHeight=grid.ColumnHeadersHeight+4;
-            foreach(DataGridViewRow row in grid.Rows)gridHeight+=row.Height;
-            grid.Height=Math.Max(238,gridHeight);
-            grid.Width=content.ClientSize.Width;
-            editCard.Location=new Point(0,grid.Bottom+16);
-            content.PerformLayout();
-            if(!String.IsNullOrEmpty(scanError))
-                info.Text=devices.Count+" devices loaded · "+eligible+" safe-max eligible · "+scanError.Trim();
-            else if(devices.Count==0)
-                info.Text="No PCI devices found.";
-            else if(grid.Rows.Count==0)
-                info.Text="No matching devices. Clear search or show all PCI devices.";
-            else
-                info.Text=devices.Count+" devices · "+verified+" verified limits · "+eligible+" safe-max eligible";
-            if(grid.Rows.Count>0){DataGridViewRow target=grid.Rows[0];foreach(DataGridViewRow r in grid.Rows){DeviceRow item=r.Tag as DeviceRow;if(item!=null&&item.Id==selectedId){target=r;break;}}grid.ClearSelection();grid.CurrentCell=target.Cells[0];target.Selected=true;LoadSelected();}
+            DeviceRow prior=Selected();string selectedId=prior==null?null:prior.Id;
+            devices=scanned;lastScanError=scanError;loading=true;
+            try{
+                grid.Rows.Clear();
+                foreach(DeviceRow d in devices){
+                    if(showAll!=null&&!showAll.Checked&&!d.IsImportant)continue;
+                    string query=filter.Text.Trim();if(query.Length>0&&(d.Name+" "+d.Id+" "+d.InputDevices).IndexOf(query,StringComparison.OrdinalIgnoreCase)<0)continue;
+                    string cat=Convert.ToString(category.SelectedItem);
+                    if(cat=="Mouse / keyboard"){if(String.IsNullOrEmpty(d.InputDevices))continue;}
+                    else if(category.SelectedIndex>1&&d.Category!=cat)continue;
+                    int i=grid.Rows.Add(d.Name,d.Category);grid.Rows[i].Tag=d;
+                    grid.Rows[i].Cells[0].ToolTipText=d.Id+(String.IsNullOrEmpty(d.InputDevices)?"":"\nConnected: "+d.InputDevices);
+                }
+                if(grid.Rows.Count>0){
+                    DataGridViewRow target=grid.Rows[0];foreach(DataGridViewRow row in grid.Rows){DeviceRow d=row.Tag as DeviceRow;if(d!=null&&d.Id==selectedId){target=row;break;}}
+                    grid.ClearSelection();grid.CurrentCell=target.Cells[0];target.Selected=true;
+                }
+            }finally{loading=false;}
+            info.Text=grid.Rows.Count+" of "+devices.Count+" devices"+(String.IsNullOrEmpty(scanError)?"":" · "+scanError.Trim());
+            LoadSelected();
             if(pendingMsg!=null){info.Text=pendingMsg;pendingMsg=null;}
         }
         void SetVerifiedMaximums()
@@ -938,14 +1002,14 @@ static class SystemTools
             List<DeviceRow> targets=devices.Where(d=>d.HardwareEligible).ToList();
             int skipped=devices.Count-targets.Count;
             if(targets.Count==0){info.Text="No verified hardware maximum available · no changes made.";return;}
-            if(MessageBox.Show(this,"Set MessageNumberLimit to the verified hardware maximum for "+targets.Count+" device(s)?\n\nOnly devices with an unambiguous hardware-reported maximum are included. Windows PCI hardware properties are used for every supported PCI device; devices without a verified hardware maximum are skipped. MSI/MSI-X will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            if(MessageBox.Show(this,"Set MessageNumberLimit to the verified hardware maximum for "+targets.Count+" device(s)?\n\nOnly devices with an unambiguous hardware-reported maximum are included. Windows PCI hardware properties are used for every supported PCI device; devices without a verified hardware maximum are skipped. A hardware maximum is not necessarily the best latency setting. MSI/MSI-X will NOT be enabled, and CPU affinity will NOT be changed. A reboot may be required.","Confirm verified maximum",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             int changed=0,unchanged=0,failed=0;
             foreach(DeviceRow d in targets){
                 if(d.HardwareMax==d.Limit){unchanged++;continue;}
                 try{
                     using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){
                         if(k==null){skipped++;continue;}
-                        BackupValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");
+                        BackupInterruptValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");
                         k.SetValue("MessageNumberLimit",d.HardwareMax,RegistryValueKind.DWord);
                     }
                     changed++;
@@ -958,46 +1022,72 @@ static class SystemTools
         DeviceRow Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as DeviceRow:null;}
         void LoadSelected()
         {
-            DeviceRow d=Selected();if(d==null)return;
-            loading=true; try {
-            msi.Checked=d.Msi;limit.Value=Math.Max(1,Math.Min(2048,d.Limit>0?d.Limit:1));policy.SelectedIndex=Math.Max(0,Math.Min(5,d.Policy));
-            info.Text=d.Name+" · "+d.HardwareStatus+" · priority "+PriorityText(d.Priority)+(String.IsNullOrEmpty(d.InputDevices)?"":"\nConnected input: "+d.InputDevices);
-            for(int i=0;i<cpus.Items.Count;i++)cpus.SetItemChecked(i,false);
-            try{using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",false)){object mask=k==null?null:k.GetValue("AssignmentSetOverride");byte[] b=mask as byte[];if(mask is int)b=BitConverter.GetBytes((int)mask);else if(mask is long)b=BitConverter.GetBytes((long)mask);if(b!=null)for(int i=0;i<cpus.Items.Count&&i<b.Length*8;i++)cpus.SetItemChecked(i,((b[i/8]>>(i%8))&1)!=0);}}catch{}
-            } finally { loading=false; }
+            DeviceRow d=Selected();editCard.Enabled=d!=null;
+            if(d==null){deviceTitle.Text="No matching device";deviceDetail.Text="";hardwareLabel.Text="";return;}
+            loading=true;try{
+                deviceTitle.Text=d.Name;
+                deviceDetail.Text=d.Id+(String.IsNullOrEmpty(d.InputDevices)?"":"\nConnected input: "+d.InputDevices);
+                msi.Checked=d.Msi;limit.Value=Math.Max(0,Math.Min(2048,d.Limit));policy.SelectedIndex=Math.Max(0,Math.Min(5,d.Policy));
+                priority.SelectedIndex=Math.Max(0,Math.Min(3,d.Priority));
+                cpus.Enabled=manualSupported;
+                if(!manualSupported)deviceDetail.Text+="\nManual placement requires one processor group.";
+                policy.Enabled=manualSupported;
+                Draft draft;ulong mask=d.Mask;
+                if(drafts.TryGetValue(d.Id,out draft)){if(draft.Msi.HasValue)msi.Checked=draft.Msi.Value;if(draft.Limit.HasValue)limit.Value=draft.Limit.Value;if(draft.Policy.HasValue)policy.SelectedIndex=draft.Policy.Value;if(draft.Priority.HasValue)priority.SelectedIndex=draft.Priority.Value;if(draft.Mask.HasValue)mask=draft.Mask.Value;}
+                for(int i=0;i<cpuIds.Count;i++)cpus.SetItemChecked(i,(mask&(1UL<<cpuIds[i]))!=0);
+                hardwareLabel.Text=d.HardwareStatus+(d.HardwareMaxKnown?" · max "+d.HardwareMax:"")+"\nThis is hardware capability, not active IRQ mode.";
+                RefreshMask();
+            }finally{loading=false;}
         }
         void Apply()
         {
             DeviceRow d=Selected();if(d==null)return;if(!Admin()){RequireAdmin(this);return;}
             if(policy.SelectedIndex<0){MessageBox.Show(this,"Choose a CPU policy.");return;}
-            if(policy.SelectedIndex==4 && cpus.CheckedCount==0){MessageBox.Show(this,"Choose at least one CPU for Specified processors.");return;}
+            if(manualSupported&&policy.SelectedIndex==4 && cpus.CheckedCount==0){MessageBox.Show(this,"Choose at least one CPU for Specified processors.");return;}
             if(msi.Checked && !d.Msi && MessageBox.Show(this,"This driver currently does not report MSI as enabled. Forcing MSI can cause a device to stop working if its driver or hardware does not support it. Continue?","MSI compatibility warning",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             try{
                 int n=(int)limit.Value;
-                bool changeMsi=msi.Checked!=d.Msi, changeLimit=n!=(d.Limit>0?d.Limit:1);
-                if(changeLimit){
+                bool changeMsi=msi.Checked!=d.Msi, changeLimit=n!=Math.Max(0,Math.Min(2048,d.Limit));
+                bool changePolicy=policy.SelectedIndex!=d.Policy||(manualSupported&&policy.SelectedIndex==4&&SelectedMask()!=d.Mask);
+                bool changePriority=priority.SelectedIndex!=Math.Max(0,Math.Min(3,d.Priority));
+                if(changePolicy&&!manualSupported)throw new InvalidOperationException("Manual affinity is unavailable on this processor-group layout.");
+                if(changeLimit&&n!=0){
                     if(d.HardwareMaxKnown&&!ValidHardwareMaximum(n,d.HardwareMsix))throw new InvalidOperationException("Invalid MSI message limit.");
                     if(d.HardwareMaxKnown&&n>d.HardwareMax)throw new InvalidOperationException("The selected limit exceeds the verified hardware maximum.");
                     if(!d.HardwareMaxKnown&&!ValidHardwareMaximum(n,false))throw new InvalidOperationException("Unverified MSI limits must be 1, 2, 4, 8 or 16.");
                 }
                 if(changeMsi||changeLimit)using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){
-                    if(changeMsi){BackupValue("MSI-"+Safe(d.Id),k,"MSISupported");k.SetValue("MSISupported",msi.Checked?1:0,RegistryValueKind.DWord);}
-                    if(changeLimit){BackupValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");k.SetValue("MessageNumberLimit",n,RegistryValueKind.DWord);}
+                    if(changeMsi){BackupInterruptValue("MSI-"+Safe(d.Id),k,"MSISupported");k.SetValue("MSISupported",msi.Checked?1:0,RegistryValueKind.DWord);}
+                    if(changeLimit){BackupInterruptValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");if(n==0)k.DeleteValue("MessageNumberLimit",false);else k.SetValue("MessageNumberLimit",n,RegistryValueKind.DWord);}
                 }
-                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){
-                    BackupValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");BackupValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");
-                    int pol=policy.SelectedIndex;k.SetValue("DevicePolicy",pol,RegistryValueKind.DWord);
-                    if(pol==4){byte[] b=new byte[8];bool any=false;for(int i=0;i<cpus.Items.Count&&i<64;i++)if(cpus.GetItemChecked(i)){b[i/8]|=(byte)(1<<(i%8));any=true;}if(!any)throw new InvalidOperationException("Choose at least one CPU for Specified processors.");k.SetValue("AssignmentSetOverride",b,RegistryValueKind.Binary);}
-                    else k.DeleteValue("AssignmentSetOverride",false);
+                if(changePolicy||changePriority)using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){
+                    if(changePolicy){
+                        BackupInterruptValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");BackupInterruptValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");
+                        int pol=policy.SelectedIndex;k.SetValue("DevicePolicy",pol,RegistryValueKind.DWord);
+                        if(pol==4)k.SetValue("AssignmentSetOverride",BitConverter.GetBytes(SelectedMask()),RegistryValueKind.Binary);
+                        else k.DeleteValue("AssignmentSetOverride",false);
+                    }
+                    if(changePriority){BackupInterruptValue("IRQ-"+Safe(d.Id),k,"DevicePriority");if(priority.SelectedIndex==0)k.DeleteValue("DevicePriority",false);else k.SetValue("DevicePriority",priority.SelectedIndex,RegistryValueKind.DWord);}
                 }
-                pendingMsg="Saved for "+d.Name+" · restart Windows to apply";
+                drafts.Remove(d.Id);pendingMsg="Saved for "+d.Name+" · restart Windows to apply";
                 // network adapter: RSS (receive processing) follows the interrupt pin
-                if(Regex.IsMatch(d.Name??"",@"(?i)Ethernet|Network|Realtek|Intel.*I2[0-9]{2}|Killer")){
+                if(changePolicy&&d.Category=="Network"){
                     try{string ps=Path.Combine(Path.Combine(Config.Root,"PUPPYTOOL"),"CuteOS-Network.ps1");
                         if(File.Exists(ps)){ProcessStartInfo si=new ProcessStartInfo("powershell.exe","-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \""+ps+"\" -RssPin");si.UseShellExecute=false;si.CreateNoWindow=true;using(Process p=Process.Start(si)){if(p.WaitForExit(30000)&&p.ExitCode==0)pendingMsg+=" · network RSS pin updated";}}}catch{}
                 }
                 Scan();
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Apply failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+        }
+        static void BackupInterruptValue(string id,RegistryKey key,string name)
+        {
+            using(RegistryKey backup=Registry.LocalMachine.CreateSubKey(@"Software\PUPPYOS\SystemToolsBackup\"+id)){
+                if(backup==null||key==null)throw new IOException("Cannot save the original interrupt value.");
+                if(backup.GetValue(name+"__MISSING")!=null||backup.GetValue(name+"__KIND")!=null)return;
+                object old=key.GetValue(name,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
+                if(old==null){backup.SetValue(name+"__MISSING",1,RegistryValueKind.DWord);return;}
+                RegistryValueKind kind=key.GetValueKind(name);
+                backup.SetValue(name,old,kind);backup.SetValue(name+"__KIND",(int)kind,RegistryValueKind.DWord);
+            }
         }
         static string Safe(string s){using(System.Security.Cryptography.SHA256 h=System.Security.Cryptography.SHA256.Create()){byte[] b=h.ComputeHash(System.Text.Encoding.UTF8.GetBytes(s));return BitConverter.ToString(b).Replace("-","").Substring(0,16);}}
         void Restore()
@@ -1005,8 +1095,8 @@ static class SystemTools
             DeviceRow d=Selected();if(d==null||!Admin()){RequireAdmin(this);return;}
             try{
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){RestoreValue("MSI-"+Safe(d.Id),k,"MSISupported");RestoreValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");}
-                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){RestoreValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");RestoreValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");}
-                pendingMsg="Restored for "+d.Name+" · restart device or Windows to apply"; Scan();
+                using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){RestoreValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");RestoreValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");RestoreValue("IRQ-"+Safe(d.Id),k,"DevicePriority");}
+                drafts.Remove(d.Id);pendingMsg="Restored for "+d.Name+" · restart device or Windows to apply"; Scan();
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"Restore failed",MessageBoxButtons.OK,MessageBoxIcon.Error);}
         }
     }

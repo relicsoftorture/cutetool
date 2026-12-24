@@ -183,7 +183,7 @@ function Stability-Report {
     foreach ($gpu in @(Get-CimInstance Win32_VideoController)) { $lines += "GPU: $($gpu.Name), driver $($gpu.DriverVersion)" }
     $lines += ''
     foreach ($log in @('System','Application')) {
-        $lines += "$log: recent critical/error events and WHEA warnings (up to 500 records)"
+        $lines += "${log}: recent critical/error events and WHEA warnings (up to 500 records)"
         try {
             $ev = @(Get-WinEvent -FilterHashtable @{LogName=$log; StartTime=(Get-Date).AddDays(-7); Level=1,2,3} -MaxEvents 500 -ErrorAction Stop | Where-Object { $_.Level -le 2 -or $_.ProviderName -eq 'Microsoft-Windows-WHEA-Logger' })
             foreach ($g in $ev | Group-Object ProviderName,Id | Sort-Object Count -Descending) { $lines += ('{0,4}  {1}' -f $g.Count,$g.Name) }
