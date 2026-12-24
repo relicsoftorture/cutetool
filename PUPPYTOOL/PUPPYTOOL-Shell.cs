@@ -81,7 +81,7 @@ class FlowCard : PCard
     }
     public void LayoutTo(int w)
     {
-        int pad = Shell.S(12), gap = Shell.S(9);
+        int pad = Shell.S(16), gap = Shell.S(8);
         int y = Title.Length > 0 ? Shell.S(44) : pad;
         foreach (FRow r in rows)
         {
@@ -198,24 +198,26 @@ class ShellNav : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g=e.Graphics; g.Clear(Theme.Card); g.SmoothingMode=SmoothingMode.AntiAlias;
-        int rail=Shell.S(79), pad=Shell.S(8), top=Shell.S(65);
+        int rail=Shell.S(76), pad=Shell.S(8), top=Shell.S(65);
         int row=Math.Max(1,Math.Min(Shell.S(62),(Height-top-pad)/Math.Max(1,Groups.Count)));
         NavGroup current=GroupOf(Selected);
         if(current==null && Groups.Count>0) current=Groups[0];
         hits.Clear();
-        using(SolidBrush b=new SolidBrush(Color.FromArgb(16,10,12)))g.FillRectangle(b,0,0,rail,Height);
+        using(SolidBrush b=new SolidBrush(Theme.Bg))g.FillRectangle(b,0,0,rail,Height);
+        using(Pen border=new Pen(Theme.Line))g.DrawLine(border,rail,0,rail,Height);
         using(Font brand=Ui.Semi(13f))using(Font micro=Ui.Semi(7.5f))using(Font label=Ui.Reg(9f))using(Font bold=Ui.Semi(9f))
         using(Font icon=new Font("Segoe MDL2 Assets",13f))
         {
             Caption(g,new Rectangle(rail+pad,Shell.S(10),Width-rail-pad,Shell.S(25)),"CuteTool",brand,Theme.Text,false);
-            Caption(g,new Rectangle(rail+pad,Shell.S(34),Width-rail-pad,Shell.S(18)),String.IsNullOrEmpty(Version)?"ORBIT":"ORBIT   /   "+Version,micro,Theme.Muted,false);
-            Fill(g,new Rectangle(pad,top+(int)(row*marker)+2,rail-pad*2,row-4),Theme.Accent,Shell.S(13));
+            Caption(g,new Rectangle(rail+pad,Shell.S(34),Width-rail-pad,Shell.S(18)),String.IsNullOrEmpty(Version)?"":Version,micro,Theme.Muted,false);
+            Fill(g,new Rectangle(pad,top+(int)(row*marker)+2,rail-pad*2,row-4),Theme.PanelHi,Shell.S(6));
+            Fill(g,new Rectangle(0,top+(int)(row*marker)+row/4,Shell.S(3),row/2),Theme.Accent,Shell.S(1));
             for(int i=0;i<Groups.Count;i++) {
                 NavGroup group=Groups[i]; bool sel=group==current;
                 Rectangle r=new Rectangle(pad,top+i*row+2,rail-pad*2,row-4);
                 hits.Add(new Hit{G=group,R=r});
-                if(!sel && hover!=null && hover.G==group)Fill(g,r,Theme.PanelHi,Shell.S(13));
-                Color ink=Math.Abs(marker-i)<.46f?Theme.Bg:sel?Theme.Text:Theme.Muted;
+                if(!sel && hover!=null && hover.G==group)Fill(g,r,Theme.Panel,Shell.S(6));
+                Color ink=sel?Theme.Accent:Theme.Muted;
                 bool tall=row>=Shell.S(45);
                 if(tall)Caption(g,new Rectangle(r.X,r.Y+Shell.S(3),r.Width,r.Height/2),glyph[i%glyph.Length],icon,ink,true);
                 Caption(g,new Rectangle(r.X,tall?r.Y+r.Height/2:r.Y,r.Width,tall?r.Height/2:r.Height),group.Title,micro,ink,true);
@@ -223,18 +225,18 @@ class ShellNav : Control
             int x=rail+pad,w=Width-rail-2*pad;
             Rectangle sr=new Rectangle(x,top,w,Shell.S(38));
             hits.Add(new Hit{R=sr});
-            Fill(g,sr,hover!=null&&hover.R==sr?Theme.PanelHi:Theme.Panel,Shell.S(10));
+            Fill(g,sr,hover!=null&&hover.R==sr?Theme.PanelHi:Theme.Panel,Shell.S(6));
             Caption(g,new Rectangle(x+pad,top,w-Shell.S(50),sr.Height),"Search",label,Theme.Text,false);
             Caption(g,new Rectangle(sr.Right-Shell.S(51),top,Shell.S(48),sr.Height),"Ctrl K",micro,Theme.Accent,true);
             if(current==null)return;
             int y=sr.Bottom+Shell.S(20);
-            Caption(g,new Rectangle(x+4,y,w,Shell.S(18)),current.Title.ToUpperInvariant()+"   /   "+current.Pages.Count.ToString("00"),micro,Theme.Accent2,false);
+            Caption(g,new Rectangle(x+4,y,w,Shell.S(18)),current.Title,bold,Theme.Text,false);
             y+=Shell.S(26);
             int step=Math.Min(Shell.S(39),Math.Max(1,(Height-y-Shell.S(8))/Math.Max(1,current.Pages.Count)));
             foreach(NavPage p in current.Pages) {
                 Rectangle r=new Rectangle(x,y,w,step-2); bool active=p.Id==Selected;
                 hits.Add(new Hit{P=p,R=r});
-                if(active || (hover!=null&&hover.P==p))Fill(g,r,active?Theme.PanelHi:Theme.Panel,Shell.S(9));
+                if(active || (hover!=null&&hover.P==p))Fill(g,r,active?Theme.PanelHi:Theme.Panel,Shell.S(5));
                 if(active)Fill(g,new Rectangle(x,y+r.Height/4,Shell.S(3),r.Height/2),Theme.Accent,2);
                 int badge=p.Badge.Length==0?0:Shell.S(43);
                 Caption(g,new Rectangle(x+pad,y,w-pad-3-badge,r.Height),p.Title,active?bold:label,active?Theme.Text:Theme.Muted,false);
@@ -258,59 +260,15 @@ class OrbitBanner : Control
     {
         if(Width<4 || Height<4)return;
         Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-        float k=Shell.K;
-        using(GraphicsPath clip=Theme.Round(new RectangleF(0,0,Width,Height),14*k))
-        using(LinearGradientBrush bg=new LinearGradientBrush(ClientRectangle,Color.FromArgb(90,28,30),Color.FromArgb(36,17,18),20f))
-        {
-            g.SetClip(clip);g.FillPath(bg,clip);
-            GraphicsState state=g.Save();
-            g.TranslateTransform(Width,0);
-            g.ScaleTransform(k,k);
-            using(Pen branch=new Pen(Color.FromArgb(21,10,12),5f)){
-                g.DrawBezier(branch,5,0,-103,57,-113,1,-208,58);
-                branch.Width=2;
-                g.DrawBezier(branch,-119,28,-139,28,-166,9,-202,15);
-            }
-            using(Pen cord=new Pen(Theme.Accent2,1.3f))
-            using(Pen rib=new Pen(Color.FromArgb(140,106,23,21),1f))
-            using(SolidBrush bronze=new SolidBrush(Color.FromArgb(101,44,25)))
-            using(SolidBrush gold=new SolidBrush(Theme.Accent2))
-            using(GraphicsPath halo=new GraphicsPath()){
-                halo.AddEllipse(-125,-6,112,112);
-                using(PathGradientBrush glow=new PathGradientBrush(halo)){
-                    glow.CenterColor=Color.FromArgb(140,245,105,34);
-                    glow.SurroundColors=new Color[]{Color.Transparent};
-                    g.FillPath(glow,halo);
-                }
-                g.DrawLine(cord,-69,0,-69,28);
-                using(LinearGradientBrush lamp=new LinearGradientBrush(new Rectangle(-97,24,56,52),Color.Firebrick,Theme.Accent2,0f)){
-                    ColorBlend blend=new ColorBlend(5);
-                    blend.Colors=new Color[]{Color.Maroon,Theme.Accent,Theme.Accent2,Theme.Accent,Color.Maroon};
-                    blend.Positions=new float[]{0,.25f,.5f,.75f,1};
-                    lamp.InterpolationColors=blend;
-                    g.FillEllipse(lamp,-96,25,54,49);
-                }
-                for(int j=-3;j<=3;j++) g.DrawBezier(rib,-69+j*3,26,-69+j*11,34,-69+j*11,65,-69+j*3,73);
-                foreach(int dy in new int[]{23,71}){
-                    g.FillRectangle(bronze,-81,dy,24,5);
-                    g.DrawLine(cord,-81,dy+1,-57,dy+1);
-                    g.DrawLine(cord,-81,dy+4,-57,dy+4);
-                }
-                g.DrawLine(cord,-69,76,-69,85);
-                g.FillEllipse(gold,-72,78,6,6);
-                for(int j=-2;j<=2;j++)g.DrawLine(cord,-69+j,85,-69+j*2,98-Math.Abs(j));
-                foreach(Point seed in new Point[]{new Point(-220,27),new Point(-153,63),new Point(-112,79),new Point(-31,54),new Point(-181,70)})
-                    g.FillEllipse(gold,seed.X,seed.Y,2,2);
-            }
-            g.Restore(state);
-            int width=Math.Max(1,Width-Shell.S(256));
-            using(Font f=Ui.Semi(8f))using(Font h=Ui.Semi(18f))using(Font v=Ui.Reg(9f))
-            {
-                TextFormatFlags flags=TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter;
-                TextRenderer.DrawText(g,"POWER MODE",f,new Rectangle(Shell.S(16),Shell.S(8),width,Shell.S(20)),Theme.Accent2,flags);
-                TextRenderer.DrawText(g,mode,h,new Rectangle(Shell.S(14),Shell.S(27),width,Shell.S(38)),Theme.Text,flags);
-                TextRenderer.DrawText(g,detail,v,new Rectangle(Shell.S(16),Shell.S(67),width,Shell.S(22)),Theme.Text,flags);
-            }
+        g.Clear(Theme.Card);
+        using(Pen separator=new Pen(Theme.Line))g.DrawLine(separator,Shell.S(12),Height-1,Width-Shell.S(12),Height-1);
+        using(SolidBrush accent=new SolidBrush(Theme.Accent))g.FillRectangle(accent,Shell.S(4),Shell.S(14),Shell.S(3),Height-Shell.S(28));
+        int left=Shell.S(20), width=Math.Max(1,Width-left-Shell.S(12));
+        TextFormatFlags flags=TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter;
+        using(Font label=Ui.Reg(9f))using(Font title=Ui.Semi(21f))using(Font detailFont=Ui.Reg(9.5f)){
+            TextRenderer.DrawText(g,"Power mode",label,new Rectangle(left,Shell.S(6),width,Shell.S(20)),Theme.Muted,flags);
+            TextRenderer.DrawText(g,mode,title,new Rectangle(left,Shell.S(26),width,Shell.S(38)),Theme.Text,flags);
+            TextRenderer.DrawText(g,detail,detailFont,new Rectangle(left,Shell.S(67),width,Shell.S(23)),Theme.Muted,flags);
         }
     }
 }
@@ -375,8 +333,8 @@ class ShellBar : Control
                 g.DrawLines(ap, new PointF[] { new PointF(cx - d * 0.2f, cy - d * 0.8f), new PointF(cx - d, cy), new PointF(cx - d * 0.2f, cy + d * 0.8f) });
             }
         }
-        if (Crumb.Length > 0) using (Font f = Ui.Semi(7.75f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) g.DrawString(Crumb.ToUpperInvariant(), f, b, tx, 13 * k);
-        using (Font f = Ui.Semi(15.5f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(Title, f, b, tx - 1, 26 * k);
+        if (Crumb.Length > 0) using (Font f = Ui.Semi(7.75f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) g.DrawString(Crumb, f, b, tx, 13 * k);
+        using (Font f = Ui.Semi(18f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(Title, f, b, tx - 1, 26 * k);
         if (Sub.Length > 0) using (Font f = Ui.Reg(8.75f))
             TextRenderer.DrawText(g,Sub,f,new Rectangle((int)tx,Shell.S(54),Math.Max(1,Width-(int)tx-Shell.S(28)),Shell.S(24)),Theme.Muted,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
         DrawWin(g, MinRect, hover == 2, false); DrawWin(g, CloseRect, hover == 3, true);
