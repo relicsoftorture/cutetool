@@ -160,6 +160,150 @@ static class SystemTools
         }
         return n;
     }
+
+    // Bulk priority is independent of CPU masks, MSI and per-device affinity backups.
+    internal const int HighInterruptPriority=3;
+    const string BulkPriorityBackup=@"Software\PUPPYOS\SystemToolsBackup\BulkHighPriority";
+    const string PnpEnum=@"SYSTEM\CurrentControlSet\Enum";
+    const string InterruptPath=@"\Device Parameters\Interrupt Management";
+    const string AffinityPath=@"Affinity Policy";
+    const string PriorityValue="DevicePriority";
+    static readonly object bulkPriorityGate=new object();
+    [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode,ExactSpelling=true,EntryPoint="CM_Locate_DevNodeW")]
+    static extern uint LocatePresentNode(out uint node,string id,uint flags);
+    [DllImport("cfgmgr32.dll",ExactSpelling=true,EntryPoint="CM_Get_DevNode_Status")]
+    static extern uint GetNodeStatus(out uint status,out uint problem,uint node,uint flags);
+    static bool PresentStarted(string id)
+    {
+        uint node,status,problem;
+        return LocatePresentNode(out node,id,0)==0&&GetNodeStatus(out status,out problem,node,0)==0&&(status&8)!=0; // DN_STARTED
+    }
+    internal sealed class BulkPriorityResult
+    {
+        public int Changed,Unchanged,Skipped,Failed;
+        public string Summary(bool restore)
+        {
+            return (restore?"Restored ":"High priority: ")+Changed+" updated · "+Unchanged+" unchanged · "+Skipped+" skipped · "+Failed+" failed. Restart Windows.";
+        }
+    }
+    static bool ValidDeviceId(string id)
+    {
+        if(String.IsNullOrEmpty(id))return false;
+        string[] p=id.Split('\\');
+        return p.Length==3&&p.All(x=>x.Length>0&&x!="."&&x!=".."&&x.IndexOf('/')<0);
+    }
+    static bool ReadPriority(RegistryKey k,out int? priority)
+    {
+        priority=null;
+        if(k==null)return true;
+        object raw=k.GetValue(PriorityValue,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
+        if(raw==null)return true;
+        if(k.GetValueKind(PriorityValue)!=RegistryValueKind.DWord||!(raw is int))return false;
+        priority=(int)raw;return true;
+    }
+    static void SaveBulkPriority(RegistryKey root,string backupPath,string id,int? previous,bool hadAffinity)
+    {
+        using(RegistryKey b=root.CreateSubKey(backupPath)){
+            if(b==null)throw new IOException("Unable to save interrupt priority backup.");
+            if(Convert.ToInt32(b.GetValue("Ready",0))==1){
+                if(!String.Equals(b.GetValue("DeviceId") as string,id,StringComparison.OrdinalIgnoreCase))throw new IOException("Interrupt backup identity mismatch.");
+                int missing=Convert.ToInt32(b.GetValue("Missing",-1));
+                if(missing!=0&&missing!=1||missing==0&&!(b.GetValue("Previous") is int))throw new IOException("Incomplete interrupt backup.");
+                return;
+            }
+            b.SetValue("DeviceId",id,RegistryValueKind.String);
+            b.SetValue("Missing",previous.HasValue?0:1,RegistryValueKind.DWord);
+            b.SetValue("HadAffinity",hadAffinity?1:0,RegistryValueKind.DWord);
+            if(previous.HasValue)b.SetValue("Previous",previous.Value,RegistryValueKind.DWord);
+            else b.DeleteValue("Previous",false);
+            b.SetValue("Ready",1,RegistryValueKind.DWord);b.Flush();
+        }
+    }
+    // Registry root / paths and presence predicate are injectable for isolated CI fixtures.
+    internal static BulkPriorityResult ApplyHighInterruptPriority(RegistryKey root,string enumPath,string backupRoot,Func<string,bool> present)
+    {
+        lock(bulkPriorityGate){
+            BulkPriorityResult result=new BulkPriorityResult();
+            using(RegistryKey en=root.OpenSubKey(enumPath,false)){
+                if(en==null)throw new IOException("Device enumeration is unavailable.");
+                foreach(string bus in en.GetSubKeyNames())using(RegistryKey bk=en.OpenSubKey(bus,false)){
+                    if(bk==null)continue;
+                    foreach(string hw in bk.GetSubKeyNames())using(RegistryKey hk=bk.OpenSubKey(hw,false)){
+                        if(hk==null)continue;
+                        foreach(string inst in hk.GetSubKeyNames()){
+                            string id=bus+"\\"+hw+"\\"+inst;
+                            try{
+                                if(!ValidDeviceId(id)||!present(id)){result.Skipped++;continue;}
+                                using(RegistryKey im=hk.OpenSubKey(inst+InterruptPath,true)){
+                                    if(im==null){result.Skipped++;continue;}
+                                    int? old;bool hadAffinity;
+                                    using(RegistryKey a=im.OpenSubKey(AffinityPath,false)){
+                                        hadAffinity=a!=null;
+                                        if(!ReadPriority(a,out old)){result.Skipped++;continue;}
+                                    }
+                                    if(old==HighInterruptPriority){result.Unchanged++;continue;}
+                                    SaveBulkPriority(root,backupRoot+"\\"+DeviceKey(id.ToUpperInvariant()),id,old,hadAffinity);
+                                    using(RegistryKey a=im.CreateSubKey(AffinityPath)){
+                                        if(a==null)throw new IOException("Cannot open device affinity policy.");
+                                        a.SetValue(PriorityValue,HighInterruptPriority,RegistryValueKind.DWord);
+                                        int? actual;if(!ReadPriority(a,out actual)||actual!=HighInterruptPriority)throw new IOException("Interrupt priority readback failed.");
+                                    }
+                                    result.Changed++;
+                                }
+                            }catch{result.Failed++;}
+                        }
+                    }
+                }
+            }
+            return result;
+        }
+    }
+    internal static BulkPriorityResult RestoreHighInterruptPriority(RegistryKey root,string enumPath,string backupRoot)
+    {
+        lock(bulkPriorityGate){
+            BulkPriorityResult result=new BulkPriorityResult();
+            using(RegistryKey backups=root.OpenSubKey(backupRoot,true)){
+                if(backups==null)return result;
+                foreach(string slot in backups.GetSubKeyNames()){
+                    try{
+                        bool missing,hadAffinity;int? previous;string id;
+                        using(RegistryKey b=backups.OpenSubKey(slot,false)){
+                            if(b==null||Convert.ToInt32(b.GetValue("Ready",0))!=1){result.Skipped++;continue;}
+                            id=b.GetValue("DeviceId") as string;
+                            int flag=Convert.ToInt32(b.GetValue("Missing",-1));
+                            if(!ValidDeviceId(id)||slot!=DeviceKey(id.ToUpperInvariant())||(flag!=0&&flag!=1))throw new IOException("Invalid interrupt backup.");
+                            missing=flag==1;hadAffinity=Convert.ToInt32(b.GetValue("HadAffinity",1))==1;
+                            object raw=b.GetValue("Previous",null);
+                            if(!missing&&!(raw is int))throw new IOException("Incomplete interrupt backup.");
+                            previous=missing?(int?)null:(int)raw;
+                        }
+                        using(RegistryKey im=root.OpenSubKey(enumPath+"\\"+id+InterruptPath,true)){
+                            if(im==null){result.Skipped++;continue;} // retain backup if the device was removed
+                            int? current;
+                            using(RegistryKey a=im.OpenSubKey(AffinityPath,false)){
+                                if(!ReadPriority(a,out current)){result.Skipped++;continue;}
+                            }
+                            if(current==previous)result.Unchanged++;
+                            else{
+                                using(RegistryKey a=im.CreateSubKey(AffinityPath)){
+                                    if(missing)a.DeleteValue(PriorityValue,false);else a.SetValue(PriorityValue,previous.Value,RegistryValueKind.DWord);
+                                    int? actual;if(!ReadPriority(a,out actual)||actual!=previous)throw new IOException("Interrupt restore readback failed.");
+                                }
+                                result.Changed++;
+                            }
+                            if(!hadAffinity&&missing){
+                                bool empty=false;using(RegistryKey a=im.OpenSubKey(AffinityPath,false))if(a!=null)empty=a.ValueCount==0&&a.SubKeyCount==0;
+                                if(empty)im.DeleteSubKey(AffinityPath,false);
+                            }
+                        }
+                        backups.DeleteSubKeyTree(slot,false); // only after successful readback
+                    }catch{result.Failed++;}
+                }
+            }
+            return result;
+        }
+    }
+
     public static PWindow NewAutoruns() { return new AutorunsForm(); }
     public static PWindow NewScheduler() { return new SchedulerForm(); }
     public static PWindow NewInterrupts() { return new InterruptForm(); }
@@ -501,7 +645,7 @@ static class SystemTools
 
     sealed class SchedulerForm : PWindow
     {
-        CoreGrid reserved, small; Label info; FormScrollPanel content; string key=@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel";
+        CoreGrid reserved, small; Label info,bulkTitle,bulkInfo; Control highButton,undoHighButton; FormScrollPanel content; bool bulkBusy; string key=@"SYSTEM\CurrentControlSet\Control\Session Manager\kernel";
         public SchedulerForm():base("CPU scheduler","Which cores Windows keeps free, and which cores it treats as small (E) cores. Applies after a restart.",1040,700,true)
         {
             int n=Math.Min(64,Environment.ProcessorCount);
@@ -521,10 +665,14 @@ static class SystemTools
             uint mask=ReadSmall();
             for(int i=0;i<n&&i<32;i++)small.Items.Add(i<names.Length?names[i]:"CPU "+i,((mask>>i)&1)!=0); content.Controls.Add(small);
             info=Label(content,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",10,466,960,38,Theme.Muted);
+            bulkTitle=Label(content,"DEVICE INTERRUPT PRIORITY",10,0,500,22,Theme.Text);
+            bulkInfo=Label(content,"Set all present devices with an interrupt-management policy to High, or restore their previous values. Restart Windows after either action.",10,0,600,42,Theme.Muted);
+            highButton=Ui.Button(content,"Set all interrupts High",10,0,270,36,true,delegate{BulkPriority(false);});
+            undoHighButton=Ui.Button(content,"Restore priorities",292,0,205,36,false,delegate{BulkPriority(true);});
             // every row of both grids is shown (no inner scrollbars): the second block and the summary follow the first grid's real height
             Action stack=delegate
             {
-                int y=reserved.Bottom+20; h2.Top=y; d2.Top=y+26; m1.Top=y+22; m2.Top=y+22; small.Top=y+70; info.Top=small.Bottom+16;
+                int y=reserved.Bottom+20; h2.Top=y; d2.Top=y+26; m1.Top=y+22; m2.Top=y+22; small.Top=y+70; info.Top=small.Bottom+16; bulkTitle.Top=info.Bottom+20; bulkInfo.Top=bulkTitle.Bottom+4; highButton.Top=undoHighButton.Top=bulkInfo.Bottom+8;
             };
             reserved.SizeChanged+=delegate{stack();}; small.SizeChanged+=delegate{stack();};
             reserved.FitNow(); small.FitNow(); stack();
@@ -534,6 +682,23 @@ static class SystemTools
             Ui.Button(this,"Restore previous",320,620,150,36,false,delegate{Restore();});
             Ui.Button(this,"Done",906,620,104,36,true,delegate{Close();});
             Finish();
+        }
+        void BulkPriority(bool restore)
+        {
+            if(bulkBusy)return;
+            if(!Admin()){RequireAdmin(this);return;}
+            string prompt=restore?"Restore the interrupt priorities saved before the bulk High operation? This does not restore MSI, CPU masks or individual affinity settings.":"Set DevicePriority to High (3) on every present, started device with an existing Interrupt Management key? Drivers may ignore this setting. Setting everything High can worsen latency or stability. No affinity, MSI or RSS settings will be changed. A restart is required.";
+            if(MessageBox.Show(this,prompt,restore?"Restore interrupt priorities":"Confirm bulk interrupt priority",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+            bulkBusy=true;highButton.Enabled=undoHighButton.Enabled=false;bulkInfo.Text=restore?"Restoring saved priorities...":"Setting interrupt priorities...";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate{
+                string message;try{
+                    using(RegistryKey root=RegistryKey.OpenBaseKey(RegistryHive.LocalMachine,RegistryView.Registry64)){
+                        BulkPriorityResult r=restore?RestoreHighInterruptPriority(root,PnpEnum,BulkPriorityBackup):ApplyHighInterruptPriority(root,PnpEnum,BulkPriorityBackup,PresentStarted);
+                        message=r.Summary(restore);
+                    }
+                }catch(Exception ex){message="Operation failed: "+ex.Message;}
+                try{if(!IsDisposed&&IsHandleCreated)BeginInvoke((MethodInvoker)delegate{bulkBusy=false;highButton.Enabled=undoHighButton.Enabled=true;bulkInfo.Text=message;});}catch{}
+            });
         }
         bool[] ecores=new bool[0];
         // plain-language summary with guard rails
