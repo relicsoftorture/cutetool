@@ -667,8 +667,8 @@ static class SystemTools
             info=Label(content,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",10,466,960,38,Theme.Muted);
             bulkTitle=Label(content,"DEVICE INTERRUPT PRIORITY",10,0,500,22,Theme.Text);
             bulkInfo=Label(content,"Set all present devices with an interrupt-management policy to High, or restore their previous values. Restart Windows after either action.",10,0,600,42,Theme.Muted);
-            highButton=Ui.Button(content,"Set all interrupts High",10,0,210,36,true,delegate{BulkPriority(false);});
-            undoHighButton=Ui.Button(content,"Restore priorities",232,0,180,36,false,delegate{BulkPriority(true);});
+            highButton=Ui.Button(content,"Set all interrupts High",10,0,270,36,true,delegate{BulkPriority(false);});
+            undoHighButton=Ui.Button(content,"Restore priorities",292,0,205,36,false,delegate{BulkPriority(true);});
             // every row of both grids is shown (no inner scrollbars): the second block and the summary follow the first grid's real height
             Action stack=delegate
             {
