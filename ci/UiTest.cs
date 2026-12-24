@@ -177,6 +177,12 @@ static class UiTest
             Type autorunsType = typeof(SystemTools).GetNestedType("AutorunsForm", BindingFlags.NonPublic);
             Type affinityType = typeof(SystemTools).GetNestedType("InterruptForm", BindingFlags.NonPublic);
             if (autorunsType == null || affinityType == null) throw new InvalidOperationException("System tool forms were not found.");
+            MethodInfo simplify=affinityType.GetMethod("SimplifyDeviceName",BindingFlags.Static|BindingFlags.NonPublic);
+            MethodInfo usb=affinityType.GetMethod("IsUsbController",BindingFlags.Static|BindingFlags.NonPublic);
+            string controller="Intel(R) USB 3.20 eXtensible Host Controller";
+            if((string)simplify.Invoke(null,new object[]{controller})!=controller)throw new Exception("USB controller name lost");
+            if(!(bool)usb.Invoke(null,new object[]{"PCI device",new string[]{@"PCI\CC_0C0330"}}))throw new Exception("USB class fallback failed");
+            if((bool)usb.Invoke(null,new object[]{"PCI bridge",new string[]{@"PCI\CC_060400"}}))throw new Exception("PCI bridge falsely classified");
             using (Form f = (Form)Activator.CreateInstance(autorunsType, true)) Snap(f, "autoruns.png", null);
             using (Form f = (Form)Activator.CreateInstance(affinityType, true)) Snap(f, "affinity.png", null);
         }
