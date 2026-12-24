@@ -53,6 +53,36 @@ static class InventoryTest
             }
             finally { Registry.CurrentUser.DeleteSubKeyTree(MK, false); }
 
+
+            // Bulk interrupt priority: isolated registry fixture, never changes live device priorities.
+            const string BR=@"Software\CuteOSBulkPriorityTest";
+            const string EN=BR+@"\Enum", BK=BR+@"\Backup", IP=@"\Device Parameters\Interrupt Management", AP=IP+@"\Affinity Policy";
+            Registry.CurrentUser.DeleteSubKeyTree(BR,false);
+            try{
+                string prefix=EN+@"\PCI\MOCK\";
+                using(RegistryKey k=Registry.CurrentUser.CreateSubKey(prefix+"normal"+AP)){k.SetValue("DevicePriority",2,RegistryValueKind.DWord);k.SetValue("DevicePolicy",4,RegistryValueKind.DWord);}
+                using(RegistryKey k=Registry.CurrentUser.CreateSubKey(prefix+"missing"+IP)){}
+                using(RegistryKey k=Registry.CurrentUser.CreateSubKey(prefix+"already"+AP))k.SetValue("DevicePriority",3,RegistryValueKind.DWord);
+                using(RegistryKey k=Registry.CurrentUser.CreateSubKey(prefix+"stale"+AP))k.SetValue("DevicePriority",1,RegistryValueKind.DWord);
+                using(RegistryKey k=Registry.CurrentUser.CreateSubKey(prefix+"unsupported")){}
+                using(RegistryKey k=Registry.CurrentUser.CreateSubKey(prefix+"malformed"+AP))k.SetValue("DevicePriority","driver value",RegistryValueKind.String);
+                Func<string,bool> active=delegate(string id){return !id.EndsWith("\\stale",StringComparison.OrdinalIgnoreCase);};
+                SystemTools.BulkPriorityResult bp=SystemTools.ApplyHighInterruptPriority(Registry.CurrentUser,EN,BK,active);
+                Ok(bp.Changed==2&&bp.Unchanged==1&&bp.Skipped==3&&bp.Failed==0,"bulk priority applies only to present devices with policy");
+                using(RegistryKey k=Registry.CurrentUser.OpenSubKey(prefix+"normal"+AP))Ok((int)k.GetValue("DevicePriority")==3&&(int)k.GetValue("DevicePolicy")==4,"bulk writes High and leaves affinity untouched");
+                using(RegistryKey k=Registry.CurrentUser.OpenSubKey(prefix+"missing"+AP))Ok((int)k.GetValue("DevicePriority")==3,"bulk creates priority policy when interrupt key already exists");
+                using(RegistryKey k=Registry.CurrentUser.OpenSubKey(prefix+"unsupported"+IP))Ok(k==null,"no interrupt key fabricated");
+                bp=SystemTools.ApplyHighInterruptPriority(Registry.CurrentUser,EN,BK,active);
+                Ok(bp.Changed==0&&bp.Unchanged==3&&bp.Failed==0,"bulk apply is idempotent");
+                bp=SystemTools.RestoreHighInterruptPriority(Registry.CurrentUser,EN,BK);
+                Ok(bp.Changed==2&&bp.Failed==0,"bulk priority restore reads back both originals");
+                using(RegistryKey k=Registry.CurrentUser.OpenSubKey(prefix+"normal"+AP))Ok((int)k.GetValue("DevicePriority")==2&&(int)k.GetValue("DevicePolicy")==4,"original priority and affinity preserved");
+                using(RegistryKey k=Registry.CurrentUser.OpenSubKey(prefix+"missing"+AP))Ok(k==null,"created empty affinity key removed on restore");
+                using(RegistryKey k=Registry.CurrentUser.OpenSubKey(prefix+"already"+AP))Ok((int)k.GetValue("DevicePriority")==3,"already-high device untouched");
+                using(RegistryKey k=Registry.CurrentUser.OpenSubKey(prefix+"stale"+AP))Ok((int)k.GetValue("DevicePriority")==1,"stale device untouched");
+                bp=SystemTools.RestoreHighInterruptPriority(Registry.CurrentUser,EN,BK);Ok(bp.Changed==0&&bp.Failed==0,"restore is idempotent");
+            }finally{Registry.CurrentUser.DeleteSubKeyTree(BR,false);}
+
             // a settings file from 3.47: an existing core-0 reservation stays, nothing risky turns on
             string cf = Path.Combine(Config.Root, "puppytool.json"), save = File.Exists(cf) ? File.ReadAllText(cf) : null; Directory.CreateDirectory(Config.Root); File.WriteAllText(cf, "{\"mode\":\"Auto\",\"threadBoost\":true,\"core0Owned\":true}"); Config old = Config.Load(); Ok(old.ThreadBoost && old.BoostMode == SchedMode.Adaptive && old.ReserveCore0 && !old.BoostAntiCheat, "3.47 settings: reservation kept, anti-cheat choice off"); File.WriteAllText(cf, "{\"mode\":\"Auto\",\"boostMode\":99,\"threadBoost\":true}"); old = Config.Load(); Ok(old.BoostMode <= 3 && !old.ReserveCore0, "a wrong mode number is limited"); if (save != null) File.WriteAllText(cf, save); else File.Delete(cf);
 

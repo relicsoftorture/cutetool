@@ -196,6 +196,13 @@ static class UiTest
             fixture.Groups=2;
             if((ulong)suggest.Invoke(null,new object[]{fixture,1,0UL})!=0)throw new Exception("Multi-group affinity suggestion must be blocked");
             using (Form f = (Form)Activator.CreateInstance(autorunsType, true)) Snap(f, "autoruns.png", null);
+            using (Form f = SystemTools.NewScheduler()) {
+                Snap(f,"scheduler-high-irqs.png",delegate{
+                    Control high=Get<Control>(f,"highButton"), undo=Get<Control>(f,"undoHighButton");
+                    if(high.Text!="Set all interrupts High"||!high.Enabled||!undo.Enabled||high.Top!=undo.Top||high.Right>undo.Left)throw new Exception("Bulk priority scheduler controls missing or overlap");
+                    if(high.Parent!=undo.Parent||high.Right>high.Parent.ClientSize.Width||undo.Right>undo.Parent.ClientSize.Width)throw new Exception("Bulk priority buttons clipped");
+                });
+            }
             using (Form f = (Form)Activator.CreateInstance(affinityType, true)) {
                 Snap(f, "affinity.png", null);
                 f.ClientSize=new Size(680,740);Pump(150);
