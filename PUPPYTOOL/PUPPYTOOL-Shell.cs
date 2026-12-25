@@ -293,8 +293,8 @@ class OrbitBanner : Control
         using(LinearGradientBrush bg=new LinearGradientBrush(ClientRectangle,sky,horizon,90f))g.FillRectangle(bg,ClientRectangle);
         using(SolidBrush b=new SolidBrush(Theme.Accent2)){
             int radius=h/5;
-            g.FillEllipse(b,cx+5*s-radius,h/3-radius,2*radius,2*radius);
-            if(scene==0){b.Color=sky;g.FillEllipse(b,cx+7*s-radius,h/3-radius-2*s,2*radius,2*radius);}
+            g.FillEllipse(b,cx+10*s-radius,h/3-radius,2*radius,2*radius);
+            if(scene==0){b.Color=sky;g.FillEllipse(b,cx+12*s-radius,h/3-radius-2*s,2*radius,2*radius);}
             for(int i=0;i<39;i++){
                 int x=(i*167+phase*(i%2+1)/3)%w,y=(i*79+23)%h;
                 b.Color=Color.FromArgb(125+(int)(90*Math.Sin(i+phase*.14)),Theme.Text);
@@ -309,7 +309,7 @@ class OrbitBanner : Control
             }
             b.Color=Color.FromArgb(24,Theme.Bg);for(int y=1;y<h;y+=4)g.FillRectangle(b,0,y,w,1);
         }
-        using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(w/4,0,w/4+1,h),Color.Transparent,Color.FromArgb(210,Theme.Bg),0f)){
+        using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(w/4-2,0,w/4+5,h),Color.FromArgb(0,Theme.Bg),Color.FromArgb(210,Theme.Bg),0f)){
             g.FillRectangle(shade,w/4,0,w/4,h);
         }
         using(SolidBrush b=new SolidBrush(Color.FromArgb(210,Theme.Bg)))g.FillRectangle(b,w/4*2,0,w-w/4*2,h);
