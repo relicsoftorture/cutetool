@@ -652,14 +652,14 @@ static class SystemTools
             content=new FormScrollPanel(); content.SetBounds(20,82,990,520); content.BackColor=Theme.Bg; Controls.Add(content);
             string[] names=CpuLabels(); bool[] ecore=ECores();
             Label h1=Label(content,"KEEP THESE CORES FREE (ReservedCpuSets)",10,0,520,22,Theme.Text);
-            Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,730,34,Theme.Muted);
+            Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,645,48,Theme.Muted);
             Ui.Button(content,"None",880,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);Advice();});
-            Ui.Button(content,"Only E-cores",760,22,110,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,i<ecore.Length&&ecore[i]);Advice();});
+            Ui.Button(content,"Only E-cores",680,22,190,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,i<ecore.Length&&ecore[i]);Advice();});
             reserved=new CoreGrid(); reserved.AutoHeight=true; reserved.Location=new Point(10,60); reserved.Size=new Size(960,150);
             ulong reservedMask=ReadReserved(); for(int i=0;i<n;i++)reserved.Items.Add(i<names.Length?names[i]:"CPU "+i,MaskHas(reservedMask,i)); content.Controls.Add(reserved);
             Label h2=Label(content,"SMALL CORES (SmallProcessorMask)",10,230,520,22,Theme.Text);
             Label d2=Label(content,"Tells Windows which cores are the small efficiency cores. \"Match E-cores\" ticks exactly your E-cores (read from the CPU).",10,256,600,36,Theme.Muted);
-            Control m1=Ui.Button(content,"Match E-cores",770,252,110,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
+            Control m1=Ui.Button(content,"Match E-cores",680,252,200,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
             Control m2=Ui.Button(content,"None",890,252,80,30,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,false);});
             small=new CoreGrid(); small.AutoHeight=true; small.Location=new Point(10,300); small.Size=new Size(960,150);
             uint mask=ReadSmall();
@@ -679,7 +679,7 @@ static class SystemTools
             ecores=ecore; reserved.Toggled+=delegate{Advice();}; small.Toggled+=delegate{Advice();}; Advice();
             Ui.Button(this,"Refresh",30,620,110,36,false,delegate{RefreshValues();});
             Ui.Button(this,"Apply (reboot)",150,620,160,36,true,delegate{Apply();});
-            Ui.Button(this,"Restore previous",320,620,150,36,false,delegate{Restore();});
+            Ui.Button(this,"Restore previous",320,620,210,36,false,delegate{Restore();});
             Ui.Button(this,"Done",906,620,104,36,true,delegate{Close();});
             Finish();
         }
