@@ -255,15 +255,27 @@ static class UiTest
             using (Hud f = new Hud(null))
             {
                 Snap(f, "hud.png", null);
+                f.Go("home"); Pump(400);
+                OrbitBanner kitten=Get<OrbitBanner>(f,"banner");
+                for(int scene=0;scene<3;scene++){
+                    Shot(new Rectangle(f.Location,f.Size),"pocket-"+scene+".png");
+                    typeof(OrbitBanner).GetMethod("OnClick",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(kitten,new object[]{EventArgs.Empty});Pump(180);
+                }
                 using (CruPage cp = new CruPage(f, null)) { List<string> cb = cp.SelfTest(); foreach (string x in cb) { Console.WriteLine("FAIL display editor: " + x); fail++; } Console.WriteLine("display editor self-test: " + (cb.Count == 0 ? "OK" : cb.Count + " problem(s)")); }
                 // every page builds, Back returns, search opens; a few are photographed for review
                 ShellNav navigator=Get<ShellNav>(f,"nav");
+                MethodInfo clickPad=typeof(ShellNav).GetMethod("OnMouseUp",BindingFlags.NonPublic|BindingFlags.Instance);
+                foreach(int padIndex in new int[]{1,0}) {
+                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,padIndex==1?navigator.Width/2:navigator.Width/6,Shell.S(70),0)});
+                    Pump(350);
+                    if(navigator.Selected!=navigator.Groups[padIndex].Pages[0].Id)throw new Exception("Pocket key failed "+padIndex);
+                }
                 List<string> routes=new List<string>();
                 foreach(NavGroup section in navigator.Groups) foreach(NavPage item in section.Pages) {
                     if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
                     routes.Add(item.Id);
                 }
-                if(navigator.Groups.Count!=9 || routes.Count!=75) throw new Exception("Unexpected Orbit navigation count");
+                if(navigator.Groups.Count!=9 || routes.Count!=75) throw new Exception("Unexpected Pocket navigation count");
                 string[] ids=routes.ToArray();
                 string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
                 try { StringBuilder sb = new StringBuilder(); for (int i = 0; i < 12; i++) sb.Append("{\"date\":\"2026-01-" + (i + 10) + " 12:00\",\"game\":\"CI-SAMPLE\",\"frames\":60000,\"fps\":" + (230 + i % 3) + ",\"low1\":" + (170 + i % 4) + ",\"low01\":" + (120 + i % 5) + ",\"p99\":" + (i < 6 ? "5.8" : "5.9") + i % 3 + ",\"p95\":5.1,\"pacing\":0.4,\"boost\":\"" + (i % 2 == 0 ? "Adaptive" : "Windows only") + "\",\"timer\":\"0.5 ms\",\"gpuDriver\":\"32.0.16.2147\"}\n"); File.WriteAllText(Path.Combine(Config.Root, "match-sessions.jsonl"), sb.ToString()); } catch (Exception ex) { Console.WriteLine("sample matches: " + ex.Message); }
