@@ -154,16 +154,15 @@ class ShellNav : Control
         BackColor = Theme.Card; Cursor = Cursors.Default;
     }
     public NavGroup GroupOf(string pageId) { foreach (NavGroup g in Groups) foreach (NavPage p in g.Pages) if (p.Id == pageId) return g; return null; }
-    static readonly string[] glyph = { "\uE80F","\uE7FC","\uE9D9","\uE7F4","\uE790","\uE7F8","\uE767","\uE8B7","\uE713" };
     int generation;
-    float marker;
+    float keyPress;
     public void Expand(NavGroup target, bool animate)
     {
         int serial=++generation;
-        float start=marker, end=Groups.IndexOf(target);
+        if (target==null) return;
         Motion.Run(animate ? 165 : 0, delegate(float t) {
             if (generation!=serial || IsDisposed) return;
-            marker=start+(end-start)*t; Invalidate();
+            keyPress=1f-t; Invalidate();
         }, null);
     }
     Hit At(Point pt) { foreach (Hit h in hits) if(h.R.Contains(pt)) return h; return null; }
@@ -211,6 +210,7 @@ class ShellNav : Control
                 Rectangle r=new Rectangle(pad+i%3*(cell+gap),top+i/3*rh,cell,rh-gap);
                 hits.Add(new Hit{G=group,R=r});
                 bool hot=hover!=null&&hover.G==group;
+                if(active)r.Offset(0,(int)Math.Round(keyPress*Shell.S(3)));
                 Fill(g,r,active?Theme.Accent:hot?Theme.PanelHi:Theme.Panel,Shell.S(7));
                 Color ink=active?Theme.Bg:Theme.Text;
                 if(r.Height>=Shell.S(38))Pocket.Icon(g,i,r.X+r.Width/2,r.Y+r.Height/3,Math.Max(1,Shell.S(2)),active?ink:Theme.Accent2);
@@ -313,7 +313,7 @@ class OrbitBanner : Control
             g.FillRectangle(shade,w/4,0,w/4,h);
         }
         using(SolidBrush b=new SolidBrush(Color.FromArgb(210,Theme.Bg)))g.FillRectangle(b,w/4*2,0,w-w/4*2,h);
-        Pocket.Cat(g,cx,h*56/100+(int)(s*.6*Math.Sin(phase*.14)),s,pet>0?2:phase%55<2?1:0);
+        Pocket.Cat(g,cx,h*56/100+(int)(s*.6*Math.Sin(phase*.14)),s,pet>0?2:phase%55>=53?1:0);
         
         int left=w*42/100,tw=w-left-Shell.S(10);
         TextFormatFlags flags=TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter;
