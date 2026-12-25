@@ -652,7 +652,7 @@ static class SystemTools
             content=new FormScrollPanel(); content.SetBounds(20,82,990,520); content.BackColor=Theme.Bg; Controls.Add(content);
             string[] names=CpuLabels(); bool[] ecore=ECores();
             Label h1=Label(content,"KEEP THESE CORES FREE (ReservedCpuSets)",10,0,520,22,Theme.Text);
-            Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,645,48,Theme.Muted);
+            Label(content,"Windows keeps normal programs off the ticked cores. Programs you pin there yourself still run on them. Leave empty for normal behaviour.",10,26,645,34,Theme.Muted);
             Ui.Button(content,"None",880,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);Advice();});
             Ui.Button(content,"Only E-cores",680,22,190,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,i<ecore.Length&&ecore[i]);Advice();});
             reserved=new CoreGrid(); reserved.AutoHeight=true; reserved.Location=new Point(10,60); reserved.Size=new Size(960,150);
