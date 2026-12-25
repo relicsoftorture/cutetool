@@ -255,6 +255,12 @@ static class UiTest
             using (Hud f = new Hud(null))
             {
                 Snap(f, "hud.png", null);
+                f.Go("home"); Pump(400);
+                OrbitBanner kitten=Get<OrbitBanner>(f,"banner");
+                for(int scene=0;scene<3;scene++){
+                    Shot(new Rectangle(f.Location,f.Size),"pocket-"+scene+".png");
+                    typeof(OrbitBanner).GetMethod("OnClick",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(kitten,new object[]{EventArgs.Empty});Pump(180);
+                }
                 using (CruPage cp = new CruPage(f, null)) { List<string> cb = cp.SelfTest(); foreach (string x in cb) { Console.WriteLine("FAIL display editor: " + x); fail++; } Console.WriteLine("display editor self-test: " + (cb.Count == 0 ? "OK" : cb.Count + " problem(s)")); }
                 // every page builds, Back returns, search opens; a few are photographed for review
                 ShellNav navigator=Get<ShellNav>(f,"nav");

@@ -21,19 +21,19 @@ using System.Windows.Forms;
 static class Theme
 {
     // CuteTool visual direction: warm ink with cinnabar and lantern gold accents.
-    public static readonly Color Bg = Color.FromArgb(22,15,17);
-    public static readonly Color Panel = Color.FromArgb(50,32,35);
-    public static readonly Color PanelHi = Color.FromArgb(75,40,43);
-    public static readonly Color Accent = Color.FromArgb(255,121,109);
-    public static readonly Color Accent2 = Color.FromArgb(245,196,126);
-    public static readonly Color Text = Color.FromArgb(255,241,217);
-    public static readonly Color Muted = Color.FromArgb(214,182,170);
+    public static readonly Color Bg = Color.FromArgb(34,17,28);
+    public static readonly Color Panel = Color.FromArgb(77,39,50);
+    public static readonly Color PanelHi = Color.FromArgb(112,54,64);
+    public static readonly Color Accent = Color.FromArgb(255,146,119);
+    public static readonly Color Accent2 = Color.FromArgb(255,207,146);
+    public static readonly Color Text = Color.FromArgb(255,240,217);
+    public static readonly Color Muted = Color.FromArgb(232,193,183);
     public static readonly Color Low = Color.FromArgb(219,117,103);
-    public static readonly Color Desk = Color.FromArgb(245,196,126);
-    public static readonly Color Card = Color.FromArgb(36,23,25);
-    public static readonly Color Line = Color.FromArgb(97,55,58);
+    public static readonly Color Desk = Color.FromArgb(255,207,146);
+    public static readonly Color Card = Color.FromArgb(51,25,38);
+    public static readonly Color Line = Color.FromArgb(123,65,75);
     public static readonly Color Good = Color.FromArgb(128, 226, 170), Warn = Color.FromArgb(244, 200, 110), Bad = Color.FromArgb(246, 128, 140);   // status colours: on / careful / off or failed
-    public static readonly Color CardTop = Color.FromArgb(44,26,29);   // top of the card gradient
+    public static readonly Color CardTop = Color.FromArgb(65,30,44);   // top of the card gradient
     public static Bitmap TrayBitmap(int size, Color tint)
     {
         Bitmap bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -403,6 +403,13 @@ class VButton : Control
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        if (!Tab && Height>15 && Width>12) {
+            float lift=down?0:2+hoverAmount;
+            r.Height-=3;r.Y+=3-lift;
+            using(GraphicsPath bevel=Theme.Round(new RectangleF(r.X,r.Y+lift,r.Width,r.Height),5))
+            using(SolidBrush shadow=new SolidBrush(Primary||Selected?Color.FromArgb(159,69,65):Theme.Bg))g.FillPath(shadow,bevel);
+
+        }
         if (Primary || Compact)
         {
             using (GraphicsPath p = Theme.Round(r, Math.Min(6f * Ui.K(g), Height / 2f - 1)))
@@ -435,8 +442,8 @@ class VButton : Control
         bool hi = Selected || (Toggle && On);
         using (GraphicsPath p = Theme.Round(r, Math.Min(7f * Ui.K(g), Height / 2f - 1)))
         {
-            Color fill = down || Selected ? Theme.PanelHi : (hoverAmount > 0.01f ? Theme.PanelHi : Theme.Panel);
-            if (Selected && !down) fill = Theme.PanelHi;
+            Color fill = down || Selected ? Theme.PanelHi : Color.FromArgb(77+(int)(35*hoverAmount),39+(int)(15*hoverAmount),50+(int)(14*hoverAmount));
+            if (Selected && !down) fill = Theme.Accent;
             using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
             if (hi) using (Pen pen = new Pen(Theme.Accent2, 1.2f)) g.DrawPath(pen, p);
             else if(hoverAmount>.01f || Focused) using(Pen pen=new Pen(Color.FromArgb(Focused ? 225 : (int)(160*hoverAmount), Theme.Accent),1.4f)) g.DrawPath(pen,p);
@@ -446,8 +453,8 @@ class VButton : Control
         float right = Toggle ? 50 : 10;
         using (Font f = new Font("Segoe UI Semibold", 9.5f))
         using (Font fs = new Font("Segoe UI", 8f))
-        using (SolidBrush tb = new SolidBrush(Theme.Text))
-        using (SolidBrush mb = new SolidBrush(Theme.Muted))
+        using (SolidBrush tb = new SolidBrush(Selected&&!down?Theme.Bg:Theme.Text))
+        using (SolidBrush mb = new SolidBrush(Selected&&!down?Theme.Card:Theme.Muted))
         {
             if (Sub.Length > 0)
             {
@@ -633,7 +640,7 @@ static class Ui
     // menus: rounded dark list, pink-violet hover pill, gradient check boxes (tray icon, sensor bar)
     public static void StyleMenu(ToolStripDropDown m)
     {
-        m.Renderer = new PawMenu(); m.Font = Reg(9.5f); m.BackColor = Theme.Card; m.Padding = new Padding(3, 5, 3, 5);
+        m.Renderer = new PawMenu(); m.Font = new Font("Consolas",10f,FontStyle.Bold); m.BackColor = Theme.Card; m.Padding = new Padding(3, 5, 3, 5);
         m.HandleCreated += delegate { Round(m.Handle, true); };
         if (m.IsHandleCreated) Round(m.Handle, true);
         foreach (ToolStripItem it in m.Items)
@@ -656,7 +663,7 @@ class PawMenu : ToolStripRenderer
     protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
     {
         // Windows 11 draws the rounded violet border itself (Ui.Round); this is the Windows 10 look
-        using (Pen p = new Pen(Color.FromArgb(120, Theme.Accent), 1f)) e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        using (Pen p = new Pen(Theme.Accent, 2f)) e.Graphics.DrawRectangle(p, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
     }
     protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
     protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
@@ -666,7 +673,7 @@ class PawMenu : ToolStripRenderer
         RectangleF r = new RectangleF(3, 1, e.Item.Width - 6, e.Item.Height - 2);
         using (GraphicsPath p = Theme.Round(r, 7))
         {
-            using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width + 1, r.Height), Color.FromArgb(80, Theme.Low), Color.FromArgb(80, Theme.Accent), 0f)) g.FillPath(lb, p);
+            using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(r.X, r.Y, r.Width + 1, r.Height), Theme.PanelHi, Theme.Panel, 0f)) g.FillPath(lb, p);
             using (Pen pen = new Pen(Color.FromArgb(120, Theme.Low), 1f)) g.DrawPath(pen, p);
         }
     }
@@ -841,7 +848,7 @@ class PCard : Panel
         }
         if (Title.Length == 0) return;
         string t = Ui.Nice(Title); float tw;
-        using (Font f = Ui.Semi(10.5f)) using (SolidBrush b = new SolidBrush(Theme.Text)) { g.DrawString(t, f, b, 14 * k, 9 * k); tw = g.MeasureString(t, f).Width; }
+        using (Font f = new Font("Consolas",10.5f,FontStyle.Bold)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) { g.DrawString(t, f, b, 14 * k, 9 * k); tw = g.MeasureString(t, f).Width; }
         if (Hint.Length > 0) using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 20 * k + tw, 12 * k);
         using (Pen rule = new Pen(Color.FromArgb(70, Theme.Line), 1f)) g.DrawLine(rule, 14 * k, 36 * k, Width - 14 * k, 36 * k);
     }
@@ -7312,7 +7319,7 @@ class TrayApp : ApplicationContext
         hasDesk = Power.Exists(Power.DeskGuid);
         Power.EnsureLowName();
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
-        Motion.Suppress = delegate { return activeGame.Length > 0 || (hud != null && !hud.Visible); };
+        Motion.Suppress = delegate { return activeGame.Length > 0 || (hud != null && (!hud.Visible || hud.WindowState == FormWindowState.Minimized)); };
         hud = new Hud(this);
         // Hardware Hub: re-apply validated GPU tuning (or undo it after a crash), then watch it while it's being tested
         SynchronizationContext hwUi = SynchronizationContext.Current;
