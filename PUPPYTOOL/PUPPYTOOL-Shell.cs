@@ -658,6 +658,7 @@ class Hud : Form, IMessageFilter
         Tool(area3, "hardware", "Hardware Hub", "Specs, health checks, tuning, BIOS advisor", "gpu ram cpu temps bios advisor", delegate { HardwareForm.RunTool = delegate(string t) { app.Tool(t); }; return new HardwareForm(); }, "");
         Page(area3, "gpu", "NVIDIA & GPU", "Profiles, driver installer, Afterburner", "nvidia driver afterburner nvcleanstall inspector", BuildGpu);
         Page(area3, "gputune", "GPU tuning", "Clocks, scheduling, preemption, low latency", "gpu tuning hags preemption pstate clocks reflex low latency shader cache", delegate { return new GpuTunePage(delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area3, "device-check", "Driver status", "Check local devices and review updates", "missing drivers optional security updates", delegate{return BuildSystemList(true);}).NoCache=true;
         Page(area3, "drivers", "Driver manager", "Install, compare and go back", "nvidia driver install rollback physx hd audio control panel dependencies footprint", delegate { return new DriverPage(app); }).NoCache = true;
         Page(area3, "network", "Network tuning", "Adapter settings, tests, recovery", "network ethernet realtek nic interrupt moderation rss buffers latency jitter udp", delegate { return new NetworkPage(app); }).NoCache = true;
         Page(area3, "devicemap", "Device map", "Interrupts, controllers and what depends on what", "device map topology interrupts msi msi-x usb controller parent affinity dependencies", delegate { return new DeviceMapPage(delegate(string id) { Go(id); }); }).NoCache = true;
@@ -702,6 +703,7 @@ class Hud : Form, IMessageFilter
         Page(area7, "filelock", "Locked files", "Which programs hold a file open", "locked file in use restart manager handle What is using this file", delegate { return new LockPage2(); }).NoCache = true;
         Page(area7, "movelink", "Move & link", "Move a big folder to another drive and leave a link", "move folder junction link drive game cache Move and link", delegate { return new MoveLinkPage(); }).NoCache = true;
         NavGroup area8 = Group("system", "System");
+        Page(area8, "services", "Services", "Filter by service, state or startup type", "services startup tasks windows service manager", delegate{return BuildSystemList(false);}).NoCache=true;
         Tool(area8, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
         Page(area8, "apps", "Apps & tools", "Install apps or manage existing software", "install browsers firefox chrome steam discord launchers winget uninstall hwinfo trinity", BuildApps);
         Page(area8, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
@@ -766,11 +768,11 @@ class Hud : Form, IMessageFilter
         banner=new OrbitBanner();
         p.Card("").Add(134,banner).Add(50,bAuto,bLow,bDesk);
         Specs(p);
-        p.Card("Toolbox").Add(43,Link("Apps","Install or remove","apps"),Link("Drivers","Scan and manage","drivers"),Link("Startup","Logon entries","startup"),Link("Updates","CuteTool","updates"))
+        p.Card("Toolbox").Add(43,Link("Apps","Install or remove","apps"),Link("Drivers","Scan and manage","device-check"),Link("Startup","Logon entries","startup"),Link("Updates","CuteTool","updates"))
             .Add(43,Link("Tuner","Processes","processes"),Link("CPU scheduler","Core masks","scheduler"),Link("Interrupts","Device affinity","interrupts"),Link("Latency","Driver timing","latency"))
             .Add(43,Link("Power","Plans","power"),Link("Network","Adapters","network"),Link("Firmware","BIOS tools","firmware"),Link("Repair","Maintenance","maintenance"))
             .Add(43,Link("Personalize","Themes","look"),Link("Optimizations","Evidence","optimizations"),Link("Game profiles","Presets","gameprofiles"),Link("Settings","CuteTool","cutetool"));
-        p.Card("System tools").Add(48,Tile("Services","Windows services",delegate{OpenUtility("services.msc");}),Tile("Tasks","Task Scheduler",delegate{OpenUtility("taskschd.msc");}),Tile("Security updates","Windows Update",delegate{OpenUtility("ms-settings:windowsupdate");}),Tile("Snip","Screen capture",delegate{OpenUtility("ms-screenclip:");}))
+        p.Card("System tools").Add(48,Link("Services","State and startup","services"),Tile("Tasks","Task Scheduler",delegate{OpenUtility("taskschd.msc");}),Tile("Security updates","Windows Update",delegate{OpenUtility("ms-settings:windowsupdate");}),Tile("Snip","Screen capture",delegate{OpenUtility("ms-screenclip:");}))
             .Add(48,Link("Compare","Frame times","compare"),Link("Music & EQ","Moondrop LAN","audio"),Link("Game library","Launch a game","library"),Link("System scan","Review your PC","intelligence"));
         bBoost = Sw("ThreadBoost", "Schedule game threads", delegate { app.ToggleBoost(); });
         bClose = Sw("Background apps", "close / lower apps", delegate { app.ToggleClose(); });
@@ -1080,6 +1082,74 @@ class Hud : Form, IMessageFilter
     static TextBox ToolboxFilter(string name)
     {
         return new TextBox{AccessibleName=name,BackColor=Theme.Bg,ForeColor=Theme.Text,Font=Ui.Reg(11),BorderStyle=BorderStyle.FixedSingle};
+    }
+    Control BuildSystemList(bool drivers)
+    {
+        FlowPage p=new FlowPage();
+        TextBox find=ToolboxFilter(drivers?"Filter devices":"Filter services");
+        var list=new ListView{View=View.Details,FullRowSelect=true,HideSelection=false,MultiSelect=false,BackColor=Theme.Bg,ForeColor=Theme.Text,BorderStyle=BorderStyle.None,Font=Ui.Reg(9)};
+        list.Columns.Add(drivers?"Device":"Service",Shell.S(285));
+        list.Columns.Add(drivers?"Driver status":"State",Shell.S(148));
+        list.Columns.Add(drivers?"Class":"Startup",Shell.S(125));
+        list.Columns.Add(drivers?"Code":"PID",Shell.S(63));
+        Label info=Note("Reading Windows...");
+        var rows=new List<string[]>();
+        VButton filter=Tile(drivers?"Problems only":"Running only","All entries",null);
+        filter.Toggle=true;
+        Action render=delegate{
+            list.BeginUpdate();
+            try{
+                list.Items.Clear();
+                foreach(string[] row in rows){
+                    if(filter.On && (drivers?row[3]=="0":row[1]!="Running"))continue;
+                    if(String.Join(" ",row).IndexOf(find.Text.Trim(),StringComparison.OrdinalIgnoreCase)<0)continue;
+                    var item=list.Items.Add(new ListViewItem(new string[]{row[0],row[1],row[2],row[3]}){Name=row[0]+"   /   "+row[4]});
+                    if(drivers&&row[3]!="0")item.ForeColor=Theme.Accent2;
+                }
+                info.Text=list.Items.Count+" of "+rows.Count+(drivers?" devices   /   Code 28 means a driver is missing.":" services   /   Select a service to see its Windows name.");
+            }finally{list.EndUpdate();}
+        };
+        bool failed=false;
+        filter.Click+=delegate{filter.On=!filter.On;filter.Sub=filter.On?"Filtered":"All entries";filter.Invalidate();if(!failed)render();};
+        find.TextChanged+=delegate{if(!failed)render();};
+        list.SelectedIndexChanged+=delegate{
+            if(list.SelectedItems.Count>0)info.Text=list.SelectedItems[0].Name;
+        };
+        VButton scan=Tile("Refresh","Scan this PC",null);
+        Action scanAction=delegate{
+            if(!scan.Enabled)return;
+            scan.Enabled=false;info.Text="Reading Windows...";
+            ThreadPool.QueueUserWorkItem(delegate{
+                var results=new List<string[]>();string error=null;
+                try{
+                    string q=drivers?"SELECT Name,PNPClass,ConfigManagerErrorCode,DeviceID FROM Win32_PnPEntity":"SELECT DisplayName,Name,State,StartMode,ProcessId FROM Win32_Service";
+                    using(var searcher=new System.Management.ManagementObjectSearcher(q))
+                    using(var records=searcher.Get())foreach(System.Management.ManagementObject record in records)using(record){
+                        if(drivers){
+                            string code=Convert.ToString(record["ConfigManagerErrorCode"]);
+                            string status=code=="28"?"Driver missing":code=="0"?"Detected":code=="22"?"Disabled":code==""?"Unknown":"Needs review";
+                            results.Add(new string[]{Convert.ToString(record["Name"]),status,Convert.ToString(record["PNPClass"]),code,Convert.ToString(record["DeviceID"])});
+                        }else results.Add(new string[]{Convert.ToString(record["DisplayName"]),Convert.ToString(record["State"]),Convert.ToString(record["StartMode"]),Convert.ToString(record["ProcessId"]),Convert.ToString(record["Name"])});
+                    }
+                    results.Sort(delegate(string[] a,string[] b){
+                        int group=drivers?(a[3]=="28"?0:a[3]=="0"?2:1).CompareTo(b[3]=="28"?0:b[3]=="0"?2:1):0;
+                        return group!=0?group:StringComparer.OrdinalIgnoreCase.Compare(a[0],b[0]);
+                    });
+                }catch(Exception e){error=e.Message;}
+                try{BeginInvoke((MethodInvoker)delegate{
+                    if(p.IsDisposed)return;scan.Enabled=true;rows=results;failed=error!=null;
+                    render();if(failed)info.Text="Scan failed: "+error;
+                });}catch(InvalidOperationException){}
+            });
+        };
+        p.Card(drivers?"Find devices":"Find services").Add(26,find).Add(46,filter,scan,
+            Tile(drivers?"Device Manager":"Services",drivers?"Review or roll back":"Manage startup type",delegate{OpenUtility(drivers?"devmgmt.msc":"services.msc");})).Add(262,list).Add(34,info);
+        if(drivers)p.Card("Updates").Add(52,Link("NVIDIA","Install and compare","drivers"),Tile("Optional drivers","Windows Update",delegate{OpenUtility("ms-settings:windowsupdate-optionalupdates");}),Tile("Security updates","Windows Update",delegate{OpenUtility("ms-settings:windowsupdate");}))
+            .Add(48,Link("Apps","Install and remove","apps"),Link("CuteTool","Version and rollback","updates"),Link("Hardware Hub","Device details","hardware"));
+        else p.Card("Startup").Add(50,Link("Startup apps","Sign-in entries","startup"),Tile("Scheduled tasks","Task Scheduler",delegate{OpenUtility("taskschd.msc");}));
+        scan.Click+=delegate{scanAction();};
+        scanAction();
+        return p;
     }
     Control BuildProcesses()
     {
