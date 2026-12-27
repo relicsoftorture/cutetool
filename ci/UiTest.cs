@@ -275,11 +275,11 @@ static class UiTest
                     if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
                     routes.Add(item.Id);
                 }
-                if(navigator.Groups.Count!=9 || routes.Count!=75) throw new Exception("Unexpected Pocket navigation count");
+                if(navigator.Groups.Count!=9 || routes.Count!=76) throw new Exception("Unexpected Pocket navigation count");
                 string[] ids=routes.ToArray();
                 string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
                 try { StringBuilder sb = new StringBuilder(); for (int i = 0; i < 12; i++) sb.Append("{\"date\":\"2026-01-" + (i + 10) + " 12:00\",\"game\":\"CI-SAMPLE\",\"frames\":60000,\"fps\":" + (230 + i % 3) + ",\"low1\":" + (170 + i % 4) + ",\"low01\":" + (120 + i % 5) + ",\"p99\":" + (i < 6 ? "5.8" : "5.9") + i % 3 + ",\"p95\":5.1,\"pacing\":0.4,\"boost\":\"" + (i % 2 == 0 ? "Adaptive" : "Windows only") + "\",\"timer\":\"0.5 ms\",\"gpuDriver\":\"32.0.16.2147\"}\n"); File.WriteAllText(Path.Combine(Config.Root, "match-sessions.jsonl"), sb.ToString()); } catch (Exception ex) { Console.WriteLine("sample matches: " + ex.Message); }
-                string[] photo = new string[] { "gameprofiles", "audio", "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
+                string[] photo = new string[] { "gameprofiles", "audio", "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "winrust", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
                     f.LastError = ""; f.Go(id); Pump(Array.IndexOf(slow, id) >= 0 ? 6000 : 450);
