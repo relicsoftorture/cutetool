@@ -197,40 +197,40 @@ class ShellNav : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g=e.Graphics;g.Clear(Theme.Card);hits.Clear();
-        int pad=Shell.S(12),w=Width-2*pad,gap=Shell.S(5),cell=(w-2*gap)/3;
-        if(cell<5||Groups.Count==0)return;
+        int rail=Shell.S(60),pad=rail+Shell.S(8),w=Width-pad-Shell.S(8);
+        if(w<30||Groups.Count==0)return;
         NavGroup current=GroupOf(Selected)??Groups[0];
-        int top=Shell.S(55),rh=Math.Max(Shell.S(34),Math.Min(Shell.S(58),(Height-Shell.S(165)-current.Pages.Count*Shell.S(25))/3));
-        using(Font brand=new Font("Consolas",16,FontStyle.Bold))
+        int top=Shell.S(60),rh=Math.Min(Shell.S(60),(Height-top-Shell.S(10))/Groups.Count);
+        using(Font brand=new Font("Consolas",15,FontStyle.Bold))
         using(Font tiny=Ui.Semi(8))using(Font normal=Ui.Reg(9))using(Font bold=Ui.Semi(9)){
-            Pocket.Cat(g,pad+Shell.S(18),Shell.S(26),Math.Max(1,Shell.S(2)),0);
-            Caption(g,new Rectangle(pad+Shell.S(44),0,w-Shell.S(44),top),"CuteTool",brand,Theme.Text,false);
+            using(SolidBrush b=new SolidBrush(Theme.Bg))g.FillRectangle(b,0,0,rail,Height);
+            Pocket.Cat(g,rail/2,top/2,Math.Max(1,Shell.S(2)),0);
+            Caption(g,new Rectangle(pad,0,w,top),"CuteTool",brand,Theme.Text,false);
             for(int i=0;i<Groups.Count;i++){
                 NavGroup group=Groups[i];bool active=current==group;
-                Rectangle r=new Rectangle(pad+i%3*(cell+gap),top+i/3*rh,cell,rh-gap);
+                Rectangle r=new Rectangle(Shell.S(3),top+i*rh,rail-Shell.S(6),rh-Shell.S(3));
                 hits.Add(new Hit{G=group,R=r});
-                bool hot=hover!=null&&hover.G==group;
-                if(active)r.Offset(0,(int)Math.Round(keyPress*Shell.S(3)));
-                Fill(g,r,active?Theme.Accent:hot?Theme.PanelHi:Theme.Panel,Shell.S(7));
-                Color ink=active?Theme.Bg:Theme.Text;
-                if(r.Height>=Shell.S(38))Pocket.Icon(g,i,r.X+r.Width/2,r.Y+r.Height/3,Math.Max(1,Shell.S(2)),active?ink:Theme.Accent2);
-                Caption(g,new Rectangle(r.X,r.Height>=Shell.S(38)?r.Bottom-Shell.S(22):r.Y,r.Width,r.Height>=Shell.S(38)?Shell.S(22):r.Height),group.Title,tiny,ink,true);
+                if(active)r.Offset(0,(int)Math.Round(keyPress*Shell.S(2)));
+                if(active||hover!=null&&hover.G==group)Fill(g,r,active?Theme.Accent:Theme.PanelHi,Shell.S(8));
+                Color ink=active?Theme.Bg:Theme.Muted;
+                if(r.Height>=Shell.S(35))Pocket.Icon(g,i,r.X+r.Width/2,r.Y+r.Height/3,Math.Max(1,Shell.S(2)),active?ink:Theme.Accent2);
+                Caption(g,new Rectangle(r.X,r.Height>=Shell.S(35)?r.Bottom-Shell.S(20):r.Y,r.Width,r.Height>=Shell.S(35)?Shell.S(20):r.Height),group.Title,tiny,ink,true);
             }
-            int y=top+rh*3+Shell.S(9);
+            int y=top;
             Rectangle search=new Rectangle(pad,y,w,Shell.S(34));hits.Add(new Hit{R=search});
             Fill(g,search,hover!=null&&hover.R==search?Theme.PanelHi:Theme.Bg,Shell.S(6));
-            Caption(g,new Rectangle(pad*2,y,w-pad,search.Height),"Search",normal,Theme.Text,false);
-            Caption(g,new Rectangle(search.Right-Shell.S(62),y,Shell.S(60),search.Height),"Ctrl K",tiny,Theme.Accent,true);
-            y=search.Bottom+Shell.S(10);
+            Caption(g,new Rectangle(pad+Shell.S(7),y,w-Shell.S(55),search.Height),"Search",normal,Theme.Text,false);
+            Caption(g,new Rectangle(search.Right-Shell.S(52),y,Shell.S(50),search.Height),"Ctrl K",tiny,Theme.Accent,true);
+            y=search.Bottom+Shell.S(12);
             Caption(g,new Rectangle(pad+5,y,w-5,Shell.S(24)),current.Title.ToUpperInvariant(),tiny,Theme.Accent2,false);
             y+=Shell.S(28);
-            int step=Math.Min(Shell.S(37),Math.Max(1,(Height-y-pad)/Math.Max(1,current.Pages.Count)));
+            int step=Math.Min(Shell.S(40),Math.Max(1,(Height-y-Shell.S(8))/Math.Max(1,current.Pages.Count)));
             foreach(NavPage p in current.Pages){
                 Rectangle r=new Rectangle(pad,y,w,step-2);hits.Add(new Hit{P=p,R=r});bool active=p.Id==Selected;
                 if(active||hover!=null&&hover.P==p)Fill(g,r,active?Theme.PanelHi:Theme.Panel,Shell.S(6));
-                if(active)Pocket.Icon(g,9,pad+Shell.S(13),y+r.Height/2,Math.Max(1,Shell.S(1)),Theme.Accent);
+                if(active)Pocket.Icon(g,9,pad+Shell.S(8),y+r.Height/2,Math.Max(1,Shell.S(1)),Theme.Accent);
                 int badge=p.Badge.Length==0?0:Shell.S(45);
-                Caption(g,new Rectangle(pad+Shell.S(25),y,w-Shell.S(26)-badge,r.Height),p.Title,active?bold:normal,active?Theme.Text:Theme.Muted,false);
+                Caption(g,new Rectangle(pad+Shell.S(17),y,w-Shell.S(18)-badge,r.Height),p.Title,active?bold:normal,active?Theme.Text:Theme.Muted,false);
                 if(badge>0)Caption(g,new Rectangle(r.Right-badge,y,badge,r.Height),p.Badge,tiny,Theme.Accent,true);
                 y+=step;
             }
@@ -627,7 +627,7 @@ class Hud : Form, IMessageFilter
     void BuildPages()
     {
         NavGroup area0 = Group("home", "Home");
-        Page(area0, "home", "Overview", "Power, shortcuts and game automation", "controls modes thread boost timer music eq Dashboard", BuildHome);
+        Page(area0, "home", "Toolbox", "This PC, quick actions and game automation", "controls modes thread boost timer music eq Dashboard", BuildHome);
         Page(area0, "welcome", "Welcome", "Four steps to set up CuteTool", "welcome setup first run start look games discord", delegate { return new WelcomePage(delegate(string id) { Go(id); }); }).NoCache = true;
         Tool(area0, "intelligence", "System scan", "System scan and recommendations", "scan advice CuteTool Intelligence", delegate { return new IntelligenceForm(app); }, "diagnostics");
         Page(area0, "maintenance", "Maintenance", "Clean, check, repair, backup and logs", "clean dns repair backup restore logs manual", BuildMaintenance);
@@ -642,7 +642,8 @@ class Hud : Form, IMessageFilter
         Page(area1, "clips", "Clip organizer", "Sort NVIDIA, Medal and Game Bar clips by game", "clips medal nvidia shadowplay game bar recordings sort organize", delegate { return new ClipPage(); }).NoCache = true;
         Page(area1, "streamer", "Stream privacy", "Hide icons, silence popups and mask Discord", "streamer privacy stream obs share screen hide icons notifications Streamer privacy mode", delegate { return new StreamerPage(); }).NoCache = true;
         Page(area1, "discord-input", "Discord input", "Part of Thread boost: pause Discord's keyboard and mouse watcher thread while you play", "discord input thread keybind overlay push to talk suspend pause polling", delegate { return new DiscordInputPage(app); }).NoCache = true;
-        NavGroup area2 = Group("tune", "Tune");
+        NavGroup area2 = Group("tune", "Tuner");
+        Page(area2, "processes", "Processes", "CPU usage, memory and thread counts", "tuner process manager live priority threads affinity", BuildProcesses).NoCache=true;
         Page(area2, "diagnostics", "Diagnostics", "Latency, scan, thread log, timer test, match history", "dpc isr latency intelligence thread director timer diary", BuildDiagnostics);
         Page(area2, "threadboost", "ThreadBoost", "How game threads are placed, live view, anti-cheat choice", "thread boost scheduler e-cores core 0 adaptive thread director game threads diagnostics", delegate { return new ThreadBoostPage(app, delegate(string id) { Go(id); }); }).NoCache = true;
         Page(area2, "compare", "Compare", "Test a setting in a match, compare matches, history", "benchmark compare ab test presentmon regression history frame times 1% low", delegate { return new ComparePage(app); }).NoCache = true;
@@ -702,7 +703,7 @@ class Hud : Form, IMessageFilter
         Page(area7, "movelink", "Move & link", "Move a big folder to another drive and leave a link", "move folder junction link drive game cache Move and link", delegate { return new MoveLinkPage(); }).NoCache = true;
         NavGroup area8 = Group("system", "System");
         Tool(area8, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
-        Page(area8, "apps", "Apps & tools", "Uninstaller, HWiNFO, Trinity", "uninstall hwinfo trinity", BuildApps);
+        Page(area8, "apps", "Apps & tools", "Install apps or manage existing software", "install browsers firefox chrome steam discord launchers winget uninstall hwinfo trinity", BuildApps);
         Page(area8, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
         Page(area8, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
         Page(area8, "signin", "Sign-in", "Lock screen and automatic sign-in", "sign in lock screen autologon password", delegate { return new SignInPage(); }).NoCache = true;
@@ -763,9 +764,14 @@ class Hud : Form, IMessageFilter
         bDesk = Tile("Desktop", "Everyday use", delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
         banner=new OrbitBanner();
-        p.Card("").Add(178,banner).Add(62,bAuto,bLow,bDesk);
-        p.Card("Quick access").Add(56,Link("CPU scheduler","Cores and IRQ priority","scheduler"),Link("Interrupts","Device affinity","interrupts"),Link("Compare","Frame times","compare")).Add(58,Link("Game profiles","Fortnite and Roblox","gameprofiles"), Link("Driver latency","DPC and ISR","latency"),Link("Music & EQ","Moondrop LAN","audio"))
-            .Add(58,Link("Game library","Launch a game","library"),Link("System scan","Review your PC","intelligence"),Link("Themes","Change your look","look"));
+        p.Card("").Add(134,banner).Add(50,bAuto,bLow,bDesk);
+        Specs(p);
+        p.Card("Toolbox").Add(43,Link("Apps","Install or remove","apps"),Link("Drivers","Scan and manage","drivers"),Link("Startup","Logon entries","startup"),Link("Updates","CuteTool","updates"))
+            .Add(43,Link("Tuner","Processes","processes"),Link("CPU scheduler","Core masks","scheduler"),Link("Interrupts","Device affinity","interrupts"),Link("Latency","Driver timing","latency"))
+            .Add(43,Link("Power","Plans","power"),Link("Network","Adapters","network"),Link("Firmware","BIOS tools","firmware"),Link("Repair","Maintenance","maintenance"))
+            .Add(43,Link("Personalize","Themes","look"),Link("Optimizations","Evidence","optimizations"),Link("Game profiles","Presets","gameprofiles"),Link("Settings","CuteTool","cutetool"));
+        p.Card("System tools").Add(48,Tile("Services","Windows services",delegate{OpenUtility("services.msc");}),Tile("Tasks","Task Scheduler",delegate{OpenUtility("taskschd.msc");}),Tile("Security updates","Windows Update",delegate{OpenUtility("ms-settings:windowsupdate");}),Tile("Snip","Screen capture",delegate{OpenUtility("ms-screenclip:");}))
+            .Add(48,Link("Compare","Frame times","compare"),Link("Music & EQ","Moondrop LAN","audio"),Link("Game library","Launch a game","library"),Link("System scan","Review your PC","intelligence"));
         bBoost = Sw("ThreadBoost", "Schedule game threads", delegate { app.ToggleBoost(); });
         bClose = Sw("Background apps", "close / lower apps", delegate { app.ToggleClose(); });
         bReport = Sw("Match report", "capture performance", delegate { app.ToggleReport(); });
@@ -1035,9 +1041,177 @@ class Hud : Form, IMessageFilter
         p.Card("MUSIC EQ").Add(50, Act("Music EQ setup", "install or re-attach audio profile", "eqsetup"));
         return p;
     }
+    static string ReadSpec(string table,string field)
+    {
+        try {
+            using(var query=new System.Management.ManagementObjectSearcher("SELECT "+field+" FROM "+table))
+            using(var rows=query.Get()) {
+                List<string> values=new List<string>();
+                foreach(System.Management.ManagementObject row in rows) using(row) {
+                    string value=Convert.ToString(row[field]).Trim();
+                    if(value.Length==0)continue;
+                    if(field=="TotalPhysicalMemory")value=(Convert.ToDouble(value)/1073741824).ToString("0.#")+" GB";
+                    if(!values.Contains(value))values.Add(value);
+                }
+                if(values.Count>0)return String.Join(" / ",values.ToArray());
+            }
+        } catch { }
+        return "Unavailable";
+    }
+    void Specs(FlowPage page)
+    {
+        VButton cpu=Link("Processor","Reading...","hardware"),gpu=Link("Graphics","Reading...","gpu"),
+            ram=Link("Memory","Reading...","hardware"),board=Link("Motherboard","Reading...","firmware");
+        page.Card("This PC").Add(48,cpu,gpu).Add(48,ram,board);
+        ThreadPool.QueueUserWorkItem(delegate {
+            string[] values={ReadSpec("Win32_Processor","Name"),ReadSpec("Win32_VideoController","Name"),
+                ReadSpec("Win32_ComputerSystem","TotalPhysicalMemory"),ReadSpec("Win32_BaseBoard","Product")};
+            try { BeginInvoke((MethodInvoker)delegate{
+                if(page.IsDisposed)return;
+                VButton[] keys={cpu,gpu,ram,board};
+                for(int i=0;i<keys.Length;i++){keys[i].Sub=values[i];keys[i].AccessibleDescription=values[i];keys[i].Invalidate();}
+            }); } catch(InvalidOperationException) {}
+        });
+    }
+    void OpenUtility(string path)
+    {
+        try { System.Diagnostics.Process.Start(path); } catch(Exception e){MessageBox.Show(e.Message,"CuteTool");}
+    }
+    static TextBox ToolboxFilter(string name)
+    {
+        return new TextBox{AccessibleName=name,BackColor=Theme.Bg,ForeColor=Theme.Text,Font=Ui.Reg(11),BorderStyle=BorderStyle.FixedSingle};
+    }
+    Control BuildProcesses()
+    {
+        FlowPage p=new FlowPage();
+        TextBox filter=ToolboxFilter("Filter processes");
+        ListView list=new ListView{View=View.Details,FullRowSelect=true,HideSelection=false,MultiSelect=false,BackColor=Theme.Bg,ForeColor=Theme.Text,BorderStyle=BorderStyle.None,Font=Ui.Reg(9)};
+        string[] names={"Process","PID","CPU %","RAM (MB)","Threads","Priority"};
+        int[] widths={205,65,68,85,75,92};
+        for(int i=0;i<names.Length;i++)list.Columns.Add(names[i],Shell.S(widths[i]));
+        Label summary=Note("Sampling...");
+        p.Card("Filter processes").Add(28,filter).Add(325,list).Add(22,summary);
+        p.Card("Tuner").Add(53,Link("Game rules","Per-app settings","games"),Link("ThreadBoost","Game scheduling","threadboost"),Link("CPU scheduler","Core reservations","scheduler"))
+            .Add(48,Link("Affinity","Device interrupts","interrupts"),Link("GPU tuning","Clocks and power","gputune"),Link("Compare","Frame times","compare"));
+        var timer=new System.Windows.Forms.Timer{Interval=2000};
+        var prior=new Dictionary<int,double>();
+        var watch=System.Diagnostics.Stopwatch.StartNew();
+        double last=0;
+        bool busy=false;
+        List<string[]> rows=new List<string[]>();
+        Action render=delegate{
+            int top=list.Items.Count>0 && list.TopItem!=null?list.TopItem.Index:0;
+            string selected=list.SelectedItems.Count>0?list.SelectedItems[0].SubItems[1].Text:"";
+            list.BeginUpdate();
+            try{
+                list.Items.Clear();
+                foreach(string[] row in rows){
+                    if(row[0].IndexOf(filter.Text,StringComparison.OrdinalIgnoreCase)<0 && !row[1].Contains(filter.Text))continue;
+                    var item=list.Items.Add(new ListViewItem(row));
+                    item.Selected=row[1]==selected;
+                }
+                if(top>0&&top<list.Items.Count)list.TopItem=list.Items[top];
+                summary.Text=list.Items.Count+" processes   /   Refreshes every 2 seconds while visible";
+            }finally{list.EndUpdate();}
+        };
+        Action sample=delegate{
+            if(busy||!p.Visible||WindowState==FormWindowState.Minimized||!p.IsHandleCreated)return;
+            busy=true;
+            ThreadPool.QueueUserWorkItem(delegate{
+                var next=new Dictionary<int,double>();var snapshot=new List<string[]>();double now=watch.Elapsed.TotalMilliseconds;
+                try{
+                    foreach(var proc in System.Diagnostics.Process.GetProcesses())using(proc){
+                        try{
+                            int pid=proc.Id;if(pid==0)continue;
+                            string name=proc.ProcessName,usage="-",priority="-";
+                            try{
+                                double t=proc.TotalProcessorTime.TotalMilliseconds,old;
+                                next[pid]=t;
+                                if(prior.TryGetValue(pid,out old)&&now>last&&t>=old)usage=Math.Min(100,(t-old)*100/(now-last)/Environment.ProcessorCount).ToString("0.0");
+                            }catch{}
+                            try{priority=proc.PriorityClass.ToString();}catch{}
+                            snapshot.Add(new string[]{name,pid.ToString(),usage,(proc.WorkingSet64/1048576).ToString(),proc.Threads.Count.ToString(),priority});
+                        }catch{}
+                    }
+                    snapshot.Sort(delegate(string[] x,string[] y){return StringComparer.OrdinalIgnoreCase.Compare(x[0],y[0]);});
+                }catch{}
+                try{BeginInvoke((MethodInvoker)delegate{
+                    busy=false;if(p.IsDisposed)return;
+                    prior=next;last=now;rows=snapshot;if(p.Visible)render();
+                });}catch(InvalidOperationException){}
+            });
+        };
+        filter.TextChanged+=delegate{render();};
+        timer.Tick+=delegate{sample();};
+        p.VisibleChanged+=delegate{if(p.IsDisposed||p.Disposing)return;timer.Enabled=p.Visible;if(p.Visible)sample();};
+        p.HandleCreated+=delegate{timer.Start();sample();};
+        p.Disposed+=delegate{timer.Dispose();};
+        return p;
+    }
+    internal static readonly string[] Catalog={
+        "Browsers|Firefox|Mozilla.Firefox","Browsers|Brave|Brave.Brave","Browsers|Chrome|Google.Chrome","Browsers|Vivaldi|Vivaldi.Vivaldi",
+        "Games|Steam|Valve.Steam","Games|Epic Games Launcher|EpicGames.EpicGamesLauncher","Games|GOG Galaxy|GOG.Galaxy","Games|Prism Launcher|PrismLauncher.PrismLauncher",
+        "Communication|Discord|Discord.Discord","Communication|Signal|OpenWhisperSystems.Signal","Communication|Telegram|Telegram.TelegramDesktop",
+        "Media|OBS Studio|OBSProject.OBSStudio","Media|VLC|VideoLAN.VLC","Media|ShareX|ShareX.ShareX",
+        "Utilities|7-Zip|7zip.7zip","Utilities|Notepad++|Notepad++.Notepad++","Utilities|PowerToys|Microsoft.PowerToys","Utilities|Visual Studio Code|Microsoft.VisualStudioCode"
+    };
+    void AppCatalog(FlowPage p)
+    {
+        var search=ToolboxFilter("Search apps or categories");
+        var list=new CheckedListBox{CheckOnClick=true,BackColor=Theme.Bg,ForeColor=Theme.Text,BorderStyle=BorderStyle.None,Font=Ui.Reg(10),IntegralHeight=false};
+        var picked=new HashSet<string>();
+        var visible=new List<string>();
+        VButton install=Tile("Install selected","Choose apps above",null);
+        install.Primary=true;
+        Action update=delegate{install.Enabled=picked.Count>0;install.Text="Install selected ("+picked.Count+")";install.Sub="Review before installing";install.Invalidate();};
+        bool loading=false;
+        Action refresh=delegate{
+            loading=true;list.BeginUpdate();
+            try{
+                visible.Clear();list.Items.Clear();
+                foreach(string entry in Catalog){
+                    if(entry.IndexOf(search.Text.Trim(),StringComparison.OrdinalIgnoreCase)<0)continue;
+                    string[] parts=entry.Split('|');visible.Add(parts[2]);
+                    list.Items.Add(parts[1]+"    /    "+parts[0],picked.Contains(parts[2]));
+                }
+            }finally{list.EndUpdate();loading=false;update();}
+        };
+        list.ItemCheck+=delegate(object sender,ItemCheckEventArgs e){
+            if(loading)return;
+            if(e.NewValue==CheckState.Checked)picked.Add(visible[e.Index]);else picked.Remove(visible[e.Index]);update();
+        };
+        search.TextChanged+=delegate{refresh();};
+        install.Click+=delegate{
+            string exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Microsoft","WindowsApps","winget.exe");
+            if(!File.Exists(exe)){MessageBox.Show("Install Microsoft App Installer to enable WinGet, then try again.","Apps");return;}
+            var ids=new List<string>(picked);ids.Sort();
+            if(ids.Count==0||MessageBox.Show("Install these packages from WinGet?\n\n"+String.Join("\n",ids.ToArray()),"Review apps",MessageBoxButtons.OKCancel)!=DialogResult.OK)return;
+            install.Enabled=false;list.Enabled=false;search.Enabled=false;install.Text="Installing...";
+            ThreadPool.QueueUserWorkItem(delegate{
+                var result=new List<string>();var done=new List<string>();
+                foreach(string id in ids){
+                    try{
+                        using(var proc=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe,"install --source winget --exact --id "+id){UseShellExecute=false})){
+                            proc.WaitForExit();int code=proc.ExitCode;
+                            if(code==0)done.Add(id);
+                            result.Add(id+"   "+(code==0?"OK":"Exit 0x"+code.ToString("X8")));
+                        }
+                    }catch(Exception e){result.Add(id+"   "+e.Message);}
+                }
+                try{BeginInvoke((MethodInvoker)delegate{
+                    if(p.IsDisposed)return;
+                    foreach(string id in done)picked.Remove(id);
+                    list.Enabled=true;search.Enabled=true;refresh();MessageBox.Show(String.Join("\n",result.ToArray()),"WinGet results");
+                });}catch(InvalidOperationException){}
+            });
+        };
+        refresh();
+        p.Card("Search apps or categories").Add(30,search).Add(245,list).Add(50,install,Tile("Clear selection","All categories",delegate{if(list.Enabled){picked.Clear();refresh();}}),Link("Uninstall","Installed software","uninstaller"));
+    }
     Control BuildApps()
     {
         FlowPage p = new FlowPage();
+        AppCatalog(p);
         p.Card("APPLICATIONS").Add(50, Tl("hwinfo", "HWiNFO", "hardware sensors"), Tl("trinity", "Trinity", "art finder"), Link("Advanced Uninstaller", "remove apps and review leftovers", "uninstaller"));
         return p;
     }
@@ -1197,7 +1371,7 @@ class Hud : Form, IMessageFilter
         if (nav == null) return;
         int cw = ClientSize.Width, ch = ClientSize.Height;
         if (IsHandleCreated && WindowState != FormWindowState.Minimized) { try { RECT r; if (GetClientRect(Handle, out r) && r.R - r.L > 200 && r.B - r.T > 200) { cw = r.R - r.L; ch = r.B - r.T; } } catch { } }   // what Windows really gave the window
-        int navW = Shell.S(230), barH = Shell.S(86), mx = Shell.S(28);
+        int navW = Shell.S(238), barH = Shell.S(73), mx = Shell.S(21);
         nav.SetBounds(0, 0, navW, ch);
         bar.SetBounds(navW, 0, cw - navW, barH);
         host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2 + Shell.S(8)), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)));

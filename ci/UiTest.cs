@@ -266,7 +266,7 @@ static class UiTest
                 ShellNav navigator=Get<ShellNav>(f,"nav");
                 MethodInfo clickPad=typeof(ShellNav).GetMethod("OnMouseUp",BindingFlags.NonPublic|BindingFlags.Instance);
                 foreach(int padIndex in new int[]{1,0}) {
-                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,padIndex==1?navigator.Width/2:navigator.Width/6,Shell.S(70),0)});
+                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,Shell.S(30),Shell.S(padIndex==1?139:80),0)});
                     Pump(350);
                     if(navigator.Selected!=navigator.Groups[padIndex].Pages[0].Id)throw new Exception("Pocket key failed "+padIndex);
                 }
@@ -275,11 +275,11 @@ static class UiTest
                     if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
                     routes.Add(item.Id);
                 }
-                if(navigator.Groups.Count!=9 || routes.Count!=76) throw new Exception("Unexpected Pocket navigation count");
+                if(navigator.Groups.Count!=9 || routes.Count!=77) throw new Exception("Unexpected Pocket navigation count");
                 string[] ids=routes.ToArray();
                 string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
                 try { StringBuilder sb = new StringBuilder(); for (int i = 0; i < 12; i++) sb.Append("{\"date\":\"2026-01-" + (i + 10) + " 12:00\",\"game\":\"CI-SAMPLE\",\"frames\":60000,\"fps\":" + (230 + i % 3) + ",\"low1\":" + (170 + i % 4) + ",\"low01\":" + (120 + i % 5) + ",\"p99\":" + (i < 6 ? "5.8" : "5.9") + i % 3 + ",\"p95\":5.1,\"pacing\":0.4,\"boost\":\"" + (i % 2 == 0 ? "Adaptive" : "Windows only") + "\",\"timer\":\"0.5 ms\",\"gpuDriver\":\"32.0.16.2147\"}\n"); File.WriteAllText(Path.Combine(Config.Root, "match-sessions.jsonl"), sb.ToString()); } catch (Exception ex) { Console.WriteLine("sample matches: " + ex.Message); }
-                string[] photo = new string[] { "gameprofiles", "audio", "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "winrust", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
+                string[] photo = new string[] { "apps", "processes", "gameprofiles", "audio", "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "winrust", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
                     f.LastError = ""; f.Go(id); Pump(Array.IndexOf(slow, id) >= 0 ? 6000 : 450);
@@ -290,6 +290,19 @@ static class UiTest
                         Shot(new Rectangle(f.Location, f.Size), "perf-" + id + ".png"); FlowPage fp = FindFlow(f, 0);
                         if (fp != null) for (int part = 2; part <= 3; part++) { int before = fp.AutoScrollPosition.Y; for (int w = 0; w < 5; w++) typeof(Control).GetMethod("OnMouseWheel", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(fp, new object[] { new MouseEventArgs(MouseButtons.None, 0, 10, 10, -120) }); Pump(900); if (fp.AutoScrollPosition.Y == before) break; Shot(new Rectangle(f.Location, f.Size), "perf-" + id + "-" + part + ".png"); }
                     }
+                    if(id=="apps"){
+                        Control page=Get<Control>(f,"current"); TextBox search=null;CheckedListBox packages=null;
+                        foreach(Control card in page.Controls)foreach(Control child in card.Controls){
+                            if(child is TextBox)search=(TextBox)child;
+                            if(child is CheckedListBox)packages=(CheckedListBox)child;
+                        }
+                        if(search==null||packages==null||packages.Items.Count!=Hud.Catalog.Length)throw new Exception("Catalog missing");
+                        search.Text="Firefox";if(packages.Items.Count!=1)throw new Exception("Catalog filter");
+                        packages.SetItemChecked(0,true);search.Text="Steam";search.Clear();
+                        if(packages.CheckedItems.Count!=1)throw new Exception("Selection lost");
+                        packages.SetItemChecked(0,false);
+                    }
+                    if(id=="processes")Pump(2400);
                     if (Array.IndexOf(photo, id) >= 0) Shot(new Rectangle(f.Location, f.Size), "shell-" + id + ".png");
                 }
                 f.Back(); Pump(450); f.Back(); Pump(450);
