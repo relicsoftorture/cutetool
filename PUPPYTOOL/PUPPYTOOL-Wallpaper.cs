@@ -74,6 +74,14 @@ static class WallpaperCore
         return list;
     }
     // id = "" sets every monitor
+    public static string CurrentFit()
+    {
+        try {
+            IDesktopWallpaper w = Make();
+            try { return Fits[Array.IndexOf(FitCode, w.GetPosition())]; }
+            finally { Marshal.ReleaseComObject(w); }
+        } catch { return "fill"; }
+    }
     public static string Set(string monitorId, string file, string fit)
     {
         try

@@ -261,6 +261,8 @@ static class Pocket
             if((x==4||x==12)&&y==6&&mood!=0)v='w';
             if(mood==2&&y==7&&(x==3||x==5||x==11||x==13))v='#';
             brush.Color=v=='#'?Color.FromArgb(52,23,37):v=='p'?Color.FromArgb(255,157,144):v=='r'?Theme.Accent:v=='y'?Theme.Accent2:Theme.Text;
+            if(Theme.Style=="Cappie" && y<6 && v!='#')brush.Color=y==5?Theme.Panel:Color.FromArgb(105,144,230);
+            if(Theme.Style=="Phoenix" && y<3 && v!='#')brush.Color=Theme.Accent;
             g.FillRectangle(brush,cx-17*s/2+x*s,cy-17*s/2+y*s,s,s);
         }
     }
@@ -290,11 +292,14 @@ class OrbitBanner : Control
         int phase=Motion.Off?0:tick;
         Color sky=scene==0?Color.FromArgb(55,28,51):scene==1?Color.FromArgb(105,43,56):Color.FromArgb(32,29,60);
         Color horizon=scene==0?Color.FromArgb(153,64,69):scene==1?Color.FromArgb(255,155,102):Color.FromArgb(88,67,133);
+        if(Theme.Style=="Cappie"){sky=Theme.Bg;horizon=scene==0?Color.FromArgb(116,56,152):scene==1?Theme.Accent:Theme.Panel;}
+        if(Theme.Style=="Phoenix"){sky=Theme.Bg;horizon=scene==0?Color.FromArgb(52,106,170):scene==1?Theme.Accent:Theme.Panel;}
         using(LinearGradientBrush bg=new LinearGradientBrush(ClientRectangle,sky,horizon,90f))g.FillRectangle(bg,ClientRectangle);
         using(SolidBrush b=new SolidBrush(Theme.Accent2)){
             int radius=h/5;
+            if(Theme.Style!="Hu Tao")b.Color=Theme.Accent;
             g.FillEllipse(b,cx+10*s-radius,h/3-radius,2*radius,2*radius);
-            if(scene==0){b.Color=sky;g.FillEllipse(b,cx+12*s-radius,h/3-radius-2*s,2*radius,2*radius);}
+            if(scene==0&&Theme.Style=="Hu Tao"){b.Color=sky;g.FillEllipse(b,cx+12*s-radius,h/3-radius-2*s,2*radius,2*radius);}
             for(int i=0;i<39;i++){
                 int x=(i*167+phase*(i%2+1)/3)%w,y=(i*79+23)%h;
                 b.Color=Color.FromArgb(125+(int)(90*Math.Sin(i+phase*.14)),Theme.Text);
@@ -304,6 +309,7 @@ class OrbitBanner : Control
                 b.Color=Color.FromArgb(135+layer*90,Theme.Bg);
                 for(int x=0;x<w;x+=s){
                     int y=h-(int)((.19-.08*layer)*h+s*(Math.Sin(x*.034+layer)+Math.Cos(x*.055)));
+                    if(Theme.Style=="Phoenix")y=h-s*(2+((x/(s*5)*17+layer*7)%6)+2*(1-layer));
                     y=y/s*s;g.FillRectangle(b,x,y,s,h-y);
                 }
             }

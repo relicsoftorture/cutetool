@@ -20,20 +20,24 @@ using System.Windows.Forms;
 
 static class Theme
 {
-    // CuteTool visual direction: warm ink with cinnabar and lantern gold accents.
-    public static readonly Color Bg = Color.FromArgb(34,17,28);
-    public static readonly Color Panel = Color.FromArgb(77,39,50);
-    public static readonly Color PanelHi = Color.FromArgb(112,54,64);
-    public static readonly Color Accent = Color.FromArgb(255,146,119);
-    public static readonly Color Accent2 = Color.FromArgb(255,207,146);
-    public static readonly Color Text = Color.FromArgb(255,240,217);
-    public static readonly Color Muted = Color.FromArgb(232,193,183);
-    public static readonly Color Low = Color.FromArgb(219,117,103);
-    public static readonly Color Desk = Color.FromArgb(255,207,146);
-    public static readonly Color Card = Color.FromArgb(51,25,38);
-    public static readonly Color Line = Color.FromArgb(123,65,75);
-    public static readonly Color Good = Color.FromArgb(128, 226, 170), Warn = Color.FromArgb(244, 200, 110), Bad = Color.FromArgb(246, 128, 140);   // status colours: on / careful / off or failed
-    public static readonly Color CardTop = Color.FromArgb(65,30,44);   // top of the card gradient
+    public static Color Bg, Panel, PanelHi, Accent, Accent2, Text, Muted, Low, Desk, Card, Line, CardTop;
+    public static readonly Color Good = Color.FromArgb(128,226,170), Warn = Color.FromArgb(244,200,110), Bad = Color.FromArgb(246,128,140);
+    public static string Style { get; private set; }
+    static Theme()
+    {
+        string name;
+        CuteIni.ReadAll().TryGetValue("cutetool.style", out name);
+        SelectStyle(name);
+    }
+    public static void SelectStyle(string name)
+    {
+        Style = name == "Cappie" || name == "Phoenix" ? name : "Hu Tao";
+        string palette = Style == "Cappie" ? "0C1230 253D76 51396E FF81C5 C2B6FF FFF6FE C5CFF5 FF81C5 A2B9FF 151F46 545A91 1E2B59" :
+                         Style == "Phoenix" ? "09162C 263D5F 3F5674 FFD477 FFE4A3 FFF9ED C4D7EA FFD477 95C7FF 122341 456183 1C3050" :
+                         "22111C 4D2732 703640 FF9277 FFCF92 FFF0D9 E8C1B7 DB7567 FFCF92 331926 7B414B 411E2C";
+        Color[] c = Array.ConvertAll(palette.Split(' '), delegate(string hex) { return ColorTranslator.FromHtml("#" + hex); });
+        Bg = c[0]; Panel = c[1]; PanelHi = c[2]; Accent = c[3]; Accent2 = c[4]; Text = c[5]; Muted = c[6]; Low = c[7]; Desk = c[8]; Card = c[9]; Line = c[10]; CardTop = c[11];
+    }
     public static Bitmap TrayBitmap(int size, Color tint)
     {
         Bitmap bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -7321,6 +7325,18 @@ class TrayApp : ApplicationContext
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
         Motion.Suppress = delegate { return activeGame.Length > 0 || (hud != null && (!hud.Visible || hud.WindowState == FormWindowState.Minimized)); };
         hud = new Hud(this);
+        Look.Applied += delegate {
+            string style = Look.Get("cutetool.style", "Hu Tao");
+            if (Theme.Style == style || hud.IsDisposed) return;
+            hud.BeginInvoke((MethodInvoker)delegate {
+                Hud previous = hud;
+                Theme.SelectStyle(style);
+                hud = new Hud(this);
+                hud.Bounds = previous.Bounds;
+                if (previous.Visible) { hud.Show(); hud.Go("look"); }
+                previous.Dispose();
+            });
+        };
         // Hardware Hub: re-apply validated GPU tuning (or undo it after a crash), then watch it while it's being tested
         SynchronizationContext hwUi = SynchronizationContext.Current;
         HwGpu.Startup(delegate(string msg) { if (hwUi != null) hwUi.Post(delegate { Balloon(msg); }, null); }, delegate { return activeGame.Length > 0; });
