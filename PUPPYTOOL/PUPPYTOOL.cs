@@ -7794,6 +7794,7 @@ class TrayApp : ApplicationContext
     // winver -> CuteOS About window. The redirect needs the NEW cuteshell.exe, which only arrives after the look script ran, so it is (re)done here once per version.
     void EnsureWinver(string ver)
     {
+        if (WinRustHandoff) return;
         try
         {
             if (!File.Exists(ShellExe)) return;
@@ -7815,8 +7816,10 @@ class TrayApp : ApplicationContext
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string name);
     // the agent (Start menu, taskbar) and the theme helper are both cuteshell.exe, so "is it running" asks for the agent's window
     static bool ShellAgentRunning() { return FindWindowW("CuteShellAgent", null) != IntPtr.Zero; }
+    static bool WinRustHandoff { get { return File.Exists(Path.Combine(Config.Root, "winrust-desktop.active")); } }
     void StartShell()
     {
+        if (WinRustHandoff) return;
         if (!File.Exists(ShellExe)) return;
         // a second agent exits at once (mutex), so a start race is harmless
         try { if (!ShellAgentRunning()) StartUnelevated(ShellExe); }
@@ -7833,6 +7836,7 @@ class TrayApp : ApplicationContext
     // taskbar stay in the normal agent so apps opened from them are not elevated.
     void StartThemer()
     {
+        if (WinRustHandoff) return;
         try
         {
             if (!File.Exists(ShellExe) || !IsElevated() || FindWindowW("CuteShellThemer", null) != IntPtr.Zero) return;
@@ -8167,7 +8171,7 @@ class TrayApp : ApplicationContext
         if ((DateTime.Now - shellCheck).TotalSeconds >= 30)
         {
             shellCheck = DateTime.Now;
-            try { if (!rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } } catch { }
+            try { if (!WinRustHandoff && !rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } } catch { }
         }
         try
         {
@@ -8616,6 +8620,7 @@ class CuteShellForm : PWindow
 
     static string Run(string args)
     {
+        if (File.Exists(Path.Combine(Config.Root, "winrust-desktop.active"))) return "WinRust is active. Return to CuteShell from Desktop > WinRust first.";
         try
         {
             if (!File.Exists(Exe)) return "cuteshell.exe is missing";

@@ -11,6 +11,9 @@ jobs:
       - name: Test NVIDIA profile GUI process handling
         shell: powershell
         run: .\checks\test-nvidia-import.ps1 -ToolsScript 'PUPPYTOOL/PUPPYTOOL-Tools.ps1'
+      - name: Verify WinRust component commands without installing
+        shell: powershell
+        run: .\checks\test-winrust-plan.ps1 -Controller 'PUPPYTOOL/PUPPYTOOL-WinRust.ps1'
       - name: Test CuteOS health helpers (read-only fixtures and live reports)
         shell: powershell
         run: |

@@ -675,6 +675,7 @@ class Hud : Form, IMessageFilter
         Page(area4, "picker", "Colour picker", "Pick colours from the screen, palette and contrast check", "eyedropper colour color palette contrast hex", delegate { return new PalettePage(this); });
         Page(area4, "sounds", "Sounds", "Every Windows event sound, packs, startup sound", "sound wav startup mute notification pack", delegate { return new SoundPage(this); }).NoCache = true;
         NavGroup area5 = Group("desktop", "Desktop");
+        Page(area5, "winrust", "WinRust", "Rust desktop and Windows tools", "rust shell explorer search task manager taskbar lightweight rollback", BuildWinRust).NoCache = true;
         Tool(area5, "cuteshell", "Start & Run", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu CuteShell", delegate { return new CuteShellForm(); }, "");
         Page(area5, "taskbar", "Taskbar", "Size, seconds, clock format, show-desktop corner", "taskbar size small large clock seconds format date time corner badges", delegate { return new TaskbarPage(); }).NoCache = true;
         Page(area5, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
@@ -790,6 +791,29 @@ class Hud : Form, IMessageFilter
         p.Card("LATENCY & SCAN").Add(50, Link("DPC / ISR latency", "per-driver execution and CPU map", "latency"), Link("CuteTool Intelligence", "system scan and recommendations", "intelligence"));
         p.Card("GAME BEHAVIOUR").Add(50, Act("Thread Director log", "thread placement and history", "boostlog"), Act("Timer test", "measure timer behaviour", "timertest"))
             .Add(50, Act("Match diary", "compare saved match results", "diary"), Link("Game settings", "games and background app rules", "games"));
+        return p;
+    }
+    void WinRustCommand(string action)
+    {
+        try {
+            string script=Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-WinRust.ps1");
+            if(!File.Exists(script)) throw new FileNotFoundException("Update CuteTool to install the WinRust controller.",script);
+            string args="-NoLogo -NoProfile -NoExit -ExecutionPolicy Bypass -File \""+script+"\" -Action "+action;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",args){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(script)});
+        } catch(Exception ex) { MessageBox.Show(ex.Message,"WinRust"); }
+    }
+    Control BuildWinRust()
+    {
+        FlowPage p=new FlowPage();
+        bool active=File.Exists(Path.Combine(Config.Root,"winrust-desktop.active"));
+        p.Card("Desktop engine").Add(42,Note(active?"WinRust handoff active. CuteShell is paused until rollback succeeds.":"CuteShell is active. WinRust components are optional."))
+            .Add(58,Tile("Rust taskbar + search","Keep Windows desktop",delegate{WinRustCommand("Taskbar");}),Tile("Full Rust desktop","Experimental Explorer replacement",delegate{WinRustCommand("Desktop");}))
+            .Add(52,Note("Full desktop changes Explorer and Windows services. Try on a VM first. A sign-out or reboot may be needed."));
+        p.Card("Individual components")
+            .Add(55,Tile("File manager","Standalone, keep Explorer",delegate{WinRustCommand("FileManager");}),Tile("File search","Rust NTFS search",delegate{WinRustCommand("Search");}),Tile("Task Manager","Replace Task Manager",delegate{WinRustCommand("TaskManager");}))
+            .Add(55,Tile("Manage components","Official installer & settings",delegate{WinRustCommand("Manage");}),Tile("Status","Installed components",delegate{WinRustCommand("Status");}));
+        p.Card("Recovery").Add(55,Tile("Return to CuteShell","Uninstall WinRust and restore desktop",delegate{WinRustCommand("Rollback");}))
+            .Add(62,Note("Verified upstream v0.9.0 download. If the screen is blank, press Ctrl+Alt+Del, open Task Manager, run explorer.exe, then roll back WinRust."));
         return p;
     }
     Control BuildGpu()
