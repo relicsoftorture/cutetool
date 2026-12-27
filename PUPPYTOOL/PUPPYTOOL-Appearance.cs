@@ -375,7 +375,7 @@ class ColorField : Control
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
         BackColor = Color.Transparent; Cursor = Cursors.Hand; Look.Changed += OnLook; Disposed += delegate { Look.Changed -= OnLook; };
     }
-    void OnLook(object s, EventArgs e) { wallTried = false; if (wall != null) { wall.Dispose(); wall = null; } Invalidate(); }
+    void OnLook(object s, EventArgs e) { Invalidate(); }
     public string Value { get { string v = Look.Get(key, "keep"); return v.Length == 0 ? "keep" : v; } }
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
@@ -496,7 +496,7 @@ class PreviewDesk : Control
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         Look.Changed += OnLook; Disposed += delegate { Look.Changed -= OnLook; if (wall != null) wall.Dispose(); };
     }
-    void OnLook(object s, EventArgs e) { Invalidate(); }
+    void OnLook(object s, EventArgs e) { wallTried = false; if (wall != null) { wall.Dispose(); wall = null; } Invalidate(); }
     void LoadWall()
     {
         wallTried = true;
