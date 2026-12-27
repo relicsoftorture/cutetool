@@ -191,7 +191,7 @@
         <ValueType>Dword</ValueType>
       </ProfileSetting>
       <ProfileSetting>
-        <SettingNameInfo>Frame Rate Limiter</SettingNameInfo>
+        <SettingNameInfo>Frame Rate Limiter V3</SettingNameInfo>
         <SettingID>277041154</SettingID>
         <SettingValue>0</SettingValue>
         <ValueType>Dword</ValueType>
@@ -241,6 +241,30 @@
       <ProfileSetting>
         <SettingNameInfo>Dynamic FPS based on nested idle and frame comparison</SettingNameInfo>
         <SettingID>277041183</SettingID>
+        <SettingValue>0</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Frame Rate Limiter 2 Control</SettingNameInfo>
+        <SettingID>277041151</SettingID>
+        <SettingValue>0</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Background Application Max Frame Rate for NVCPL</SettingNameInfo>
+        <SettingID>277041158</SettingID>
+        <SettingValue>0</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>Frame Rate Limiter for NVCPL</SettingNameInfo>
+        <SettingID>277041162</SettingID>
+        <SettingValue>0</SettingValue>
+        <ValueType>Dword</ValueType>
+      </ProfileSetting>
+      <ProfileSetting>
+        <SettingNameInfo>GFN Frame Rate Limiter</SettingNameInfo>
+        <SettingID>277041167</SettingID>
         <SettingValue>0</SettingValue>
         <ValueType>Dword</ValueType>
       </ProfileSetting>
