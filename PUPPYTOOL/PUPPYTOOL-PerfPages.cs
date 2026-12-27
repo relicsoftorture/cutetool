@@ -34,6 +34,7 @@ sealed class ThreadBoostPage : ToolPage
         "Exactly what versions up to 3.47 did: background programs move to the E-cores and core 0 is avoided. Its guidance for single game threads never worked, because Windows refused every call.",
         "The same rules as before, with the guidance for single game threads repaired.",
         "Watches first and only acts when there is a reason: the main or render thread sits on an E-core, on a core busy with driver work, or both share one core. Everything else stays with Windows. If frame times get worse, it steps back by itself." };
+    readonly RowList map;
     public ThreadBoostPage(TrayApp app, Action<string> go)
     {
         this.app = app; this.go = go; Config c = app == null ? new Config() : app.Cfg;
@@ -44,6 +45,33 @@ sealed class ThreadBoostPage : ToolPage
         k.Add(30, core0).Add(38, PerfUi.Text("Only for testing. Adaptive already keeps games off core 0 while interrupts are busy there, and gives it back afterwards."));
         anti.Changed += delegate { if (loading) return; if (anti.Checked && MessageBox.Show(FindForm(), "ThreadBoost will ask Windows for permission to set the preferred core of single game threads, also in games with an anti-cheat.\n\nIt does not touch game memory and does not go around protection: if Windows or the anti-cheat refuses, it stops at once. There is still a small risk that an anti-cheat dislikes it.\n\nTurn it on?", "CuteTool", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) { anti.Force(false); return; } Save(); };
         core0.Changed += delegate { Save(); };
+        FlowCard rules = Flow.Card("Thread Director");
+        PSwitch focus = new PSwitch(null, "Restore scheduling when the game loses focus", c.FocusBoost, 0, 0, 100);
+        PSwitch irq = new PSwitch(null, "Adaptive: avoid cores with pinned device interrupts", c.AvoidPins, 0, 0, 100);
+        rules.Add(34, focus).Add(34, irq);
+        focus.Changed += delegate { c.FocusBoost = focus.Checked; Save(); };
+        irq.Changed += delegate { c.AvoidPins = irq.Checked; Save(); };
+        PInput names = new PInput(null, string.Join(Environment.NewLine, c.PerformanceGames.ToArray()), 0, 0, 100, 60, true);
+        rules.Add(56, PerfUi.Text("Optional P-core preference for detected games in Adaptive mode. One process name per line. Uses soft CPU sets on verified hybrid CPUs, excluding core 0. Remove a name to restore normal placement."))
+             .Add(64, names).Add(36, Shell.Button("Save game rules", false, delegate {
+                List<string> list = new List<string>();
+                foreach (string line in names.Box.Lines)
+                {
+                    string name = line.Trim();
+                    if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
+                    if (name == "") continue;
+                    if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { Say("Enter a process name without its folder."); return; }
+                    if (!list.Exists(delegate(string entry) { return entry.Equals(name, StringComparison.OrdinalIgnoreCase); })) list.Add(name);
+                }
+                c.PerformanceGames = list;
+                names.Text = string.Join(Environment.NewLine, list.ToArray());
+                Save();
+             }));
+        map = new RowList(new string[]{"Core","Logical CPUs","Busy","DPC + IRQ","Pins","Placement"}, new int[]{76,112,65,90,54,0});
+        map.EmptyText = "Waiting for a game and a ThreadBoost sample.";
+        Flow.Card("Live core map").Add(220, map).Add(44, PerfUi.Text("P and E mark physical core types. Load shows the busiest sibling. Pins count configured PCI interrupt policies. A thread hint is a preference, not measured residency."));
+        VisibleChanged += delegate { Booster.MapVisible = Visible; };
+        Disposed += delegate { Booster.MapVisible = false; };
         FlowCard n = Flow.Card("Right now"); state = PerfUi.Text(""); live = PerfUi.Text(""); n.Add(40, state).Add(36, live);
         reset = Shell.Button("Try stopped games again", false, delegate { SchedStore.Reset(); Say("ThreadBoost will try again at the next game start."); Refresh2(); }); more = Shell.Button("Show thread details", false, delegate { ToggleDetail(); });
         n.Add(38, more, reset, Shell.Button("Compare on and off", true, delegate { go("compare"); })).Add(22, Status);
@@ -59,6 +87,7 @@ sealed class ThreadBoostPage : ToolPage
         CpuTopology t = CpuTopology.Current; List<string> off = SchedStore.All(); bool on = app == null || app.Cfg.ThreadBoost;
         state.Text = (on ? "" : "ThreadBoost is switched off on the Overview page. ") + Booster.StateText() + (off.Count > 0 ? " Switched off after worse frame times: " + string.Join("; ", off.ToArray()) : ""); reset.Enabled = off.Count > 0;
         CorePressure p = Booster.Pressure; string cost = Booster.CostText(); live.Text = "CPU: " + t.Summary() + (Booster.Active && p != null && p.Samples > 0 ? ". Interrupt load on core 0: " + Irq0(p, t).ToString("0.0", CultureInfo.InvariantCulture) + "%" : "") + (cost.Length > 0 ? ". ThreadBoost itself uses " + cost + "." : ".");
+        map.SetItems(Booster.CoreMap);
         if (detail.Hidden) return; List<RowItem> l = new List<RowItem>(); foreach (DiagRow r in Booster.DiagRows()) l.Add(new RowItem(r, r.Name.Length > 0 ? r.Name : "TID " + r.Tid, r.Role, r.Cpu.ToString("0") + "%", r.Confidence + "%", r.Applied.Length > 0 ? r.Original + " to " + r.Applied : r.Core, r.Reason + (r.Moves > 0 ? " (moved " + r.Moves + "x)" : ""))); rows.SetItems(l);
     }
 }

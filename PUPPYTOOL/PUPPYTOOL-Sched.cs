@@ -326,7 +326,7 @@ static class HintPlanner
         return why.Length > 0;
     }
     // ideal: what Windows has now for each eligible thread. held: hints we applied. now: seconds. frozen: throttling.
-    public static List<HintDecision> Plan(CpuTopology t, CorePressure p, List<ThreadInfo> threads, Dictionary<int, ProcessorNumber> ideal, Dictionary<int, HintState> held, Dictionary<string, int> pinned, double now, bool frozen)
+    public static List<HintDecision> Plan(CpuTopology t, CorePressure p, List<ThreadInfo> threads, Dictionary<int, ProcessorNumber> ideal, Dictionary<int, HintState> held, Dictionary<string, int> pinned, double now, bool frozen, bool avoidPins = false)
     {
         List<HintDecision> o = new List<HintDecision>();
         List<ThreadInfo> el = new List<ThreadInfo>(); foreach (ThreadInfo x in threads) if (ThreadClassifier.Eligible(x) && ideal.ContainsKey(x.Tid)) el.Add(x);
@@ -342,6 +342,7 @@ static class HintPlanner
             bool bad = false;
             if (t.Hybrid && !t.IsP(at)) { bad = true; why = "its ideal processor is an E-core"; }
             else if (at.Reserved) { bad = true; why = "its ideal core is reserved"; }
+            else if (avoidPins && pinned.ContainsKey(at.CoreKey)) { bad = true; why = "its core has a configured device interrupt"; }
             else if (taken.Contains(at.CoreKey)) { bad = true; why = "it shares a core with the main thread"; }
             else if (Bad(p, t, at.CoreKey, out why)) { bad = true; why = "its core is busy with " + why; }
             if (!bad) { if (h != null) h.BadSamples = 0; taken.Add(at.CoreKey); o.Add(Dec(x.Tid, h == null ? "leave" : "keep", null, h == null ? "Windows already uses a healthy P-core" : "hint still good")); continue; }
@@ -351,10 +352,11 @@ static class HintPlanner
             CpuLp best = null; double bs = 1e9;
             foreach (CpuLp c in t.PCoreHeads())
             {
-                string w; if (c.Reserved || taken.Contains(c.CoreKey) || c.CoreKey == at.CoreKey || Bad(p, t, c.CoreKey, out w)) continue;
+                string w; if (c.Reserved || c.Allocated || c.Parked || (avoidPins && pinned.ContainsKey(c.CoreKey)) || taken.Contains(c.CoreKey) || c.CoreKey == at.CoreKey || Bad(p, t, c.CoreKey, out w)) continue;
                 int pin; pinned.TryGetValue(c.CoreKey, out pin); double s = Score(p, t, c.CoreKey, pin); if (s < bs) { bs = s; best = c; }
             }
             int ap; pinned.TryGetValue(at.CoreKey, out ap); double cur = Score(p, t, at.CoreKey, ap) + (t.Hybrid && !t.IsP(at) ? 60 : 0) + (taken.Contains(at.CoreKey) ? 40 : 0);
+            if (avoidPins && ap > 0) cur += Advantage;
             // a move costs warm L1/L2 caches: it has to win by more than that, and more so each time
             double need = Advantage + MovePenalty * Math.Min(4, h.Moves);
             if (best == null) { taken.Add(at.CoreKey); o.Add(Dec(x.Tid, "leave", null, why + ", no healthy P-core is free")); }
@@ -539,6 +541,26 @@ sealed class HintSession
 }
 
 // ================================================================ the director: one per game session
+static class DirectorPolicy
+{
+    public static bool Away(bool enabled, int game, int foreground)
+    {
+        return enabled && game > 0 && foreground != game;
+    }
+    public static uint[] Preferred(CpuTopology t, Dictionary<string,int> pinned, bool avoid)
+    {
+        if (!t.Trusted || !t.Hybrid || t.Groups != 1) return null;
+        List<uint> ids = new List<uint>();
+        HashSet<string> cores = new HashSet<string>();
+        foreach (CpuLp lp in t.Lps)
+        {
+            if (!t.IsP(lp) || lp.Reserved || lp.Allocated || lp.Parked || lp.CoreKey == "0:0") continue;
+            if (avoid && pinned.ContainsKey(lp.CoreKey)) continue;
+            ids.Add(lp.SetId); cores.Add(lp.CoreKey);
+        }
+        return cores.Count >= 2 ? ids.ToArray() : null;
+    }
+}
 static class SchedMode { public const int Native = 0, Existing = 1, Corrected = 2, Adaptive = 3; public static readonly string[] Names = { "Windows only", "ThreadBoost 1 (as shipped)", "ThreadBoost 1 (repaired)", "Adaptive" }; public static string Name(int m) { return m >= 0 && m < Names.Length ? Names[m] : "?"; } }
 sealed class DiagRow { public int Tid; public string Role = "", Name = "", Core = "", Original = "", Applied = "", Reason = "", Pressure = ""; public double Cpu; public int Confidence, Moves; }
 
@@ -550,6 +572,32 @@ sealed class Director
     public List<DiagRow> Rows = new List<DiagRow>(); public string State = "starting"; public bool Diagnostics; public double CostMs; public int Passes; public bool Paused;
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 
+    public bool AvoidPins;
+    public void Suspend()
+    {
+        Hints.ReleaseAll("game lost focus");
+        confirm.Clear(); prev.Clear(); threads.Clear(); lastSec = -1;
+        Rows = new List<DiagRow>();
+    }
+    public List<RowItem> CoreRows()
+    {
+        List<RowItem> rows = new List<RowItem>();
+        foreach (CpuLp lp in Topo.Lps)
+        {
+            if (lp.SmtIndex != 0) continue;
+            CoreLoad c = Load.Core(Topo, lp.CoreKey, true);
+            string role = lp.Reserved ? "Reserved" : lp.Parked ? "Parked" : "";
+            foreach (HintRule rule in Hints.Rules.Values)
+                if (rule.State.Core == lp.CoreKey) role = "Hint TID " + rule.Tid;
+            List<string> ids = new List<string>();
+            foreach (CpuLp sibling in Topo.Lps) if (sibling.CoreKey == lp.CoreKey) ids.Add(sibling.Flat.ToString());
+            rows.Add(new RowItem(null, (Topo.Hybrid ? (Topo.IsP(lp) ? "P " : "E ") : "") + lp.CoreKey,
+                string.Join(", ", ids.ToArray()), Load.Samples > 0 ? c.Busy.ToString("0") + "%" : "-",
+                Load.Samples > 0 ? (c.Dpc + c.Irq).ToString("0.0") + "%" : "-",
+                pinned.ContainsKey(lp.CoreKey) ? pinned[lp.CoreKey].ToString() : "-", role));
+        }
+        return rows;
+    }
     public Director(int pid, int m, CpuTopology t, CorePressure load, IThreadApi api, Dictionary<string, int> pins) { Pid = pid; mode = m; Topo = t; Load = load; Hints = new HintSession(pid, t, api); pinned = pins ?? new Dictionary<string, int>(); }
 
     // every 5 s from ThreadBoost's worker thread
@@ -587,7 +635,7 @@ sealed class Director
         Dictionary<int, ProcessorNumber> ideal = new Dictionary<int, ProcessorNumber>(); Dictionary<int, string> own = new Dictionary<int, string>();
         foreach (ThreadInfo t in busy) { ProcessorNumber p; string r; if (Hints.Inspect(t, out p, out r)) { if (r.Length == 0) ideal[t.Tid] = p; else own[t.Tid] = r; } if (Hints.Blocked) { State = Hints.BlockedWhy; return; } }
         ThreadClassifier.Classify(busy); Hints.DropForeign(ideal);
-        List<HintDecision> plan = mode == SchedMode.Corrected ? Legacy(busy, ideal) : HintPlanner.Plan(Topo, Load, busy, ideal, States(), pinned, now, throttled);
+        List<HintDecision> plan = mode == SchedMode.Corrected ? Legacy(busy, ideal) : HintPlanner.Plan(Topo, Load, busy, ideal, States(), pinned, now, throttled, AvoidPins);
         if (!Paused)
         {
             foreach (HintDecision d in plan)

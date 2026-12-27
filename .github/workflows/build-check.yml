@@ -607,3 +607,19 @@ jobs:
           CS @('quit'); Start-Sleep 2; "agent stopped: $($p.HasExited)"
           Get-Content "$d\cuteshell.log" -ErrorAction SilentlyContinue | Select-Object -Last 45
           if (-not $ok -or -not $back -or $p.HasExited -eq $false -or $script:catchFail) { exit 1 }
+  portable-scheduler:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the Windows sources and run synthetic scheduler tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mono-devel xvfb > /dev/null
+          mcs -sdk:4.8 -langversion:5 -main:SchedTest -out:SchedTest.exe -r:System.Windows.Forms -r:System.Drawing -r:System.Web.Extensions -r:System.Management -r:System.Xml -r:System.Security -r:System.IO.Compression -r:System.IO.Compression.FileSystem PUPPYTOOL/*.cs ci/SchedTest.cs ci/ThemeTest.cs
+          mono SchedTest.exe --pure
+          mcs -sdk:4.8 -langversion:5 -main:ThemeTest -out:ThemeTest.exe -r:System.Windows.Forms -r:System.Drawing -r:System.Web.Extensions -r:System.Management -r:System.Xml -r:System.Security -r:System.IO.Compression -r:System.IO.Compression.FileSystem PUPPYTOOL/*.cs ci/SchedTest.cs ci/ThemeTest.cs
+          xvfb-run -a mono ThemeTest.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: style-scenes
+          path: '*.png'

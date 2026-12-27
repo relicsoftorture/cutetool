@@ -148,12 +148,45 @@ static class Look
         return d;
     }
 
+    static List<WpMonitor> previousWalls;
+    static string previousFit;
+    public static string Artwork(string style)
+    {
+        string file = style == "Cappie" || style == "Phoenix" ? style + ".jpg" : "CuteOS-Wallpaper.png";
+        return Path.Combine(Config.Root, "PUPPYTOOL", "Look", file);
+    }
+    public static void StageStyle(string name, string accent, string bg, string card, string text)
+    {
+        if (Busy) return;
+        Pending["cutetool.style"] = name;
+        Pending["accent.color"] = Pending["theme.border"] = Pending["focus.active_border"] = accent;
+        Pending["accent.taskbar"] = "0";
+        Pending["accent.sync_border"] = Pending["theme.windows"] = Pending["theme.dark"] = "1";
+        Pending["theme.caption"] = Pending["focus.inactive_border"] = card;
+        Pending["theme.text"] = text;
+        Pending["effects.system_dark"] = "on";
+        Pending["theme.explorer_bg"] = "1";
+        Pending["theme.explorer_bg_color"] = Pending["taskbar.tint"] = bg;
+        Pending["taskbar.style"] = "clear";
+        Pending["taskbar.hide_line"] = "1";
+        Fire();
+    }
+
     // write the pending values and let CuteShell apply them
     public static void Apply(string label)
     {
         if (Busy) return;
         Dictionary<string, string> diff = Diff();
         if (diff.Count == 0) { Status = "Nothing to apply."; if (Applied != null) Applied(null, EventArgs.Empty); return; }
+        previousWalls = null;
+        string style;
+        if (diff.TryGetValue("cutetool.style", out style))
+        {
+            previousWalls = WallpaperCore.Monitors();
+            previousFit = WallpaperCore.CurrentFit();
+            string error = WallpaperCore.Set("", Artwork(style), "fill");
+            if (error.Length > 0) { previousWalls = null; MessageBox.Show(error, "CuteTool wallpaper"); return; }
+        }
         Busy = true; Status = "Applying...";
         Dictionary<string, string> before = new Dictionary<string, string>();
         foreach (KeyValuePair<string, string> p in diff) { string s; before[p.Key] = Saved.TryGetValue(p.Key, out s) ? s : null; }
@@ -170,6 +203,12 @@ static class Look
     public static void UndoLast()
     {
         if (Busy || !CanUndo) return;
+        if (previousWalls != null)
+        {
+            foreach (WpMonitor m in previousWalls)
+                if (File.Exists(m.Image)) WallpaperCore.Set(m.Id, m.Image, previousFit);
+            previousWalls = null;
+        }
         Busy = true; Status = "Undoing...";
         Dictionary<string, string> back = undo; undo = null;
         Thread t = new Thread(delegate()
@@ -457,13 +496,15 @@ class PreviewDesk : Control
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         Look.Changed += OnLook; Disposed += delegate { Look.Changed -= OnLook; if (wall != null) wall.Dispose(); };
     }
-    void OnLook(object s, EventArgs e) { Invalidate(); }
+    void OnLook(object s, EventArgs e) { wallTried = false; if (wall != null) { wall.Dispose(); wall = null; } Invalidate(); }
     void LoadWall()
     {
         wallTried = true;
         try
         {
             string p = Convert.ToString(Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop", "WallPaper", ""));
+            string requested = Look.Get("cutetool.style", "");
+            if (requested.Length > 0 && requested != Theme.Style) p = Look.Artwork(requested);
             if (!string.IsNullOrEmpty(p) && File.Exists(p)) { using (Image i = Image.FromFile(p)) { Bitmap b = new Bitmap(480, 270); using (Graphics g = Graphics.FromImage(b)) { g.InterpolationMode = InterpolationMode.HighQualityBilinear; g.DrawImage(i, 0, 0, 480, 270); } wall = b; } }
         }
         catch { }
@@ -615,6 +656,11 @@ class LooksPage : AppearanceHost
     public LooksPage(Hud h, TrayApp a)
     {
         hud = h; app = a;
+        Flow.Card("CUTEOS + CUTETOOL").Add(56,
+            Tile("Hu Tao", "Original", delegate { Look.StageStyle("Hu Tao", "#FF796D", "#160F11", "#241719", "#FFF1D9"); }),
+            Tile("Cappie", "Midnight Arcade", delegate { Look.StageStyle("Cappie", "#FF81C5", "#0C1230", "#151F46", "#FFF6FE"); }),
+            Tile("Phoenix", "Daybreak", delegate { Look.StageStyle("Phoenix", "#FFD477", "#09162C", "#122341", "#FFF9ED"); }))
+            .Add(42, LookUi.Note("Apply changes the CuteTool palette, Windows accents and clear taskbar. Switching styles sets the wallpaper on all monitors. Active wallpaper schedules still run."));
         PreviewDesk pv = new PreviewDesk();
         Flow.Card("PREVIEW").Add(280, pv).Add(28, LookUi.Note("This is a mock desktop. It follows every change on these pages before anything is applied to Windows."));
         FlowCard lk = Flow.Card("LOOKS");

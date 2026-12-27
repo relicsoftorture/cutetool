@@ -20,20 +20,24 @@ using System.Windows.Forms;
 
 static class Theme
 {
-    // CuteTool visual direction: warm ink with cinnabar and lantern gold accents.
-    public static readonly Color Bg = Color.FromArgb(34,17,28);
-    public static readonly Color Panel = Color.FromArgb(77,39,50);
-    public static readonly Color PanelHi = Color.FromArgb(112,54,64);
-    public static readonly Color Accent = Color.FromArgb(255,146,119);
-    public static readonly Color Accent2 = Color.FromArgb(255,207,146);
-    public static readonly Color Text = Color.FromArgb(255,240,217);
-    public static readonly Color Muted = Color.FromArgb(232,193,183);
-    public static readonly Color Low = Color.FromArgb(219,117,103);
-    public static readonly Color Desk = Color.FromArgb(255,207,146);
-    public static readonly Color Card = Color.FromArgb(51,25,38);
-    public static readonly Color Line = Color.FromArgb(123,65,75);
-    public static readonly Color Good = Color.FromArgb(128, 226, 170), Warn = Color.FromArgb(244, 200, 110), Bad = Color.FromArgb(246, 128, 140);   // status colours: on / careful / off or failed
-    public static readonly Color CardTop = Color.FromArgb(65,30,44);   // top of the card gradient
+    public static Color Bg, Panel, PanelHi, Accent, Accent2, Text, Muted, Low, Desk, Card, Line, CardTop;
+    public static readonly Color Good = Color.FromArgb(128,226,170), Warn = Color.FromArgb(244,200,110), Bad = Color.FromArgb(246,128,140);
+    public static string Style { get; private set; }
+    static Theme()
+    {
+        string name;
+        CuteIni.ReadAll().TryGetValue("cutetool.style", out name);
+        SelectStyle(name);
+    }
+    public static void SelectStyle(string name)
+    {
+        Style = name == "Cappie" || name == "Phoenix" ? name : "Hu Tao";
+        string palette = Style == "Cappie" ? "0C1230 253D76 51396E FF81C5 C2B6FF FFF6FE C5CFF5 FF81C5 A2B9FF 151F46 545A91 1E2B59" :
+                         Style == "Phoenix" ? "09162C 263D5F 3F5674 FFD477 FFE4A3 FFF9ED C4D7EA FFD477 95C7FF 122341 456183 1C3050" :
+                         "22111C 4D2732 703640 FF9277 FFCF92 FFF0D9 E8C1B7 DB7567 FFCF92 331926 7B414B 411E2C";
+        Color[] c = Array.ConvertAll(palette.Split(' '), delegate(string hex) { return ColorTranslator.FromHtml("#" + hex); });
+        Bg = c[0]; Panel = c[1]; PanelHi = c[2]; Accent = c[3]; Accent2 = c[4]; Text = c[5]; Muted = c[6]; Low = c[7]; Desk = c[8]; Card = c[9]; Line = c[10]; CardTop = c[11];
+    }
     public static Bitmap TrayBitmap(int size, Color tint)
     {
         Bitmap bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
@@ -270,6 +274,8 @@ class Config
     public List<string> HighGames = new List<string>();
     public List<string> NotGames = new List<string>();     // "Never a game": auto-detect skips these
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
+    public bool FocusBoost = true, AvoidPins = false;
+    public List<string> PerformanceGames = new List<string>();
     public int BoostMode = SchedMode.Adaptive; public bool BoostAntiCheat = false, ReserveCore0 = false;   // ThreadBoost 2.0 (Tune > ThreadBoost)
     public bool Core0Owned = false;   // PUPPYTOOL set the core-0 reservation (so it may remove it again)
     public bool MusicEq = true;       // Equalizer APO music preset, active at all times (desktop and games); only if Equalizer APO is installed   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
@@ -304,6 +310,8 @@ class Config
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
             c.BoostAntiCheat = Flag(d, "boostAntiCheat", false); c.ReserveCore0 = Flag(d, "reserveCore0", c.Core0Owned);   // an existing core-0 reservation is kept
+            c.FocusBoost = Flag(d, "focusBoost", true); c.AvoidPins = Flag(d, "avoidPins", false);
+            if (d.ContainsKey("performanceGames")) c.PerformanceGames = Names(d["performanceGames"]);
             try { if (d.ContainsKey("boostMode")) c.BoostMode = Math.Max(0, Math.Min(3, Convert.ToInt32(d["boostMode"]))); } catch { }
             c.MusicEq = Flag(d, "musicEq", true); c.GhAsked = Flag(d, "ghAsked", false);
             if (d.ContainsKey("trinityDir") && d["trinityDir"] != null) c.TrinityDir = d["trinityDir"].ToString();
@@ -333,6 +341,7 @@ class Config
             bool damaged = d == null && File.Exists(FilePath);   // keep the good .bak instead of rotating a damaged file into it
             if (d == null) d = Read(FilePath + ".bak") ?? new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
+            d["focusBoost"] = FocusBoost; d["avoidPins"] = AvoidPins; d["performanceGames"] = PerformanceGames;
             d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["boostMode"] = BoostMode; d["boostAntiCheat"] = BoostAntiCheat; d["reserveCore0"] = ReserveCore0; d["discordInBoost"] = DiscordInBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             string tmp = FilePath + ".tmp";
@@ -5784,7 +5793,40 @@ static class Booster
         return false;
     }
 
-    public static void Start(string game, int pid)
+    static readonly object session = new object();
+    public static bool FocusBoost, AvoidPins, UsePerformance;
+    static volatile bool away;
+    static uint[] preferred, appliedSets;
+    public static volatile bool MapVisible;
+    public static volatile List<RowItem> CoreMap = new List<RowItem>();
+    static bool WantsSets() { return preferred != null || Mode == SchedMode.Existing || Mode == SchedMode.Corrected || core0Rule.Excluded; }
+    static void Engage()
+    {
+        if (Mode == SchedMode.Native) return;
+        if (WantsSets() && (director == null || !director.Paused)) GameCpuRule(true);
+        DwmMmcssRule(true); DwmRule(true);
+    }
+    static bool CheckFocus()
+    {
+        bool suspend = DirectorPolicy.Away(FocusBoost, gamePid, Fg());
+        if (suspend)
+        {
+            away = true;
+            if (director != null) lock (director) director.Suspend();
+            GameCpuRule(false); DwmRule(false); DwmMmcssRule(false);
+            lock (gate) {
+                foreach (int id in new List<int>(saved.Keys))
+                    if (Restore(id, saved[id])) saved.Remove(id);
+                lastCpu.Clear();
+            }
+            lastTick = DateTime.MinValue;
+            return false;
+        }
+        if (away) { away = false; lastDirectorUtc = DateTime.MinValue; Engage(); }
+        return true;
+    }
+    public static void Start(string game, int pid) { lock (session) StartSession(game, pid); }
+    static void StartSession(string game, int pid)
     {
         ReleaseHints("new game");
         lock (gate)
@@ -5803,15 +5845,19 @@ static class Booster
         if (m >= SchedMode.Corrected && SchedStore.IsOff(game)) { hintsOffWhy = "turned off for this game: " + SchedStore.Why(game); m = SchedMode.Existing; }
         director = pid > 0 ? new Director(pid, m, topo, pressure, new WinThreadApi(), pins) : null;
         Log.W("thread boost: " + SchedMode.Name(Mode) + "; " + topo.Summary() + (topo.Trusted ? "" : " (" + topo.Why + ")") + (hintsOffWhy.Length > 0 ? "; thread hints off: " + hintsOffWhy : "") + (irqText.Count > 0 ? "; interrupt pins: " + string.Join("; ", irqText.ToArray()) : ""));
-        // the first ThreadBoost always took core 0 away from the game. Adaptive does it only while core 0 is really busy with interrupts (Core0Tick).
-        if (Mode == SchedMode.Existing || Mode == SchedMode.Corrected) GameCpuRule(true);
-        DwmMmcssRule(true);
-        DwmRule(true);
+        preferred = UsePerformance && m == SchedMode.Adaptive ? DirectorPolicy.Preferred(topo, pins, AvoidPins) : null;
+        if (director != null) director.AvoidPins = AvoidPins;
+        CoreMap = new List<RowItem>();
+        away = DirectorPolicy.Away(FocusBoost, pid, Fg());
+        if (!away) Engage();
+        if (Mode == SchedMode.Native) return;
         ThreadPool.QueueUserWorkItem(delegate { TrimEtw(); });
         Log.W("thread boost ON for " + game);
     }
-    public static void Stop()
+    public static void Stop() { lock (session) StopSession(); }
+    static void StopSession()
     {
+        away = false; preferred = null; CoreMap = new List<RowItem>();
         Director d = director; if (d != null && d.Passes > 0) Log.W("thread boost: " + d.State + "; cost " + tickCostMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms per pass (thread hints " + d.CostMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms)");
         if (d != null && d.Hints.Guard.Tripped) SchedStore.TurnOff(gameName, d.Hints.Guard.Why);
         ReleaseHints("game ended");
@@ -5839,6 +5885,7 @@ static class Booster
         for (int attempt = 0; attempt < 5; attempt++)
         {
             Thread.Sleep(2000);
+            lock (session) {
             if (Active) return; // a new game owns the current scheduler state now
             ReleaseHints("retry");
             lock (gate)
@@ -5854,6 +5901,7 @@ static class Booster
             lock (gate) foreach (Saved sv in saved.Values) if (sv.Restrained || sv.Demoted) { pending = true; break; }
             if (!pending && dwmOriginalCpuSets.Count == 0 && !gameCpuSetsCaptured) return;
             Log.W("thread boost: restoration retry " + (attempt + 1) + "/5; pending background/DWM/game state remains");
+            }
         }
         Log.W("thread boost: some original scheduler state could not be restored after five retries; see previous errors");
     }
@@ -6152,9 +6200,10 @@ static class Booster
                 if (!CaptureDefaultCpuSets(h, out original)) { Log.W("thread boost: game CPU rule: original CPU Sets could not be queried; leaving game unchanged"); return; }
                 if (original.Length > 0) { Log.W("thread boost: the game already has its own CPU sets - left as they are"); return; }
                 UIntPtr pm, sm; if (GetProcessAffinityMask(h, out pm, out sm) && pm != sm && pm != UIntPtr.Zero) { Log.W("thread boost: the game already has its own affinity - left as it is"); return; }
-                if (!ApplyCpuSets(h, gameSets)) { Log.W("thread boost: game CPU rule: could not apply non-core-0 CPU Sets"); return; }
-                gameOriginalCpuSets = original; gameCpuSetsCaptured = true; gameCpuPid = gamePid;
-                Log.W("thread boost: game assigned " + gameSets.Length + " soft CPU Sets; physical core 0 excluded, P/E cores otherwise available");
+                uint[] target = preferred ?? gameSets;
+                if (!ApplyCpuSets(h, target)) { Log.W("thread boost: game CPU rule: could not apply non-core-0 CPU Sets"); return; }
+                appliedSets = target; gameOriginalCpuSets = original; gameCpuSetsCaptured = true; gameCpuPid = gamePid;
+                Log.W("thread boost: game assigned " + target.Length + (preferred != null ? " preferred P-core CPU sets" : " non-core-0 CPU sets"));
             }
             finally { CloseHandle(h); }
         }
@@ -6171,7 +6220,7 @@ static class Booster
             {
                 uint[] current;
                 if (!CaptureDefaultCpuSets(h, out current)) { Log.W("thread boost: game CPU-set restore deferred; current state unavailable"); return; }
-                if (!SameSet(current, gameSets)) { Log.W("thread boost: game CPU Sets changed externally; preserving external settings"); gameCpuSetsCaptured = false; gameOriginalCpuSets = null; gameCpuPid = 0; gameCpuStartUtc = DateTime.MinValue; return; }
+                if (!SameSet(current, appliedSets)) { Log.W("thread boost: game CPU Sets changed externally; preserving external settings"); gameCpuSetsCaptured = false; gameOriginalCpuSets = null; gameCpuPid = 0; gameCpuStartUtc = DateTime.MinValue; return; }
                 if (ApplyCpuSets(h, gameOriginalCpuSets))
                 {
                     Log.W("thread boost: original game CPU Sets restored");
@@ -6270,15 +6319,16 @@ static class Booster
         lock (d) { if (d.Hints.ReleaseAll(reason)) { if (!Active || reason == "new game") director = null; } }
     }
     // comparison runs switch the live parts on and off without ending the session
-    public static void PauseHints(bool on)
+    public static void PauseHints(bool on) { lock (session) PauseSession(on); }
+    static void PauseSession(bool on)
     {
         Director d = director; if (d == null) return;
         lock (d) { d.Paused = on; if (on) d.Hints.ReleaseAll("comparison run"); }
-        if (on) GameCpuRule(false); else if (Mode == SchedMode.Existing || Mode == SchedMode.Corrected || core0Rule.Excluded) GameCpuRule(true);
+        if (on) GameCpuRule(false); else if (!away && WantsSets()) GameCpuRule(true);
     }
     public static bool HintsActive { get { Director d = director; return d != null && d.Hints.Rules.Count > 0; } }
     // frame times of the last window, from the match report's PresentMon
-    public static void FrameWindow(double p99) { Director d = director; if (d == null || d.Paused) return; bool was = d.Hints.Guard.Tripped; d.Hints.Guard.Window(p99, d.Hints.Rules.Count > 0 || core0Rule.Excluded); if (!was && d.Hints.Guard.Tripped) Log.W("thread boost: fallback - " + d.Hints.Guard.Why); }
+    public static void FrameWindow(double p99) { Director d = director; if (d == null || d.Paused || away) return; bool was = d.Hints.Guard.Tripped; d.Hints.Guard.Window(p99, d.Hints.Rules.Count > 0 || core0Rule.Excluded || preferred != null && gameCpuSetsCaptured); if (!was && d.Hints.Guard.Tripped) Log.W("thread boost: fallback - " + d.Hints.Guard.Why); }
     static bool Throttled()
     {
         // "% Performance Limit" below 100 = the firmware is holding the CPU back (power or temperature)
@@ -6305,7 +6355,8 @@ static class Booster
         lastDirectorUtc = DateTime.UtcNow; d.Diagnostics = Diagnostics; bool hot = Throttled();
         if (d.Window == IntPtr.Zero || d.Passes % 12 == 0) d.Window = BiggestWindow(d.Pid);
         lock (d) { if (!ReferenceEquals(d, director)) return; d.Pass(ThreadSnapshot.Of(d.Pid), hot); }
-        if (Mode == SchedMode.Adaptive && !d.Paused && !Core0.Active() && pressure.Samples > 0 && core0Rule.Feed(pressure.Core(d.Topo, "0:0", false)))
+        if (d.Hints.Guard.Tripped || d.Hints.Blocked) { preferred = null; GameCpuRule(false); return; }
+        if (preferred == null && Mode == SchedMode.Adaptive && hintsOffWhy.Length == 0 && !d.Paused && !Core0.Active() && pressure.Samples > 0 && core0Rule.Feed(pressure.Core(d.Topo, "0:0", false)))
         {
             Log.W("thread boost: core 0 interrupt load " + core0Rule.Pressure.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "% - the game " + (core0Rule.Excluded ? "prefers the other cores" : "may use core 0 again"));
             GameCpuRule(core0Rule.Excluded);
@@ -6313,7 +6364,7 @@ static class Booster
     }
     public static List<DiagRow> DiagRows() { Director d = director; return d == null ? new List<DiagRow>() : d.Rows; }
     public static List<HintEvent> DiagEvents() { Director d = director; if (d == null) return new List<HintEvent>(); lock (d) return new List<HintEvent>(d.Hints.Events); }
-    public static string StateText() { if (!Active) return "No game is running."; if (hintsOffWhy.Length > 0) return hintsOffWhy; Director d = director; return d == null ? "The game's process was not found." : d.State; }
+    public static string StateText() { if (!Active) return "No game is running."; if (away) return "Game out of focus. Scheduling paused."; if (hintsOffWhy.Length > 0) return hintsOffWhy; Director d = director; return d == null ? "The game's process was not found." : d.State; }
     public static string CostText() { return ticks == 0 ? "" : tickCostMs.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " ms every 2 s"; }
     public static CorePressure Pressure { get { return pressure; } }
     public static string DirectorStatus()
@@ -6330,8 +6381,10 @@ static class Booster
     }
 
     // focus hook: the program you alt-tab to gets its normal settings back immediately
-    public static void OnForeground(int pid)
+    public static void OnForeground(int pid) { lock (session) ForegroundSession(pid); }
+    static void ForegroundSession(int pid)
     {
+        if (Active && FocusBoost && !CheckFocus()) return;
         if (!Active) return;
         lock (gate)
         {
@@ -6347,15 +6400,17 @@ static class Booster
     }
 
     // every 2 s while a game runs (called on a worker thread)
-    public static void Tick(int foregroundPidUnused)
+    public static void Tick(int foregroundPidUnused) { lock (session) TickSession(); }
+    static void TickSession()
     {
-        if (!Active) return;
+        if (!Active || Mode == SchedMode.Native) return;
+        bool focused = CheckFocus();
         long t0 = Stopwatch.GetTimestamp();
         Core0.Sample();
         if (!pressure.Sample(CpuTopology.Current) && pressure.Samples == 0 && pressure.Error.Length > 0 && ticks == 1) Log.W("thread boost: " + pressure.Error);
-        CheckSpill();
-        SampleDpcDiagnostics();
-        DirectorTick();
+        if (focused) { CheckSpill(); SampleDpcDiagnostics(); DirectorTick(); }
+        if (director != null && MapVisible) lock (director) CoreMap = director.CoreRows();
+        if (!focused) return;
         DateTime now = DateTime.Now; double dt = lastTick == DateTime.MinValue ? 0 : (now - lastTick).TotalMilliseconds; lastTick = now;
         if (mySession < 0) using (Process me = Process.GetCurrentProcess()) mySession = me.SessionId;
         int cores = Environment.ProcessorCount;
@@ -7321,6 +7376,18 @@ class TrayApp : ApplicationContext
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
         Motion.Suppress = delegate { return activeGame.Length > 0 || (hud != null && (!hud.Visible || hud.WindowState == FormWindowState.Minimized)); };
         hud = new Hud(this);
+        Look.Applied += delegate {
+            string style = Look.Get("cutetool.style", "Hu Tao");
+            if (Theme.Style == style || hud.IsDisposed) return;
+            hud.BeginInvoke((MethodInvoker)delegate {
+                Hud previous = hud;
+                Theme.SelectStyle(style);
+                hud = new Hud(this);
+                hud.Bounds = previous.Bounds;
+                if (previous.Visible) { hud.Show(); hud.Go("look"); }
+                previous.Dispose();
+            });
+        };
         // Hardware Hub: re-apply validated GPU tuning (or undo it after a crash), then watch it while it's being tested
         SynchronizationContext hwUi = SynchronizationContext.Current;
         HwGpu.Startup(delegate(string msg) { if (hwUi != null) hwUi.Post(delegate { Balloon(msg); }, null); }, delegate { return activeGame.Length > 0; });
@@ -7594,6 +7661,8 @@ class TrayApp : ApplicationContext
         // Windows already boosts foreground and I/O-woken threads dynamically.
         foreach (string oldGame in cfg.HighGames) Booster.SetGameHigh(oldGame, false);
         if (cfg.HighGames.Count > 0) { cfg.HighGames.Clear(); cfg.Save(); }
+        Booster.FocusBoost = cfg.FocusBoost; Booster.AvoidPins = cfg.AvoidPins;
+        Booster.UsePerformance = cfg.PerformanceGames.Exists(delegate(string n) { return string.Equals(n, g, StringComparison.OrdinalIgnoreCase); });
         Booster.Mode = cfg.BoostMode; Booster.AllowAntiCheat = cfg.BoostAntiCheat;
         if (cfg.BoostMode == SchedMode.Native) { Log.W("thread boost: mode is 'Windows only' - nothing is changed for " + g); return; }
         Booster.Start(g, pid);

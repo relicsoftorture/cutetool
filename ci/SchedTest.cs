@@ -92,6 +92,15 @@ static class SchedTest
         Dictionary<int, double[]> sp = new Dictionary<int, double[]>(); sp[2] = new double[] { 60, .2, .1 }; sp[4] = new double[] { 40, .2, .1 }; CorePressure ok = Load(t, sp);
         Dictionary<int, ProcessorNumber> id = new Dictionary<int, ProcessorNumber>(); id[2] = ProcessorNumber.Of(0, 2); id[3] = ProcessorNumber.Of(0, 4);
         List<HintDecision> d = HintPlanner.Plan(t, ok, mr, id, new Dictionary<int, HintState>(), noPins, 100, false); Ok(d.Count == 2 && d[0].Action == "leave" && d[1].Action == "leave", "healthy placement is left to Windows and Thread Director");
+        Dictionary<string,int> driverPins = new Dictionary<string,int>(); driverPins["0:2"] = 1;
+        Ok(DirectorPolicy.Away(true, 12, 14) && !DirectorPolicy.Away(true, 12, 12) && !DirectorPolicy.Away(false, 12, 14), "focus restore and opt out");
+        uint[] targets = DirectorPolicy.Preferred(t, driverPins, true);
+        Ok(targets != null && targets.Length == 6 && Array.IndexOf(targets, t.Find(0,2).SetId) < 0, "avoid reserved core zero, E-cores and driver core");
+        Ok(HintPlanner.Plan(t, ok, mr, id, new Dictionary<int, HintState>(), driverPins, 100, false)[0].Action == "leave", "pin avoidance is opt-in");
+        HintDecision shift = HintPlanner.Plan(t, ok, mr, id, new Dictionary<int, HintState>(), driverPins, 100, false, true)[0];
+        Ok(shift.Action == "apply" && shift.Target.CoreKey != "0:2", "avoid a pinned driver even before a spike");
+        for (int i = 1; i < 8; i++) driverPins["0:" + i] = 1;
+        Ok(DirectorPolicy.Preferred(t, driverPins, true) == null, "insufficient cores keeps Windows placement");
         id[2] = ProcessorNumber.Of(0, 12); d = HintPlanner.Plan(t, ok, mr, id, new Dictionary<int, HintState>(), noPins, 100, false); Ok(d[0].Action == "apply" && t.IsP(d[0].Target) && d[0].Target.CoreKey != "0:4", "main thread on an E-core: moved to " + (d[0].Target == null ? "?" : "LP" + d[0].Target.Number) + " (" + d[0].Reason + ")");
         d = HintPlanner.Plan(t, ok, mr, id, new Dictionary<int, HintState>(), noPins, 100, true); Ok(d[0].Action == "wait", "no moves while the CPU is power or heat limited");
         sp[2] = new double[] { 90, 9, 2 }; CorePressure hot = Load(t, sp); id[2] = ProcessorNumber.Of(0, 2); d = HintPlanner.Plan(t, hot, mr, id, new Dictionary<int, HintState>(), noPins, 100, false); Ok(d[0].Action == "apply" && d[0].Target.Number != 2, "core busy with driver work: " + d[0].Reason);
