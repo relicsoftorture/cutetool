@@ -38,6 +38,11 @@ jobs:
         run: |
           V=$(tr -d '\r\n ' < PUPPYTOOL/version.txt)
           sh build-release.sh
+          for file in version.txt PUPPYTOOL.cs PUPPYTOOL-Sched.cs PUPPYTOOL-PerfPages.cs PUPPYTOOL-Shell.cs PUPPYTOOL-Appearance.cs PUPPYTOOL-Wallpaper.cs Look/Cappie.jpg Look/Phoenix.jpg Look/CuteOS-Wallpaper.png cuteshell.exe cuteshell_tap.dll; do
+            path="PUPPYTOOL/$file"
+            unzip -p "dist/puppytool-$V.zip" "$path" | cmp - "$path"
+            echo "Verified $path"
+          done
           git log -1 --format=%B | sed '/Co-Authored-By/,$d' > notes.md
           if gh release view "v$V" >/dev/null 2>&1; then
             gh release upload "v$V" "dist/puppytool-$V.zip" --clobber
