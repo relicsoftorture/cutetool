@@ -46,7 +46,13 @@ function Write-Bytes([string]$path,[byte[]]$bytes) {
     $tmp = "$path.cute-$([guid]::NewGuid().ToString('N')).tmp"
     try {
         [IO.File]::WriteAllBytes($tmp,$bytes)
-        if ([IO.File]::Exists($path)) { [IO.File]::Replace($tmp,$path,$null) } else { [IO.File]::Move($tmp,$path) }
+        if ([IO.File]::Exists($path)) {
+            # Windows PowerShell 5.1 converts a null string argument to an empty path.
+            # Use an actual same-directory backup path and remove it only after replacement succeeds.
+            $old = "$tmp.bak"
+            [IO.File]::Replace($tmp,$path,$old)
+            try { [IO.File]::Delete($old) } catch { Write-Warning "Theme backup retained: $old" }
+        } else { [IO.File]::Move($tmp,$path) }
     } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
 }
 function Restore-State($snap) {
