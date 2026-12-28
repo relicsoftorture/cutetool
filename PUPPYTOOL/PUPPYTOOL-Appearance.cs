@@ -148,6 +148,26 @@ static class Look
         return d;
     }
 
+    public static bool RustActive { get { return File.Exists(Path.Combine(Config.Root, "winrust-desktop.active")); } }
+    static bool rustUndo;
+    static string ApplyRust(string action, string style)
+    {
+        string script = Path.Combine(Config.Root, "PUPPYTOOL", "CuteOS-WinRustTheme.ps1");
+        if (!File.Exists(script)) throw new FileNotFoundException("WinRust appearance helper missing.", script);
+        string args = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" -Action " + action;
+        if (style == "Cappie" || style == "Phoenix" || style == "Hu Tao") args += " -Style \"" + style + "\"";
+        ProcessStartInfo info = new ProcessStartInfo("powershell.exe", args);
+        info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardOutput = true; info.RedirectStandardError = true;
+        using (Process p = Process.Start(info)) {
+            StringBuilder errors = new StringBuilder();
+            p.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) errors.AppendLine(e.Data); };
+            p.BeginErrorReadLine();
+            string output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            if (p.ExitCode != 0) throw new InvalidOperationException(errors.Length > 0 ? errors.ToString() : "WinRust theme failed with exit code " + p.ExitCode);
+            return output.Trim();
+        }
+    }
     static List<WpMonitor> previousWalls;
     static string previousFit;
     public static string Artwork(string style)
@@ -168,6 +188,11 @@ static class Look
         Pending["theme.explorer_bg"] = "1";
         Pending["theme.explorer_bg_color"] = Pending["taskbar.tint"] = bg;
         Pending["taskbar.style"] = "clear";
+        Pending["taskbar.alignment"] = "center";
+        // Classic apps may paint their own light surfaces; do not globally force white text.
+        Pending["theme.classic_colors"] = Pending["theme.old_tools"] = "0";
+        Pending["theme.old_tools_bg"] = card;
+        Pending["cutetool.wallpaper_revision"] = "cloud-nine-1";
         Pending["taskbar.hide_line"] = "1";
         Fire();
     }
@@ -180,8 +205,9 @@ static class Look
         if (diff.Count == 0) { Status = "Nothing to apply."; if (Applied != null) Applied(null, EventArgs.Empty); return; }
         previousWalls = null;
         string style;
-        if (diff.TryGetValue("cutetool.style", out style))
+        if (diff.ContainsKey("cutetool.wallpaper_revision") || diff.ContainsKey("cutetool.style"))
         {
+            style = Get("cutetool.style", "Hu Tao");
             previousWalls = WallpaperCore.Monitors();
             previousFit = WallpaperCore.CurrentFit();
             string error = WallpaperCore.Set("", Artwork(style), "fill");
@@ -193,10 +219,29 @@ static class Look
         Thread t = new Thread(delegate()
         {
             string r = "";
-            try { CuteIni.SetMany(diff); r = CuteIni.Run("apply"); } catch (Exception e) { r = e.Message; }
+            bool ok = false;
+            rustUndo = false;
+            try {
+                CuteIni.SetMany(diff);
+                if (RustActive) {
+                    if (diff.ContainsKey("cutetool.style") || diff.ContainsKey("taskbar.alignment") || diff.ContainsKey("taskbar.style")) {
+                        r = ApplyRust("Apply", Get("cutetool.style", "Hu Tao")); rustUndo = true;
+                    }
+                    r += " " + CuteIni.Run("apply-look");
+                } else r = CuteIni.Run("apply");
+                ok = true;
+            } catch (Exception e) {
+                r = e.Message;
+                try { CuteIni.SetMany(before); } catch { }
+            }
+            bool succeeded = ok;
+            if (!succeeded && previousWalls != null) {
+                foreach (WpMonitor m in previousWalls) if (File.Exists(m.Image)) WallpaperCore.Set(m.Id, m.Image, previousFit);
+                previousWalls = null;
+            }
             string shown = r.Replace("RESTART_EXPLORER_RECOMMENDED", "").Replace("\r\n", "  -  ").Trim(' ', '-');
             if (shown.Length > 300) shown = shown.Substring(0, 300) + "...";
-            Finish(delegate { undo = before; Busy = false; Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); Status = (label.Length > 0 ? label + " applied. " : "Applied. ") + (shown.Length > 0 ? shown : ""); Fire(); if (Applied != null) Applied(null, EventArgs.Empty); });
+            Finish(delegate { undo = succeeded ? before : null; Busy = false; Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); Status = (succeeded ? (label.Length > 0 ? label + " applied. " : "Applied. ") : "Apply failed: ") + shown; Fire(); if (Applied != null) Applied(null, EventArgs.Empty); });
         });
         t.IsBackground = true; t.Start();
     }
@@ -214,8 +259,15 @@ static class Look
         Thread t = new Thread(delegate()
         {
             string r = "";
-            try { CuteIni.SetMany(back); r = CuteIni.Run("apply"); } catch (Exception e) { r = e.Message; }
-            Finish(delegate { Busy = false; Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); Status = "Undone."; Fire(); if (Applied != null) Applied(null, EventArgs.Empty); });
+            bool ok = false;
+            try {
+                if (RustActive && rustUndo) r = ApplyRust("Undo", "");
+                CuteIni.SetMany(back);
+                r += " " + CuteIni.Run(RustActive ? "apply-look" : "apply");
+                ok = true; rustUndo = false;
+            } catch (Exception e) { r = e.Message; }
+            bool succeeded = ok;
+            Finish(delegate { Busy = false; Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); Status = succeeded ? "Undone." : "Undo failed: " + r; if (!succeeded) undo = back; Fire(); if (Applied != null) Applied(null, EventArgs.Empty); });
         });
         t.IsBackground = true; t.Start();
     }
@@ -564,8 +616,14 @@ class PreviewDesk : Control
             bool left = Look.Get("taskbar.alignment", "center") == "left";
             float ix = left ? 10 * u : Width / 2f - 52 * u;
             Color icon = Look.On("accent.taskbar") ? accent : Color.FromArgb(200, 200, 210);
-            for (int i = 0; i < 5; i++)
-                using (GraphicsPath p = Theme.Round(new RectangleF(ix + i * 22 * u, tb.Y + 6 * u, 16 * u, 16 * u), 4 * u)) using (SolidBrush b = new SolidBrush(i == 0 ? icon : Alpha(icon, 150))) g.FillPath(b, p);
+            using (SolidBrush start = new SolidBrush(Color.FromArgb(110, 178, 255)))
+                for (int row = 0; row < 2; row++) for (int col = 0; col < 2; col++)
+                    g.FillRectangle(start, ix + col * 8.5f * u, tb.Y + (6 + row * 8.5f) * u, 7 * u, 7 * u);
+            for (int i = 1; i < 5; i++)
+                using (GraphicsPath p = Theme.Round(new RectangleF(ix + i * 22 * u, tb.Y + 6 * u, 16 * u, 16 * u), 4 * u)) using (SolidBrush b = new SolidBrush(Alpha(icon, 150))) g.FillPath(b, p);
+            if (!left && ix > 82*u) using (SolidBrush b = new SolidBrush(Color.White)) {
+                using (Font f = Ui.Reg(7f*u)) g.DrawString("◀  ▷  ▶   Media", f, b, 5*u, tb.Y+8*u);
+            }
             using (Font f = Ui.Reg(7f * u)) g.DrawString("14:32", f, new SolidBrush(Color.FromArgb(220, 220, 230)), Width - 40 * u, tb.Y + 8 * u);
             g.ResetClip();
             using (Pen pen = new Pen(Theme.Line)) g.DrawPath(pen, clip);
@@ -657,10 +715,10 @@ class LooksPage : AppearanceHost
     {
         hud = h; app = a;
         Flow.Card("CUTEOS + CUTETOOL").Add(56,
-            Tile("Hu Tao", "Original", delegate { Look.StageStyle("Hu Tao", "#FF796D", "#160F11", "#241719", "#FFF1D9"); }),
-            Tile("Cappie", "Midnight Arcade", delegate { Look.StageStyle("Cappie", "#FF81C5", "#0C1230", "#151F46", "#FFF6FE"); }),
+            Tile("Hu Tao", "Original", delegate { Look.StageStyle("Hu Tao", "#FF9277", "#22111C", "#331926", "#FFF0D9"); }),
+            Tile("Cappie", "Cloud Nine", delegate { Look.StageStyle("Cappie", "#FF81C5", "#0C1230", "#151F46", "#FFF6FE"); }),
             Tile("Phoenix", "Daybreak", delegate { Look.StageStyle("Phoenix", "#FFD477", "#09162C", "#122341", "#FFF9ED"); }))
-            .Add(42, LookUi.Note("Apply changes the CuteTool palette, Windows accents and clear taskbar. Switching styles sets the wallpaper on all monitors. Active wallpaper schedules still run."));
+            .Add(42, LookUi.Note("Apply changes the palette and wallpaper on all monitors. WinRust uses matching shared themes when active. Active wallpaper schedules still run."));
         PreviewDesk pv = new PreviewDesk();
         Flow.Card("PREVIEW").Add(280, pv).Add(28, LookUi.Note("This is a mock desktop. It follows every change on these pages before anything is applied to Windows."));
         FlowCard lk = Flow.Card("LOOKS");

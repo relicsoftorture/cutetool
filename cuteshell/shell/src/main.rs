@@ -582,6 +582,16 @@ fn cmd_winver(mode: &str) -> i32 {
     }
 }
 
+// Shared appearance only: do not touch WinRust's taskbar, restart Explorer or start CuteShell.
+fn cmd_apply_look() -> i32 {
+    let c = cfg::Cfg::load();
+    let mut lines = vec!["Windows appearance applied (shell unchanged)".to_string()];
+    lines.extend(look::apply(&c));
+    log(&lines.join(" | "));
+    out(&lines);
+    0
+}
+
 fn cmd_apply(restart: bool) -> i32 {
     let cp = compat::detect();
     let c = cfg::Cfg::load();
@@ -674,6 +684,7 @@ fn main() {
             "themer" => { run_themer(); 0 }
             "status" => cmd_status(),
             "apply" => cmd_apply(flag("--restart-explorer")),
+            "apply-look" => cmd_apply_look(),
             "restore" => cmd_restore(flag("--hard")),
             "set" if args.len() >= 3 => match cfg::set(&args[1], &args[2..].join(" ")) { Ok(_) => { out(&[format!("{} = {}", args[1], args[2..].join(" "))]); 0 } Err(e) => { out(&[format!("error: {}", e)]); 1 } },
             "start" => { let a = agent_window(); if a != 0 { PostMessageW(a, WM_APP_TOGGLE, 0, 0); 0 } else { out(&["agent not running".into()]); 1 } }
@@ -688,3 +699,4 @@ fn main() {
         std::process::exit(code);
     }
 }
+

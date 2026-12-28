@@ -18,6 +18,28 @@ pub const MUTED: u32 = 0xD6B6AA;
 #[allow(dead_code)]
 pub const LINE: u32 = 0x61373A;
 
+// All CuteShell surfaces use the same three palettes as CuteTool. A single atomic style index
+// keeps drawing cheap and avoids reading the INI file on each frame.
+use std::sync::atomic::{AtomicU8, Ordering};
+static STYLE: AtomicU8 = AtomicU8::new(0);
+const PALETTES: [[u32; 8]; 3] = [
+    [0x22111C,0x331926,0x703640,0xFF9277,0xFFCF92,0xFFF0D9,0xE8C1B7,0x7B414B],
+    [0x0C1230,0x151F46,0x51396E,0xFF81C5,0xC2B6FF,0xFFF6FE,0xC5CFF5,0x545A91],
+    [0x09162C,0x122341,0x3F5674,0xFFD477,0xFFE4A3,0xFFF9ED,0xC4D7EA,0x456183],
+];
+pub fn select_palette(cfg: &Cfg) -> bool {
+    let n = match cfg.raw("cutetool.style").trim() { "Cappie" => 1, "Phoenix" => 2, _ => 0 };
+    STYLE.swap(n, Ordering::Relaxed) != n
+}
+fn col(i: usize) -> u32 { PALETTES[STYLE.load(Ordering::Relaxed) as usize][i] }
+pub fn bg() -> u32 { col(0) }
+pub fn panel() -> u32 { col(1) }
+pub fn panel_hi() -> u32 { col(2) }
+pub fn accent() -> u32 { col(3) }
+pub fn text() -> u32 { col(5) }
+pub fn muted() -> u32 { col(6) }
+pub fn line() -> u32 { col(7) }
+
 const COLS: usize = 6;
 const ROWS: usize = 3;
 
@@ -64,6 +86,7 @@ impl Start {
     }
 
     pub fn load_pinned(&mut self, cfg: &Cfg) {
+        if select_palette(cfg) { self.cache = None; self.labels.clear(); }
         self.pinned = cfg.raw("start.pinned").split(';').filter_map(|e| {
             let p: Vec<&str> = e.split('|').map(|x| x.trim()).collect();
             if p.len() >= 2 && !p[0].is_empty() && !p[1].is_empty() { Some(App::new(p[0], p[1], p.get(2).copied().unwrap_or(""))) } else { None }
@@ -80,7 +103,10 @@ impl Start {
         GetMonitorInfoW(mon, &mut mi);
         let (mut dx, mut dy) = (96u32, 96u32);
         if GetDpiForMonitor(mon, 0, &mut dx, &mut dy) != 0 { dx = 96; }
-        let s = dx as f32 / 96.0;
+        let dpi_s = dx as f32 / 96.0;
+        let wk = mi.rcWork;
+        let s = dpi_s.min(((wk.right-wk.left) as f32 / 624.0).max(0.5))
+                     .min(((wk.bottom-wk.top) as f32 / 688.0).max(0.5));
         if (s - self.s).abs() > 0.01 { self.labels.clear(); for a in self.pinned.iter_mut().chain(self.all.iter_mut()).chain(self.file_results.iter_mut()) { a.icon = None; a.icon_tried = false; } }
         self.s = s;
         self.w = self.ui(600.0);
@@ -133,22 +159,8 @@ impl Start {
             let a = 0.45 * (1.0 - smooth(-2.0 * s, sh, d));
             if a > 0.0 { f[(py * w + px) as usize] = pm([0.0, 0.0, 0.0], a); }
         } }
-        fill_rrect(&mut f, w, h, x0, y0, pw, ph, r, rgb(PANEL_HI), 1.0);                       // 1 px border
-        fill_rrect(&mut f, w, h, x0 + s, y0 + s, pw - 2.0 * s, ph - 2.0 * s, r - s, rgb(PANEL), 0.98);
-        // Cache the silk lantern in the gap above pinned apps.
-        let x=x0+pw-38.0*s;
-        let y=y0+85.0*s;
-        let h_px=h;
-        let mut stroke=|dx:f32,dy:f32,b:f32,h:f32,col:u32| {
-            fill_rrect(&mut f,w,h_px,x+dx*s,y+dy*s,b*s,h*s,b.min(h)*s*0.45,rgb(col),1.0);
-        };
-        stroke(-0.6,-22.0,1.2,44.0,ACCENT2);
-        stroke(-11.0,-11.0,22.0,22.0,0xC03832);
-        stroke(-8.0,-10.0,16.0,20.0,ACCENT);
-        stroke(-4.0,-10.0,8.0,20.0,ACCENT2);
-        stroke(-1.0,-8.0,2.0,16.0,TEXT);
-        for dy in [-11.0,9.0] { stroke(-6.0,dy,12.0,2.0,ACCENT2); }
-        stroke(-1.5,15.0,3.0,6.0,ACCENT);
+        fill_rrect(&mut f, w, h, x0, y0, pw, ph, r, rgb(panel_hi()), 1.0);                       // 1 px border
+        fill_rrect(&mut f, w, h, x0 + s, y0 + s, pw - 2.0 * s, ph - 2.0 * s, r - s, rgb(panel()), 0.98);
         self.cache = Some((self.s, f.clone()));
         f
     }
@@ -195,28 +207,28 @@ impl Start {
         // search box
         let (sx, sy, sw, shh) = self.search_rect();
         let focus = matches!(self.hover, Some(Hit::Search)) || !self.query.is_empty();
-        fill_rrect(&mut f, w, h, sx, sy, sw, shh, self.u(10.0), rgb(if focus { ACCENT } else { PANEL_HI }), if focus { 0.55 } else { 1.0 });
-        fill_rrect(&mut f, w, h, sx + self.s, sy + self.s, sw - 2.0 * self.s, shh - 2.0 * self.s, self.u(9.0), rgb(BG), 1.0);
-        let q = if self.query.is_empty() { self.label("Find apps and files", 14.0, 400, MUTED) } else { let t = self.query.clone() + "|"; self.fit(&t, 14.0, 400, TEXT, (sw - self.u(28.0)) as i32) };
+        fill_rrect(&mut f, w, h, sx, sy, sw, shh, self.u(10.0), rgb(if focus { accent() } else { panel_hi() }), if focus { 0.55 } else { 1.0 });
+        fill_rrect(&mut f, w, h, sx + self.s, sy + self.s, sw - 2.0 * self.s, shh - 2.0 * self.s, self.u(9.0), rgb(bg()), 1.0);
+        let q = if self.query.is_empty() { self.label("Find apps and files", 14.0, 400, muted()) } else { let t = self.query.clone() + "|"; self.fit(&t, 14.0, 400, text(), (sw - self.u(28.0)) as i32) };
         draw_img(&mut f, w, h, &q, (sx + self.u(14.0)) as i32, (sy + (shh - q.h as f32) / 2.0) as i32, 1.0);
 
         let icon_px = self.ui(36.0);
         if self.query.is_empty() {
-            let hd = self.label("Pinned apps", 12.5, 600, MUTED);
+            let hd = self.label("Pinned apps", 12.5, 600, muted());
             draw_img(&mut f, w, h, &hd, (x0 + self.u(26.0)) as i32, (y0 + self.u(80.0)) as i32, 1.0);
             for i in 0..self.pinned.len() {
                 let (cx, cy, cw, chh) = self.pinned_cell(i);
-                if self.hover == Some(Hit::Pinned(i)) { fill_rrect(&mut f, w, h, cx + self.u(3.0), cy, cw - self.u(6.0), chh, self.u(10.0), rgb(PANEL_HI), 1.0); }
+                if self.hover == Some(Hit::Pinned(i)) { fill_rrect(&mut f, w, h, cx + self.u(3.0), cy, cw - self.u(6.0), chh, self.u(10.0), rgb(panel_hi()), 1.0); }
                 self.pinned[i].ensure_icon(icon_px);
                 let ic = self.pinned[i].icon.clone().unwrap_or_else(|| unsafe { letter_icon(&self.pinned[i].name, icon_px) });
                 draw_scaled(&mut f, w, h, &ic, cx + cw / 2.0, cy + self.u(26.0), icon_px as f32);
                 let name = self.pinned[i].name.clone();
-                let lb = self.fit(&name, 12.0, 400, TEXT, (cw - self.u(10.0)) as i32);
+                let lb = self.fit(&name, 12.0, 400, text(), (cw - self.u(10.0)) as i32);
                 draw_img(&mut f, w, h, &lb, (cx + (cw - lb.w as f32) / 2.0) as i32, (cy + self.u(52.0)) as i32, 1.0);
             }
-            let hd = self.label("All apps", 12.5, 600, MUTED);
+            let hd = self.label("All apps", 12.5, 600, muted());
             draw_img(&mut f, w, h, &hd, (x0 + self.u(26.0)) as i32, (self.list_top() - self.u(26.0)) as i32, 1.0);
-            if !self.all_loaded { let l = self.label("Loading apps…", 12.5, 400, MUTED); draw_img(&mut f, w, h, &l, (x0 + self.u(26.0)) as i32, self.list_top() as i32 + self.ui(6.0), 1.0); }
+            if !self.all_loaded { let l = self.label("Loading apps…", 12.5, 400, muted()); draw_img(&mut f, w, h, &l, (x0 + self.u(26.0)) as i32, self.list_top() as i32 + self.ui(6.0), 1.0); }
         }
         // list (all apps or search results), clipped to the list area
         let (top, bot, rh) = (self.list_top(), self.list_bottom(), self.row_h());
@@ -235,9 +247,9 @@ impl Start {
                     || matches!(self.hover, Some(Hit::Search)) && row == self.sel
             };
             if hovered {
-                fill_rrect(&mut clip, w, h, x0 + self.u(14.0), ry + self.u(2.0), pw - self.u(28.0), rh - self.u(4.0), self.u(8.0), rgb(PANEL_HI), 1.0);
+                fill_rrect(&mut clip, w, h, x0 + self.u(14.0), ry + self.u(2.0), pw - self.u(28.0), rh - self.u(4.0), self.u(8.0), rgb(panel_hi()), 1.0);
                 if !self.query.is_empty() {
-                    fill_rrect(&mut clip, w, h, x0 + self.u(16.0), ry + rh * 0.3, self.u(3.0), rh * 0.4, self.u(1.5), rgb(ACCENT), 1.0);
+                    fill_rrect(&mut clip, w, h, x0 + self.u(16.0), ry + rh * 0.3, self.u(3.0), rh * 0.4, self.u(1.5), rgb(accent()), 1.0);
                 }
             }
 
@@ -261,12 +273,12 @@ impl Start {
             draw_scaled(&mut clip, w, h, &ic, x0 + self.u(30.0) + small as f32 / 2.0, ry + if self.query.is_empty() { rh / 2.0 } else { self.u(18.0) + small as f32 / 2.0 }, small as f32);
 
             if self.query.is_empty() {
-                let lb = self.fit(&name, 13.0, 400, TEXT, (pw - self.u(110.0)) as i32);
+                let lb = self.fit(&name, 13.0, 400, text(), (pw - self.u(110.0)) as i32);
                 draw_img(&mut clip, w, h, &lb, (x0 + self.u(42.0)) as i32 + small, (ry + (rh - lb.h as f32) / 2.0) as i32, 1.0);
             } else {
-                let lb = self.fit(&name, 13.0, 500, TEXT, (pw - self.u(112.0)) as i32);
+                let lb = self.fit(&name, 13.0, 500, text(), (pw - self.u(112.0)) as i32);
                 draw_img(&mut clip, w, h, &lb, (x0 + self.u(42.0)) as i32 + small, (ry + self.u(7.0)) as i32, 1.0);
-                let sub = self.fit(&detail, 10.0, 400, MUTED, (pw - self.u(112.0)) as i32);
+                let sub = self.fit(&detail, 10.0, 400, muted(), (pw - self.u(112.0)) as i32);
                 draw_img(&mut clip, w, h, &sub, (x0 + self.u(42.0)) as i32 + small, (ry + self.u(31.0)) as i32, 1.0);
             }
         }
@@ -279,7 +291,7 @@ impl Start {
             } else {
                 "No apps or files match".to_string()
             };
-            let l = self.label(&message, 12.5, 400, MUTED);
+            let l = self.label(&message, 12.5, 400, muted());
             draw_img(&mut clip, w, h, &l, (x0 + self.u(30.0)) as i32, top as i32 + self.ui(8.0), 1.0);
         }
         for py in (top.max(0.0) as i32)..(bot.min(h as f32) as i32) {
@@ -295,34 +307,34 @@ impl Start {
             let ty = top + self.u(3.0);
             let track_h = visible_h - self.u(6.0);
             let thumb_h = (track_h * visible_h / total_h).max(self.u(22.0)).min(track_h);
-            fill_rrect(&mut f, w, h, tx, ty, self.u(3.0), track_h, self.u(2.0), rgb(PANEL_HI), 0.55);
+            fill_rrect(&mut f, w, h, tx, ty, self.u(3.0), track_h, self.u(2.0), rgb(panel_hi()), 0.55);
             let max_scroll = self.max_scroll().max(1) as f32;
             let thumb_y = ty + (track_h - thumb_h) * (self.scroll as f32 / max_scroll).clamp(0.0, 1.0);
-            fill_rrect(&mut f, w, h, tx, thumb_y, self.u(3.0), thumb_h, self.u(2.0), rgb(ACCENT), 0.82);
+            fill_rrect(&mut f, w, h, tx, thumb_y, self.u(3.0), thumb_h, self.u(2.0), rgb(accent()), 0.82);
         }
         // bottom bar: user + power
         let by = y0 + ph - self.u(58.0);
-        fill_rrect(&mut f, w, h, x0 + self.u(18.0), by, pw - self.u(36.0), self.s, 0.0, rgb(PANEL_HI), 1.0);
+        fill_rrect(&mut f, w, h, x0 + self.u(18.0), by, pw - self.u(36.0), self.s, 0.0, rgb(panel_hi()), 1.0);
         let user = std::env::var("USERNAME").unwrap_or_else(|_| "You".into());
         let av = self.ui(28.0);
-        fill_rrect(&mut f, w, h, x0 + self.u(26.0), by + self.u(15.0), av as f32, av as f32, av as f32 / 2.0, rgb(ACCENT), 1.0);
+        fill_rrect(&mut f, w, h, x0 + self.u(26.0), by + self.u(15.0), av as f32, av as f32, av as f32 / 2.0, rgb(accent()), 1.0);
         let ch: String = user.chars().next().unwrap_or('?').to_uppercase().collect();
-        let li = self.label(&ch, 13.0, 700, BG);
+        let li = self.label(&ch, 13.0, 700, bg());
         draw_img(&mut f, w, h, &li, (x0 + self.u(26.0) + (av - li.w) as f32 / 2.0) as i32, (by + self.u(15.0) + (av - li.h) as f32 / 2.0) as i32, 1.0);
-        let un = self.fit(&user, 13.0, 600, TEXT, self.ui(300.0));
+        let un = self.fit(&user, 13.0, 600, text(), self.ui(300.0));
         draw_img(&mut f, w, h, &un, (x0 + self.u(64.0)) as i32, (by + self.u(15.0) + (av - un.h) as f32 / 2.0) as i32, 1.0);
         for (rect, hit, label) in [(self.restart_rect(), Hit::Restart, "Restart"), (self.shutdown_rect(), Hit::Shutdown, "Shut down")] {
             let (qx, qy, qw, qh) = rect;
             let hov = self.hover == Some(hit);
             if hov {
-                fill_rrect(&mut f, w, h, qx, qy, qw, qh, self.u(10.0), rgb(PANEL_HI), 1.0);
-                let lb = self.label(label, 12.0, 600, MUTED);
+                fill_rrect(&mut f, w, h, qx, qy, qw, qh, self.u(10.0), rgb(panel_hi()), 1.0);
+                let lb = self.label(label, 12.0, 600, muted());
                 let lx = self.restart_rect().0 - self.u(10.0) - lb.w as f32;
                 draw_img(&mut f, w, h, &lb, lx as i32, (qy + (qh - lb.h as f32) / 2.0) as i32, 1.0);
             }
             let (pcx, pcy, pr) = (qx + qw / 2.0, qy + qh / 2.0, self.u(8.0));
             let thick = self.u(1.8);
-            let col = if hov { rgb(ACCENT) } else { rgb(TEXT) };
+            let col = if hov { rgb(accent()) } else { rgb(text()) };
             for py in (pcy - pr - 4.0) as i32..(pcy + pr + 4.0) as i32 { for px in (pcx - pr - 4.0) as i32..(pcx + pr + 4.0) as i32 {
                 if px < 0 || py < 0 || px >= w || py >= h { continue; }
                 let (dx, dy) = (px as f32 + 0.5 - pcx, py as f32 + 0.5 - pcy);
@@ -472,3 +484,4 @@ pub unsafe fn power(restart: bool) {
 
 #[allow(unused)]
 pub fn unused(_: &gfx::Img) {}
+

@@ -20,3 +20,36 @@ foreach ($k in $cases.Keys) {
 }
 if ((Test-Path -LiteralPath $marker) -ne $before) { throw 'Preview changed handoff marker' }
 Write-Host 'WinRust controller plans verified (no installation).'
+
+$theme = Join-Path (Split-Path -Parent $Controller) 'CuteOS-WinRustTheme.ps1'
+foreach ($name in 'Hu Tao','Cappie','Phoenix') {
+    $plan = & $theme -Style $name -Plan | ConvertFrom-Json
+    if ($plan.Style -ne $name -or $plan.Settings.'bar-opacity.txt' -ne '0' -or
+        $plan.Settings.'align-left.txt' -ne '0' -or $plan.Settings.'start-left.txt' -ne '0' -or
+        $plan.Settings.'style.txt' -ne 'normal' -or @($plan.Themes).Count -ne 3) { throw "Invalid WinRust theme plan: $name" }
+    foreach ($key in 'bg','line','hover','active','accent','text','dim') {
+        if ($plan.Settings.'colors.txt' -notmatch "(?m)^${key}=[0-9A-F]{6}$") { throw "Missing $key in $name" }
+    }
+}
+# Exercise real file writes/Undo in an isolated temporary ProgramData tree.
+$real = $env:ProgramData
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('cute-theme-test-' + [guid]::NewGuid().ToString('N'))
+try {
+    $env:ProgramData = $tmp
+    New-Item -ItemType Directory -Path (Join-Path $tmp 'WinRust'),(Join-Path $tmp 'PUPPYOS') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $tmp 'PUPPYOS\winrust-desktop.active') -Value active -Encoding ASCII
+    $tpath = Join-Path $tmp 'WinRust\themes.txt'
+    $original = "Personal`tnormal`t85`tbg=112233;"
+    [IO.File]::WriteAllText($tpath,$original)
+    & $theme -Style Cappie
+    if ((Get-Content -LiteralPath $tpath -Raw) -notmatch 'Personal' -or (Get-Content -LiteralPath $tpath -Raw) -notmatch 'CuteOS - Cappie') { throw 'Saved theme merge failed' }
+    if ((Get-Content -LiteralPath (Join-Path $tmp 'WinRust\bar-opacity.txt') -Raw) -ne '0') { throw 'Transparency not applied' }
+    & $theme -Action Undo
+    if ([IO.File]::ReadAllText($tpath) -cne $original -or (Test-Path (Join-Path $tmp 'WinRust\bar-opacity.txt'))) { throw 'Undo did not restore exact prior state' }
+    & $theme -Style Phoenix
+    Set-Content -LiteralPath (Join-Path $tmp 'WinRust\bar-opacity.txt') -Value '85' -Encoding ASCII
+    $refused = $false
+    try { & $theme -Action Undo } catch { $refused = $true }
+    if (!$refused) { throw 'Undo overwrote external change' }
+} finally { $env:ProgramData = $real; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+Write-Host 'WinRust themes, merging, rollback and external-change guard verified.'

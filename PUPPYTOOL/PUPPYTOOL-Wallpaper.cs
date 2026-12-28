@@ -276,6 +276,29 @@ class WallpaperPage : Panel
         cur.Add(38, fitSeg);
         cur.Add(46, Shell.Button("Choose image...", true, delegate { Choose(); }), Shell.Button("Windows default wallpaper folder", false, delegate { OpenPictures(); }));
 
+        FlowCard pack = flow.Card("CAPPIE WALLPAPERS");
+        string[] titles = { "Cloud Nine", "Strawberry Milk", "Snow Day", "Summer Sky", "Pixel Heart" };
+        string[] files = { "Cappie.jpg", "Cappie-StrawberryMilk.jpg", "Cappie-SnowDay.jpg", "Cappie-SummerSky.jpg", "Cappie-PixelHeart.jpg" };
+        for (int i = 0; i < titles.Length; i+=2) {
+            List<Control> previews = new List<Control>(), buttons = new List<Control>();
+            for(int j=i;j<Math.Min(i+2,titles.Length);j++) {
+                string path = Path.Combine(Config.Root, "PUPPYTOOL", "Look", files[j]);
+                Action apply = delegate {
+                    string err = WallpaperCore.Set("", path, WallpaperCore.Fits[fitSeg.Selected]);
+                    if (err.Length == 0) Refresh();
+                    status.Text = err.Length == 0 ? "Wallpaper applied to all monitors. Active schedules may replace it." : err;
+                };
+                PictureBox preview = new PictureBox(); preview.SizeMode = PictureBoxSizeMode.Zoom; preview.Cursor = Cursors.Hand;
+                try { using(Image photo = Image.FromFile(path)) preview.Image = new Bitmap(photo, 400, 225); } catch { }
+                preview.Click += delegate { apply(); };
+                preview.Disposed += delegate { if (preview.Image != null) preview.Image.Dispose(); };
+                previews.Add(preview);
+                buttons.Add(Shell.Button(titles[j], j == 0, delegate { apply(); }));
+            }
+            pack.Add(112, previews.ToArray());
+            pack.Add(42, buttons.ToArray());
+        }
+        pack.Add(28, LookUi.Note("Cloud Nine is the default Cappie wallpaper. Choose an alternate at any time."));
         FlowCard sl = flow.Card("AUTOMATIC CHANGE");
         modeSeg = new PSeg(null, new string[] { "Off", "Slideshow", "Time of day" }, Math.Max(0, Array.IndexOf(Modes, WallpaperSettings.Get("mode", "off"))), 0, 0, 100);
         modeSeg.Changed += delegate { if (!loading) { WallpaperSettings.Set("mode", Modes[modeSeg.Selected]); WallpaperEngine.Reset(); WallpaperEngine.Tick(false); Refresh(); } };

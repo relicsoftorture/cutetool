@@ -4,7 +4,7 @@
 //   - Run lives in the agent (like the Start menu), so it gets keyboard focus the same way.
 use crate::gfx::{self, *};
 use crate::reg::{self, Val};
-use crate::start::{ACCENT, BG, MUTED, PANEL_HI, TEXT};
+use crate::start::{accent, bg, muted, panel_hi, text};
 use crate::win::*;
 use std::cell::RefCell;
 
@@ -82,52 +82,52 @@ impl Panel {
     fn compose(&self) -> Vec<u32> {
         let (w, h, s) = (self.w, self.h, self.s);
         let mut f = vec![0u32; (w * h) as usize];
-        fill_rrect(&mut f, w, h, 0.0, 0.0, w as f32, h as f32, self.u(16.0), rgb(ACCENT), 0.55);
-        fill_rrect(&mut f, w, h, s, s, w as f32 - 2.0 * s, h as f32 - 2.0 * s, self.u(15.0), rgb(BG), 0.98);
+        fill_rrect(&mut f, w, h, 0.0, 0.0, w as f32, h as f32, self.u(16.0), rgb(accent()), 0.55);
+        fill_rrect(&mut f, w, h, s, s, w as f32 - 2.0 * s, h as f32 - 2.0 * s, self.u(15.0), rgb(bg()), 0.98);
         if self.kind == Kind::About { self.compose_about(&mut f) } else { self.compose_run(&mut f) }
         f
     }
 
     fn compose_about(&self, f: &mut [u32]) {
         let (w, h, s) = (self.w, self.h, self.s);
-        let t = label("CuteOS", 40.0, s, 600, TEXT);
+        let t = label("CuteOS", 40.0, s, 600, text());
         draw_img(f, w, h, &t, self.u(36.0) as i32, self.u(40.0) as i32, 1.0);
-        let t = label("Windows, made cute.", 14.0, s, 400, MUTED);
+        let t = label("Windows, made cute.", 14.0, s, 400, muted());
         draw_img(f, w, h, &t, self.u(39.0) as i32, self.u(96.0) as i32, 1.0);
-        fill_rrect(f, w, h, self.u(36.0), self.u(138.0), w as f32 - self.u(72.0), s.max(1.0), 0.0, rgb(PANEL_HI), 1.0);
+        fill_rrect(f, w, h, self.u(36.0), self.u(138.0), w as f32 - self.u(72.0), s.max(1.0), 0.0, rgb(panel_hi()), 1.0);
         let mut y = self.u(160.0);
         for (k, v) in &self.rows {
-            let a = label(k, 14.0, s, 600, MUTED);
+            let a = label(k, 14.0, s, 600, muted());
             draw_img(f, w, h, &a, self.u(40.0) as i32, y as i32, 1.0);
-            let b = label(v, 14.0, s, 400, TEXT);
+            let b = label(v, 14.0, s, 400, text());
             draw_img(f, w, h, &b, self.u(150.0) as i32, y as i32, 1.0);
             y += self.u(30.0);
         }
-        let t = label("© Microsoft Corporation. All rights reserved.", 12.0, s, 400, MUTED);
+        let t = label("© Microsoft Corporation. All rights reserved.", 12.0, s, 400, muted());
         draw_img(f, w, h, &t, self.u(40.0) as i32, (h as f32 - self.u(74.0)) as i32, 1.0);
-        let t = label("Windows is licensed under the Microsoft Software License Terms.", 12.0, s, 400, MUTED);
+        let t = label("Windows is licensed under the Microsoft Software License Terms.", 12.0, s, 400, muted());
         draw_img(f, w, h, &t, self.u(40.0) as i32, (h as f32 - self.u(54.0)) as i32, 1.0);
         let (x, yy, bw, bh) = self.ok_rect();
-        fill_rrect(f, w, h, x, yy, bw, bh, self.u(10.0), rgb(ACCENT), if self.hover_ok { 1.0 } else { 0.85 });
-        let t = label("OK", 14.0, s, 600, BG);
+        fill_rrect(f, w, h, x, yy, bw, bh, self.u(10.0), rgb(accent()), if self.hover_ok { 1.0 } else { 0.85 });
+        let t = label("OK", 14.0, s, 600, bg());
         draw_img(f, w, h, &t, (x + (bw - t.w as f32) / 2.0) as i32, (yy + (bh - t.h as f32) / 2.0) as i32, 1.0);
     }
 
     fn compose_run(&self, f: &mut [u32]) {
         let (w, h, s) = (self.w, self.h, self.s);
-        let t = label("Run", 15.0, s, 600, TEXT);
+        let t = label("Run", 15.0, s, 600, text());
         draw_img(f, w, h, &t, self.u(24.0) as i32, self.u(23.0) as i32, 1.0);
-        let t = label("Type the name of a program, folder, document or website.", 12.5, s, 400, MUTED);
+        let t = label("Type the name of a program, folder, document or website.", 12.5, s, 400, muted());
         draw_img(f, w, h, &t, self.u(24.0) as i32, self.u(46.0) as i32, 1.0);
         let (bx, by, bw, bh) = (self.u(24.0), self.u(76.0), w as f32 - self.u(48.0), self.u(42.0));
-        fill_rrect(f, w, h, bx, by, bw, bh, self.u(10.0), rgb(ACCENT), 0.7);
-        fill_rrect(f, w, h, bx + s, by + s, bw - 2.0 * s, bh - 2.0 * s, self.u(9.0), rgb(BG), 1.0);
+        fill_rrect(f, w, h, bx, by, bw, bh, self.u(10.0), rgb(accent()), 0.7);
+        fill_rrect(f, w, h, bx + s, by + s, bw - 2.0 * s, bh - 2.0 * s, self.u(9.0), rgb(bg()), 1.0);
         let avail = (bw - self.u(28.0)) as i32;
         let mut shown = self.text.clone() + "|";
-        let mut img = label(&shown, 15.0, s, 400, TEXT);
-        while img.w > avail && shown.chars().count() > 2 { shown = shown.chars().skip(1).collect(); img = label(&shown, 15.0, s, 400, TEXT); }
+        let mut img = label(&shown, 15.0, s, 400, text());
+        while img.w > avail && shown.chars().count() > 2 { shown = shown.chars().skip(1).collect(); img = label(&shown, 15.0, s, 400, text()); }
         draw_img(f, w, h, &img, (bx + self.u(14.0)) as i32, (by + (bh - img.h as f32) / 2.0) as i32, 1.0);
-        let (msg, col) = if self.err.is_empty() { ("Enter to run   ·   Ctrl+Shift+Enter as administrator   ·   Esc to close".to_string(), MUTED) } else { (self.err.clone(), 0xF77570) };
+        let (msg, col) = if self.err.is_empty() { ("Enter to run   ·   Ctrl+Shift+Enter as administrator   ·   Esc to close".to_string(), muted()) } else { (self.err.clone(), 0xF77570) };
         let t = label(&msg, 12.0, s, 400, col);
         draw_img(f, w, h, &t, self.u(26.0) as i32, (by + bh + self.u(14.0)) as i32, 1.0);
     }
@@ -263,6 +263,7 @@ pub unsafe fn show_run() {
 // ---------------------------------------------------------------- About
 /// `cuteshell.exe about` - also what Windows starts in place of winver.exe.
 pub unsafe fn run_about() -> i32 {
+    crate::start::select_palette(&crate::cfg::Cfg::load());
     let mut pn = Panel::new(Kind::About);
     pn.rows = about_rows();
     let hwnd = pn.hwnd;
@@ -363,6 +364,7 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, w: usize, l: isize) -> isi
 
 /// CI: render both panels to pictures.
 pub unsafe fn snapshot(path: &str) {
+    crate::start::select_palette(&crate::cfg::Cfg::load());
     let mut a = Panel::new(Kind::About);
     a.rows = about_rows();
     let mut r = Panel::new(Kind::Run);
@@ -375,3 +377,4 @@ pub unsafe fn snapshot(path: &str) {
 
 #[allow(dead_code)]
 fn unused(_: &gfx::Img) {}
+
