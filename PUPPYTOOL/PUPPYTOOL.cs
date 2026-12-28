@@ -43,12 +43,31 @@ static class Theme
         Bitmap bitmap = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
         using (Graphics g = Graphics.FromImage(bitmap))
         using (SolidBrush brush = new SolidBrush(tint))
+        using (SolidBrush ear = new SolidBrush(Color.FromArgb(245, 215, 230)))
+        using (Pen power = new Pen(tint.GetBrightness() > .65f ? Color.FromArgb(38, 29, 55) : Color.FromArgb(255, 242, 235), 35f))
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Color.Transparent);
-            g.FillEllipse(brush, size*.09f, size*.09f, size*.82f, size*.82f);
+            g.ScaleTransform(size / 512f, size / 512f);
+            using (GraphicsPath body = Round(new RectangleF(62, 155, 388, 305), 100)) g.FillPath(brush, body);
+            g.FillPolygon(brush, new PointF[] {new PointF(62,230),new PointF(63,100),new PointF(81,51),new PointF(112,56),new PointF(210,155)});
+            g.FillPolygon(brush, new PointF[] {new PointF(450,230),new PointF(449,100),new PointF(431,51),new PointF(400,56),new PointF(302,155)});
+            g.FillPolygon(ear, new PointF[] {new PointF(89,138),new PointF(98,82),new PointF(112,86),new PointF(167,139)});
+            g.FillPolygon(ear, new PointF[] {new PointF(423,138),new PointF(414,82),new PointF(400,86),new PointF(345,139)});
+            power.StartCap = power.EndCap = LineCap.Round;
+            g.DrawArc(power, 149, 205, 214, 214, -45, 270);
+            g.DrawLine(power, 256, 192, 256, 268);
         }
         return bitmap;
+    }
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
+    public static Icon AppIcon(int size, Color tint)
+    {
+        using (Bitmap b = TrayBitmap(size, tint)) {
+            IntPtr h = b.GetHicon();
+            try { using (Icon borrowed = Icon.FromHandle(h)) return (Icon)borrowed.Clone(); }
+            finally { DestroyIcon(h); }
+        }
     }
     // Resolution-independent replacement for the old raster hero image.
     public static void FillGradient(Graphics g, Rectangle r, float angle)
@@ -724,7 +743,7 @@ class PWindow : Form
         FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ShowInTaskbar = true; KeyPreview = true;
         BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "CUTETOOL - " + title;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
-        try { Icon = Icon.FromHandle(Theme.TrayBitmap(64, Theme.Accent).GetHicon()); } catch { }
+        try { Icon = Theme.AppIcon(64, Theme.Accent); } catch { }
     }
     protected override CreateParams CreateParams
     {
@@ -2710,6 +2729,7 @@ class TraySettings
 {
     public static readonly string FilePath = Path.Combine(Config.Root, "tray.json");
     public bool MediaOn = true, MediaArtist = true;
+    public int MediaPosition = 0, MediaSize = 1; // normalized position 0..1000; compact/normal/wide
     public bool SensorsOn = true;
     // TraySense's own settings (same meaning, same defaults)
     public int Mask = 95, Interval = 2000, Mode = 0, Shift = 0, ShowOn = 0, Position = 0, Layout = 0;
@@ -2736,6 +2756,8 @@ class TraySettings
             }
         }
         catch (Exception ex) { Log.W("tray settings: " + ex.Message); }
+        s.MediaPosition = Math.Max(0, Math.Min(1000, s.MediaPosition));
+        s.MediaSize = Math.Max(0, Math.Min(2, s.MediaSize));
         s.Mask &= (1 << Ts.N) - 1; if (s.Mask == 0) s.Mask = 95;
         if (s.Interval != 1000 && s.Interval != 5000) s.Interval = 2000;
         if (s.Mode < 0 || s.Mode > 1) s.Mode = 0;
@@ -2804,20 +2826,37 @@ class TaskbarWidget : Form
     protected override bool ShowWithoutActivation { get { return true; } }
 
     public static IntPtr Taskbar() { return FindWindow("Shell_TrayWnd", null); }
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    public static IntPtr MediaAnchor()
+    {
+        if (Look.RustActive) {
+            IntPtr rust = FindWindow("topbar", "topbar");
+            if (rust == IntPtr.Zero) return IntPtr.Zero;
+            uint pid; GetWindowThreadProcessId(rust, out pid);
+            try { using (Process p = Process.GetProcessById((int)pid)) if (p.ProcessName.Equals("topbar", StringComparison.OrdinalIgnoreCase)) return rust; } catch { }
+            return IntPtr.Zero;
+        }
+        return Taskbar();
+    }
+    protected virtual IntPtr Anchor() { return Taskbar(); }
     public bool DockIn()
     {
-        IntPtr tb = Taskbar();
+        IntPtr tb = Anchor();
         if (tb == IntPtr.Zero) return false;
+        dockedTo = tb;
+        // WinRust has a layered top-level bar; do not reparent into it.
+        if (Look.RustActive && this is MediaWidget) { Floating = true; return true; }
         long style = GetWindowLongPtr(Handle, -16).ToInt64();
         style = (style & ~0x80000000L) | 0x40000000L;                  // -WS_POPUP +WS_CHILD
         SetWindowLongPtr(Handle, -16, new IntPtr(style));
         SetParent(Handle, tb);
         dockedTo = tb; Docked = GetParent(Handle) == tb;
+        if (!Docked && this is MediaWidget) { Undock(); return true; }
         return Docked;
     }
-    // Explorer restarted: our taskbar parent is gone
-    public bool DockLost() { return Docked && (!IsWindow(dockedTo) || Taskbar() != dockedTo); }
-    public bool TaskbarVisible() { IntPtr tb = Taskbar(); return tb != IntPtr.Zero && IsWindowVisible(tb); }
+    // Explorer or WinRust restarted, or ownership changed.
+    public bool DockLost() { return (Docked || Floating) && (!IsWindow(dockedTo) || Anchor() != dockedTo); }
+    public bool TaskbarVisible() { IntPtr tb = Anchor(); return tb != IntPtr.Zero && IsWindowVisible(tb); }
 
     // taskbar size; false for a vertical or missing taskbar
     public static bool TaskbarSize(out int w, out int h)
@@ -2827,6 +2866,14 @@ class TaskbarWidget : Form
         if (tb == IntPtr.Zero || !GetWindowRect(tb, out r)) return false;
         w = r.Right - r.Left; h = r.Bottom - r.Top;
         return w > 0 && h > 0 && h < w;
+    }
+    protected bool AnchorSize(out int w, out int h)
+    {
+        w = h = 0; WRECT r;
+        IntPtr tb = Anchor();
+        if (tb == IntPtr.Zero || !IsWindowVisible(tb) || !GetWindowRect(tb, out r)) return false;
+        w = r.Right-r.Left; h = r.Bottom-r.Top;
+        return w > 0 && h >= 22 && h < w;
     }
     // left edge of the notification area, in taskbar coordinates (-1 = unknown)
     public static int NotifyLeft()
@@ -2844,7 +2891,7 @@ class TaskbarWidget : Form
         BarW = w; BarH = h;
         if (Floating)
         {
-            WRECT t; IntPtr tb = Taskbar();
+            WRECT t; IntPtr tb = Anchor();
             if (tb != IntPtr.Zero && GetWindowRect(tb, out t)) { x += t.Left; y += t.Top; }
             SetWindowPos(Handle, new IntPtr(-1), x, y, w, h, 0x0010);         // TOPMOST, NOACTIVATE
         }
@@ -2860,7 +2907,7 @@ class TaskbarWidget : Form
         SetWindowLongPtr(Handle, -16, new IntPtr(style));
         long ex = GetWindowLongPtr(Handle, -20).ToInt64() | 0x00000008L;
         SetWindowLongPtr(Handle, -20, new IntPtr(ex));
-        Docked = false; Floating = true; dockedTo = IntPtr.Zero;
+        Docked = false; Floating = true; dockedTo = Anchor();
         Log.W("tray: " + Text + " can't be docked into the taskbar - floating above it instead");
     }
     // floating only: hidden while something is fullscreen (docked bars are hidden by Windows itself)
@@ -2930,6 +2977,22 @@ class MediaWidget : TaskbarWidget
     public TraySettings S;
     string title = "", artist = ""; bool playing, has;
     int hover, zPrevL, zPrevR, zPlayR, zNextR;
+    bool dragging; int dragGrab;
+    protected override IntPtr Anchor() { return MediaAnchor(); }
+    // Choose the closest valid position without covering occupied sections.
+    public static bool FitMedia(int tw, int desired, int width, int minWidth, List<Rectangle> slots, out int x, out int w)
+    {
+        x = w = 0; int best = int.MaxValue;
+        foreach (Rectangle r in slots) {
+            int left = Math.Max(0, r.Left), right = Math.Min(tw, r.Right);
+            int fit = Math.Min(width, right-left);
+            if (fit < minWidth) continue;
+            int at = Math.Max(left, Math.Min(right-fit, desired));
+            int dist = Math.Abs(at-desired);
+            if (dist < best || (dist == best && fit > w)) { best = dist; x = at; w = fit; }
+        }
+        return w > 0;
+    }
     readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
     public MediaWidget(TraySettings s) : base("CUTETOOL Media Bar")
     {
@@ -2944,15 +3007,19 @@ class MediaWidget : TaskbarWidget
         bool h = MediaSession.Bar(out ti, out ar, out pl);
         bool changed = h != has || ti != title || ar != artist || pl != playing;
         has = h; title = ti; artist = ar; playing = pl;
-        if (has && !BlockedByFullscreen() && Place()) { if (changed) Render(); if (!Visible) Show(); }
+        if (has && TaskbarVisible() && Place()) { if (changed) Render(); if (!Visible) Show(); }
         else if (Visible) Hide();
     }
     public override bool Place()
     {
-        int tw, th; if (!TaskbarSize(out tw, out th)) return false;
-        // Use more of the taskbar height so the media title stays readable with StartAllBack.
-        int h = Math.Max(28, th - 4), w = Math.Max(260, h * 8);
-        MoveTo((tw - w) / 2, (th - h) / 2, w, h);
+        int tw, th; if (!AnchorSize(out tw, out th) || TrayHost.MediaPaused) return false;
+        WRECT tr; if (!GetWindowRect(Anchor(), out tr)) return false;
+        int h = Math.Max(22, th - 4), target = Math.Max(170, h * (S.MediaSize == 0 ? 5 : S.MediaSize == 2 ? 10 : 8));
+        List<Rectangle> slots = TrayHost.MediaSlots(Anchor(), tw, th, Look.RustActive);
+        int desired = dragging ? System.Windows.Forms.Cursor.Position.X - tr.Left - dragGrab : (int)((long)Math.Max(0,tw-target)*S.MediaPosition/1000);
+        int x,w;
+        if (!FitMedia(tw, desired, target, Math.Max(145, h * 4), slots, out x, out w)) return false;
+        MoveTo(x, (th-h)/2, w, h);
         return true;
     }
     public override void Render()
@@ -3046,8 +3113,8 @@ class MediaWidget : TaskbarWidget
                         textW = TextRenderer.MeasureText(title, ft, Size.Empty, mf).Width;
                         if (ar.Length > 0) textW = Math.Max(textW, TextRenderer.MeasureText(ar, fa, Size.Empty, mf).Width);
                     }
-                    textW = Math.Min(textW + 4f, textMax);
-                    float x0 = (w - (ctrlW + 14f * s + textW)) / 2f + r0;
+                    textW = Math.Max(1f, Math.Min(textW + 4f, textMax));
+                    float x0 = pad + r0;
                     float[] cx = new float[] { x0, x0 + gap, x0 + gap * 2 };
                     zPrevL = (int)(cx[0] - r0); zPrevR = (int)(cx[0] + gap / 2); zPlayR = (int)(cx[1] + gap / 2); zNextR = (int)(cx[2] + r0);
                     if (hover > 0) using (SolidBrush hb = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillEllipse(hb, cx[hover - 1] - r0, cy - r0, r0 * 2, r0 * 2);
@@ -3089,10 +3156,38 @@ class MediaWidget : TaskbarWidget
         return bmp;
     }
     int Zone(int x) { if (x >= zPrevL && x < zPrevR) return 1; if (x >= zPrevR && x < zPlayR) return 2; if (x >= zPlayR && x < zNextR) return 3; return 0; }
-    protected override void OnMouseMove(MouseEventArgs e) { int z = Zone(e.X); if (z != hover) { hover = z; Render(); } Cursor = z > 0 ? Cursors.Hand : Cursors.Default; base.OnMouseMove(e); }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left && (Zone(e.X) == 0 || (ModifierKeys & Keys.Alt) != 0)) {
+            dragging = true; dragGrab = e.X; Capture = true;
+        }
+        base.OnMouseDown(e);
+    }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        if (dragging) { Place(); Cursor = Cursors.SizeWE; return; }
+        int z = Zone(e.X); if (z != hover) { hover = z; Render(); }
+        Cursor = z > 0 ? Cursors.Hand : Cursors.SizeWE; base.OnMouseMove(e);
+    }
+    protected override void OnMouseCaptureChanged(EventArgs e) { if (!Capture) dragging = false; base.OnMouseCaptureChanged(e); }
     protected override void OnMouseLeave(EventArgs e) { if (hover != 0) { hover = 0; Render(); } base.OnMouseLeave(e); }
     protected override void OnMouseUp(MouseEventArgs e)
     {
+        if (dragging) {
+            WRECT tr; int tw,th;
+            if (AnchorSize(out tw,out th) && GetWindowRect(Anchor(),out tr)) {
+                int target = Math.Max(170, Math.Max(22,th-4)*(S.MediaSize == 0 ? 5 : S.MediaSize == 2 ? 10 : 8));
+                long offset = (long)System.Windows.Forms.Cursor.Position.X-tr.Left-dragGrab;
+                S.MediaPosition = (int)Math.Max(0L, Math.Min(1000L, offset*1000/Math.Max(1,tw-target)));
+            }
+            dragging = false; Capture = false; S.Save(); Place(); return;
+        }
+        if (e.Button == MouseButtons.Right) {
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Items.Add("Reset to left", null, delegate { S.MediaPosition = 0; S.Save(); Place(); });
+            string[] sizes = {"Compact","Normal","Wide"};
+            for (int i=0;i<sizes.Length;i++) { int n=i; ToolStripMenuItem item = new ToolStripMenuItem(sizes[i]); item.Checked=S.MediaSize==n; item.Click+=delegate { S.MediaSize=n; S.Save(); Place(); }; menu.Items.Add(item); }
+            menu.Closed += delegate { menu.Dispose(); }; menu.Show(System.Windows.Forms.Cursor.Position); return;
+        }
         int z = Zone(e.X);
         if (e.Button == MouseButtons.Left && z > 0) { if (z == 2) { playing = !playing; Render(); } MediaSession.Command(z); }
         base.OnMouseUp(e);
@@ -4452,6 +4547,41 @@ static class TrayHost
         foreach (string f in new string[] { Path.Combine(Config.Root, @"tools\headsetcontrol.exe"), Path.Combine(Config.Root, "battery-history.json"), Path.Combine(Config.Root, @"pawnio\IntelMSR.bin") })
             try { if (File.Exists(f)) File.Delete(f); } catch { }
     }
+    public static bool MediaPaused { get { return game || TaskbarWidget.FullscreenActive(); } }
+    public static List<Rectangle> MediaSlots(IntPtr tb, int tw, int th, bool rust)
+    {
+        List<Rectangle> result = new List<Rectangle>();
+        if (rust) {
+            // v0.9.0 has a settings gear at the far left and no accessible native button bounds.
+            // Reserve the entire center/right region. When aligned left, disable overlay.
+            try {
+                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"WinRust");
+                foreach (string file in new string[] {"align-left.txt","start-left.txt"})
+                    if (File.Exists(Path.Combine(dir,file)) && File.ReadAllText(Path.Combine(dir,file)).Trim()=="1") return result;
+                if (File.Exists(Path.Combine(dir,"style.txt")) && File.ReadAllText(Path.Combine(dir,"style.txt")).Trim()!="normal") return result;
+            } catch { return result; }
+            int l = th*2, r=tw/4;
+            if (r>l) result.Add(Rectangle.FromLTRB(l,0,r,th));
+            return result;
+        }
+        int[] a; lock(scan) { if (!scan.TryGetValue(tb,out a)) return result; }
+        G.RECT tr; if (!GetWindowRect(tb,out tr)) return result;
+        int gap = Math.Max(4,th/8);
+        if(a[3]-a[2]>2*gap) result.Add(Rectangle.FromLTRB(a[2]-tr.left+gap,0,a[3]-tr.left-gap,th));
+        if(a[0]-a[1]>2*gap) result.Add(Rectangle.FromLTRB(a[1]-tr.left+gap,0,a[0]-tr.left-gap,th));
+        foreach (TsBar b in bars) {
+            if (b.Tb != tb || !b.Alive || !b.Visible) continue;
+            G.RECT br; if (!GetWindowRect(b.Handle,out br)) continue;
+            int l=br.left-tr.left-gap,r=br.right-tr.left+gap;
+            for(int i=result.Count-1;i>=0;i--) {
+                Rectangle q=result[i]; if(l>=q.Right||r<=q.Left) continue;
+                result.RemoveAt(i);
+                if(l>q.Left) result.Add(Rectangle.FromLTRB(q.Left,0,l,th));
+                if(r<q.Right) result.Add(Rectangle.FromLTRB(r,0,q.Right,th));
+            }
+        }
+        return result;
+    }
     public static void Game(bool running) { game = running; Ts.Paused = running; if (!running) Ts.Wake(false); }
     public static string Summary()
     {
@@ -4474,7 +4604,7 @@ static class TrayHost
             Retire();
             Ts.Mask = S.Mask; Ts.Interval = S.Interval; Ts.Wanted = S.SensorsOn;
             if (S.SensorsOn) { Ts.Start(); Ts.Wake(true); }
-            if (S.MediaOn && media == null && TaskbarWidget.Taskbar() != IntPtr.Zero)
+            if (S.MediaOn && media == null && TaskbarWidget.MediaAnchor() != IntPtr.Zero)
             {
                 media = new MediaWidget(S); IntPtr h = media.Handle;
                 if (!media.DockIn()) { Log.W("tray: media bar could not dock into the taskbar"); media.Dispose(); media = null; } else media.Begin();
@@ -4549,9 +4679,10 @@ static class TrayHost
         try
         {
             if (media != null && media.DockLost()) { Log.W("tray: Explorer restarted - docking again"); media.Dispose(); media = null; Apply(); return; }
-            if (S.MediaOn && media == null && DateTime.Now > retryAt && TaskbarWidget.Taskbar() != IntPtr.Zero) { retryAt = DateTime.Now.AddSeconds(15); Apply(); return; }
+            if (S.MediaOn && media == null && DateTime.Now > retryAt && TaskbarWidget.MediaAnchor() != IntPtr.Zero) { retryAt = DateTime.Now.AddSeconds(15); Apply(); return; }
             bool hidden = game || TaskbarWidget.FullscreenActive();
             Ts.Paused = hidden;
+            if (S.MediaOn && !Look.RustActive && !hidden && !scanning && (scanDirty || (DateTime.Now-lastScan).TotalSeconds >= 15)) StartScan();
             MediaSession.BarWanted = media != null && !hidden;
             if (S.SensorsOn && S.Mode == 0) foreach (TsBar b in bars) if (!b.Alive || !IsWindow(b.Tb)) { Refresh(true); break; }
         }
@@ -4802,7 +4933,7 @@ class TrayForm : PWindow
         s = TrayHost.S;
         // ---- left: media bar + sensors
         PCard cm = new PCard(this, "Media bar", 20, 84, 336, 112);
-        Sw(cm, "Media bar in the middle of the taskbar", s.MediaOn, 14, 40, 308, delegate(bool v) { s.MediaOn = v; });
+        Sw(cm, "Media bar (drag song title to move)", s.MediaOn, 14, 40, 308, delegate(bool v) { s.MediaOn = v; });
         Sw(cm, "Artist under the song", s.MediaArtist, 14, 72, 308, delegate(bool v) { s.MediaArtist = v; });
 
         PCard cs = new PCard(this, "Sensors", 20, 206, 336, 310); cs.Hint = "TraySense";
@@ -4849,7 +4980,7 @@ class TrayForm : PWindow
         ip = Ui.Button(cc, "Turn on CPU temperature", 372, 38, 196, 34, true, delegate { TrayHost.CpuTempSetup(); });
         st = Ui.Button(cc, "Speed test", 576, 38, 90, 34, false, delegate { TrayHost.SpeedTest(); });
 
-        Ui.Wrap(this, "Readings pause while a game runs. Text on the taskbar stays white.", 22, 634, 520, 20, Theme.Muted, 8f);
+        Ui.Wrap(this, "Drag media title or Alt+drag; right-click to resize/reset. Readings pause in games.", 22, 634, 520, 20, Theme.Muted, 8f);
         Ui.Button(this, "Done", 588, 626, 112, 36, true, delegate { Close(); });
         Enable(); PawnText();
         System.Windows.Forms.Timer rt = new System.Windows.Forms.Timer(); rt.Interval = 2000; rt.Tick += delegate { PawnText(); }; rt.Start();
@@ -7382,6 +7513,10 @@ class TrayApp : ApplicationContext
             hud.BeginInvoke((MethodInvoker)delegate {
                 Hud previous = hud;
                 Theme.SelectStyle(style);
+                Icon oldLow = icoLow, oldDesk = icoDesk;
+                icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
+                tray.Icon = tray.Icon == oldDesk ? icoDesk : icoLow;
+                oldLow.Dispose(); oldDesk.Dispose();
                 hud = new Hud(this);
                 hud.Bounds = previous.Bounds;
                 if (previous.Visible) { hud.Show(); hud.Go("look"); }
@@ -7471,16 +7606,7 @@ class TrayApp : ApplicationContext
         ToolStripMenuItem i = new ToolStripMenuItem(text); i.ForeColor = Theme.Text; if (click != null) i.Click += click; m.Items.Add(i); return i;
     }
     // tray icon: solid power-mode indicator
-    static Icon MakeIcon(Color c)
-    {
-        // drawn at 256 px and scaled down: smoother edges than drawing at 32 px
-        using (Bitmap big = Theme.TrayBitmap(256, c))
-        {
-            Bitmap bmp = new Bitmap(32, 32, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            using (Graphics g = Graphics.FromImage(bmp)) { g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.HighQuality; g.DrawImage(big, new Rectangle(0, 0, 32, 32)); }
-            return Icon.FromHandle(bmp.GetHicon());
-        }
-    }
+    static Icon MakeIcon(Color c) { return Theme.AppIcon(32, c); }
     void ToggleHud() { if (hud.Visible && !hud.Minimised) hud.Hide(); else if (hud.Minimised || (DateTime.Now - hud.HiddenAt).TotalMilliseconds > 400) ShowHud(); }
     void ShowHud() { Tick(); hud.ShowNearTray(); }
 

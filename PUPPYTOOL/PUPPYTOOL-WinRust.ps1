@@ -2,7 +2,7 @@
 # Explicit user actions only. No shell is replaced during CuteOS setup.
 [CmdletBinding()]
 param(
-    [ValidateSet('Status','FileManager','Search','TaskManager','Taskbar','Desktop','Manage','Rollback')]
+    [ValidateSet('Status','FileManager','Search','TaskManager','Taskbar','Desktop','Manage','Rollback','Theme','UndoTheme')]
     [string]$Action = 'Status',
     [switch]$Plan
 )
@@ -23,6 +23,8 @@ $commands = @{
     Desktop = @('install','topbar','rust-search','rust-explorer','rtaskmgr-win32','--yes')
     Manage = @()
     Rollback = @('rollback','--yes')
+    Theme = @()
+    UndoTheme = @()
 }
 # The plan path is safe on CI and has no filesystem or network side effects.
 $handoff = $Action -in @('Taskbar','Desktop','Manage')
@@ -65,6 +67,10 @@ $held = $false
 try {
     try { $held = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $held = $true }
     if (-not $held) { throw 'Another WinRust operation is running.' }
+    if ($Action -in @('Theme','UndoTheme')) {
+        & (Join-Path $PSScriptRoot 'CuteOS-WinRustTheme.ps1') -Action $(if ($Action -eq 'Theme') {'Apply'} else {'Undo'})
+        return
+    }
     Get-WinRust
     if ($Action -eq 'Status') {
         Write-Host "CuteShell suspended: $(Test-Path -LiteralPath $marker)"
@@ -90,6 +96,10 @@ try {
         }
         Write-Host 'WinRust rollback completed. CuteTool restarts CuteShell within 30 seconds; sign out and back in if needed.'
     } else {
+        if ($Action -in @('Taskbar','Desktop')) {
+            try { & (Join-Path $PSScriptRoot 'CuteOS-WinRustTheme.ps1'); if (Test-Path -LiteralPath $shell) { Invoke-CheckedProcess $shell @('apply-look') } }
+            catch { Write-Warning ('WinRust installed, theme not applied: ' + $_.Exception.Message) }
+        }
         Write-Host 'WinRust operation finished. For the component status, use Status; for recovery use Return to CuteShell.'
         Write-Host 'Upstream may set up its signed-manifest auto-updater. Review WinRust settings before using it.'
     }
@@ -100,3 +110,4 @@ try {
     if ($held) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }
+

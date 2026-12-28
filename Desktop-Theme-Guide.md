@@ -1,0 +1,10 @@
+# Desktop themes — 3.48.10
+
+- **Design > Themes:** choose Hu Tao, Cappie (Cloud Nine), or Phoenix, then Apply. The taskbar uses a clear background with centered Start and app icons. Native Start, Run and About share the selected palette. Windows' own Start icon remains unchanged.
+- **Design > Wallpaper:** preview and select the five new Cappie backgrounds; Cloud Nine has no headphones. The artwork contains no taskbar/UI pixels. An enabled wallpaper schedule can change the image later.
+- **Desktop > WinRust:** Sync CuteOS theme applies the official v0.9.0 shared settings. The three CuteOS templates are merged into WinRust's theme list. Undo restores the previous shared files only if they have not changed externally. The shell installer is still optional. No third-party binary is modified.
+- **Desktop > Media bar:** drag the song text or Alt-drag to reposition. Right-click for size and reset. Native Windows uses scanned free taskbar gaps, including the notification-area gap when available. WinRust uses a conservative left-side lane (its settings gear retains space). The widget may hide if space or taskbar geometry cannot be established; full collision guarantees in a crowded WinRust bar need an upstream layout API. Vertical bars are not supported. The bar pauses in games/fullscreen. Position is a normalized fraction of the primary taskbar.
+- Classic Regedit/MMC control recoloring and global classic system colors are opt-in: Windows tools that paint their own light surfaces can otherwise render unreadable white text. Reopen legacy tools after switching.
+- Windows-specific UI verification, native and WinRust shell handoff, DPI and monitor behavior, and hardware performance require a real Windows session. New non-destructive CI fixtures exercise media sizing, drag placement, palette selection and WinRust settings rollback. No new speculative scheduler or driver tuning values.
+
+Existing ThreadBoost, live core map, process dashboard, driver manager and rollback, startup/services/task scheduler links, notification settings, Mica per-program rules, and Windows Update access remain intact.

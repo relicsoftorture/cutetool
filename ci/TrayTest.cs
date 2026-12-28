@@ -5,6 +5,7 @@ using System;
 using System.IO;
 using System.Drawing;
 using System.Threading;
+using System.Collections.Generic;
 
 static class TrayTest
 {
@@ -75,9 +76,16 @@ static class TrayTest
             }
         }
 
-        TraySettings s = new TraySettings(); s.Layout = 2; s.Position = 1; s.Mask = 5; s.Save();
+        int x,w;
+        var slots = new List<Rectangle> { new Rectangle(8,0,350,48), new Rectangle(1050,0,340,48) };
+        if (!MediaWidget.FitMedia(1920,0,300,150,slots,out x,out w) || x!=8 || w!=300) { Console.WriteLine("FAIL: media left default"); fail++; }
+        if (!MediaWidget.FitMedia(1920,1200,300,150,slots,out x,out w) || x!=1090 || w!=300) { Console.WriteLine("FAIL: media drag right"); fail++; }
+        if (MediaWidget.FitMedia(1920,0,300,150,new List<Rectangle>(),out x,out w)) { Console.WriteLine("FAIL: media overlaps a filled bar"); fail++; }
+        if (!MediaWidget.FitMedia(1920,0,300,150,new List<Rectangle>{new Rectangle(10,0,180,48)},out x,out w)||w!=180) { Console.WriteLine("FAIL: media compact fit"); fail++; }
+        using (Bitmap icon=Theme.TrayBitmap(64,Color.MediumPurple)) { if (icon.GetPixel(0,0).A!=0 || icon.GetPixel(32,32).A==0) { Console.WriteLine("FAIL: cat power icon alpha"); fail++; } icon.Save(Path.Combine("shots","cat-power.png")); }
+        TraySettings s = new TraySettings(); s.Layout = 2; s.Position = 1; s.Mask = 5; s.MediaPosition=650; s.MediaSize=2; s.Save();
         TraySettings l = TraySettings.Load();
-        if (l.Layout != 2 || l.Position != 1 || l.Mask != 5) { Console.WriteLine("FAIL: settings round trip"); fail++; }
+        if (l.Layout != 2 || l.Position != 1 || l.Mask != 5 || l.MediaPosition != 650 || l.MediaSize != 2) { Console.WriteLine("FAIL: settings round trip"); fail++; }
         File.Delete(TraySettings.FilePath);
         Console.WriteLine(fail == 0 ? "tray check OK" : fail + " check(s) failed");
         return fail == 0 ? 0 : 1;

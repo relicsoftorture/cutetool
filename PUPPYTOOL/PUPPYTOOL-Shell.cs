@@ -551,7 +551,7 @@ class Hud : Form, IMessageFilter
         BackColor = Theme.Bg; ForeColor = Theme.Text; KeyPreview = true; AutoScaleMode = AutoScaleMode.None;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         try { version = File.ReadAllText(Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")).Trim(); } catch { }
-        try { Icon = Icon.FromHandle(Theme.TrayBitmap(64, Theme.Accent).GetHicon()); } catch { }
+        try { Icon = Theme.AppIcon(64, Theme.Accent); } catch { }
         Rectangle work = Screen.PrimaryScreen.WorkingArea;
         // wide enough for the widest embedded tool (Interrupt affinity, 1120 design px) so no page ever has to resize the window
         int w = Math.Min(Shell.S(1480), work.Width - 32), h = Math.Min(Shell.S(940), work.Height - 32);
@@ -823,6 +823,8 @@ class Hud : Form, IMessageFilter
         p.Card("Desktop engine").Add(42,Note(active?"WinRust handoff active. CuteShell is paused until rollback succeeds.":"CuteShell is active. WinRust components are optional."))
             .Add(58,Tile("Rust taskbar + search","Keep Windows desktop",delegate{WinRustCommand("Taskbar");}),Tile("Full Rust desktop","Experimental Explorer replacement",delegate{WinRustCommand("Desktop");}))
             .Add(52,Note("Full desktop changes Explorer and Windows services. Try on a VM first. A sign-out or reboot may be needed."));
+        p.Card("Appearance").Add(55,Tile("Sync CuteOS theme","Active palette, centered apps and transparent bar",delegate{WinRustCommand("Theme");}),Tile("Undo WinRust theme","Restore previous shared settings",delegate{WinRustCommand("UndoTheme");}))
+            .Add(42,Note("Hu Tao, Cappie and Phoenix are also saved as WinRust templates. WinRust owns the shell while active."));
         p.Card("Individual components")
             .Add(55,Tile("File manager","Standalone, keep Explorer",delegate{WinRustCommand("FileManager");}),Tile("File search","Rust NTFS search",delegate{WinRustCommand("Search");}),Tile("Task Manager","Replace Task Manager",delegate{WinRustCommand("TaskManager");}))
             .Add(55,Tile("Manage components","Official installer & settings",delegate{WinRustCommand("Manage");}),Tile("Status","Installed components",delegate{WinRustCommand("Status");}));

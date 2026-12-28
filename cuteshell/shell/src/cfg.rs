@@ -6,6 +6,10 @@ pub const DEFAULT: &str = "\
 ; CuteShell settings (CuteTool > Tools > CuteShell edits this file).
 ; \"keep\" means CuteShell does not touch that Windows setting. Undo everything: cuteshell.exe restore
 
+[cutetool]
+; Hu Tao | Cappie | Phoenix
+style = Hu Tao
+
 [taskbar]
 ; windows = Windows' own look | glass = dark see-through (CuteTool graphite) | clear = fully transparent | tint = solid colour at 'opacity'
 style = clear
@@ -14,7 +18,7 @@ opacity = 35
 ; hide the thin line along the top of the taskbar (1/0)
 hide_line = 1
 ; keep | left | center
-alignment = keep
+alignment = center
 ; keep | combine | when_full | never   (never = show app names next to icons)
 labels = keep
 ; keep | on | off
@@ -46,12 +50,12 @@ text = #FFF1D9
 dark = 1
 ; dark list / edit backgrounds in classic programs (Registry Editor, MMC...) by changing the system colours Window / WindowText / GrayText.
 ; A few old programs that paint their own white backgrounds can get unreadable text. Undo: set 0 and apply.
-classic_colors = 1
+classic_colors = 0
 ; Explorer's folder tree (left pane) background in the CuteTool colour (sent as a normal window message). Undo: set 0, then reopen the window.
 explorer_bg = 1
 explorer_bg_color = #160F11
 ; old-style Windows tools (Registry Editor, MMC, System Information...): their tree and list panes get the dark colours, sent as normal window messages from outside (1/0)
-old_tools = 1
+old_tools = 0
 old_tools_apps = regedit;mmc;msinfo32;resmon;perfmon;control;odbcad32;msconfig;dxdiag;regedt32;charmap;cleanmgr;dfrgui;mstsc;netplwiz;systempropertiesadvanced;wbemtest;eudcedit;verifier
 old_tools_bg = #241719
 ; programs to leave alone, separated by ;  (names without .exe)
@@ -228,3 +232,4 @@ pub fn set(key: &str, value: &str) -> Result<(), String> {
     if !done { out.push(format!("[{}]", sec)); out.push(format!("{} = {}", name, value)); }
     std::fs::write(path(), out.join("\r\n") + "\r\n").map_err(|e| e.to_string())
 }
+
