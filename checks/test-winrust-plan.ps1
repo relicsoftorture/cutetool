@@ -13,6 +13,7 @@ $cases = @{
   Taskbar = 'install topbar rust-search --yes'
   Desktop = 'install topbar rust-search rust-explorer rtaskmgr-win32 --yes'
   Manage = ''
+  RepairLaunch = ''
   Rollback = 'rollback --yes'
 }
 foreach ($k in $cases.Keys) {
@@ -55,8 +56,11 @@ if ($plan.Settings.PSObject.Properties['align-left.txt']) { throw 'Keep modified
 $real = $env:ProgramData
 $oldPrograms = $env:ProgramW6432
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('cute-theme-test-' + [guid]::NewGuid().ToString('N'))
+$oldAppData = $env:APPDATA
 try {
     $env:ProgramData = $tmp
+    $env:APPDATA = Join-Path $tmp 'AppData'
+    New-Item -ItemType Directory -Path $env:APPDATA -Force | Out-Null
     $env:ProgramW6432 = $tmp
     New-Item -ItemType Directory -Path (Join-Path $tmp 'topbar'),(Join-Path $tmp 'PUPPYOS') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $tmp 'PUPPYOS\winrust-desktop.active') -Value active -Encoding ASCII
@@ -65,8 +69,14 @@ try {
     if (!$rejected -or (Test-Path (Join-Path $tmp 'WinRust'))) { throw 'Accepted stale handoff marker' }
     New-Item -ItemType File -Path (Join-Path $tmp 'topbar\topbar.exe') | Out-Null
     & $theme -Style Seaside
+    foreach ($n in 'gear','search','taskview','clock','network','sound','lang') {
+        if ((Get-Content -LiteralPath (Join-Path $env:APPDATA "topbar-no-$n.txt") -Raw) -ne '1') { throw "Taskbar item not hidden: $n" }
+    }
+    if ((Get-Content -LiteralPath (Join-Path $env:APPDATA 'topbar-hide-tray-icons.txt') -Raw) -notmatch 'PUPPYTOOL.exe') { throw 'Tray icons not hidden' }
     if (!(Test-Path (Join-Path $tmp 'WinRust\colors.txt'))) { throw 'First theme sync failed' }
+    & $theme -Style Seaside
     & $theme -Action Undo
+    if (Test-Path (Join-Path $env:APPDATA 'topbar-no-gear.txt')) { throw 'Repeated sync lost original undo baseline' }
     $tpath = Join-Path $tmp 'WinRust\themes.txt'
     $original = "Personal`tnormal`t85`tbg=112233;"
     [IO.File]::WriteAllText($tpath,$original)
@@ -80,7 +90,7 @@ try {
     $refused = $false
     try { & $theme -Action Undo } catch { $refused = $true }
     if (!$refused) { throw 'Undo overwrote external change' }
-} finally { $env:ProgramData = $real; $env:ProgramW6432 = $oldPrograms; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+} finally { $env:APPDATA = $oldAppData; $env:ProgramData = $real; $env:ProgramW6432 = $oldPrograms; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 Write-Host 'WinRust themes, merging, rollback and external-change guard verified.'
 
 $deps=Join-Path (Split-Path -Parent $Controller) 'PUPPYTOOL-Dependencies.ps1'

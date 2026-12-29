@@ -224,6 +224,7 @@ static class Power
 static class GameDetect
 {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
@@ -241,8 +242,21 @@ static class GameDetect
 
     // never games: CuteOS's own tools, plus the user's "Never a game" list from settings
     public static List<string> UserIgnore = new List<string>();
+    static readonly string[] WinRustDirs = { "topbar", "winrust", "rust-explorer", "rs-search", "rust-search", "rtaskmgr", "rust-settings", "rust-shortcuts", "winrust-files", "winrust-disk", "wintools", "wiztree", "photoview", "purge", "debloat", "rs-launcher" };
+    public static bool FromWinRust(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return false;
+        foreach (string root in new string[] { Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetEnvironmentVariable("ProgramFiles"), Path.Combine(Config.Root, "Tools") })
+        {
+            if (String.IsNullOrEmpty(root)) continue;
+            foreach (string dir in WinRustDirs)
+                if (path.StartsWith(Path.Combine(root, dir) + @"\", StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
     public static bool Ignored(string name, string pathLower)
     {
+        if (FromWinRust(pathLower)) return true;
         string low = (name ?? "").ToLowerInvariant();
         if (low.Contains("puppytool") || low.Contains("cutetool") || low.Contains("cuteshell")) return true;
         foreach (string u in UserIgnore) if (string.Equals(u, name, StringComparison.OrdinalIgnoreCase)) return true;
@@ -258,6 +272,7 @@ static class GameDetect
     }
     static bool Fullscreen(IntPtr w)
     {
+        if (IsZoomed(w)) return false;
         System.Text.StringBuilder sb = new System.Text.StringBuilder(64); GetClassName(w, sb, 64);
         string c = sb.ToString(); if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
         RECT r; MONITORINFO mi = new MONITORINFO(); mi.cb = Marshal.SizeOf(typeof(MONITORINFO));
@@ -1758,12 +1773,18 @@ static class MediaSession
     public static volatile string Status = "";
     // 3.32.0: the media bar (any app, not only Spotify) - polled every 500 ms while the bar is on
     public static volatile bool BarWanted;
-    static string bTitle = "", bArtist = ""; static bool bPlaying, bHas; static DateTime bFresh = DateTime.MinValue, rpcAt = DateTime.MinValue;
+    static string bTitle = "", bArtist = ""; static bool bPlaying, bHas; static DateTime bFresh = DateTime.MinValue, bMissingSince = DateTime.MinValue, rpcAt = DateTime.MinValue;
+    static object bSession;
+    static DateTime lastBarError = DateTime.MinValue; static int barErrors;
+    public static bool KeepBar(bool has, DateTime fresh, DateTime missing, DateTime now)
+    {
+        return has && (now-fresh).TotalSeconds < 12 && (missing == DateTime.MinValue || (now-missing).TotalSeconds < 6);
+    }
     static readonly object initGate = new object();
     public static bool Bar(out string t, out string a, out bool p)
     {
         if (BarWanted && worker == null) Poll(false);
-        lock (gate) { t = bTitle; a = bArtist; p = bPlaying; return bHas && (DateTime.Now - bFresh).TotalSeconds < 5; }
+        lock (gate) { t = bTitle; a = bArtist; p = bPlaying; return KeepBar(bHas, bFresh, bMissingSince, DateTime.UtcNow); }
     }
     public static void Command(int z)
     {
@@ -1772,27 +1793,31 @@ static class MediaSession
             try
             {
                 if (!Init()) return;
-                object se = M(mgr, "GetCurrentSession"); if (se == null) return;
+                object se; lock (gate) { se = KeepBar(bHas, bFresh, bMissingSince, DateTime.UtcNow) ? bSession : null; }
+                if (se == null) return;
                 M(se, z == 1 ? "TrySkipPreviousAsync" : z == 2 ? "TryTogglePlayPauseAsync" : "TrySkipNextAsync");
             }
             catch (Exception ex) { Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); }
         });
     }
+    static void MarkMissing()
+    {
+        lock (gate) { if (bMissingSince == DateTime.MinValue) bMissingSince = DateTime.UtcNow; }
+    }
     static void BarPoll()
     {
-        string t = "", a = ""; bool pl = false, has = false;
         object se = M(mgr, "GetCurrentSession");
-        if (se != null)
-        {
-            object props = Await(M(se, "TryGetMediaPropertiesAsync"), tProps);
-            if (props != null)
-            {
-                t = Convert.ToString(P(props, "Title")).Trim(); a = Convert.ToString(P(props, "Artist")).Trim();
-                pl = Convert.ToString(P(M(se, "GetPlaybackInfo"), "PlaybackStatus")) == "Playing";
-                has = t.Length > 0;
-            }
+        if (se == null) { MarkMissing(); return; }
+        object props = Await(M(se, "TryGetMediaPropertiesAsync"), tProps);
+        if (props == null) return; // Windows timed out; do not erase the last good session.
+        string t = Convert.ToString(P(props, "Title")).Trim();
+        if (t.Length == 0) { MarkMissing(); return; }
+        string a = Convert.ToString(P(props, "Artist")).Trim();
+        bool pl = Convert.ToString(P(M(se, "GetPlaybackInfo"), "PlaybackStatus")) == "Playing";
+        lock (gate) {
+            bTitle = t; bArtist = a; bPlaying = pl; bHas = true; bSession = se;
+            bFresh = DateTime.UtcNow; bMissingSince = DateTime.MinValue;
         }
-        lock (gate) { bTitle = t; bArtist = a; bPlaying = pl; bHas = has; bFresh = DateTime.Now; }
     }
     public static void Poll(bool on)
     {
@@ -1838,9 +1863,14 @@ static class MediaSession
         {
             Thread.Sleep(BarWanted ? 500 : 3000);
             if (!want && !BarWanted) continue;
-            if (!Init()) { Thread.Sleep(60000); tried = false; continue; }   // try again in a minute
-            try { if (BarWanted) BarPoll(); }
-            catch (Exception ex) { Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); Thread.Sleep(5000); }
+            if (!Init()) { Thread.Sleep(BarWanted ? 3000 : 60000); lock (initGate) { tried = false; } continue; }
+            try { if (BarWanted) { BarPoll(); barErrors = 0; } }
+            catch (Exception ex) {
+                if (++barErrors >= 3) { lock (initGate) { mgr = null; tried = false; } barErrors = 0; }
+                if ((DateTime.UtcNow - lastBarError).TotalSeconds >= 15) {
+                    lastBarError = DateTime.UtcNow; Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message));
+                }
+            }
             if (!want || (DateTime.Now - rpcAt).TotalMilliseconds < 2900) continue;
             rpcAt = DateTime.Now;
             try
@@ -1860,7 +1890,7 @@ static class MediaSession
                 lock (gate) { song = so; artist = ar; fresh = DateTime.Now; }
                 Status = "ok";
             }
-            catch (Exception ex) { Status = "media session: " + ex.Message; Log.W("media session: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); Thread.Sleep(10000); }
+            catch (Exception ex) { Status = "media session: " + ex.Message; Log.W("media session: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); if (!BarWanted) Thread.Sleep(10000); }
         }
     }
 }
@@ -2803,6 +2833,7 @@ class TaskbarWidget : Form
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, IntPtr pptDst, ref WSIZE psize, IntPtr hdcSrc, ref WPOINT pptSrc, int crKey, ref BLEND pblend, int dwFlags);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MONINFO mi);
@@ -2856,7 +2887,7 @@ class TaskbarWidget : Form
         return Docked;
     }
     // Explorer or WinRust restarted, or ownership changed.
-    public bool DockLost() { return (Docked || Floating) && (!IsWindow(dockedTo) || Anchor() != dockedTo); }
+    public bool DockLost() { IntPtr anchor = Anchor(); return (Docked || Floating) && (!IsWindow(dockedTo) || (anchor != IntPtr.Zero && anchor != dockedTo)); }
     public bool TaskbarVisible() { IntPtr tb = Anchor(); return tb != IntPtr.Zero && IsWindowVisible(tb); }
 
     // taskbar size; false for a vertical or missing taskbar
@@ -2943,11 +2974,16 @@ class TaskbarWidget : Form
         if (fg != IntPtr.Zero)
         {
             StringBuilder sb = new StringBuilder(64); GetClassName(fg, sb, 64); string c = sb.ToString();
-            if (c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd")
+            if (c == "topbar") return false;
+            if (!IsZoomed(fg) && c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd")
             {
                 WRECT r; MONINFO mi = new MONINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONINFO));
                 if (GetWindowRect(fg, out r) && GetMonitorInfo(MonitorFromWindow(fg, 2), ref mi) &&
-                    r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom) return true;
+                    r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom)
+                {
+                    uint pid; GetWindowThreadProcessId(fg, out pid);
+                    return !GameDetect.FromWinRust(GameDetect.PathOf((int)pid));
+                }
             }
         }
         int s; if (SHQueryUserNotificationState(out s) != 0) return false;
@@ -3008,12 +3044,12 @@ class MediaWidget : TaskbarWidget
         bool h = MediaSession.Bar(out ti, out ar, out pl);
         bool changed = h != has || ti != title || ar != artist || pl != playing;
         has = h; title = ti; artist = ar; playing = pl;
-        if (has && TaskbarVisible() && Place()) { if (changed) Render(); if (!Visible) Show(); }
+        if (has && TaskbarVisible() && Place()) { if (changed || !Visible) Render(); if (!Visible) Show(); }
         else if (Visible) Hide();
     }
     public override bool Place()
     {
-        int tw, th; if (!AnchorSize(out tw, out th) || TrayHost.MediaPaused) return false;
+        int tw, th; if (!AnchorSize(out tw, out th) || (TrayHost.GameRunning || BlockedByFullscreen())) return false;
         WRECT tr; if (!GetWindowRect(Anchor(), out tr)) return false;
         int h = Math.Max(22, th - 4), target = Math.Max(170, h * (S.MediaSize == 0 ? 5 : S.MediaSize == 2 ? 10 : 8));
         List<Rectangle> slots = TrayHost.MediaSlots(Anchor(), tw, th, Look.RustActive);
@@ -4521,8 +4557,11 @@ static class TrayHost
     static readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
     static bool game; static DateTime retryAt = DateTime.MinValue;
     static TrayForm form; static WinEventProc hookProc;
-    static volatile bool scanDirty = true, scanning; static DateTime lastScan = DateTime.MinValue;
+    static volatile bool scanDirty = true, scanning; static DateTime lastScan = DateTime.MinValue; static int scanFailures;
     static readonly Dictionary<IntPtr, int[]> scan = new Dictionary<IntPtr, int[]>();
+    static readonly Dictionary<IntPtr, G.RECT> scanBounds = new Dictionary<IntPtr, G.RECT>();
+    static readonly Dictionary<IntPtr, DateTime> scanMissing = new Dictionary<IntPtr, DateTime>();
+    public static bool KeepScan(DateTime since, DateTime now) { return (now-since).TotalSeconds < 5; }
 
     public static void Start(TrayApp a)
     {
@@ -4548,7 +4587,7 @@ static class TrayHost
         foreach (string f in new string[] { Path.Combine(Config.Root, @"tools\headsetcontrol.exe"), Path.Combine(Config.Root, "battery-history.json"), Path.Combine(Config.Root, @"pawnio\IntelMSR.bin") })
             try { if (File.Exists(f)) File.Delete(f); } catch { }
     }
-    public static bool MediaPaused { get { return game || TaskbarWidget.FullscreenActive(); } }
+    public static bool GameRunning { get { return game; } }
     public static List<Rectangle> MediaSlots(IntPtr tb, int tw, int th, bool rust)
     {
         List<Rectangle> result = new List<Rectangle>();
@@ -4562,12 +4601,19 @@ static class TrayHost
                 if (File.Exists(Path.Combine(dir,"style.txt")) && File.ReadAllText(Path.Combine(dir,"style.txt")).Trim()!="normal") return result;
             } catch { return result; }
             int l = th*2, r=tw/4;
+            try { string gear = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "topbar-no-gear.txt"); if (File.Exists(gear) && File.ReadAllText(gear).Trim()=="1") l=4; } catch { }
             if (r>l) result.Add(Rectangle.FromLTRB(l,0,r,th));
             return result;
         }
-        int[] a; lock(scan) { if (!scan.TryGetValue(tb,out a)) return result; }
-        G.RECT tr; if (!GetWindowRect(tb,out tr)) return result;
-        int gap = Math.Max(4,th/8);
+        int[] a; G.RECT tr, prior; bool stale;
+        if (!GetWindowRect(tb,out tr)) return result;
+        lock(scan) {
+            if (!scan.TryGetValue(tb,out a) || !scanBounds.TryGetValue(tb,out prior) || prior.left != tr.left || prior.top != tr.top || prior.right != tr.right || prior.bottom != tr.bottom) return result;
+            DateTime since; stale = scanMissing.TryGetValue(tb,out since);
+            if (stale && !KeepScan(since,DateTime.UtcNow)) return result;
+        }
+        // While Explorer is rearranging buttons, reserve an extra icon-width gap.
+        int gap = Math.Max(4,th/8) + (stale ? th : 0);
         if(a[3]-a[2]>2*gap) result.Add(Rectangle.FromLTRB(a[2]-tr.left+gap,0,a[3]-tr.left-gap,th));
         if(a[0]-a[1]>2*gap) result.Add(Rectangle.FromLTRB(a[1]-tr.left+gap,0,a[0]-tr.left-gap,th));
         foreach (TsBar b in bars) {
@@ -4684,7 +4730,7 @@ static class TrayHost
             bool hidden = game || TaskbarWidget.FullscreenActive();
             Ts.Paused = hidden;
             if (S.MediaOn && !Look.RustActive && !hidden && !scanning && (scanDirty || (DateTime.Now-lastScan).TotalSeconds >= 15)) StartScan();
-            MediaSession.BarWanted = media != null && !hidden;
+            MediaSession.BarWanted = media != null && !game && !media.BlockedByFullscreen();
             if (S.SensorsOn && S.Mode == 0) foreach (TsBar b in bars) if (!b.Alive || !IsWindow(b.Tb)) { Refresh(true); break; }
         }
         catch (Exception ex) { Log.W("tray: " + ex.Message); }
@@ -4699,13 +4745,32 @@ static class TrayHost
         Thread th = new Thread(delegate()
         {
             Dictionary<IntPtr, int[]> res = new Dictionary<IntPtr, int[]>();
+            Dictionary<IntPtr, G.RECT> bounds = new Dictionary<IntPtr, G.RECT>();
             foreach (IntPtr tb in tbs)
             {
                 int a, b, c, d;
-                try { if (ScanOne(tb, tb == main, ours, out a, out b, out c, out d)) res[tb] = new int[] { a, b, c, d }; }
+                try {
+                    G.RECT before, after;
+                    if (GetWindowRect(tb,out before) && ScanOne(tb, tb == main, ours, out a, out b, out c, out d) &&
+                        GetWindowRect(tb,out after) && before.left == after.left && before.top == after.top && before.right == after.right && before.bottom == after.bottom)
+                    { res[tb] = new int[] { a,b,c,d }; bounds[tb] = after; }
+                }
                 catch (Exception ex) { Log.W("traysense: UI Automation scan: " + ex.Message); }
             }
-            lock (scan) { scan.Clear(); foreach (KeyValuePair<IntPtr, int[]> kv in res) scan[kv.Key] = kv.Value; }
+            lock (scan)
+            {
+                DateTime now = DateTime.UtcNow;
+                foreach (IntPtr old in new List<IntPtr>(scan.Keys))
+                {
+                    if (!tbs.Contains(old)) { scan.Remove(old); scanMissing.Remove(old); scanBounds.Remove(old); continue; }
+                    if (res.ContainsKey(old)) { scanMissing.Remove(old); continue; }
+                    DateTime since;
+                    if (!scanMissing.TryGetValue(old,out since)) scanMissing[old] = since = now;
+                    if (!KeepScan(since, now)) { scan.Remove(old); scanMissing.Remove(old); scanBounds.Remove(old); }
+                }
+                foreach (KeyValuePair<IntPtr,int[]> kv in res) { scan[kv.Key] = kv.Value; scanBounds[kv.Key] = bounds[kv.Key]; scanMissing.Remove(kv.Key); }
+                if (res.Count < tbs.Count) { if (++scanFailures <= 5 || scanMissing.Count > 0) scanDirty = true; } else scanFailures = 0;
+            }
             lastScan = DateTime.Now; scanning = false;
             ui.Post(delegate { Refresh(false); }, null);
         });
@@ -5179,13 +5244,18 @@ static class Diary
 // PUPPYTOOL (and Trinity) update themselves from their private GitHub repos (relicsoftorture/...).
 // The repos are private, so a read-only GitHub token is needed - saved encrypted for this Windows
 // user (DPAPI) in C:\ProgramData\PUPPYOS\github-token.bin, never in plain text.
-// A push to the repo's main branch IS the update: PUPPYTOOL reads <repo>/<version file>, and when it
-// is newer than the installed one it downloads the repo (zipball of main) and runs the install script
-// inside it, elevated. Never while a game runs. PUPPYTOOL keeps the previous version for rollback.
+// The updater installs only a published stable release archive, not a source checkout.
+// The version, asset name, size and digest are validated before the elevated installer starts.
 class GhApp
 {
     public string Repo, Name, RepoVersion, Installer, VersionFile;
     public GhApp(string repo, string name, string repoVersion, string installer, string versionFile) { Repo = repo; Name = name; RepoVersion = repoVersion; Installer = installer; VersionFile = versionFile; }
+}
+sealed class GhRelease
+{
+    public Version Version;
+    public string Notes, AssetId, Digest;
+    public long Size;
 }
 static class GitHub
 {
@@ -5194,12 +5264,17 @@ static class GitHub
     public static readonly GhApp[] Apps = {
         new GhApp("cutetool", "CuteTool", "PUPPYTOOL/version.txt", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")) };
     // PUPPYTRINITY (relicsoftorture/trinity) ships a prebuilt zip instead - see class Trinity
-    public static string Status = "";
-    public static bool HasToken { get { return File.Exists(TokenFile); } }
+    public static volatile string Status = "";
+    public static bool HasToken { get { return !string.IsNullOrEmpty(Token()); } }
     public static void SaveToken(string t)
     {
         byte[] enc = System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(t.Trim()), null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
-        File.WriteAllBytes(TokenFile, enc);
+        Directory.CreateDirectory(Config.Root);
+        string tmp = TokenFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try {
+            File.WriteAllBytes(tmp, enc);
+            if (File.Exists(TokenFile)) File.Replace(tmp, TokenFile, null); else File.Move(tmp, TokenFile);
+        } finally { if (File.Exists(tmp)) File.Delete(tmp); }
     }
     static string Token()
     {
@@ -5210,7 +5285,7 @@ static class GitHub
     {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
-        r.UserAgent = "CuteTool"; r.Accept = accept; r.Timeout = 30000; r.AllowAutoRedirect = redirect;
+        r.UserAgent = "CuteTool"; r.Accept = accept; r.Timeout = 30000; r.ReadWriteTimeout = 30000; r.AllowAutoRedirect = redirect;
         if (auth) { string t = Token(); if (t == null) throw new Exception("no GitHub token saved"); r.Headers["Authorization"] = "Bearer " + t; r.Headers["X-GitHub-Api-Version"] = "2022-11-28"; }
         try { return (HttpWebResponse)r.GetResponse(); }
         catch (WebException ex) { if (ex.Response != null && !redirect && (int)((HttpWebResponse)ex.Response).StatusCode / 100 == 3) return (HttpWebResponse)ex.Response; throw; }
@@ -5254,13 +5329,11 @@ static class GitHub
     }
     public static string Test()
     {
+        // Only the CuteTool release matters for CuteTool updates. Trinity access is independent.
         string err = TestRepo("cutetool");
         if (err.Length > 0) return err;
-        err = TestRepo("trinity");
-        if (err.Length > 0) return err;
-        err = TestRepo("cuteos");
-        if (err.Length > 0) return err;
-        return "";
+        try { LatestRelease(Apps[0]); return ""; }
+        catch (Exception ex) { return ex.Message; }
     }
     public static Version Ver(string s) { Version v; s = (s ?? "").Trim().TrimStart('v', 'V'); return Version.TryParse(s, out v) ? v : new Version(0, 0); }
     public static Version Installed(GhApp a) { try { return Ver(File.ReadAllText(a.VersionFile)); } catch { return new Version(0, 0); } }
@@ -5268,52 +5341,85 @@ static class GitHub
     {
         using (HttpWebResponse r = Get(url, accept, true, true)) using (StreamReader sr = new StreamReader(r.GetResponseStream())) return sr.ReadToEnd();
     }
-    // newest version on main + the last commit message as notes; false when the repo has no version file yet.
-    // 3.40.49: the commit is resolved FIRST and both the version file and the later download use that exact commit,
-    // so the version that was checked is the code that gets installed (main can move in between).
-    public static bool Latest(GhApp a, out Version ver, out string notes, out string sha)
+    public static GhRelease ParseRelease(string json)
     {
-        ver = new Version(0, 0); notes = ""; sha = "";
+        Dictionary<string, object> d = J(json);
+        Version ver = Ver(Sv(d, "tag_name"));
+        if (ver <= new Version(0, 0) || Convert.ToBoolean(d["draft"]) || Convert.ToBoolean(d["prerelease"]))
+            throw new InvalidDataException("No stable CuteTool release is available.");
+        string name = "puppytool-" + ver + ".zip";
+        object[] assets = d["assets"] as object[];
+        if (assets != null) foreach (object o in assets)
+        {
+            if (!string.Equals(Sv(o,"name"), name, StringComparison.OrdinalIgnoreCase) || Sv(o,"state") != "uploaded") continue;
+            long id, size;
+            string digest = Sv(o,"digest");
+            if (!long.TryParse(Sv(o,"id"), out id) || id <= 0 || !long.TryParse(Sv(o,"size"),out size) || size <= 0)
+                throw new InvalidDataException("Release asset metadata is incomplete.");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(digest, "^sha256:[0-9a-fA-F]{64}$"))
+                throw new InvalidDataException("The published release has no valid SHA-256 digest.");
+            return new GhRelease { Version=ver, Notes=Sv(d,"body"), AssetId=id.ToString(System.Globalization.CultureInfo.InvariantCulture), Size=size, Digest=digest.Substring(7) };
+        }
+        throw new InvalidDataException("Release v" + ver + " is not packaged yet. Try again later.");
+    }
+    public static GhRelease LatestRelease(GhApp a)
+    {
         string api = "https://api.github.com/repos/" + Owner + "/" + a.Repo;
-        Dictionary<string, object> c = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(Text(api + "/commits/main", "application/vnd.github+json"));
-        sha = Convert.ToString(c["sha"]);
-        if (!System.Text.RegularExpressions.Regex.IsMatch(sha, "^[0-9a-f]{40}$")) throw new Exception("GitHub returned no valid commit for main");
-        try { notes = Convert.ToString(((Dictionary<string, object>)c["commit"])["message"]); int cut = notes.IndexOf("Co-Authored-By", StringComparison.OrdinalIgnoreCase); if (cut > 0) notes = notes.Substring(0, cut).Trim(); } catch { }
-        try { ver = Ver(Text(api + "/contents/" + a.RepoVersion + "?ref=" + sha, "application/vnd.github.raw")); }
+        try { return ParseRelease(Text(api + "/releases/latest", "application/vnd.github+json")); }
         catch (WebException ex)
         {
-            HttpWebResponse h = ex.Response as HttpWebResponse;
-            if (h != null && (int)h.StatusCode == 404) return false;   // repo empty / no version file yet
+            using (HttpWebResponse h = ex.Response as HttpWebResponse)
+            {
+                if (h != null && (int)h.StatusCode == 401) throw new Exception("GitHub token expired or invalid. Save a new token.");
+                if (h != null && (int)h.StatusCode == 404) throw new Exception("CuteTool release unavailable. Grant the saved token Contents: Read-only access to relicsoftorture/cutetool.");
+                if (h != null && (int)h.StatusCode == 403) throw new Exception("GitHub denied or rate-limited the update request. Check token permissions or retry later.");
+            }
             throw;
         }
-        return ver > new Version(0, 0);
     }
-    // downloads the checked commit as a zip, unpacks it into a fresh staging folder and checks it before anything is
-    // installed; returns the repo root inside. A broken or partial download throws (and leaves nothing behind).
-    public static string Fetch(GhApp a, Version ver, string sha)
+    public static void VerifyArchive(string zip, GhRelease release)
     {
-        string zip = Path.Combine(Path.GetTempPath(), a.Repo + "-" + sha.Substring(0, 12) + ".zip");
-        string dir = Path.Combine(Path.GetTempPath(), a.Repo + "-update-" + sha.Substring(0, 12));
-        string url = "https://api.github.com/repos/" + Owner + "/" + a.Repo + "/zipball/" + sha;
+        if (new FileInfo(zip).Length != release.Size) throw new InvalidDataException("Release download size mismatch.");
+        using (var h = System.Security.Cryptography.SHA256.Create()) using (var f = File.OpenRead(zip))
+        {
+            string digest = BitConverter.ToString(h.ComputeHash(f)).Replace("-", "");
+            if (!string.Equals(digest, release.Digest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Release SHA-256 mismatch; nothing was installed.");
+        }
+    }
+    public static string FetchRelease(GhApp a, GhRelease release)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "cutetool-update-" + Guid.NewGuid().ToString("N"));
+        string zip = dir + ".zip";
+        string url = "https://api.github.com/repos/" + Owner + "/" + a.Repo + "/releases/assets/" + release.AssetId;
         try
         {
-            // GitHub answers with a redirect to a one-time download link - that one must not get the token
-            using (HttpWebResponse r = Get(url, "application/vnd.github+json", true, false))
+            using (HttpWebResponse r = Get(url, "application/octet-stream", true, false))
             {
                 if ((int)r.StatusCode / 100 == 3) url = r.Headers["Location"];
                 else { Save(r, zip); url = null; }
             }
-            if (url != null) using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, zip);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-            System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir);   // throws on a corrupt / truncated zip
+            if (url != null)
+            {
+                Uri u;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https")
+                    throw new InvalidDataException("Unsafe asset download redirect.");
+                // Do not forward the private GitHub token to the signed CDN URL.
+                using (HttpWebResponse r = Get(url, "*/*", false, true)) Save(r, zip);
+            }
+            VerifyArchive(zip, release);
+            System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir);
+            string bad = VerifyStaged(dir, a, release.Version);
+            if (bad.Length > 0) throw new InvalidDataException("Downloaded update rejected: " + bad);
+            foreach (string f in new string[] { "cuteshell.exe", "cuteshell_tap.dll", "Look/CuteTool.ico", "PUPPYTOOL-Common.ps1", "PUPPYTOOL.manifest" })
+            {
+                string path = Path.Combine(dir, "PUPPYTOOL", f);
+                if (!File.Exists(path) || new FileInfo(path).Length == 0) throw new InvalidDataException("Release missing " + f);
+            }
+            return dir;
         }
-        catch { try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { } throw; }
+        catch { try { if (Directory.Exists(dir)) Directory.Delete(dir,true); } catch { } throw; }
         finally { try { File.Delete(zip); } catch { } }
-        string[] sub = Directory.GetDirectories(dir);
-        string root = sub.Length == 1 && Directory.GetFiles(dir).Length == 0 ? sub[0] : dir;
-        string bad = VerifyStaged(root, a, ver);
-        if (bad.Length > 0) { try { Directory.Delete(dir, true); } catch { } throw new Exception("downloaded update rejected: " + bad); }
-        return root;
     }
     // the staged copy must be the version that was checked and contain the installer and every source it compiles
     public static string VerifyStaged(string root, GhApp a, Version ver)
@@ -5601,40 +5707,47 @@ static class Trinity
 
 class GitHubForm : PWindow
 {
-    PInput tok; Label st; readonly TrayApp app;
-    public GitHubForm(TrayApp a) : base("GitHub updates", "Secure update access for CuteTool and Trinity.", 560, 390, false)
+    PInput tok; Label st, installed; readonly TrayApp app;
+    VButton save, check;
+    public GitHubForm(TrayApp a) : base("GitHub updates", "Check, download and install published CuteTool releases.", 640, 465, false)
     {
-        // Clear any error left in memory by an older build that still checked INCA Control.
-        GitHub.Status = "";
-        app = a; TopMost = true;
-        PCard access = new PCard(this, "UPDATE ACCESS", 20, 88, 520, 214);
-        Ui.Wrap(access, "CuteTool and Trinity update from private GitHub repositories. Grant access to relicsoftorture/cuteos with Contents: Read and write (power-plan publishing), and relicsoftorture/cutetool and /trinity with Contents: Read-only (updates). The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
-        Ui.Text(access, "GitHub fine-grained token", 16, 118, Theme.Text, 8.5f, true);
-        tok = new PInput(access, "", 16, 142, 486, 38, false); tok.Box.UseSystemPasswordChar = true;
-        st = Ui.Wrap(access, (GitHub.HasToken ? "A token is saved. " : "No token saved yet. ") + GitHub.Status, 16, 184, 486, 24, Theme.Muted, 8f);
-
-        Ui.Button(this, "Token settings", 20, 320, 150, 40, false, delegate { app.OpenUrl("https://github.com/settings/personal-access-tokens"); });
-        Ui.Button(this, "Save token", 182, 320, 112, 40, true, delegate
+        app = a;
+        PCard access = new PCard(this, "UPDATE ACCESS", 20, 84, 600, 174);
+        Ui.Wrap(access, "Use a GitHub fine-grained token with Contents: Read-only for relicsoftorture/cutetool. Trinity and power-plan publishing use their own repository permissions. Your token is encrypted for this Windows account.", 16, 36, 566, 58, Theme.Muted, 8.5f);
+        Ui.Text(access, "GitHub token", 16, 97, Theme.Text, 8.5f, true);
+        tok = new PInput(access, "", 16, 118, 566, 38, false); tok.Box.UseSystemPasswordChar = true;
+        PCard update = new PCard(this, "RELEASE STATUS", 20, 270, 600, 122);
+        installed = Ui.Text(update, "Installed: " + GitHub.Installed(GitHub.Apps[0]), 16, 32, Theme.Text, 9.5f, true);
+        st = Ui.Wrap(update, "", 16, 55, 566, 59, Theme.Muted, 9f);
+        Ui.Button(this, "Token settings", 20, 409, 130, 40, false, delegate { if (app != null) app.OpenUrl("https://github.com/settings/personal-access-tokens"); });
+        save = Ui.Button(this, "Save token", 158, 409, 116, 40, false, delegate
         {
-            if (tok.Text.Trim().Length < 20) { st.Text = "That doesn't look like a GitHub token."; return; }
-            GitHub.SaveToken(tok.Text); tok.Text = "";
-            string err = GitHub.Test();
-            st.Text = err.Length == 0 ? "Token saved and working — checking for updates." : "Saved, but: " + err;
-            if (err.Length == 0) app.CheckUpdates(true);
+            if (tok.Text.Trim().Length < 20) { GitHub.Status = "Enter a valid GitHub token."; RefreshStatus(); return; }
+            try { GitHub.SaveToken(tok.Text); tok.Text = ""; GitHub.Status = "Token saved. Checking CuteTool release..."; if (app != null) app.CheckUpdates(true); }
+            catch (Exception ex) { GitHub.Status = "Could not save token: " + ex.Message; }
+            RefreshStatus();
         });
-        Ui.Button(this, "Check updates", 306, 320, 126, 40, false, delegate
-        {
-            if (!GitHub.HasToken) { st.Text = "No token saved yet. Save a token first."; return; }
-            GitHub.Status = ""; st.Text = "Checking for updates…"; app.CheckUpdates(true);
-        });
-        Ui.Button(this, "Close", 444, 320, 96, 40, false, delegate { Close(); });
-
+        check = Ui.Button(this, "Check & update", 282, 409, 148, 40, true, delegate { if (app != null) app.CheckUpdates(true); RefreshStatus(); });
+        Ui.Button(this, "View releases", 438, 409, 182, 40, false, delegate { if (app != null) app.OpenUrl("https://github.com/relicsoftorture/cutetool/releases"); });
         System.Windows.Forms.Timer statusTimer = new System.Windows.Forms.Timer();
         statusTimer.Interval = 400;
-        statusTimer.Tick += delegate { if (GitHub.Status.Length > 0) st.Text = GitHub.Status; };
+        statusTimer.Tick += delegate { RefreshStatus(); };
         statusTimer.Start();
-        FormClosed += delegate { statusTimer.Stop(); statusTimer.Dispose(); };
-        Finish();
+        Disposed += delegate { statusTimer.Stop(); statusTimer.Dispose(); };
+        RefreshStatus(); Finish();
+    }
+    void RefreshStatus()
+    {
+        bool busy = app != null && app.UpdateBusy;
+        save.Enabled = !busy; check.Enabled = !busy;
+        check.Text = busy ? "Updating..." : "Check & update";
+        string status = GitHub.Status;
+        if (string.IsNullOrEmpty(status))
+        {
+            try { status = File.ReadAllText(Path.Combine(Config.Root, "update-result.txt")).Trim(); } catch { }
+            if (string.IsNullOrEmpty(status)) status = GitHub.HasToken ? "Token saved. Check for the latest stable release." : "No usable token saved. Enter your GitHub token above.";
+        }
+        if (st.Text != status) st.Text = status;
     }
 }
 static class Core0
@@ -7865,61 +7978,66 @@ class TrayApp : ApplicationContext
         if (updMinutes == 2 || updMinutes % 360 == 0) CheckUpdates(false);       // 2 min after start, then every 6 h
     }
     System.Threading.Timer healthTimer;
+    public bool UpdateBusy { get { return updBusy; } }
     public void CheckUpdates(bool manual)
     {
         if (updBusy) return;
-        if (!GitHub.HasToken) { if (manual) Balloon("No GitHub token saved - tray menu > GitHub updates."); return; }
+        if (!GitHub.HasToken) { GitHub.Status = "No usable GitHub token. Save a token in Updates first."; if (manual) Balloon(GitHub.Status); return; }
+        if (netTestRunning) { GitHub.Status = "Finish the network test before updating."; return; }
         updBusy = true;
+        GitHub.Status = "Checking published CuteTool release...";
         SynchronizationContext ui = SynchronizationContext.Current;
-        Trinity.Adopt(cfg);
         bool gameNow = activeGame.Length > 0;
         ThreadPool.QueueUserWorkItem(delegate
         {
-            List<string> found = new List<string>();
-            GitHub.Status = "";   // 3.29.0: one failed check no longer sticks as "Last check failed" forever
-            // 3.30.0: PUPPYTRINITY first - the PUPPYTOOL installer below stops this process
+            string staging = null;
             try
             {
-                bool ch; string why = Trinity.Update(cfg, gameNow, out ch);
-                if (ch) found.Add("PUPPYTRINITY (done)");
-                else if (why.Length > 0) { Log.W("PUPPYTRINITY update " + why); if (manual) found.Add("PUPPYTRINITY update " + why); }
-            }
-            catch (Exception ex) { Log.W("update PUPPYTRINITY: " + ex.Message); GitHub.Status = "Last check failed: PUPPYTRINITY: " + ex.Message; }
-            foreach (GhApp a in GitHub.Apps)
-            {
+                GhApp a = GitHub.Apps[0];
+                GhRelease release = GitHub.LatestRelease(a);
+                Version latest = release.Version, mine = GitHub.Installed(a);
+                if (latest > mine)
+                {
+                    string blocked = ""; try { blocked = File.ReadAllText(Path.Combine(Config.Root, "update-blocked.txt")).Trim(); } catch { }
+                    if (!manual && GitHub.Ver(blocked) == latest) { GitHub.Status = "CuteTool " + latest + " was rolled back. Check manually to retry."; return; }
+                    if (gameNow || activeGame.Length > 0) { GitHub.Status = "CuteTool " + latest + " available. Close your game and check again."; return; }
+                    GitHub.Status = "Downloading CuteTool " + latest + " and verifying SHA-256...";
+                    staging = GitHub.FetchRelease(a, release);
+                    if (activeGame.Length > 0 || netTestRunning) { GitHub.Status = "Update downloaded but deferred because a game or network test started. Check again when idle."; return; }
+                    string inst = Path.Combine(staging, a.Installer);
+                    GitHub.Status = "Installing CuteTool " + latest + ". CuteTool will restart automatically.";
+                    Log.W("update: " + mine + " -> " + latest + " verified published release");
+                    try { File.WriteAllText(Path.Combine(Config.Root, "reopen-hud.txt"), "updates"); } catch { }
+                    var si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \""+inst+"\" -FromUpdate");
+                    si.UseShellExecute = false; si.CreateNoWindow = true;
+                    using (Process child = Process.Start(si))
+                    {
+                        if (child == null) throw new Exception("Installer failed to launch.");
+                        // Keep the busy state until the installer has taken over (it normally stops this process).
+                        child.WaitForExit();
+                        if (child.ExitCode != 0) throw new Exception("Installer exited with code " + child.ExitCode + ". See puppytool.log.");
+                    }
+                    GitHub.Status = "Installer finished. Check installed version and puppytool.log.";
+                    return;
+                }
+                GitHub.Status = "CuteTool " + mine + " is up to date (" + DateTime.Now.ToString("HH:mm") + ").";
+                // Trinity never blocks CuteTool update discovery or installation.
                 try
                 {
-                    Version latest; string notes, sha;
-                    if (!GitHub.Latest(a, out latest, out notes, out sha)) continue;
-                    Version mine = GitHub.Installed(a);
-                    if (latest <= mine) continue;
-                    // a version that already failed its build or health check is skipped until a newer one (or a manual check)
-                    string blocked = ""; try { blocked = File.ReadAllText(Path.Combine(Config.Root, "update-blocked.txt")).Trim(); } catch { }
-                    if (!manual && blocked.Length > 0 && GitHub.Ver(blocked) == latest) { found.Add(a.Name + " " + latest + " skipped (it was rolled back - check for updates by hand to retry)"); continue; }
-                    if (gameNow || activeGame.Length > 0) { found.Add(a.Name + " " + latest + " waits until your game closes"); continue; }
-                    Log.W("update: " + a.Name + " " + mine + " -> " + latest);
-                    string dir = GitHub.Fetch(a, latest, sha);
-                    Log.W("update: " + a.Name + " " + latest + " staged from commit " + sha + " and verified");
-                    string inst = Path.Combine(dir, a.Installer);
-                    if (!File.Exists(inst)) { Log.W("update: " + a.Installer + " missing in the release zip"); continue; }
-                    try { File.WriteAllText(Path.Combine(Config.Root, "update-notes-" + a.Repo + ".txt"), a.Name + " updated to " + latest + "\r\n\r\n" + notes); } catch { }
-                    found.Add(a.Name + " " + latest);
-                    ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + inst + "\" -FromUpdate");
-                    si.UseShellExecute = false; si.CreateNoWindow = true;
-                    try { File.WriteAllText(Path.Combine(Config.Root, "reopen-hud.txt"), "updates"); } catch { }   // after the restart the HUD opens again on this page
-                    Process.Start(si);                                     // the PUPPYTOOL installer restarts PUPPYTOOL itself
+                    Trinity.Adopt(cfg);
+                    bool changed; string reason = Trinity.Update(cfg, gameNow || activeGame.Length > 0, out changed);
+                    if (changed) GitHub.Status += " Trinity updated.";
+                    else if (reason.Length > 0) Log.W("Trinity update: " + reason);
                 }
-                catch (Exception ex) { Log.W("update " + a.Name + ": " + ex.Message); GitHub.Status = "Last check failed: " + ex.Message; }
+                catch (Exception ex) { Log.W("Trinity update: " + ex.Message); }
             }
-            if (found.Count == 0 && GitHub.Status.StartsWith("Last check failed") == false) GitHub.Status = "Last check " + DateTime.Now.ToString("HH:mm") + ": up to date.";
-            else if (found.Count > 0 && GitHub.Status.Length == 0) GitHub.Status = "Update started: " + string.Join(", ", found.ToArray()) + ".";
-            SendOrPostCallback done = delegate(object o)
+            catch (Exception ex) { Log.W("update: " + ex.Message); GitHub.Status = "Update failed: " + ex.Message; }
+            finally
             {
-                updBusy = false;
-                if (found.Count > 0) Balloon("Updating: " + string.Join(", ", found.ToArray()));
-                else if (manual) Balloon(GitHub.Status);
-            };
-            if (ui != null) ui.Post(done, null); else done(null);
+                if (staging != null) try { Directory.Delete(staging,true); } catch { }
+                SendOrPostCallback done = delegate(object o) { updBusy = false; if (manual) Balloon(GitHub.Status); };
+                if (ui != null) ui.Post(done, null); else done(null);
+            }
         });
     }
     // an update restarts CuteTool; reopen the HUD on the page the update was started from (within 5 minutes of the restart)
@@ -7990,7 +8108,7 @@ class TrayApp : ApplicationContext
     // winver -> CuteOS About window. The redirect needs the NEW cuteshell.exe, which only arrives after the look script ran, so it is (re)done here once per version.
     void EnsureWinver(string ver)
     {
-        if (WinRustHandoff) return;
+        if (WinRustHandoff && !WinRustThemeActive) return;
         try
         {
             if (!File.Exists(ShellExe)) return;
@@ -8013,9 +8131,10 @@ class TrayApp : ApplicationContext
     // the agent (Start menu, taskbar) and the theme helper are both cuteshell.exe, so "is it running" asks for the agent's window
     static bool ShellAgentRunning() { return FindWindowW("CuteShellAgent", null) != IntPtr.Zero; }
     static bool WinRustHandoff { get { return File.Exists(Path.Combine(Config.Root, "winrust-desktop.active")); } }
+    static bool WinRustThemeActive { get { try { return File.ReadAllText(Path.Combine(Config.Root, "winrust-desktop.active")).Trim() == "active"; } catch { return false; } } }
     void StartShell()
     {
-        if (WinRustHandoff) return;
+        if (WinRustHandoff) { if (WinRustThemeActive) StartThemer(); return; }
         if (!File.Exists(ShellExe)) return;
         // a second agent exits at once (mutex), so a start race is harmless
         try { if (!ShellAgentRunning()) StartUnelevated(ShellExe); }
@@ -8032,7 +8151,7 @@ class TrayApp : ApplicationContext
     // taskbar stay in the normal agent so apps opened from them are not elevated.
     void StartThemer()
     {
-        if (WinRustHandoff) return;
+        if (WinRustHandoff && !WinRustThemeActive) return;
         try
         {
             if (!File.Exists(ShellExe) || !IsElevated() || FindWindowW("CuteShellThemer", null) != IntPtr.Zero) return;
@@ -8367,7 +8486,7 @@ class TrayApp : ApplicationContext
         if ((DateTime.Now - shellCheck).TotalSeconds >= 30)
         {
             shellCheck = DateTime.Now;
-            try { if (!WinRustHandoff && !rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } } catch { }
+            try { if (!WinRustHandoff && !rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } else if (WinRustThemeActive && !rustBusy) StartThemer(); } catch { }
         }
         try
         {

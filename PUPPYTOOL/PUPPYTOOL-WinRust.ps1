@@ -2,7 +2,7 @@
 # Prepare only caches the installer; QuickInstall activates the taskbar after explicit selection or fresh CuteOS setup.
 [CmdletBinding()]
 param(
-    [ValidateSet('Prepare','QuickInstall','Status','FileManager','Search','TaskManager','Taskbar','Desktop','Manage','Rollback','Theme','UndoTheme')]
+    [ValidateSet('Prepare','QuickInstall','Status','FileManager','Search','TaskManager','Taskbar','Desktop','Manage','Rollback','Theme','UndoTheme','RepairLaunch')]
     [string]$Action = 'Status',
     [switch]$Plan
 )
@@ -27,6 +27,7 @@ $commands = @{
     Rollback = @('rollback','--yes')
     Theme = @()
     UndoTheme = @()
+    RepairLaunch = @()
 }
 # The plan path is safe on CI and has no filesystem or network side effects.
 $programRoot = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
@@ -76,6 +77,52 @@ function Suspend-CuteShell {
         Invoke-CheckedProcess $shell @('restore','--hard')
     }
 }
+# CuteShell features that don't need its taskbar: dark Registry Editor / MMC panes and the About window.
+# Restore the stock Task Manager only when WinRust owns its exact IFEO redirect.
+function Repair-WinRustLaunch([bool]$Explicit) {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine,[Microsoft.Win32.RegistryView]::Registry64)
+    try {
+        $key = $base.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe',$true)
+        if ($key) {
+            try {
+                $target = Join-Path $programRoot 'rtaskmgr\rtaskmgr-win32.exe'
+                $debugger = [string]$key.GetValue('Debugger','')
+                if ($debugger.Trim() -ieq ('"' + $target + '"') -or $debugger.Trim() -ieq $target) {
+                    if ($Explicit -or !(Test-Path -LiteralPath $target -PathType Leaf)) {
+                        $state = $base.OpenSubKey('SOFTWARE\plugin-launcher\rtaskmgr-win32')
+                        $old = $null
+                        if ($state) { try { $old = $state.GetValue('Debugger',$null) } finally { $state.Dispose() } }
+                        if ($old -and $old -ine $debugger) {
+                            $key.SetValue('Debugger',[string]$old,[Microsoft.Win32.RegistryValueKind]::String)
+                            Write-Warning 'Restored the pre-WinRust debugger; verify it opens Task Manager.'
+                        } else { $key.DeleteValue('Debugger',$false); Write-Host 'Restored native Windows Task Manager.' }
+                    }
+                } elseif ($debugger) { Write-Warning 'Task Manager has a non-WinRust debugger; left it unchanged.' }
+            } finally { $key.Dispose() }
+        }
+        $policy = $base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System')
+        if ($policy) {
+            try { if ($policy.GetValue('EnableLUA',1) -eq 0) { Write-Warning 'UAC is disabled: WinRust expects a non-elevated desktop token. Some elevated apps and packaged apps may fail to launch. Enable UAC and restart Windows to test this compatibility issue.' } }
+            finally { $policy.Dispose() }
+        }
+    } finally { $base.Dispose() }
+    if ($Explicit) {
+        $app = Join-Path $env:SystemRoot 'System32\Taskmgr.exe'
+        if (!(Test-Path -LiteralPath $app -PathType Leaf)) { throw 'Windows Task Manager binary is missing. Run Windows integrity repair.' }
+        $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Task Manager (Windows).lnk'
+        if (!(Test-Path -LiteralPath $lnk)) {
+            $ws = New-Object -ComObject WScript.Shell
+            $shortcut = $ws.CreateShortcut($lnk); $shortcut.TargetPath = $app; $shortcut.WorkingDirectory = Split-Path -Parent $app; $shortcut.Save()
+        }
+        Start-Process -FilePath $app
+        Write-Host 'Task Manager launch requested. Verify its window opens; use this shortcut from Start.'
+    }
+}
+function Enable-CuteShellExtras {
+    if (!(Test-Path -LiteralPath $shell)) { return }
+    Invoke-CheckedProcess $shell @('set','theme.old_tools','1')
+    Invoke-CheckedProcess $shell @('winver','on')
+}
 $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'Run this from elevated CuteTool.' }
 $mutex = [Threading.Mutex]::new($false,'Global\CuteToolWinRustOperation')
@@ -88,8 +135,10 @@ try {
         (Get-Process -Name topbar -ErrorAction SilentlyContinue | Where-Object SessionId -eq (Get-Process -Id $PID).SessionId)) {
         $Action = 'Theme'
     }
+    if ($Action -eq 'RepairLaunch') { Repair-WinRustLaunch $true; return }
     if ($Action -in @('Theme','UndoTheme')) {
         & (Join-Path $PSScriptRoot 'CuteOS-WinRustTheme.ps1') -Action $(if ($Action -eq 'Theme') {'Apply'} else {'Undo'})
+        if ($Action -eq 'Theme') { if (Test-Path -LiteralPath $shell) { Invoke-CheckedProcess $shell @('apply-look') }; Enable-CuteShellExtras; Repair-WinRustLaunch $false }
         return
     }
     Write-Host 'Checking the official WinRust installer...'
@@ -146,7 +195,7 @@ try {
         Write-Host 'WinRust rollback completed. CuteTool restarts CuteShell within 30 seconds; sign out and back in if needed.'
     } else {
         if ($Action -in @('QuickInstall','Taskbar','Desktop')) {
-            try { & (Join-Path $PSScriptRoot 'CuteOS-WinRustTheme.ps1'); if (Test-Path -LiteralPath $shell) { Invoke-CheckedProcess $shell @('apply-look') } }
+            try { & (Join-Path $PSScriptRoot 'CuteOS-WinRustTheme.ps1'); if (Test-Path -LiteralPath $shell) { Invoke-CheckedProcess $shell @('apply-look') }; Enable-CuteShellExtras; Repair-WinRustLaunch $false }
             catch { throw ('WinRust installed, but theme sync failed: ' + $_.Exception.Message) }
         }
         Write-Host 'WinRust operation finished. For the component status, use Status; for recovery use Return to CuteShell.'

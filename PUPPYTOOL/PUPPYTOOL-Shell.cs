@@ -855,16 +855,16 @@ class Hud : Form, IMessageFilter
     {
         FlowPage p=new FlowPage();
         bool active=Look.WinRustInstalled;
-        p.Card("Desktop engine").Add(42,Note(active?"WinRust taskbar installed. CuteShell is paused.":"One click installs the WinRust taskbar and pauses CuteShell. Explorer and Windows Search stay installed."))
+        p.Card("Desktop engine").Add(42,Note(active?"WinRust taskbar installed. CuteShell taskbar is paused; theme helper remains active.":"One click installs the WinRust taskbar and pauses CuteShell. Explorer and Windows Search stay installed."))
             .Add(58,Tile(active?"Ensure WinRust is running":"Install WinRust taskbar","Download, verify, install and sync the selected theme",delegate{WinRustCommand("QuickInstall");}))
             .Add(58,Tile("Rust taskbar + search","Keep Windows desktop",delegate{WinRustCommand("Taskbar");}),Tile("Full Rust desktop","Experimental Explorer replacement",delegate{WinRustCommand("Desktop");}))
             .Add(52,Note("Full desktop changes Explorer and Windows services. Try on a VM first. A sign-out or reboot may be needed."));
         p.Card("Appearance").Add(55,Tile(active?"Sync CuteOS theme":"Install and sync theme","Selected palette, alignment and transparent bar",delegate{WinRustCommand("Theme");}),Tile("Undo WinRust theme","Restore previous shared settings",delegate{WinRustCommand("UndoTheme");}))
-            .Add(42,Note("Seaside, Hu Tao, Cappie and Phoenix are also saved as WinRust templates. WinRust owns the shell while active."));
+            .Add(42,Note("Seaside, Hu Tao, Cappie and Phoenix are also saved as WinRust templates. WinRust owns the taskbar; CuteShell still themes Windows tools."));
         p.Card("Individual components")
             .Add(55,Tile("File manager","Standalone, keep Explorer",delegate{WinRustCommand("FileManager");}),Tile("File search","Rust NTFS search",delegate{WinRustCommand("Search");}),Tile("Task Manager","Replace Task Manager",delegate{WinRustCommand("TaskManager");}))
             .Add(55,Tile("Manage components","Official installer & settings",delegate{WinRustCommand("Manage");}),Tile("Status","Installed components",delegate{WinRustCommand("Status");}));
-        p.Card("Recovery").Add(55,Tile("Return to CuteShell","Uninstall WinRust and restore desktop",delegate{WinRustCommand("Rollback");}))
+        p.Card("Recovery").Add(55,Tile("Repair app launches","Restore Windows Task Manager and report launch compatibility",delegate{WinRustCommand("RepairLaunch");})).Add(55,Tile("Return to CuteShell","Uninstall WinRust and restore desktop",delegate{WinRustCommand("Rollback");}))
             .Add(62,Note("Verified upstream v0.9.0 download. If the screen is blank, press Ctrl+Alt+Del, open Task Manager, run explorer.exe, then roll back WinRust."));
         return p;
     }

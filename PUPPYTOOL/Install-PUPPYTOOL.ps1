@@ -61,10 +61,22 @@ Start-Sleep -Milliseconds 600
 # keep the running version for rollback (not when this IS the rollback)
 if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.cs'))) {
     $prev = Join-Path $PT.Root 'PUPPYTOOL.prev'
-    Remove-Item $prev -Recurse -Force -ErrorAction SilentlyContinue
-    Copy-Item $PT.Dir $prev -Recurse -Force
-    Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
-    L ('previous version kept in {0}' -f $prev)
+    $nextPrev = Join-Path $PT.Root ('PUPPYTOOL.prev.new-' + [guid]::NewGuid().ToString('N'))
+    try {
+        Copy-Item -LiteralPath $PT.Dir -Destination $nextPrev -Recurse -Force -ErrorAction Stop
+        if (!(Test-Path -LiteralPath (Join-Path $nextPrev 'Install-PUPPYTOOL.ps1'))) { throw 'Backup is missing the previous installer.' }
+        if (Test-Path -LiteralPath $prev) { Remove-Item -LiteralPath $prev -Recurse -Force -ErrorAction Stop }
+        Move-Item -LiteralPath $nextPrev -Destination $prev -ErrorAction Stop
+        # Keep the old CuteShell binaries as well as native sources for a real rollback.
+        L ('previous version kept in {0}' -f $prev)
+    } catch {
+        $reason = 'Update cancelled: could not back up the running version: ' + $_.Exception.Message
+        L $reason
+        Set-Content -LiteralPath (Join-Path $PT.Root 'update-result.txt') -Value $reason -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $nextPrev -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath (Join-Path $PT.Dir 'PUPPYTOOL.exe')) { Start-Process (Join-Path $PT.Dir 'PUPPYTOOL.exe') -ArgumentList '--tray' }
+        exit 1
+    }
 }
 foreach ($f in 'CuteOS-v2-3060Ti.nip', 'NVIDIA-v2.txt', 'PUPPYTOOL-Files.ps1', 'PUPPYTOOL-WinRust.ps1', 'PUPPYTOOL-Dependencies.ps1', 'CuteOS-WinRustTheme.ps1', 'Check-Start.cmd', 'Restore-Explorer.cmd', 'TransferLikes.py', 'Kovaaks.py', 'manifest.json', 'optimizations.json', 'Orbit.json', 'LAN-Clarity.txt', 'LAN-Air.txt', 'LAN-Legacy.txt', 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL-Shell.cs', 'PUPPYTOOL-Display.cs', 'PUPPYTOOL-Pages.cs', 'PUPPYTOOL-Appearance.cs', 'PUPPYTOOL-Wallpaper.cs', 'PUPPYTOOL-Studios.cs', 'PUPPYTOOL-FileTools.cs', 'PUPPYTOOL-SysUtils.cs', 'PUPPYTOOL-Rpc.cs', 'PUPPYTOOL-WinActions.cs', 'PUPPYTOOL-Play.cs', 'PUPPYTOOL-Tweaks.cs', 'PUPPYTOOL-DiscordInput.cs', 'PUPPYTOOL-Controls.cs', 'PUPPYTOOL-Desktop.cs', 'PUPPYTOOL-Edid.cs', 'PUPPYTOOL-Cru.cs', 'PUPPYTOOL-WinDisplay.cs', 'PUPPYTOOL-Sched.cs', 'PUPPYTOOL-Bench.cs', 'PUPPYTOOL-NetProbe.cs', 'PUPPYTOOL-Driver.cs', 'PUPPYTOOL-Inventory.cs', 'PUPPYTOOL-PerfPages.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'CuteOS-RepairBaseline.ps1', 'CuteOS-RepairBaseline.json', 'PUPPYOS-GPU.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS_Low_Latency.pow.b64', 'CuteOS-Look.ps1', 'CuteOS-ConsoleLnk.ps1', 'CuteOS-Network.ps1', 'CuteOS-NicLib.ps1', 'CuteOS-Privacy.ps1', 'CuteOS-Copilot.ps1', 'CuteOS-PowerPlans.ps1', 'CuteOS-NetTest.ps1', 'CuteOS-Health.ps1', 'cuteshell.exe', 'cuteshell_tap.dll') {
     $src = Join-Path $PSScriptRoot $f
@@ -113,6 +125,7 @@ if (Test-Path $csc) {
         $prevInst = Join-Path $PT.Root 'PUPPYTOOL.prev\Install-PUPPYTOOL.ps1'
         if ($FromUpdate -and -not $Rollback -and (Test-Path $prevInst)) {
             L 'update rolled back automatically: the new version did not build'
+            Set-Content -LiteralPath (Join-Path $PT.Root 'update-result.txt') -Value 'Update rolled back: compilation failed. See puppytool.log.' -ErrorAction SilentlyContinue
             Set-Content -LiteralPath (Join-Path $PT.Root 'update-blocked.txt') -Value (Get-Content (Join-Path $PSScriptRoot 'version.txt') -Raw).Trim() -ErrorAction SilentlyContinue
             Set-Content -LiteralPath (Join-Path $PT.Root 'update-notes-rollback.txt') -Value ('CuteTool update rolled back: the new version did not build (details: puppytool.log)') -ErrorAction SilentlyContinue
             & $prevInst -Rollback; exit 1
@@ -218,9 +231,10 @@ if ($env:USERNAME -notlike '*$') {
             Start-Sleep -Seconds 2
             if ((Test-Path $hf) -and (Get-Item $hf).LastWriteTime -gt $startedAt -and (Get-Content $hf -Raw).StartsWith($ver + '|')) { $ok = $true }
         }
-        if ($ok) { L ('health check passed: {0} is running' -f $ver) }
+        if ($ok) { L ('health check passed: {0} is running' -f $ver); Set-Content -LiteralPath (Join-Path $PT.Root 'update-result.txt') -Value ('Installed CuteTool ' + $ver + ' successfully.') -ErrorAction SilentlyContinue; Remove-Item -LiteralPath (Join-Path $PT.Root 'update-blocked.txt') -Force -ErrorAction SilentlyContinue }
         else {
             L ('health check FAILED: {0} did not report running within 2 minutes - rolling back' -f $ver)
+            Set-Content -LiteralPath (Join-Path $PT.Root 'update-result.txt') -Value ('CuteTool ' + $ver + ' rolled back: startup health check failed. See puppytool.log.') -ErrorAction SilentlyContinue
             Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Set-Content -LiteralPath (Join-Path $PT.Root 'update-blocked.txt') -Value $ver -ErrorAction SilentlyContinue
             Set-Content -LiteralPath (Join-Path $PT.Root 'update-notes-rollback.txt') -Value ('CuteTool ' + $ver + ' did not start correctly and was rolled back (details: puppytool.log)') -ErrorAction SilentlyContinue
