@@ -18,17 +18,18 @@ pub const MUTED: u32 = 0xD6B6AA;
 #[allow(dead_code)]
 pub const LINE: u32 = 0x61373A;
 
-// All CuteShell surfaces use the same three palettes as CuteTool. A single atomic style index
+// All CuteShell surfaces use the same four palettes as CuteTool. A single atomic style index
 // keeps drawing cheap and avoids reading the INI file on each frame.
 use std::sync::atomic::{AtomicU8, Ordering};
-static STYLE: AtomicU8 = AtomicU8::new(0);
-const PALETTES: [[u32; 8]; 3] = [
+static STYLE: AtomicU8 = AtomicU8::new(3);
+const PALETTES: [[u32; 8]; 4] = [
     [0x22111C,0x331926,0x703640,0xFF9277,0xFFCF92,0xFFF0D9,0xE8C1B7,0x7B414B],
     [0x0C1230,0x151F46,0x51396E,0xFF81C5,0xC2B6FF,0xFFF6FE,0xC5CFF5,0x545A91],
     [0x09162C,0x122341,0x3F5674,0xFFD477,0xFFE4A3,0xFFF9ED,0xC4D7EA,0x456183],
+    [0x191B2A,0x26293D,0x52435E,0xF29BAF,0xA5CFF5,0xFFF3F5,0xD6C7D6,0x605575],
 ];
 pub fn select_palette(cfg: &Cfg) -> bool {
-    let n = match cfg.raw("cutetool.style").trim() { "Cappie" => 1, "Phoenix" => 2, _ => 0 };
+    let n = match cfg.raw("cutetool.style").trim() { "Cappie" => 1, "Phoenix" => 2, "Hu Tao" => 0, _ => 3 };
     STYLE.swap(n, Ordering::Relaxed) != n
 }
 fn col(i: usize) -> u32 { PALETTES[STYLE.load(Ordering::Relaxed) as usize][i] }

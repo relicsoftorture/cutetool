@@ -155,7 +155,7 @@ static class Look
         string script = Path.Combine(Config.Root, "PUPPYTOOL", "CuteOS-WinRustTheme.ps1");
         if (!File.Exists(script)) throw new FileNotFoundException("WinRust appearance helper missing.", script);
         string args = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" -Action " + action;
-        if (style == "Cappie" || style == "Phoenix" || style == "Hu Tao") args += " -Style \"" + style + "\"";
+        if (style == "Cappie" || style == "Phoenix" || style == "Hu Tao" || style == "Seaside") args += " -Style \"" + style + "\"";
         ProcessStartInfo info = new ProcessStartInfo("powershell.exe", args);
         info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardOutput = true; info.RedirectStandardError = true;
         using (Process p = Process.Start(info)) {
@@ -172,7 +172,7 @@ static class Look
     static string previousFit;
     public static string Artwork(string style)
     {
-        string file = style == "Cappie" || style == "Phoenix" ? style + ".jpg" : "CuteOS-Wallpaper.png";
+        string file = style == "Hu Tao" ? "HuTao.png" : style == "Cappie" || style == "Phoenix" ? style + ".jpg" : "CuteOS-Wallpaper.png";
         return Path.Combine(Config.Root, "PUPPYTOOL", "Look", file);
     }
     public static void StageStyle(string name, string accent, string bg, string card, string text)
@@ -188,26 +188,28 @@ static class Look
         Pending["theme.explorer_bg"] = "1";
         Pending["theme.explorer_bg_color"] = Pending["taskbar.tint"] = bg;
         Pending["taskbar.style"] = "clear";
-        Pending["taskbar.alignment"] = "center";
+        if (!Pending.ContainsKey("taskbar.alignment")) Pending["taskbar.alignment"] = "center";
         // Classic apps may paint their own light surfaces; do not globally force white text.
         Pending["theme.classic_colors"] = Pending["theme.old_tools"] = "0";
         Pending["theme.old_tools_bg"] = card;
-        Pending["cutetool.wallpaper_revision"] = "cloud-nine-1";
+        Pending["cutetool.wallpaper_revision"] = "seaside-1";
         Pending["taskbar.hide_line"] = "1";
         Fire();
     }
 
     // write the pending values and let CuteShell apply them
-    public static void Apply(string label)
+    public static void Apply(string label, bool resetLayout = false)
     {
         if (Busy) return;
         Dictionary<string, string> diff = Diff();
+        // Reapply even if the INI says center but Explorer was changed independently.
+        if (resetLayout) diff["taskbar.alignment"] = "center";
         if (diff.Count == 0) { Status = "Nothing to apply."; if (Applied != null) Applied(null, EventArgs.Empty); return; }
         previousWalls = null;
         string style;
         if (diff.ContainsKey("cutetool.wallpaper_revision") || diff.ContainsKey("cutetool.style"))
         {
-            style = Get("cutetool.style", "Hu Tao");
+            style = Get("cutetool.style", "Seaside");
             previousWalls = WallpaperCore.Monitors();
             previousFit = WallpaperCore.CurrentFit();
             string error = WallpaperCore.Set("", Artwork(style), "fill");
@@ -225,7 +227,7 @@ static class Look
                 CuteIni.SetMany(diff);
                 if (RustActive) {
                     if (diff.ContainsKey("cutetool.style") || diff.ContainsKey("taskbar.alignment") || diff.ContainsKey("taskbar.style")) {
-                        r = ApplyRust("Apply", Get("cutetool.style", "Hu Tao")); rustUndo = true;
+                        r = ApplyRust("Apply", Get("cutetool.style", "Seaside")); rustUndo = true;
                     }
                     r += " " + CuteIni.Run("apply-look");
                 } else r = CuteIni.Run("apply");
@@ -241,7 +243,14 @@ static class Look
             }
             string shown = r.Replace("RESTART_EXPLORER_RECOMMENDED", "").Replace("\r\n", "  -  ").Trim(' ', '-');
             if (shown.Length > 300) shown = shown.Substring(0, 300) + "...";
-            Finish(delegate { undo = succeeded ? before : null; Busy = false; Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); Status = (succeeded ? (label.Length > 0 ? label + " applied. " : "Applied. ") : "Apply failed: ") + shown; Fire(); if (Applied != null) Applied(null, EventArgs.Empty); });
+            Finish(delegate {
+                if (succeeded && resetLayout && TrayHost.S != null) {
+                    TrayHost.S.MediaPosition = 0;
+                    TrayHost.S.MediaOn = true;
+                    TrayHost.S.Save();
+                    TrayHost.Refresh(true);
+                }
+                undo = succeeded ? before : null; Busy = false; Saved = CuteIni.ReadAll(); Pending = new Dictionary<string, string>(Saved); Status = (succeeded ? (label.Length > 0 ? label + " applied. " : "Applied. ") : "Apply failed: ") + shown; Fire(); if (Applied != null) Applied(null, EventArgs.Empty); });
         });
         t.IsBackground = true; t.Start();
     }
@@ -715,8 +724,9 @@ class LooksPage : AppearanceHost
     {
         hud = h; app = a;
         Flow.Card("CUTEOS + CUTETOOL").Add(56,
-            Tile("Hu Tao", "Original", delegate { Look.StageStyle("Hu Tao", "#FF9277", "#22111C", "#331926", "#FFF0D9"); }),
-            Tile("Cappie", "Cloud Nine", delegate { Look.StageStyle("Cappie", "#FF81C5", "#0C1230", "#151F46", "#FFF6FE"); }),
+            Tile("Seaside", "Default", delegate { Look.StageStyle("Seaside", "#F29BAF", "#191B2A", "#26293D", "#FFF3F5"); }),
+            Tile("Hu Tao", "Original", delegate { Look.StageStyle("Hu Tao", "#FF9277", "#22111C", "#331926", "#FFF0D9"); }))
+            .Add(56, Tile("Cappie", "Cloud Nine", delegate { Look.StageStyle("Cappie", "#FF81C5", "#0C1230", "#151F46", "#FFF6FE"); }),
             Tile("Phoenix", "Daybreak", delegate { Look.StageStyle("Phoenix", "#FFD477", "#09162C", "#122341", "#FFF9ED"); }))
             .Add(42, LookUi.Note("Apply changes the palette and wallpaper on all monitors. WinRust uses matching shared themes when active. Active wallpaper schedules still run."));
         PreviewDesk pv = new PreviewDesk();

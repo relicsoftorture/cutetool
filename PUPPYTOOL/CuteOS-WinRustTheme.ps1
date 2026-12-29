@@ -2,21 +2,22 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Apply','Undo')] [string]$Action = 'Apply',
-    [ValidateSet('Hu Tao','Cappie','Phoenix')] [string]$Style,
+    [ValidateSet('Seaside','Hu Tao','Cappie','Phoenix')] [string]$Style,
     [switch]$Plan
 )
 $ErrorActionPreference = 'Stop'
-if (!$Style) {
-    $ini = Join-Path $env:LOCALAPPDATA 'CuteOS\cuteshell.ini'
-    $section = ''; $Style = 'Hu Tao'
-    if (Test-Path -LiteralPath $ini) {
-        foreach ($line in Get-Content -LiteralPath $ini) {
-            if ($line -match '^\s*\[([^\]]+)\]') { $section = $Matches[1] }
-            elseif ($section -eq 'cutetool' -and $line -match '^\s*style\s*=\s*(Hu Tao|Cappie|Phoenix)\s*$') { $Style = $Matches[1]; break }
-        }
+$alignment = 'center'
+$ini = Join-Path $env:LOCALAPPDATA 'CuteOS\cuteshell.ini'
+$section = ''; if (!$Style) { $Style = 'Seaside' }
+if (Test-Path -LiteralPath $ini) {
+    foreach ($line in Get-Content -LiteralPath $ini) {
+        if ($line -match '^\s*\[([^\]]+)\]') { $section = $Matches[1] }
+        elseif ($section -eq 'taskbar' -and $line -match '^\s*alignment\s*=\s*(left|center|keep)\s*$') { $alignment = $Matches[1] }
+        elseif (!$PSBoundParameters.ContainsKey('Style') -and $section -eq 'cutetool' -and $line -match '^\s*style\s*=\s*(Seaside|Hu Tao|Cappie|Phoenix)\s*$') { $Style = $Matches[1] }
     }
 }
 $palettes = [ordered]@{
+    'Seaside' = 'bg=191B2A;line=605575;hover=52435E;active=343650;accent=F29BAF;text=FFF3F5;dim=D6C7D6;'
     'Hu Tao' = 'bg=22111C;line=7B414B;hover=703640;active=4D2732;accent=FF9277;text=FFF0D9;dim=E8C1B7;'
     'Cappie' = 'bg=0C1230;line=545A91;hover=51396E;active=253D76;accent=FF81C5;text=FFF6FE;dim=C5CFF5;'
     'Phoenix' = 'bg=09162C;line=456183;hover=3F5674;active=263D5F;accent=FFD477;text=FFF9ED;dim=C4D7EA;'
@@ -25,6 +26,10 @@ $settings = [ordered]@{
     'colors.txt' = $palettes[$Style].Replace(';', [string][char]10)
     'style.txt' = 'normal'; 'bar-opacity.txt' = '0'; 'align-left.txt' = '0'; 'start-left.txt' = '0'
     'windows-looks.txt' = "light=`ndark=`n"
+}
+foreach ($key in 'align-left.txt','start-left.txt') {
+    if ($alignment -eq 'left') { $settings[$key] = '1' }
+    elseif ($alignment -eq 'keep') { $settings.Remove($key) }
 }
 if ($Plan) { [pscustomobject]@{Style=$Style;Settings=$settings;Themes=@($palettes.Keys)} | ConvertTo-Json -Depth 4; return }
 $root = Join-Path $env:ProgramData 'WinRust'
@@ -72,6 +77,11 @@ try {
     if ($Action -eq 'Undo') {
         if (!(Test-Path -LiteralPath $backupPath)) { throw 'No WinRust theme undo snapshot exists.' }
         $b = Get-Content -LiteralPath $backupPath -Raw | ConvertFrom-Json
+        # Undo only keys captured at Apply, even if alignment has changed since.
+        $names = @($b.After.PSObject.Properties.Name | Where-Object {
+            $_ -in @('colors.txt','style.txt','bar-opacity.txt','align-left.txt','start-left.txt','windows-looks.txt','themes.txt')
+        })
+        $before = Read-State
         $saved = [ordered]@{}; $applied = [ordered]@{}
         foreach ($name in $names) {
             $saved[$name] = $b.Before.PSObject.Properties[$name].Value

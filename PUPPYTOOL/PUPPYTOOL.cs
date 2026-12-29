@@ -31,8 +31,9 @@ static class Theme
     }
     public static void SelectStyle(string name)
     {
-        Style = name == "Cappie" || name == "Phoenix" ? name : "Hu Tao";
-        string palette = Style == "Cappie" ? "0C1230 253D76 51396E FF81C5 C2B6FF FFF6FE C5CFF5 FF81C5 A2B9FF 151F46 545A91 1E2B59" :
+        Style = name == "Cappie" || name == "Phoenix" || name == "Hu Tao" ? name : "Seaside";
+        string palette = Style == "Seaside" ? "191B2A 343650 52435E F29BAF A5CFF5 FFF3F5 D6C7D6 F29BAF A5CFF5 26293D 605575 30334A" :
+                         Style == "Cappie" ? "0C1230 253D76 51396E FF81C5 C2B6FF FFF6FE C5CFF5 FF81C5 A2B9FF 151F46 545A91 1E2B59" :
                          Style == "Phoenix" ? "09162C 263D5F 3F5674 FFD477 FFE4A3 FFF9ED C4D7EA FFD477 95C7FF 122341 456183 1C3050" :
                          "22111C 4D2732 703640 FF9277 FFCF92 FFF0D9 E8C1B7 DB7567 FFCF92 331926 7B414B 411E2C";
         Color[] c = Array.ConvertAll(palette.Split(' '), delegate(string hex) { return ColorTranslator.FromHtml("#" + hex); });
@@ -7508,7 +7509,7 @@ class TrayApp : ApplicationContext
         Motion.Suppress = delegate { return activeGame.Length > 0 || (hud != null && (!hud.Visible || hud.WindowState == FormWindowState.Minimized)); };
         hud = new Hud(this);
         Look.Applied += delegate {
-            string style = Look.Get("cutetool.style", "Hu Tao");
+            string style = Look.Get("cutetool.style", "Seaside");
             if (Theme.Style == style || hud.IsDisposed) return;
             hud.BeginInvoke((MethodInvoker)delegate {
                 Hud previous = hud;

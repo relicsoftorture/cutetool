@@ -22,14 +22,32 @@ if ((Test-Path -LiteralPath $marker) -ne $before) { throw 'Preview changed hando
 Write-Host 'WinRust controller plans verified (no installation).'
 
 $theme = Join-Path (Split-Path -Parent $Controller) 'CuteOS-WinRustTheme.ps1'
-foreach ($name in 'Hu Tao','Cappie','Phoenix') {
+$oldLocal = $env:LOCALAPPDATA
+$env:LOCALAPPDATA = Join-Path ([IO.Path]::GetTempPath()) ('seaside-' + [guid]::NewGuid().ToString('N'))
+try {
+$dir = Join-Path $env:LOCALAPPDATA 'CuteOS'
+New-Item -ItemType Directory -Path $dir -Force | Out-Null
+$defaultPlan = & $theme -Plan | ConvertFrom-Json
+if ($defaultPlan.Style -ne 'Seaside') { throw 'Wrong default palette' }
+foreach ($name in 'Seaside','Hu Tao','Cappie','Phoenix') {
     $plan = & $theme -Style $name -Plan | ConvertFrom-Json
     if ($plan.Style -ne $name -or $plan.Settings.'bar-opacity.txt' -ne '0' -or
         $plan.Settings.'align-left.txt' -ne '0' -or $plan.Settings.'start-left.txt' -ne '0' -or
-        $plan.Settings.'style.txt' -ne 'normal' -or @($plan.Themes).Count -ne 3) { throw "Invalid WinRust theme plan: $name" }
+        $plan.Settings.'style.txt' -ne 'normal' -or @($plan.Themes).Count -ne 4) { throw "Invalid WinRust theme plan: $name" }
     foreach ($key in 'bg','line','hover','active','accent','text','dim') {
         if ($plan.Settings.'colors.txt' -notmatch "(?m)^${key}=[0-9A-F]{6}$") { throw "Missing $key in $name" }
     }
+}
+$ini = Join-Path $dir 'cuteshell.ini'
+Set-Content $ini -Value '[cutetool]','style = Phoenix','[taskbar]','alignment = left'
+$plan = & $theme -Plan | ConvertFrom-Json
+if ($plan.Style -ne 'Phoenix' -or $plan.Settings.'align-left.txt' -ne '1' -or $plan.Settings.'start-left.txt' -ne '1') { throw 'Left ignored' }
+Set-Content $ini -Value '[taskbar]','alignment = keep'
+$plan = & $theme -Plan | ConvertFrom-Json
+if ($plan.Settings.PSObject.Properties['align-left.txt']) { throw 'Keep modified alignment' }
+} finally {
+    Remove-Item -LiteralPath $env:LOCALAPPDATA -Recurse -Force
+    $env:LOCALAPPDATA = $oldLocal
 }
 # Exercise real file writes/Undo in an isolated temporary ProgramData tree.
 $real = $env:ProgramData

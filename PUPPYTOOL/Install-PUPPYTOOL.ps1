@@ -144,6 +144,10 @@ if ($firstInstall) {
     }
 }
 # CuteOS cursors, sounds, Orbit accent, theme + leftover PUPPYOS labels - once per install (marker), never on rollback
+if ($firstInstall -and !$Rollback -and !(Test-Path -LiteralPath "$env:LOCALAPPDATA\CuteOS\cuteshell.ini")) {
+    $advanced = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+    New-ItemProperty -Path $advanced -Name TaskbarAl -PropertyType DWord -Value 1 -Force | Out-Null
+}
 $lookPs = Join-Path $PT.Dir 'CuteOS-Look.ps1'
 if ((-not $Rollback) -and (Test-Path $lookPs)) { try { & $lookPs -Once:(-not $firstInstall) } catch { L ('CuteOS look: ' + $_.Exception.Message) } }
 # 3.40.51: all network settings are in CuteOS-Network.ps1 - remove the old copies so nothing re-applies old values
