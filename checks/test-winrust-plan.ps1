@@ -14,15 +14,31 @@ $cases = @{
   Desktop = 'install topbar rust-search rust-explorer rtaskmgr-win32 --yes'
   Manage = ''
   RepairLaunch = ''
+  Update = 'update all'
   Rollback = 'rollback --yes'
 }
 foreach ($k in $cases.Keys) {
   $plan = & $Controller -Action $k -Plan | ConvertFrom-Json
-  if (($plan.Arguments -join ' ') -ne $cases[$k] -or $plan.Version -ne '0.9.0') { throw "Wrong command for $k" }
+  if (($plan.Arguments -join ' ') -ne $cases[$k] -or $plan.Version -ne 'latest-stable') { throw "Wrong command for $k" }
   if ($plan.SuspendCuteShell -ne ($k -in @('QuickInstall','Taskbar','Desktop','Manage'))) { throw "Wrong handoff for $k" }
 }
 if ((Test-Path -LiteralPath $marker) -ne $before) { throw 'Preview changed handoff marker' }
 Write-Host 'WinRust controller plans verified (no installation).'
+
+# The offline fixture exercises the exact release parser used for real installs.
+$good = @{tag_name='v0.9.1';draft=$false;prerelease=$false;immutable=$true;assets=@(
+    @{name='WinRust.exe';state='uploaded';digest=('sha256:' + ('a' * 64));size=42;browser_download_url='https://github.com/HuhDept/WinRust/releases/download/v0.9.1/WinRust.exe'}
+)} | ConvertTo-Json -Depth 5 -Compress
+$result = & $Controller -Action Prepare -Plan -ReleaseJson $good | ConvertFrom-Json
+if ($result.Release.Version -ne 'v0.9.1' -or $result.Release.Size -ne 42 -or $result.Release.Sha -cne ('A' * 64)) { throw 'Valid release not selected' }
+$future = & $Controller -Action Prepare -Plan -ReleaseJson ($good.Replace('v0.9.1','v1.2.3')) | ConvertFrom-Json
+if ($future.Release.Version -ne 'v1.2.3') { throw 'Release parser is pinned to old version' }
+foreach ($bad in @($good.Replace('"prerelease":false','"prerelease":true'),$good.Replace('"immutable":true','"immutable":false'),$good.Replace('sha256:','md5:'),$good.Replace('https://github.com/HuhDept/WinRust/','https://example.com/'),$good.Replace('"state":"uploaded"','"state":"new"'),$good.Replace('"size":42','"size":0'),$good.Replace('"draft":false','"draft":true'))) {
+    $rejected=$false
+    try { & $Controller -Action Prepare -Plan -ReleaseJson $bad | Out-Null } catch { $rejected=$true }
+    if (!$rejected) { throw 'Unsafe release metadata accepted' }
+}
+Write-Host 'Latest stable WinRust release validation verified without network or installation.'
 
 $theme = Join-Path (Split-Path -Parent $Controller) 'CuteOS-WinRustTheme.ps1'
 $oldLocal = $env:LOCALAPPDATA

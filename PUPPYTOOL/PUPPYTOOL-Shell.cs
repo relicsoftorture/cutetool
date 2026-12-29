@@ -836,7 +836,7 @@ class Hud : Form, IMessageFilter
                             if (proc.ExitCode != 0 || !Look.WinRustInstalled)
                                 throw new InvalidOperationException(error.Length > 0 ? error : "Setup incomplete. Check Desktop > WinRust > Status.");
                         }
-                        result = "WinRust taskbar installed and theme synced.";
+                        result = "WinRust taskbar installed or updated and theme synced.";
                     } catch (Exception ex) { result = ex.Message; Log.W("WinRust: " + result); }
                     finally { winRustInstalling = false; }
                     try { BeginInvoke((MethodInvoker)delegate {
@@ -856,7 +856,7 @@ class Hud : Form, IMessageFilter
         FlowPage p=new FlowPage();
         bool active=Look.WinRustInstalled;
         p.Card("Desktop engine").Add(42,Note(active?"WinRust taskbar installed. CuteShell taskbar is paused; theme helper remains active.":"One click installs the WinRust taskbar and pauses CuteShell. Explorer and Windows Search stay installed."))
-            .Add(58,Tile(active?"Ensure WinRust is running":"Install WinRust taskbar","Download, verify, install and sync the selected theme",delegate{WinRustCommand("QuickInstall");}))
+            .Add(58,Tile(active?"Update WinRust":"Install WinRust taskbar","Latest stable release, verified download and theme sync",delegate{WinRustCommand("QuickInstall");}))
             .Add(58,Tile("Rust taskbar + search","Keep Windows desktop",delegate{WinRustCommand("Taskbar");}),Tile("Full Rust desktop","Experimental Explorer replacement",delegate{WinRustCommand("Desktop");}))
             .Add(52,Note("Full desktop changes Explorer and Windows services. Try on a VM first. A sign-out or reboot may be needed."));
         p.Card("Appearance").Add(55,Tile(active?"Sync CuteOS theme":"Install and sync theme","Selected palette, alignment and transparent bar",delegate{WinRustCommand("Theme");}),Tile("Undo WinRust theme","Restore previous shared settings",delegate{WinRustCommand("UndoTheme");}))
@@ -865,7 +865,7 @@ class Hud : Form, IMessageFilter
             .Add(55,Tile("File manager","Standalone, keep Explorer",delegate{WinRustCommand("FileManager");}),Tile("File search","Rust NTFS search",delegate{WinRustCommand("Search");}),Tile("Task Manager","Replace Task Manager",delegate{WinRustCommand("TaskManager");}))
             .Add(55,Tile("Manage components","Official installer & settings",delegate{WinRustCommand("Manage");}),Tile("Status","Installed components",delegate{WinRustCommand("Status");}));
         p.Card("Recovery").Add(55,Tile("Repair app launches","Restore Windows Task Manager and report launch compatibility",delegate{WinRustCommand("RepairLaunch");})).Add(55,Tile("Return to CuteShell","Uninstall WinRust and restore desktop",delegate{WinRustCommand("Rollback");}))
-            .Add(62,Note("Verified upstream v0.9.0 download. If the screen is blank, press Ctrl+Alt+Del, open Task Manager, run explorer.exe, then roll back WinRust."));
+            .Add(62,Note("Uses the latest verified stable WinRust release. If the screen is blank, press Ctrl+Alt+Del, open Task Manager, run explorer.exe, then roll back WinRust."));
         return p;
     }
     Control BuildGpu()
