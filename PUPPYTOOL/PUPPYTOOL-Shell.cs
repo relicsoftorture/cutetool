@@ -836,7 +836,7 @@ class Hud : Form, IMessageFilter
                             if (proc.ExitCode != 0 || !Look.WinRustInstalled)
                                 throw new InvalidOperationException(error.Length > 0 ? error : "Setup incomplete. Check Desktop > WinRust > Status.");
                         }
-                        result = "WinRust taskbar installed or updated and theme synced."
+                        result = "WinRust taskbar installed or updated and theme synced.";
                     } catch (Exception ex) { result = ex.Message; Log.W("WinRust: " + result); }
                     finally { winRustInstalling = false; }
                     try { BeginInvoke((MethodInvoker)delegate {
