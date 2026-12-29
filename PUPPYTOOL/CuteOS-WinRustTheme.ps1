@@ -31,6 +31,27 @@ foreach ($key in 'align-left.txt','start-left.txt') {
     if ($alignment -eq 'left') { $settings[$key] = '1' }
     elseif ($alignment -eq 'keep') { $settings.Remove($key) }
 }
+# Taskbar shows only Start and apps. WinRust v0.9.0 keeps these switches as files directly in %APPDATA%.
+foreach ($n in 'gear','search','taskview','clock','network','sound','lang','device-battery') { $settings["appdata:topbar-no-$n.txt"] = '1' }
+foreach ($n in 'widget-cpu','widget-memory','widget-gpu','widget-network','recycle-bin','island') { $settings["appdata:topbar-$n.txt"] = '0' }
+foreach ($n in 'tray','clock','widgets') { $settings["appdata:topbar-second-no-$n.txt"] = '1' }
+# Tray icons can only be hidden by name, so list known notification icons (new icons may need to be hidden manually).
+$hideName = 'appdata:topbar-hide-tray-icons.txt'
+$tray = @('explorer.exe','PUPPYTOOL.exe','SecurityHealthSystray.exe')
+if (!$Plan) {
+    $tray += @(Get-ChildItem -LiteralPath 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = (Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue).ExecutablePath
+        if ($p) { ($p -split '\\')[-1] } })
+    $hideFile = Join-Path $env:APPDATA 'topbar-hide-tray-icons.txt'
+    if (Test-Path -LiteralPath $hideFile) { $tray += @(Get-Content -LiteralPath $hideFile) }
+}
+$settings[$hideName] = (@($tray | Where-Object { $_ } | Sort-Object -Unique) -join "`n")
+$allowedNames = @('colors.txt','style.txt','bar-opacity.txt','align-left.txt','start-left.txt','windows-looks.txt','themes.txt') + @($settings.Keys | Where-Object { $_.StartsWith('appdata:') })
+function Get-SettingPath([string]$name) {
+    if ($name -notin $allowedNames) { throw "Unknown WinRust setting: $name" }
+    if ($name.StartsWith('appdata:')) { return Join-Path $env:APPDATA $name.Substring(8) }
+    return Join-Path $root $name
+}
 if ($Plan) { [pscustomobject]@{Style=$Style;Settings=$settings;Themes=@($palettes.Keys)} | ConvertTo-Json -Depth 4; return }
 $root = Join-Path $env:ProgramData 'WinRust'
 $marker = Join-Path $env:ProgramData 'PUPPYOS\winrust-desktop.active'
@@ -47,7 +68,7 @@ $names = @($settings.Keys) + 'themes.txt'
 function Read-State {
     $snap = [ordered]@{}
     foreach ($name in $names) {
-        $path = Join-Path $root $name
+        $path = Get-SettingPath $name
         $snap[$name] = if (Test-Path -LiteralPath $path) { [Convert]::ToBase64String([IO.File]::ReadAllBytes($path)) } else { $null }
     }
     return $snap
@@ -67,7 +88,7 @@ function Write-Bytes([string]$path,[byte[]]$bytes) {
 }
 function Restore-State($snap) {
     foreach ($name in $names) {
-        $path = Join-Path $root $name
+        $path = Get-SettingPath $name
         $value = $snap[$name]
         if ($null -eq $value) { if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) } }
         else { Write-Bytes $path ([Convert]::FromBase64String($value)) }
@@ -84,7 +105,7 @@ try {
         $b = Get-Content -LiteralPath $backupPath -Raw | ConvertFrom-Json
         # Undo only keys captured at Apply, even if alignment has changed since.
         $names = @($b.After.PSObject.Properties.Name | Where-Object {
-            $_ -in @('colors.txt','style.txt','bar-opacity.txt','align-left.txt','start-left.txt','windows-looks.txt','themes.txt')
+            $_ -in $allowedNames
         })
         $before = Read-State
         $saved = [ordered]@{}; $applied = [ordered]@{}
@@ -105,8 +126,14 @@ try {
         foreach ($name in $palettes.Keys) { $lines += "CuteOS - $name`tnormal`t0`t$($palettes[$name])" }
         $settings['themes.txt'] = ($lines -join "`n") + "`n"
         try {
-            foreach ($name in $names) { Write-Bytes (Join-Path $root $name) ($utf8.GetBytes([string]$settings[$name])) }
-            $snapshot = [ordered]@{Before=$before;After=(Read-State)}
+            foreach ($name in $names) { Write-Bytes (Get-SettingPath $name) ($utf8.GetBytes([string]$settings[$name])) }
+            $original = [ordered]@{}
+            $prior = if (Test-Path -LiteralPath $backupPath) { Get-Content -LiteralPath $backupPath -Raw | ConvertFrom-Json } else { $null }
+            foreach ($name in $names) {
+                $original[$name] = $before[$name]
+                if ($prior -and $prior.After.PSObject.Properties[$name] -and $before[$name] -ceq $prior.After.PSObject.Properties[$name].Value) { $original[$name] = $prior.Before.PSObject.Properties[$name].Value }
+            }
+            $snapshot = [ordered]@{Before=$original;After=(Read-State)}
             Write-Bytes $backupPath ($utf8.GetBytes(($snapshot | ConvertTo-Json -Depth 5)))
         } catch { Restore-State $before; throw }
     }
@@ -121,5 +148,7 @@ public static extern bool PostMessage(System.IntPtr hwnd,uint msg,System.IntPtr 
     }
     $msg = [CuteOS.WinRustBroadcast]::RegisterWindowMessage('WinRustStyleChanged')
     [void][CuteOS.WinRustBroadcast]::PostMessage([IntPtr]0xffff,$msg,[IntPtr]::Zero,[IntPtr]::Zero)
+    $reload = [CuteOS.WinRustBroadcast]::RegisterWindowMessage('WinRustReloadBarOpts')
+    [void][CuteOS.WinRustBroadcast]::PostMessage([IntPtr]0xffff,$reload,[IntPtr]::Zero,[IntPtr]::Zero)
     Write-Output "WinRust theme $Action completed ($Style)."
 } finally { if ($held) { $mutex.ReleaseMutex() }; $mutex.Dispose() }

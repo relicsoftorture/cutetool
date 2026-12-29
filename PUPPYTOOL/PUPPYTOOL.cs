@@ -224,6 +224,7 @@ static class Power
 static class GameDetect
 {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
@@ -241,8 +242,21 @@ static class GameDetect
 
     // never games: CuteOS's own tools, plus the user's "Never a game" list from settings
     public static List<string> UserIgnore = new List<string>();
+    static readonly string[] WinRustDirs = { "topbar", "winrust", "rust-explorer", "rs-search", "rust-search", "rtaskmgr", "rust-settings", "rust-shortcuts", "winrust-files", "winrust-disk", "wintools", "wiztree", "photoview", "purge", "debloat", "rs-launcher" };
+    public static bool FromWinRust(string path)
+    {
+        if (String.IsNullOrEmpty(path)) return false;
+        foreach (string root in new string[] { Environment.GetEnvironmentVariable("ProgramW6432"), Environment.GetEnvironmentVariable("ProgramFiles"), Path.Combine(Config.Root, "Tools") })
+        {
+            if (String.IsNullOrEmpty(root)) continue;
+            foreach (string dir in WinRustDirs)
+                if (path.StartsWith(Path.Combine(root, dir) + @"\", StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
     public static bool Ignored(string name, string pathLower)
     {
+        if (FromWinRust(pathLower)) return true;
         string low = (name ?? "").ToLowerInvariant();
         if (low.Contains("puppytool") || low.Contains("cutetool") || low.Contains("cuteshell")) return true;
         foreach (string u in UserIgnore) if (string.Equals(u, name, StringComparison.OrdinalIgnoreCase)) return true;
@@ -258,6 +272,7 @@ static class GameDetect
     }
     static bool Fullscreen(IntPtr w)
     {
+        if (IsZoomed(w)) return false;
         System.Text.StringBuilder sb = new System.Text.StringBuilder(64); GetClassName(w, sb, 64);
         string c = sb.ToString(); if (c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd") return false;
         RECT r; MONITORINFO mi = new MONITORINFO(); mi.cb = Marshal.SizeOf(typeof(MONITORINFO));
@@ -1758,12 +1773,18 @@ static class MediaSession
     public static volatile string Status = "";
     // 3.32.0: the media bar (any app, not only Spotify) - polled every 500 ms while the bar is on
     public static volatile bool BarWanted;
-    static string bTitle = "", bArtist = ""; static bool bPlaying, bHas; static DateTime bFresh = DateTime.MinValue, rpcAt = DateTime.MinValue;
+    static string bTitle = "", bArtist = ""; static bool bPlaying, bHas; static DateTime bFresh = DateTime.MinValue, bMissingSince = DateTime.MinValue, rpcAt = DateTime.MinValue;
+    static object bSession;
+    static DateTime lastBarError = DateTime.MinValue; static int barErrors;
+    public static bool KeepBar(bool has, DateTime fresh, DateTime missing, DateTime now)
+    {
+        return has && (now-fresh).TotalSeconds < 12 && (missing == DateTime.MinValue || (now-missing).TotalSeconds < 6);
+    }
     static readonly object initGate = new object();
     public static bool Bar(out string t, out string a, out bool p)
     {
         if (BarWanted && worker == null) Poll(false);
-        lock (gate) { t = bTitle; a = bArtist; p = bPlaying; return bHas && (DateTime.Now - bFresh).TotalSeconds < 5; }
+        lock (gate) { t = bTitle; a = bArtist; p = bPlaying; return KeepBar(bHas, bFresh, bMissingSince, DateTime.UtcNow); }
     }
     public static void Command(int z)
     {
@@ -1772,27 +1793,31 @@ static class MediaSession
             try
             {
                 if (!Init()) return;
-                object se = M(mgr, "GetCurrentSession"); if (se == null) return;
+                object se; lock (gate) { se = KeepBar(bHas, bFresh, bMissingSince, DateTime.UtcNow) ? bSession : null; }
+                if (se == null) return;
                 M(se, z == 1 ? "TrySkipPreviousAsync" : z == 2 ? "TryTogglePlayPauseAsync" : "TrySkipNextAsync");
             }
             catch (Exception ex) { Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); }
         });
     }
+    static void MarkMissing()
+    {
+        lock (gate) { if (bMissingSince == DateTime.MinValue) bMissingSince = DateTime.UtcNow; }
+    }
     static void BarPoll()
     {
-        string t = "", a = ""; bool pl = false, has = false;
         object se = M(mgr, "GetCurrentSession");
-        if (se != null)
-        {
-            object props = Await(M(se, "TryGetMediaPropertiesAsync"), tProps);
-            if (props != null)
-            {
-                t = Convert.ToString(P(props, "Title")).Trim(); a = Convert.ToString(P(props, "Artist")).Trim();
-                pl = Convert.ToString(P(M(se, "GetPlaybackInfo"), "PlaybackStatus")) == "Playing";
-                has = t.Length > 0;
-            }
+        if (se == null) { MarkMissing(); return; }
+        object props = Await(M(se, "TryGetMediaPropertiesAsync"), tProps);
+        if (props == null) return; // Windows timed out; do not erase the last good session.
+        string t = Convert.ToString(P(props, "Title")).Trim();
+        if (t.Length == 0) { MarkMissing(); return; }
+        string a = Convert.ToString(P(props, "Artist")).Trim();
+        bool pl = Convert.ToString(P(M(se, "GetPlaybackInfo"), "PlaybackStatus")) == "Playing";
+        lock (gate) {
+            bTitle = t; bArtist = a; bPlaying = pl; bHas = true; bSession = se;
+            bFresh = DateTime.UtcNow; bMissingSince = DateTime.MinValue;
         }
-        lock (gate) { bTitle = t; bArtist = a; bPlaying = pl; bHas = has; bFresh = DateTime.Now; }
     }
     public static void Poll(bool on)
     {
@@ -1838,9 +1863,14 @@ static class MediaSession
         {
             Thread.Sleep(BarWanted ? 500 : 3000);
             if (!want && !BarWanted) continue;
-            if (!Init()) { Thread.Sleep(60000); tried = false; continue; }   // try again in a minute
-            try { if (BarWanted) BarPoll(); }
-            catch (Exception ex) { Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); Thread.Sleep(5000); }
+            if (!Init()) { Thread.Sleep(BarWanted ? 3000 : 60000); lock (initGate) { tried = false; } continue; }
+            try { if (BarWanted) { BarPoll(); barErrors = 0; } }
+            catch (Exception ex) {
+                if (++barErrors >= 3) { lock (initGate) { mgr = null; tried = false; } barErrors = 0; }
+                if ((DateTime.UtcNow - lastBarError).TotalSeconds >= 15) {
+                    lastBarError = DateTime.UtcNow; Log.W("media bar: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message));
+                }
+            }
             if (!want || (DateTime.Now - rpcAt).TotalMilliseconds < 2900) continue;
             rpcAt = DateTime.Now;
             try
@@ -1860,7 +1890,7 @@ static class MediaSession
                 lock (gate) { song = so; artist = ar; fresh = DateTime.Now; }
                 Status = "ok";
             }
-            catch (Exception ex) { Status = "media session: " + ex.Message; Log.W("media session: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); Thread.Sleep(10000); }
+            catch (Exception ex) { Status = "media session: " + ex.Message; Log.W("media session: " + (ex.InnerException != null ? ex.InnerException.Message : ex.Message)); if (!BarWanted) Thread.Sleep(10000); }
         }
     }
 }
@@ -2803,6 +2833,7 @@ class TaskbarWidget : Form
     [DllImport("user32.dll", SetLastError = true)]
     static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, IntPtr pptDst, ref WSIZE psize, IntPtr hdcSrc, ref WPOINT pptSrc, int crKey, ref BLEND pblend, int dwFlags);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr mon, ref MONINFO mi);
@@ -2856,7 +2887,7 @@ class TaskbarWidget : Form
         return Docked;
     }
     // Explorer or WinRust restarted, or ownership changed.
-    public bool DockLost() { return (Docked || Floating) && (!IsWindow(dockedTo) || Anchor() != dockedTo); }
+    public bool DockLost() { IntPtr anchor = Anchor(); return (Docked || Floating) && (!IsWindow(dockedTo) || (anchor != IntPtr.Zero && anchor != dockedTo)); }
     public bool TaskbarVisible() { IntPtr tb = Anchor(); return tb != IntPtr.Zero && IsWindowVisible(tb); }
 
     // taskbar size; false for a vertical or missing taskbar
@@ -2943,11 +2974,16 @@ class TaskbarWidget : Form
         if (fg != IntPtr.Zero)
         {
             StringBuilder sb = new StringBuilder(64); GetClassName(fg, sb, 64); string c = sb.ToString();
-            if (c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd")
+            if (c == "topbar") return false;
+            if (!IsZoomed(fg) && c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd")
             {
                 WRECT r; MONINFO mi = new MONINFO(); mi.cbSize = Marshal.SizeOf(typeof(MONINFO));
                 if (GetWindowRect(fg, out r) && GetMonitorInfo(MonitorFromWindow(fg, 2), ref mi) &&
-                    r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom) return true;
+                    r.Left <= mi.rcMonitor.Left && r.Top <= mi.rcMonitor.Top && r.Right >= mi.rcMonitor.Right && r.Bottom >= mi.rcMonitor.Bottom)
+                {
+                    uint pid; GetWindowThreadProcessId(fg, out pid);
+                    return !GameDetect.FromWinRust(GameDetect.PathOf((int)pid));
+                }
             }
         }
         int s; if (SHQueryUserNotificationState(out s) != 0) return false;
@@ -3008,12 +3044,12 @@ class MediaWidget : TaskbarWidget
         bool h = MediaSession.Bar(out ti, out ar, out pl);
         bool changed = h != has || ti != title || ar != artist || pl != playing;
         has = h; title = ti; artist = ar; playing = pl;
-        if (has && TaskbarVisible() && Place()) { if (changed) Render(); if (!Visible) Show(); }
+        if (has && TaskbarVisible() && Place()) { if (changed || !Visible) Render(); if (!Visible) Show(); }
         else if (Visible) Hide();
     }
     public override bool Place()
     {
-        int tw, th; if (!AnchorSize(out tw, out th) || TrayHost.MediaPaused) return false;
+        int tw, th; if (!AnchorSize(out tw, out th) || (TrayHost.GameRunning || BlockedByFullscreen())) return false;
         WRECT tr; if (!GetWindowRect(Anchor(), out tr)) return false;
         int h = Math.Max(22, th - 4), target = Math.Max(170, h * (S.MediaSize == 0 ? 5 : S.MediaSize == 2 ? 10 : 8));
         List<Rectangle> slots = TrayHost.MediaSlots(Anchor(), tw, th, Look.RustActive);
@@ -4521,8 +4557,11 @@ static class TrayHost
     static readonly System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
     static bool game; static DateTime retryAt = DateTime.MinValue;
     static TrayForm form; static WinEventProc hookProc;
-    static volatile bool scanDirty = true, scanning; static DateTime lastScan = DateTime.MinValue;
+    static volatile bool scanDirty = true, scanning; static DateTime lastScan = DateTime.MinValue; static int scanFailures;
     static readonly Dictionary<IntPtr, int[]> scan = new Dictionary<IntPtr, int[]>();
+    static readonly Dictionary<IntPtr, G.RECT> scanBounds = new Dictionary<IntPtr, G.RECT>();
+    static readonly Dictionary<IntPtr, DateTime> scanMissing = new Dictionary<IntPtr, DateTime>();
+    public static bool KeepScan(DateTime since, DateTime now) { return (now-since).TotalSeconds < 5; }
 
     public static void Start(TrayApp a)
     {
@@ -4548,7 +4587,7 @@ static class TrayHost
         foreach (string f in new string[] { Path.Combine(Config.Root, @"tools\headsetcontrol.exe"), Path.Combine(Config.Root, "battery-history.json"), Path.Combine(Config.Root, @"pawnio\IntelMSR.bin") })
             try { if (File.Exists(f)) File.Delete(f); } catch { }
     }
-    public static bool MediaPaused { get { return game || TaskbarWidget.FullscreenActive(); } }
+    public static bool GameRunning { get { return game; } }
     public static List<Rectangle> MediaSlots(IntPtr tb, int tw, int th, bool rust)
     {
         List<Rectangle> result = new List<Rectangle>();
@@ -4562,12 +4601,19 @@ static class TrayHost
                 if (File.Exists(Path.Combine(dir,"style.txt")) && File.ReadAllText(Path.Combine(dir,"style.txt")).Trim()!="normal") return result;
             } catch { return result; }
             int l = th*2, r=tw/4;
+            try { string gear = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "topbar-no-gear.txt"); if (File.Exists(gear) && File.ReadAllText(gear).Trim()=="1") l=4; } catch { }
             if (r>l) result.Add(Rectangle.FromLTRB(l,0,r,th));
             return result;
         }
-        int[] a; lock(scan) { if (!scan.TryGetValue(tb,out a)) return result; }
-        G.RECT tr; if (!GetWindowRect(tb,out tr)) return result;
-        int gap = Math.Max(4,th/8);
+        int[] a; G.RECT tr, prior; bool stale;
+        if (!GetWindowRect(tb,out tr)) return result;
+        lock(scan) {
+            if (!scan.TryGetValue(tb,out a) || !scanBounds.TryGetValue(tb,out prior) || prior.left != tr.left || prior.top != tr.top || prior.right != tr.right || prior.bottom != tr.bottom) return result;
+            DateTime since; stale = scanMissing.TryGetValue(tb,out since);
+            if (stale && !KeepScan(since,DateTime.UtcNow)) return result;
+        }
+        // While Explorer is rearranging buttons, reserve an extra icon-width gap.
+        int gap = Math.Max(4,th/8) + (stale ? th : 0);
         if(a[3]-a[2]>2*gap) result.Add(Rectangle.FromLTRB(a[2]-tr.left+gap,0,a[3]-tr.left-gap,th));
         if(a[0]-a[1]>2*gap) result.Add(Rectangle.FromLTRB(a[1]-tr.left+gap,0,a[0]-tr.left-gap,th));
         foreach (TsBar b in bars) {
@@ -4684,7 +4730,7 @@ static class TrayHost
             bool hidden = game || TaskbarWidget.FullscreenActive();
             Ts.Paused = hidden;
             if (S.MediaOn && !Look.RustActive && !hidden && !scanning && (scanDirty || (DateTime.Now-lastScan).TotalSeconds >= 15)) StartScan();
-            MediaSession.BarWanted = media != null && !hidden;
+            MediaSession.BarWanted = media != null && !game && !media.BlockedByFullscreen();
             if (S.SensorsOn && S.Mode == 0) foreach (TsBar b in bars) if (!b.Alive || !IsWindow(b.Tb)) { Refresh(true); break; }
         }
         catch (Exception ex) { Log.W("tray: " + ex.Message); }
@@ -4699,13 +4745,32 @@ static class TrayHost
         Thread th = new Thread(delegate()
         {
             Dictionary<IntPtr, int[]> res = new Dictionary<IntPtr, int[]>();
+            Dictionary<IntPtr, G.RECT> bounds = new Dictionary<IntPtr, G.RECT>();
             foreach (IntPtr tb in tbs)
             {
                 int a, b, c, d;
-                try { if (ScanOne(tb, tb == main, ours, out a, out b, out c, out d)) res[tb] = new int[] { a, b, c, d }; }
+                try {
+                    G.RECT before, after;
+                    if (GetWindowRect(tb,out before) && ScanOne(tb, tb == main, ours, out a, out b, out c, out d) &&
+                        GetWindowRect(tb,out after) && before.left == after.left && before.top == after.top && before.right == after.right && before.bottom == after.bottom)
+                    { res[tb] = new int[] { a,b,c,d }; bounds[tb] = after; }
+                }
                 catch (Exception ex) { Log.W("traysense: UI Automation scan: " + ex.Message); }
             }
-            lock (scan) { scan.Clear(); foreach (KeyValuePair<IntPtr, int[]> kv in res) scan[kv.Key] = kv.Value; }
+            lock (scan)
+            {
+                DateTime now = DateTime.UtcNow;
+                foreach (IntPtr old in new List<IntPtr>(scan.Keys))
+                {
+                    if (!tbs.Contains(old)) { scan.Remove(old); scanMissing.Remove(old); scanBounds.Remove(old); continue; }
+                    if (res.ContainsKey(old)) { scanMissing.Remove(old); continue; }
+                    DateTime since;
+                    if (!scanMissing.TryGetValue(old,out since)) scanMissing[old] = since = now;
+                    if (!KeepScan(since, now)) { scan.Remove(old); scanMissing.Remove(old); scanBounds.Remove(old); }
+                }
+                foreach (KeyValuePair<IntPtr,int[]> kv in res) { scan[kv.Key] = kv.Value; scanBounds[kv.Key] = bounds[kv.Key]; scanMissing.Remove(kv.Key); }
+                if (res.Count < tbs.Count) { if (++scanFailures <= 5 || scanMissing.Count > 0) scanDirty = true; } else scanFailures = 0;
+            }
             lastScan = DateTime.Now; scanning = false;
             ui.Post(delegate { Refresh(false); }, null);
         });
@@ -8043,7 +8108,7 @@ class TrayApp : ApplicationContext
     // winver -> CuteOS About window. The redirect needs the NEW cuteshell.exe, which only arrives after the look script ran, so it is (re)done here once per version.
     void EnsureWinver(string ver)
     {
-        if (WinRustHandoff) return;
+        if (WinRustHandoff && !WinRustThemeActive) return;
         try
         {
             if (!File.Exists(ShellExe)) return;
@@ -8066,9 +8131,10 @@ class TrayApp : ApplicationContext
     // the agent (Start menu, taskbar) and the theme helper are both cuteshell.exe, so "is it running" asks for the agent's window
     static bool ShellAgentRunning() { return FindWindowW("CuteShellAgent", null) != IntPtr.Zero; }
     static bool WinRustHandoff { get { return File.Exists(Path.Combine(Config.Root, "winrust-desktop.active")); } }
+    static bool WinRustThemeActive { get { try { return File.ReadAllText(Path.Combine(Config.Root, "winrust-desktop.active")).Trim() == "active"; } catch { return false; } } }
     void StartShell()
     {
-        if (WinRustHandoff) return;
+        if (WinRustHandoff) { if (WinRustThemeActive) StartThemer(); return; }
         if (!File.Exists(ShellExe)) return;
         // a second agent exits at once (mutex), so a start race is harmless
         try { if (!ShellAgentRunning()) StartUnelevated(ShellExe); }
@@ -8085,7 +8151,7 @@ class TrayApp : ApplicationContext
     // taskbar stay in the normal agent so apps opened from them are not elevated.
     void StartThemer()
     {
-        if (WinRustHandoff) return;
+        if (WinRustHandoff && !WinRustThemeActive) return;
         try
         {
             if (!File.Exists(ShellExe) || !IsElevated() || FindWindowW("CuteShellThemer", null) != IntPtr.Zero) return;
@@ -8420,7 +8486,7 @@ class TrayApp : ApplicationContext
         if ((DateTime.Now - shellCheck).TotalSeconds >= 30)
         {
             shellCheck = DateTime.Now;
-            try { if (!WinRustHandoff && !rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } } catch { }
+            try { if (!WinRustHandoff && !rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } else if (WinRustThemeActive && !rustBusy) StartThemer(); } catch { }
         }
         try
         {

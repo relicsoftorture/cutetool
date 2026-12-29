@@ -87,6 +87,17 @@ static class ReliabilityTest
             Check(rejected, "update: truncated archive rejected");
         } finally { File.Delete(archive); }
 
+        // A temporary GSMTC failure or transient disappearing taskbar scan must not flicker.
+        DateTime now = DateTime.UtcNow;
+        Check(MediaSession.KeepBar(true, now.AddSeconds(-5), DateTime.MinValue, now), "media: transient metadata timeout keeps bar");
+        Check(MediaSession.KeepBar(true, now.AddSeconds(-5), now.AddSeconds(-5), now), "media: transient empty session keeps bar");
+        Check(!MediaSession.KeepBar(true, now.AddSeconds(-8), now.AddSeconds(-6), now), "media: confirmed closed session hides");
+        Check(!MediaSession.KeepBar(true, now.AddSeconds(-12), DateTime.MinValue, now), "media: stale metadata eventually hides");
+        Check(!MediaSession.KeepBar(false, now, DateTime.MinValue, now), "media: no session never invents media");
+        Check(TrayHost.KeepScan(now.AddSeconds(-4), now) && !TrayHost.KeepScan(now.AddSeconds(-5),now), "media: layout cache expires after bounded grace");
+        
+        string pf = Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetEnvironmentVariable("ProgramFiles");
+        Check(GameDetect.Ignored("topbar", Path.Combine(pf, @"topbar\topbar.exe")) && !GameDetect.Ignored("game", @"d:\games\topbar\game.exe"), "games: WinRust ignored, other paths not");
         // 4. Hardware Hub summary file
         string sum = HwDiscovery.SummaryPath; if (File.Exists(sum)) File.Delete(sum);
         HwDiscovery.Run(null);
