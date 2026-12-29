@@ -7987,7 +7987,6 @@ class TrayApp : ApplicationContext
         updBusy = true;
         GitHub.Status = "Checking published CuteTool release...";
         SynchronizationContext ui = SynchronizationContext.Current;
-        bool gameNow = activeGame.Length > 0;
         ThreadPool.QueueUserWorkItem(delegate
         {
             string staging = null;
@@ -8000,10 +7999,10 @@ class TrayApp : ApplicationContext
                 {
                     string blocked = ""; try { blocked = File.ReadAllText(Path.Combine(Config.Root, "update-blocked.txt")).Trim(); } catch { }
                     if (!manual && GitHub.Ver(blocked) == latest) { GitHub.Status = "CuteTool " + latest + " was rolled back. Check manually to retry."; return; }
-                    if (gameNow || activeGame.Length > 0) { GitHub.Status = "CuteTool " + latest + " available. Close your game and check again."; return; }
+                    // Game detection is deliberately not an update prerequisite.
                     GitHub.Status = "Downloading CuteTool " + latest + " and verifying SHA-256...";
                     staging = GitHub.FetchRelease(a, release);
-                    if (activeGame.Length > 0 || netTestRunning) { GitHub.Status = "Update downloaded but deferred because a game or network test started. Check again when idle."; return; }
+                    if (netTestRunning) { GitHub.Status = "Update downloaded but deferred because a network test started. Finish the network test and check again."; return; }
                     string inst = Path.Combine(staging, a.Installer);
                     GitHub.Status = "Installing CuteTool " + latest + ". CuteTool will restart automatically.";
                     Log.W("update: " + mine + " -> " + latest + " verified published release");
@@ -8025,7 +8024,7 @@ class TrayApp : ApplicationContext
                 try
                 {
                     Trinity.Adopt(cfg);
-                    bool changed; string reason = Trinity.Update(cfg, gameNow || activeGame.Length > 0, out changed);
+                    bool changed; string reason = Trinity.Update(cfg, activeGame.Length > 0, out changed);
                     if (changed) GitHub.Status += " Trinity updated.";
                     else if (reason.Length > 0) Log.W("Trinity update: " + reason);
                 }

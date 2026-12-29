@@ -66,6 +66,14 @@ static class ReliabilityTest
         r = GitHub.VerifyStaged(repo, a, mine);
         Check(r == "", "update: this checkout verifies as " + mine + (r.Length > 0 ? " (" + r + ")" : ""));
 
+        // A false-positive game detector must never block CuteTool updates. Trinity's policy is separate.
+        string source = File.ReadAllText(Path.Combine(repo, @"PUPPYTOOL\PUPPYTOOL.cs"));
+        int updateStart = source.IndexOf("public void CheckUpdates(bool manual)", StringComparison.Ordinal);
+        int trinityStart = source.IndexOf("// Trinity never blocks CuteTool update discovery or installation.", updateStart, StringComparison.Ordinal);
+        string updateCode = source.Substring(updateStart, trinityStart - updateStart);
+        Check(!updateCode.Contains("activeGame") && !updateCode.Contains("GameDetect") && !updateCode.Contains("gameNow"), "update: no game-detection prerequisite");
+        Check(updateCode.Contains("if (netTestRunning)") && updateCode.Contains("Finish the network test"), "update: network-test safety preserved");
+
         // Published asset selection must not accept draft/prerelease, incomplete or source zip assets.
         string releaseJson = "{\"tag_name\":\"v3.48.15\",\"draft\":false,\"prerelease\":false,\"body\":\"notes\",\"assets\":[{\"name\":\"source.zip\",\"id\":1,\"state\":\"uploaded\",\"size\":3},{\"name\":\"puppytool-3.48.15.zip\",\"id\":2,\"state\":\"uploaded\",\"size\":3,\"digest\":\"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"}]}";
         GhRelease release = GitHub.ParseRelease(releaseJson);
