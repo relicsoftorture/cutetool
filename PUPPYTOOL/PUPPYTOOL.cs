@@ -5179,13 +5179,18 @@ static class Diary
 // PUPPYTOOL (and Trinity) update themselves from their private GitHub repos (relicsoftorture/...).
 // The repos are private, so a read-only GitHub token is needed - saved encrypted for this Windows
 // user (DPAPI) in C:\ProgramData\PUPPYOS\github-token.bin, never in plain text.
-// A push to the repo's main branch IS the update: PUPPYTOOL reads <repo>/<version file>, and when it
-// is newer than the installed one it downloads the repo (zipball of main) and runs the install script
-// inside it, elevated. Never while a game runs. PUPPYTOOL keeps the previous version for rollback.
+// The updater installs only a published stable release archive, not a source checkout.
+// The version, asset name, size and digest are validated before the elevated installer starts.
 class GhApp
 {
     public string Repo, Name, RepoVersion, Installer, VersionFile;
     public GhApp(string repo, string name, string repoVersion, string installer, string versionFile) { Repo = repo; Name = name; RepoVersion = repoVersion; Installer = installer; VersionFile = versionFile; }
+}
+sealed class GhRelease
+{
+    public Version Version;
+    public string Notes, AssetId, Digest;
+    public long Size;
 }
 static class GitHub
 {
@@ -5194,12 +5199,17 @@ static class GitHub
     public static readonly GhApp[] Apps = {
         new GhApp("cutetool", "CuteTool", "PUPPYTOOL/version.txt", @"PUPPYTOOL\Install-PUPPYTOOL.ps1", Path.Combine(Config.Root, @"PUPPYTOOL\version.txt")) };
     // PUPPYTRINITY (relicsoftorture/trinity) ships a prebuilt zip instead - see class Trinity
-    public static string Status = "";
-    public static bool HasToken { get { return File.Exists(TokenFile); } }
+    public static volatile string Status = "";
+    public static bool HasToken { get { return !string.IsNullOrEmpty(Token()); } }
     public static void SaveToken(string t)
     {
         byte[] enc = System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(t.Trim()), null, System.Security.Cryptography.DataProtectionScope.CurrentUser);
-        File.WriteAllBytes(TokenFile, enc);
+        Directory.CreateDirectory(Config.Root);
+        string tmp = TokenFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try {
+            File.WriteAllBytes(tmp, enc);
+            if (File.Exists(TokenFile)) File.Replace(tmp, TokenFile, null); else File.Move(tmp, TokenFile);
+        } finally { if (File.Exists(tmp)) File.Delete(tmp); }
     }
     static string Token()
     {
@@ -5210,7 +5220,7 @@ static class GitHub
     {
         ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         HttpWebRequest r = (HttpWebRequest)WebRequest.Create(url);
-        r.UserAgent = "CuteTool"; r.Accept = accept; r.Timeout = 30000; r.AllowAutoRedirect = redirect;
+        r.UserAgent = "CuteTool"; r.Accept = accept; r.Timeout = 30000; r.ReadWriteTimeout = 30000; r.AllowAutoRedirect = redirect;
         if (auth) { string t = Token(); if (t == null) throw new Exception("no GitHub token saved"); r.Headers["Authorization"] = "Bearer " + t; r.Headers["X-GitHub-Api-Version"] = "2022-11-28"; }
         try { return (HttpWebResponse)r.GetResponse(); }
         catch (WebException ex) { if (ex.Response != null && !redirect && (int)((HttpWebResponse)ex.Response).StatusCode / 100 == 3) return (HttpWebResponse)ex.Response; throw; }
@@ -5254,13 +5264,11 @@ static class GitHub
     }
     public static string Test()
     {
+        // Only the CuteTool release matters for CuteTool updates. Trinity access is independent.
         string err = TestRepo("cutetool");
         if (err.Length > 0) return err;
-        err = TestRepo("trinity");
-        if (err.Length > 0) return err;
-        err = TestRepo("cuteos");
-        if (err.Length > 0) return err;
-        return "";
+        try { LatestRelease(Apps[0]); return ""; }
+        catch (Exception ex) { return ex.Message; }
     }
     public static Version Ver(string s) { Version v; s = (s ?? "").Trim().TrimStart('v', 'V'); return Version.TryParse(s, out v) ? v : new Version(0, 0); }
     public static Version Installed(GhApp a) { try { return Ver(File.ReadAllText(a.VersionFile)); } catch { return new Version(0, 0); } }
@@ -5268,52 +5276,85 @@ static class GitHub
     {
         using (HttpWebResponse r = Get(url, accept, true, true)) using (StreamReader sr = new StreamReader(r.GetResponseStream())) return sr.ReadToEnd();
     }
-    // newest version on main + the last commit message as notes; false when the repo has no version file yet.
-    // 3.40.49: the commit is resolved FIRST and both the version file and the later download use that exact commit,
-    // so the version that was checked is the code that gets installed (main can move in between).
-    public static bool Latest(GhApp a, out Version ver, out string notes, out string sha)
+    public static GhRelease ParseRelease(string json)
     {
-        ver = new Version(0, 0); notes = ""; sha = "";
+        Dictionary<string, object> d = J(json);
+        Version ver = Ver(Sv(d, "tag_name"));
+        if (ver <= new Version(0, 0) || Convert.ToBoolean(d["draft"]) || Convert.ToBoolean(d["prerelease"]))
+            throw new InvalidDataException("No stable CuteTool release is available.");
+        string name = "puppytool-" + ver + ".zip";
+        object[] assets = d["assets"] as object[];
+        if (assets != null) foreach (object o in assets)
+        {
+            if (!string.Equals(Sv(o,"name"), name, StringComparison.OrdinalIgnoreCase) || Sv(o,"state") != "uploaded") continue;
+            long id, size;
+            string digest = Sv(o,"digest");
+            if (!long.TryParse(Sv(o,"id"), out id) || id <= 0 || !long.TryParse(Sv(o,"size"),out size) || size <= 0)
+                throw new InvalidDataException("Release asset metadata is incomplete.");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(digest, "^sha256:[0-9a-fA-F]{64}$"))
+                throw new InvalidDataException("The published release has no valid SHA-256 digest.");
+            return new GhRelease { Version=ver, Notes=Sv(d,"body"), AssetId=id.ToString(System.Globalization.CultureInfo.InvariantCulture), Size=size, Digest=digest.Substring(7) };
+        }
+        throw new InvalidDataException("Release v" + ver + " is not packaged yet. Try again later.");
+    }
+    public static GhRelease LatestRelease(GhApp a)
+    {
         string api = "https://api.github.com/repos/" + Owner + "/" + a.Repo;
-        Dictionary<string, object> c = (Dictionary<string, object>)new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(Text(api + "/commits/main", "application/vnd.github+json"));
-        sha = Convert.ToString(c["sha"]);
-        if (!System.Text.RegularExpressions.Regex.IsMatch(sha, "^[0-9a-f]{40}$")) throw new Exception("GitHub returned no valid commit for main");
-        try { notes = Convert.ToString(((Dictionary<string, object>)c["commit"])["message"]); int cut = notes.IndexOf("Co-Authored-By", StringComparison.OrdinalIgnoreCase); if (cut > 0) notes = notes.Substring(0, cut).Trim(); } catch { }
-        try { ver = Ver(Text(api + "/contents/" + a.RepoVersion + "?ref=" + sha, "application/vnd.github.raw")); }
+        try { return ParseRelease(Text(api + "/releases/latest", "application/vnd.github+json")); }
         catch (WebException ex)
         {
-            HttpWebResponse h = ex.Response as HttpWebResponse;
-            if (h != null && (int)h.StatusCode == 404) return false;   // repo empty / no version file yet
+            using (HttpWebResponse h = ex.Response as HttpWebResponse)
+            {
+                if (h != null && (int)h.StatusCode == 401) throw new Exception("GitHub token expired or invalid. Save a new token.");
+                if (h != null && (int)h.StatusCode == 404) throw new Exception("CuteTool release unavailable. Grant the saved token Contents: Read-only access to relicsoftorture/cutetool.");
+                if (h != null && (int)h.StatusCode == 403) throw new Exception("GitHub denied or rate-limited the update request. Check token permissions or retry later.");
+            }
             throw;
         }
-        return ver > new Version(0, 0);
     }
-    // downloads the checked commit as a zip, unpacks it into a fresh staging folder and checks it before anything is
-    // installed; returns the repo root inside. A broken or partial download throws (and leaves nothing behind).
-    public static string Fetch(GhApp a, Version ver, string sha)
+    public static void VerifyArchive(string zip, GhRelease release)
     {
-        string zip = Path.Combine(Path.GetTempPath(), a.Repo + "-" + sha.Substring(0, 12) + ".zip");
-        string dir = Path.Combine(Path.GetTempPath(), a.Repo + "-update-" + sha.Substring(0, 12));
-        string url = "https://api.github.com/repos/" + Owner + "/" + a.Repo + "/zipball/" + sha;
+        if (new FileInfo(zip).Length != release.Size) throw new InvalidDataException("Release download size mismatch.");
+        using (var h = System.Security.Cryptography.SHA256.Create()) using (var f = File.OpenRead(zip))
+        {
+            string digest = BitConverter.ToString(h.ComputeHash(f)).Replace("-", "");
+            if (!string.Equals(digest, release.Digest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Release SHA-256 mismatch; nothing was installed.");
+        }
+    }
+    public static string FetchRelease(GhApp a, GhRelease release)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "cutetool-update-" + Guid.NewGuid().ToString("N"));
+        string zip = dir + ".zip";
+        string url = "https://api.github.com/repos/" + Owner + "/" + a.Repo + "/releases/assets/" + release.AssetId;
         try
         {
-            // GitHub answers with a redirect to a one-time download link - that one must not get the token
-            using (HttpWebResponse r = Get(url, "application/vnd.github+json", true, false))
+            using (HttpWebResponse r = Get(url, "application/octet-stream", true, false))
             {
                 if ((int)r.StatusCode / 100 == 3) url = r.Headers["Location"];
                 else { Save(r, zip); url = null; }
             }
-            if (url != null) using (HttpWebResponse r2 = Get(url, "*/*", false, true)) Save(r2, zip);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-            System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir);   // throws on a corrupt / truncated zip
+            if (url != null)
+            {
+                Uri u;
+                if (!Uri.TryCreate(url, UriKind.Absolute, out u) || u.Scheme != "https")
+                    throw new InvalidDataException("Unsafe asset download redirect.");
+                // Do not forward the private GitHub token to the signed CDN URL.
+                using (HttpWebResponse r = Get(url, "*/*", false, true)) Save(r, zip);
+            }
+            VerifyArchive(zip, release);
+            System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir);
+            string bad = VerifyStaged(dir, a, release.Version);
+            if (bad.Length > 0) throw new InvalidDataException("Downloaded update rejected: " + bad);
+            foreach (string f in new string[] { "cuteshell.exe", "cuteshell_tap.dll", "Look/CuteTool.ico", "PUPPYTOOL-Common.ps1", "PUPPYTOOL.manifest" })
+            {
+                string path = Path.Combine(dir, "PUPPYTOOL", f);
+                if (!File.Exists(path) || new FileInfo(path).Length == 0) throw new InvalidDataException("Release missing " + f);
+            }
+            return dir;
         }
-        catch { try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { } throw; }
+        catch { try { if (Directory.Exists(dir)) Directory.Delete(dir,true); } catch { } throw; }
         finally { try { File.Delete(zip); } catch { } }
-        string[] sub = Directory.GetDirectories(dir);
-        string root = sub.Length == 1 && Directory.GetFiles(dir).Length == 0 ? sub[0] : dir;
-        string bad = VerifyStaged(root, a, ver);
-        if (bad.Length > 0) { try { Directory.Delete(dir, true); } catch { } throw new Exception("downloaded update rejected: " + bad); }
-        return root;
     }
     // the staged copy must be the version that was checked and contain the installer and every source it compiles
     public static string VerifyStaged(string root, GhApp a, Version ver)
@@ -5601,40 +5642,47 @@ static class Trinity
 
 class GitHubForm : PWindow
 {
-    PInput tok; Label st; readonly TrayApp app;
-    public GitHubForm(TrayApp a) : base("GitHub updates", "Secure update access for CuteTool and Trinity.", 560, 390, false)
+    PInput tok; Label st, installed; readonly TrayApp app;
+    VButton save, check;
+    public GitHubForm(TrayApp a) : base("GitHub updates", "Check, download and install published CuteTool releases.", 640, 465, false)
     {
-        // Clear any error left in memory by an older build that still checked INCA Control.
-        GitHub.Status = "";
-        app = a; TopMost = true;
-        PCard access = new PCard(this, "UPDATE ACCESS", 20, 88, 520, 214);
-        Ui.Wrap(access, "CuteTool and Trinity update from private GitHub repositories. Grant access to relicsoftorture/cuteos with Contents: Read and write (power-plan publishing), and relicsoftorture/cutetool and /trinity with Contents: Read-only (updates). The token is encrypted for your Windows account and is never stored as plain text.", 16, 42, 486, 66, Theme.Muted, 8.5f);
-        Ui.Text(access, "GitHub fine-grained token", 16, 118, Theme.Text, 8.5f, true);
-        tok = new PInput(access, "", 16, 142, 486, 38, false); tok.Box.UseSystemPasswordChar = true;
-        st = Ui.Wrap(access, (GitHub.HasToken ? "A token is saved. " : "No token saved yet. ") + GitHub.Status, 16, 184, 486, 24, Theme.Muted, 8f);
-
-        Ui.Button(this, "Token settings", 20, 320, 150, 40, false, delegate { app.OpenUrl("https://github.com/settings/personal-access-tokens"); });
-        Ui.Button(this, "Save token", 182, 320, 112, 40, true, delegate
+        app = a;
+        PCard access = new PCard(this, "UPDATE ACCESS", 20, 84, 600, 174);
+        Ui.Wrap(access, "Use a GitHub fine-grained token with Contents: Read-only for relicsoftorture/cutetool. Trinity and power-plan publishing use their own repository permissions. Your token is encrypted for this Windows account.", 16, 36, 566, 58, Theme.Muted, 8.5f);
+        Ui.Text(access, "GitHub token", 16, 97, Theme.Text, 8.5f, true);
+        tok = new PInput(access, "", 16, 118, 566, 38, false); tok.Box.UseSystemPasswordChar = true;
+        PCard update = new PCard(this, "RELEASE STATUS", 20, 270, 600, 122);
+        installed = Ui.Text(update, "Installed: " + GitHub.Installed(GitHub.Apps[0]), 16, 32, Theme.Text, 9.5f, true);
+        st = Ui.Wrap(update, "", 16, 55, 566, 59, Theme.Muted, 9f);
+        Ui.Button(this, "Token settings", 20, 409, 130, 40, false, delegate { if (app != null) app.OpenUrl("https://github.com/settings/personal-access-tokens"); });
+        save = Ui.Button(this, "Save token", 158, 409, 116, 40, false, delegate
         {
-            if (tok.Text.Trim().Length < 20) { st.Text = "That doesn't look like a GitHub token."; return; }
-            GitHub.SaveToken(tok.Text); tok.Text = "";
-            string err = GitHub.Test();
-            st.Text = err.Length == 0 ? "Token saved and working — checking for updates." : "Saved, but: " + err;
-            if (err.Length == 0) app.CheckUpdates(true);
+            if (tok.Text.Trim().Length < 20) { GitHub.Status = "Enter a valid GitHub token."; RefreshStatus(); return; }
+            try { GitHub.SaveToken(tok.Text); tok.Text = ""; GitHub.Status = "Token saved. Checking CuteTool release..."; if (app != null) app.CheckUpdates(true); }
+            catch (Exception ex) { GitHub.Status = "Could not save token: " + ex.Message; }
+            RefreshStatus();
         });
-        Ui.Button(this, "Check updates", 306, 320, 126, 40, false, delegate
-        {
-            if (!GitHub.HasToken) { st.Text = "No token saved yet. Save a token first."; return; }
-            GitHub.Status = ""; st.Text = "Checking for updates…"; app.CheckUpdates(true);
-        });
-        Ui.Button(this, "Close", 444, 320, 96, 40, false, delegate { Close(); });
-
+        check = Ui.Button(this, "Check & update", 282, 409, 148, 40, true, delegate { if (app != null) app.CheckUpdates(true); RefreshStatus(); });
+        Ui.Button(this, "View releases", 438, 409, 182, 40, false, delegate { if (app != null) app.OpenUrl("https://github.com/relicsoftorture/cutetool/releases"); });
         System.Windows.Forms.Timer statusTimer = new System.Windows.Forms.Timer();
         statusTimer.Interval = 400;
-        statusTimer.Tick += delegate { if (GitHub.Status.Length > 0) st.Text = GitHub.Status; };
+        statusTimer.Tick += delegate { RefreshStatus(); };
         statusTimer.Start();
-        FormClosed += delegate { statusTimer.Stop(); statusTimer.Dispose(); };
-        Finish();
+        Disposed += delegate { statusTimer.Stop(); statusTimer.Dispose(); };
+        RefreshStatus(); Finish();
+    }
+    void RefreshStatus()
+    {
+        bool busy = app != null && app.UpdateBusy;
+        save.Enabled = !busy; check.Enabled = !busy;
+        check.Text = busy ? "Updating..." : "Check & update";
+        string status = GitHub.Status;
+        if (string.IsNullOrEmpty(status))
+        {
+            try { status = File.ReadAllText(Path.Combine(Config.Root, "update-result.txt")).Trim(); } catch { }
+            if (string.IsNullOrEmpty(status)) status = GitHub.HasToken ? "Token saved. Check for the latest stable release." : "No usable token saved. Enter your GitHub token above.";
+        }
+        if (st.Text != status) st.Text = status;
     }
 }
 static class Core0
@@ -7865,61 +7913,66 @@ class TrayApp : ApplicationContext
         if (updMinutes == 2 || updMinutes % 360 == 0) CheckUpdates(false);       // 2 min after start, then every 6 h
     }
     System.Threading.Timer healthTimer;
+    public bool UpdateBusy { get { return updBusy; } }
     public void CheckUpdates(bool manual)
     {
         if (updBusy) return;
-        if (!GitHub.HasToken) { if (manual) Balloon("No GitHub token saved - tray menu > GitHub updates."); return; }
+        if (!GitHub.HasToken) { GitHub.Status = "No usable GitHub token. Save a token in Updates first."; if (manual) Balloon(GitHub.Status); return; }
+        if (netTestRunning) { GitHub.Status = "Finish the network test before updating."; return; }
         updBusy = true;
+        GitHub.Status = "Checking published CuteTool release...";
         SynchronizationContext ui = SynchronizationContext.Current;
-        Trinity.Adopt(cfg);
         bool gameNow = activeGame.Length > 0;
         ThreadPool.QueueUserWorkItem(delegate
         {
-            List<string> found = new List<string>();
-            GitHub.Status = "";   // 3.29.0: one failed check no longer sticks as "Last check failed" forever
-            // 3.30.0: PUPPYTRINITY first - the PUPPYTOOL installer below stops this process
+            string staging = null;
             try
             {
-                bool ch; string why = Trinity.Update(cfg, gameNow, out ch);
-                if (ch) found.Add("PUPPYTRINITY (done)");
-                else if (why.Length > 0) { Log.W("PUPPYTRINITY update " + why); if (manual) found.Add("PUPPYTRINITY update " + why); }
-            }
-            catch (Exception ex) { Log.W("update PUPPYTRINITY: " + ex.Message); GitHub.Status = "Last check failed: PUPPYTRINITY: " + ex.Message; }
-            foreach (GhApp a in GitHub.Apps)
-            {
+                GhApp a = GitHub.Apps[0];
+                GhRelease release = GitHub.LatestRelease(a);
+                Version latest = release.Version, mine = GitHub.Installed(a);
+                if (latest > mine)
+                {
+                    string blocked = ""; try { blocked = File.ReadAllText(Path.Combine(Config.Root, "update-blocked.txt")).Trim(); } catch { }
+                    if (!manual && GitHub.Ver(blocked) == latest) { GitHub.Status = "CuteTool " + latest + " was rolled back. Check manually to retry."; return; }
+                    if (gameNow || activeGame.Length > 0) { GitHub.Status = "CuteTool " + latest + " available. Close your game and check again."; return; }
+                    GitHub.Status = "Downloading CuteTool " + latest + " and verifying SHA-256...";
+                    staging = GitHub.FetchRelease(a, release);
+                    if (activeGame.Length > 0 || netTestRunning) { GitHub.Status = "Update downloaded but deferred because a game or network test started. Check again when idle."; return; }
+                    string inst = Path.Combine(staging, a.Installer);
+                    GitHub.Status = "Installing CuteTool " + latest + ". CuteTool will restart automatically.";
+                    Log.W("update: " + mine + " -> " + latest + " verified published release");
+                    try { File.WriteAllText(Path.Combine(Config.Root, "reopen-hud.txt"), "updates"); } catch { }
+                    var si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \""+inst+"\" -FromUpdate");
+                    si.UseShellExecute = false; si.CreateNoWindow = true;
+                    using (Process child = Process.Start(si))
+                    {
+                        if (child == null) throw new Exception("Installer failed to launch.");
+                        // Keep the busy state until the installer has taken over (it normally stops this process).
+                        child.WaitForExit();
+                        if (child.ExitCode != 0) throw new Exception("Installer exited with code " + child.ExitCode + ". See puppytool.log.");
+                    }
+                    GitHub.Status = "Installer finished. Check installed version and puppytool.log.";
+                    return;
+                }
+                GitHub.Status = "CuteTool " + mine + " is up to date (" + DateTime.Now.ToString("HH:mm") + ").";
+                // Trinity never blocks CuteTool update discovery or installation.
                 try
                 {
-                    Version latest; string notes, sha;
-                    if (!GitHub.Latest(a, out latest, out notes, out sha)) continue;
-                    Version mine = GitHub.Installed(a);
-                    if (latest <= mine) continue;
-                    // a version that already failed its build or health check is skipped until a newer one (or a manual check)
-                    string blocked = ""; try { blocked = File.ReadAllText(Path.Combine(Config.Root, "update-blocked.txt")).Trim(); } catch { }
-                    if (!manual && blocked.Length > 0 && GitHub.Ver(blocked) == latest) { found.Add(a.Name + " " + latest + " skipped (it was rolled back - check for updates by hand to retry)"); continue; }
-                    if (gameNow || activeGame.Length > 0) { found.Add(a.Name + " " + latest + " waits until your game closes"); continue; }
-                    Log.W("update: " + a.Name + " " + mine + " -> " + latest);
-                    string dir = GitHub.Fetch(a, latest, sha);
-                    Log.W("update: " + a.Name + " " + latest + " staged from commit " + sha + " and verified");
-                    string inst = Path.Combine(dir, a.Installer);
-                    if (!File.Exists(inst)) { Log.W("update: " + a.Installer + " missing in the release zip"); continue; }
-                    try { File.WriteAllText(Path.Combine(Config.Root, "update-notes-" + a.Repo + ".txt"), a.Name + " updated to " + latest + "\r\n\r\n" + notes); } catch { }
-                    found.Add(a.Name + " " + latest);
-                    ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + inst + "\" -FromUpdate");
-                    si.UseShellExecute = false; si.CreateNoWindow = true;
-                    try { File.WriteAllText(Path.Combine(Config.Root, "reopen-hud.txt"), "updates"); } catch { }   // after the restart the HUD opens again on this page
-                    Process.Start(si);                                     // the PUPPYTOOL installer restarts PUPPYTOOL itself
+                    Trinity.Adopt(cfg);
+                    bool changed; string reason = Trinity.Update(cfg, gameNow || activeGame.Length > 0, out changed);
+                    if (changed) GitHub.Status += " Trinity updated.";
+                    else if (reason.Length > 0) Log.W("Trinity update: " + reason);
                 }
-                catch (Exception ex) { Log.W("update " + a.Name + ": " + ex.Message); GitHub.Status = "Last check failed: " + ex.Message; }
+                catch (Exception ex) { Log.W("Trinity update: " + ex.Message); }
             }
-            if (found.Count == 0 && GitHub.Status.StartsWith("Last check failed") == false) GitHub.Status = "Last check " + DateTime.Now.ToString("HH:mm") + ": up to date.";
-            else if (found.Count > 0 && GitHub.Status.Length == 0) GitHub.Status = "Update started: " + string.Join(", ", found.ToArray()) + ".";
-            SendOrPostCallback done = delegate(object o)
+            catch (Exception ex) { Log.W("update: " + ex.Message); GitHub.Status = "Update failed: " + ex.Message; }
+            finally
             {
-                updBusy = false;
-                if (found.Count > 0) Balloon("Updating: " + string.Join(", ", found.ToArray()));
-                else if (manual) Balloon(GitHub.Status);
-            };
-            if (ui != null) ui.Post(done, null); else done(null);
+                if (staging != null) try { Directory.Delete(staging,true); } catch { }
+                SendOrPostCallback done = delegate(object o) { updBusy = false; if (manual) Balloon(GitHub.Status); };
+                if (ui != null) ui.Post(done, null); else done(null);
+            }
         });
     }
     // an update restarts CuteTool; reopen the HUD on the page the update was started from (within 5 minutes of the restart)

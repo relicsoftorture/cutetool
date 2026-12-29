@@ -66,6 +66,27 @@ static class ReliabilityTest
         r = GitHub.VerifyStaged(repo, a, mine);
         Check(r == "", "update: this checkout verifies as " + mine + (r.Length > 0 ? " (" + r + ")" : ""));
 
+        // Published asset selection must not accept draft/prerelease, incomplete or source zip assets.
+        string releaseJson = "{\"tag_name\":\"v3.48.15\",\"draft\":false,\"prerelease\":false,\"body\":\"notes\",\"assets\":[{\"name\":\"source.zip\",\"id\":1,\"state\":\"uploaded\",\"size\":3},{\"name\":\"puppytool-3.48.15.zip\",\"id\":2,\"state\":\"uploaded\",\"size\":3,\"digest\":\"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"}]}";
+        GhRelease release = GitHub.ParseRelease(releaseJson);
+        Check(release.Version == new Version(3,48,15) && release.AssetId == "2" && release.Size == 3, "update: selects exact published asset");
+        foreach (string bad in new string[] { releaseJson.Replace("\"prerelease\":false","\"prerelease\":true"), releaseJson.Replace("puppytool-3.48.15.zip","other.zip"), releaseJson.Replace("sha256:","md5:"), releaseJson.Replace("\"state\":\"uploaded\"","\"state\":\"new\"") })
+        {
+            bool rejected = false; try { GitHub.ParseRelease(bad); } catch (InvalidDataException) { rejected = true; }
+            Check(rejected, "update: rejects invalid release metadata");
+        }
+        string archive = Path.GetTempFileName();
+        try {
+            File.WriteAllBytes(archive, new byte[] {97,98,99});
+            GitHub.VerifyArchive(archive, release); Check(true, "update: exact SHA-256 accepted");
+            File.WriteAllBytes(archive, new byte[] {97,98,100});
+            bool rejected = false; try { GitHub.VerifyArchive(archive, release); } catch (InvalidDataException) { rejected = true; }
+            Check(rejected, "update: same-size corrupted archive rejected");
+            File.WriteAllBytes(archive, new byte[] {97,98});
+            rejected = false; try { GitHub.VerifyArchive(archive, release); } catch (InvalidDataException) { rejected = true; }
+            Check(rejected, "update: truncated archive rejected");
+        } finally { File.Delete(archive); }
+
         // 4. Hardware Hub summary file
         string sum = HwDiscovery.SummaryPath; if (File.Exists(sum)) File.Delete(sum);
         HwDiscovery.Run(null);
@@ -76,3 +97,4 @@ static class ReliabilityTest
         return fail == 0 ? 0 : 1;
     }
 }
+
