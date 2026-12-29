@@ -112,14 +112,24 @@ function Install-To($id, $file) {
             $tmp = Join-Path $env:TEMP ("pt-" + [guid]::NewGuid().ToString('N'))
             New-Item -ItemType Directory $tmp -Force | Out-Null
             & $7z x $file "-o$tmp" -y | Out-Null
+            if ($LASTEXITCODE -ne 0) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue; Fail "7-Zip extraction failed: $LASTEXITCODE" }
             $items = @(Get-ChildItem $tmp)
             $src = if ($items.Count -eq 1 -and $items[0].PSIsContainer) { $items[0].FullName } else { $tmp }
             Copy-Item (Join-Path $src '*') $dir -Recurse -Force
             Remove-Item $tmp -Recurse -Force
         } else {
-            # No 7-Zip: just place the archive so the user can extract it once
-            Copy-Item $file (Join-Path $dir (Split-Path $file -Leaf)) -Force
-            L '7-Zip not found - placed the .7z archive. Extract it with 7-Zip then re-run the tool.' 'Yellow'
+            # Windows 11 ships bsdtar/libarchive. Try it without requiring 7-Zip.
+            $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+            $tmp = Join-Path $env:TEMP ("pt-" + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory $tmp -Force | Out-Null
+            try {
+                if (!(Test-Path -LiteralPath $tar)) { Fail 'No archive extractor available; install 7-Zip and retry.' }
+                & $tar -xf $file -C $tmp
+                if ($LASTEXITCODE -ne 0) { Fail 'Windows archive extraction failed; install 7-Zip and retry.' }
+                $items = @(Get-ChildItem $tmp)
+                $src = if ($items.Count -eq 1 -and $items[0].PSIsContainer) { $items[0].FullName } else { $tmp }
+                Copy-Item (Join-Path $src '*') $dir -Recurse -Force -ErrorAction Stop
+            } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
         }
     } else { Copy-Item $file (Join-Path $dir (Split-Path $file -Leaf)) -Force }
     Get-ChildItem $dir -Recurse -File | Unblock-File
@@ -131,6 +141,8 @@ function Find-Exe($id, $pattern) {
 # generic GitHub tool: check, update, return exe
 function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusTotal) {
     $inst = Get-Installed $id
+    # A version stamp alone does not mean the executable survived cleanup or extraction.
+    if (!(Find-Exe $id $exePattern)) { $inst = '' }
     L ("installed: {0}" -f $(if ($inst) { $inst } else { 'not installed' }))
     $checkFailed = $false
     try { $rel = Get-GitHubRelease $repo $assetRegex } catch { $rel = $null; $checkFailed = $true; L ("update check failed - GitHub could not be reached: " + $_.Exception.Message) 'Yellow' }
@@ -140,13 +152,15 @@ function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusT
         $f = Join-Path $env:TEMP $rel.name
         try { Get-File $rel.url $f } catch { Fail ("download failed: " + $_.Exception.Message) }
         $h = Check-File $f $null
-        Install-To $id $f; Set-Installed $id $rel.ver
+        Install-To $id $f
+        if (!(Find-Exe $id $exePattern)) { Fail "Extraction did not produce $exePattern; version not recorded." }
+        Set-Installed $id $rel.ver
         L "updated to $($rel.ver)" 'Green'
-        if ($VirusTotal) { L 'first run of a new version: opening its VirusTotal report (by hash) - check it before using the tool' 'Yellow'; Start-Process "https://www.virustotal.com/gui/file/$h" }
+        if ($VirusTotal -and !$NoLaunch) { L 'first run of a new version: opening its VirusTotal report (by hash) - check it before using the tool' 'Yellow'; Start-Process "https://www.virustotal.com/gui/file/$h" }
     } elseif ($rel) { L "up to date ($($rel.ver))" 'Green' }
     elseif (-not $inst) {
         L 'no download found in its GitHub releases - opening the project page' 'Yellow'
-        Start-Process "https://github.com/$repo"; if (-not $NoLaunch) { Read-Host 'Press Enter to close' | Out-Null }; exit 1
+        if (-not $NoLaunch) { Start-Process "https://github.com/$repo"; Read-Host 'Press Enter to close' | Out-Null }; exit 1
     }
     $e = Find-Exe $id $exePattern
     if (-not $e) { Fail "$exePattern not found in $(Join-Path $TR $id)" }

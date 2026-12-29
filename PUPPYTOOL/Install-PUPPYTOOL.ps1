@@ -10,7 +10,7 @@
     Also installs the extras that ride along in the puppytool release (Check PUPPYOS, media bar,
     CRU profiles) so an update covers what the old Apply-x.bat files did.
 #>
-param([switch]$FromUpdate, [switch]$Rollback)
+param([switch]$FromUpdate, [switch]$Rollback, [switch]$AutoWinRust)
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'PUPPYTOOL-Common.ps1')
 # Apply-PUPPYTOOL.bat uses -FromUpdate even for the first installation.
@@ -66,7 +66,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
     Get-ChildItem $prev -Filter '*.exe' -Recurse | Remove-Item -Force -ErrorAction SilentlyContinue
     L ('previous version kept in {0}' -f $prev)
 }
-foreach ($f in 'CuteOS-v2-3060Ti.nip', 'NVIDIA-v2.txt', 'PUPPYTOOL-Files.ps1', 'PUPPYTOOL-WinRust.ps1', 'CuteOS-WinRustTheme.ps1', 'Check-Start.cmd', 'Restore-Explorer.cmd', 'TransferLikes.py', 'Kovaaks.py', 'manifest.json', 'optimizations.json', 'Orbit.json', 'LAN-Clarity.txt', 'LAN-Air.txt', 'LAN-Legacy.txt', 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL-Shell.cs', 'PUPPYTOOL-Display.cs', 'PUPPYTOOL-Pages.cs', 'PUPPYTOOL-Appearance.cs', 'PUPPYTOOL-Wallpaper.cs', 'PUPPYTOOL-Studios.cs', 'PUPPYTOOL-FileTools.cs', 'PUPPYTOOL-SysUtils.cs', 'PUPPYTOOL-Rpc.cs', 'PUPPYTOOL-WinActions.cs', 'PUPPYTOOL-Play.cs', 'PUPPYTOOL-Tweaks.cs', 'PUPPYTOOL-DiscordInput.cs', 'PUPPYTOOL-Controls.cs', 'PUPPYTOOL-Desktop.cs', 'PUPPYTOOL-Edid.cs', 'PUPPYTOOL-Cru.cs', 'PUPPYTOOL-WinDisplay.cs', 'PUPPYTOOL-Sched.cs', 'PUPPYTOOL-Bench.cs', 'PUPPYTOOL-NetProbe.cs', 'PUPPYTOOL-Driver.cs', 'PUPPYTOOL-Inventory.cs', 'PUPPYTOOL-PerfPages.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS_Low_Latency.pow.b64', 'CuteOS-Look.ps1', 'CuteOS-ConsoleLnk.ps1', 'CuteOS-Network.ps1', 'CuteOS-NicLib.ps1', 'CuteOS-Privacy.ps1', 'CuteOS-Copilot.ps1', 'CuteOS-PowerPlans.ps1', 'CuteOS-NetTest.ps1', 'CuteOS-Health.ps1', 'cuteshell.exe', 'cuteshell_tap.dll') {
+foreach ($f in 'CuteOS-v2-3060Ti.nip', 'NVIDIA-v2.txt', 'PUPPYTOOL-Files.ps1', 'PUPPYTOOL-WinRust.ps1', 'PUPPYTOOL-Dependencies.ps1', 'CuteOS-WinRustTheme.ps1', 'Check-Start.cmd', 'Restore-Explorer.cmd', 'TransferLikes.py', 'Kovaaks.py', 'manifest.json', 'optimizations.json', 'Orbit.json', 'LAN-Clarity.txt', 'LAN-Air.txt', 'LAN-Legacy.txt', 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL-Shell.cs', 'PUPPYTOOL-Display.cs', 'PUPPYTOOL-Pages.cs', 'PUPPYTOOL-Appearance.cs', 'PUPPYTOOL-Wallpaper.cs', 'PUPPYTOOL-Studios.cs', 'PUPPYTOOL-FileTools.cs', 'PUPPYTOOL-SysUtils.cs', 'PUPPYTOOL-Rpc.cs', 'PUPPYTOOL-WinActions.cs', 'PUPPYTOOL-Play.cs', 'PUPPYTOOL-Tweaks.cs', 'PUPPYTOOL-DiscordInput.cs', 'PUPPYTOOL-Controls.cs', 'PUPPYTOOL-Desktop.cs', 'PUPPYTOOL-Edid.cs', 'PUPPYTOOL-Cru.cs', 'PUPPYTOOL-WinDisplay.cs', 'PUPPYTOOL-Sched.cs', 'PUPPYTOOL-Bench.cs', 'PUPPYTOOL-NetProbe.cs', 'PUPPYTOOL-Driver.cs', 'PUPPYTOOL-Inventory.cs', 'PUPPYTOOL-PerfPages.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS_Low_Latency.pow.b64', 'CuteOS-Look.ps1', 'CuteOS-ConsoleLnk.ps1', 'CuteOS-Network.ps1', 'CuteOS-NicLib.ps1', 'CuteOS-Privacy.ps1', 'CuteOS-Copilot.ps1', 'CuteOS-PowerPlans.ps1', 'CuteOS-NetTest.ps1', 'CuteOS-Health.ps1', 'cuteshell.exe', 'cuteshell_tap.dll') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
@@ -228,4 +228,21 @@ if ($env:USERNAME -notlike '*$') {
         }
     }
 } else { L 'install-time run - starts at the next sign-in' }
+# One-shot prerequisites, never on a rollback and never part of the tray's startup path.
+if (!$Rollback) {
+    $deps = Join-Path $PT.Dir 'PUPPYTOOL-Dependencies.ps1'
+    $depArgs = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Action Prepare' -f $deps
+    try {
+        if ($AutoWinRust -and $firstInstall) {
+            PT-RegisterLogonTask 'CuteTool Prepare Dependencies' 'powershell.exe' ($depArgs + ' -Scheduled -AutoWinRust') $PT.Dir 'PT30S' 'S-1-5-32-544'
+            L 'First interactive sign-in: prepare dependencies and install WinRust taskbar (one shot)'
+        } elseif ($env:USERNAME -notlike '*$' -and (Get-Process explorer -ErrorAction SilentlyContinue | Where-Object SessionId -eq (Get-Process -Id $PID).SessionId)) {
+            Start-Process -FilePath 'powershell.exe' -ArgumentList $depArgs -WindowStyle Hidden
+            L 'Dependency preparation started in the background'
+        } else {
+            PT-RegisterLogonTask 'CuteTool Prepare Dependencies' 'powershell.exe' ($depArgs + ' -Scheduled') $PT.Dir 'PT30S' 'S-1-5-32-544'
+            L 'First available administrator sign-in: prepare dependencies (one shot)'
+        }
+    } catch { L ('Dependency preparation scheduling failed: ' + $_.Exception.Message) }
+}
 exit 0

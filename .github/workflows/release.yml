@@ -38,7 +38,7 @@ jobs:
         run: |
           V=$(tr -d '\r\n ' < PUPPYTOOL/version.txt)
           sh build-release.sh
-          for file in version.txt PUPPYTOOL.cs PUPPYTOOL-Sched.cs PUPPYTOOL-PerfPages.cs PUPPYTOOL-Shell.cs PUPPYTOOL-Appearance.cs PUPPYTOOL-Wallpaper.cs CuteOS-WinRustTheme.ps1 Look/Cappie.jpg Look/Cappie-StrawberryMilk.jpg Look/Cappie-SnowDay.jpg Look/Cappie-SummerSky.jpg Look/Cappie-PixelHeart.jpg Look/CuteTool.ico Look/CuteTool-HuTao.ico Look/CuteTool-Cappie.ico Look/CuteTool-Phoenix.ico Look/Phoenix.jpg Look/CuteOS-Wallpaper.png cuteshell.exe cuteshell_tap.dll; do
+          for file in version.txt PUPPYTOOL.cs PUPPYTOOL-Sched.cs PUPPYTOOL-PerfPages.cs PUPPYTOOL-Shell.cs PUPPYTOOL-Appearance.cs PUPPYTOOL-Wallpaper.cs CuteOS-WinRustTheme.ps1 PUPPYTOOL-Dependencies.ps1 PUPPYTOOL-WinRust.ps1 PUPPYTOOL-PresentMon.ps1 Look/Cappie.jpg Look/Cappie-StrawberryMilk.jpg Look/Cappie-SnowDay.jpg Look/Cappie-SummerSky.jpg Look/Cappie-PixelHeart.jpg Look/CuteTool.ico Look/CuteTool-HuTao.ico Look/CuteTool-Cappie.ico Look/CuteTool-Phoenix.ico Look/Phoenix.jpg Look/CuteOS-Wallpaper.png cuteshell.exe cuteshell_tap.dll; do
             path="PUPPYTOOL/$file"
             unzip -p "dist/puppytool-$V.zip" "$path" | cmp - "$path"
             echo "Verified $path"
