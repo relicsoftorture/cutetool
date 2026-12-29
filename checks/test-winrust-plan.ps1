@@ -4,6 +4,7 @@ $root = Join-Path $env:ProgramData 'PUPPYOS'
 $marker = Join-Path $root 'winrust-desktop.active'
 $before = Test-Path -LiteralPath $marker
 $cases = @{
+  QuickInstall = 'install topbar --yes'
   Status = 'list'
   FileManager = 'install rust-explorer-app --yes'
   Search = 'install rust-search --yes'
@@ -16,7 +17,7 @@ $cases = @{
 foreach ($k in $cases.Keys) {
   $plan = & $Controller -Action $k -Plan | ConvertFrom-Json
   if (($plan.Arguments -join ' ') -ne $cases[$k] -or $plan.Version -ne '0.9.0') { throw "Wrong command for $k" }
-  if ($plan.SuspendCuteShell -ne ($k -in @('Taskbar','Desktop','Manage'))) { throw "Wrong handoff for $k" }
+  if ($plan.SuspendCuteShell -ne ($k -in @('QuickInstall','Taskbar','Desktop','Manage'))) { throw "Wrong handoff for $k" }
 }
 if ((Test-Path -LiteralPath $marker) -ne $before) { throw 'Preview changed handoff marker' }
 Write-Host 'WinRust controller plans verified (no installation).'
@@ -51,11 +52,20 @@ if ($plan.Settings.PSObject.Properties['align-left.txt']) { throw 'Keep modified
 }
 # Exercise real file writes/Undo in an isolated temporary ProgramData tree.
 $real = $env:ProgramData
+$oldPrograms = $env:ProgramW6432
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('cute-theme-test-' + [guid]::NewGuid().ToString('N'))
 try {
     $env:ProgramData = $tmp
-    New-Item -ItemType Directory -Path (Join-Path $tmp 'WinRust'),(Join-Path $tmp 'PUPPYOS') -Force | Out-Null
+    $env:ProgramW6432 = $tmp
+    New-Item -ItemType Directory -Path (Join-Path $tmp 'topbar'),(Join-Path $tmp 'PUPPYOS') -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $tmp 'PUPPYOS\winrust-desktop.active') -Value active -Encoding ASCII
+    $rejected = $false
+    try { & $theme -Style Seaside } catch { $rejected = $_.Exception.Message -like '*Install WinRust taskbar*' }
+    if (!$rejected -or (Test-Path (Join-Path $tmp 'WinRust'))) { throw 'Accepted stale handoff marker' }
+    New-Item -ItemType File -Path (Join-Path $tmp 'topbar\topbar.exe') | Out-Null
+    & $theme -Style Seaside
+    if (!(Test-Path (Join-Path $tmp 'WinRust\colors.txt'))) { throw 'First theme sync failed' }
+    & $theme -Action Undo
     $tpath = Join-Path $tmp 'WinRust\themes.txt'
     $original = "Personal`tnormal`t85`tbg=112233;"
     [IO.File]::WriteAllText($tpath,$original)
@@ -69,5 +79,5 @@ try {
     $refused = $false
     try { & $theme -Action Undo } catch { $refused = $true }
     if (!$refused) { throw 'Undo overwrote external change' }
-} finally { $env:ProgramData = $real; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+} finally { $env:ProgramData = $real; $env:ProgramW6432 = $oldPrograms; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 Write-Host 'WinRust themes, merging, rollback and external-change guard verified.'

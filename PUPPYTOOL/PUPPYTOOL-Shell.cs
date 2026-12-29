@@ -808,11 +808,45 @@ class Hud : Form, IMessageFilter
             .Add(50, Act("Match diary", "compare saved match results", "diary"), Link("Game settings", "games and background app rules", "games"));
         return p;
     }
+    static volatile bool winRustInstalling;
     void WinRustCommand(string action)
     {
         try {
             string script=Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-WinRust.ps1");
             if(!File.Exists(script)) throw new FileNotFoundException("Update CuteTool to install the WinRust controller.",script);
+            if (action == "Theme" && !Look.WinRustInstalled) {
+                if (MessageBox.Show(this, "Install the WinRust taskbar and apply your theme? This pauses CuteShell and keeps Windows Explorer and Search.", "WinRust", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                action = "QuickInstall";
+            }
+            if (action == "QuickInstall") {
+                if (winRustInstalling) { MessageBox.Show("WinRust setup is already running.", "CuteTool"); return; }
+                winRustInstalling = true;
+                if (app != null) app.Notify("Setting up WinRust. Downloading and checking the installer if needed.");
+                Thread worker = new Thread(delegate() {
+                    string result;
+                    try {
+                        var info = new System.Diagnostics.ProcessStartInfo("powershell.exe",
+                            "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" -Action QuickInstall");
+                        info.UseShellExecute = false; info.CreateNoWindow = true;
+                        info.WorkingDirectory = Path.GetDirectoryName(script);
+                        info.RedirectStandardError = true;
+                        using (var proc = System.Diagnostics.Process.Start(info)) {
+                            string error = proc.StandardError.ReadToEnd().Trim();
+                            proc.WaitForExit();
+                            if (proc.ExitCode != 0 || !Look.WinRustInstalled)
+                                throw new InvalidOperationException(error.Length > 0 ? error : "Setup incomplete. Check Desktop > WinRust > Status.");
+                        }
+                        result = "WinRust taskbar installed and theme synced.";
+                    } catch (Exception ex) { result = ex.Message; Log.W("WinRust: " + result); }
+                    finally { winRustInstalling = false; }
+                    try { BeginInvoke((MethodInvoker)delegate {
+                        MessageBox.Show(this, result, "WinRust");
+                    }); } catch (InvalidOperationException) { }
+                });
+                worker.IsBackground = true;
+                worker.Start();
+                return;
+            }
             string args="-NoLogo -NoProfile -NoExit -ExecutionPolicy Bypass -File \""+script+"\" -Action "+action;
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",args){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(script)});
         } catch(Exception ex) { MessageBox.Show(ex.Message,"WinRust"); }
@@ -820,11 +854,12 @@ class Hud : Form, IMessageFilter
     Control BuildWinRust()
     {
         FlowPage p=new FlowPage();
-        bool active=File.Exists(Path.Combine(Config.Root,"winrust-desktop.active"));
-        p.Card("Desktop engine").Add(42,Note(active?"WinRust handoff active. CuteShell is paused until rollback succeeds.":"CuteShell is active. WinRust components are optional."))
+        bool active=Look.WinRustInstalled;
+        p.Card("Desktop engine").Add(42,Note(active?"WinRust taskbar installed. CuteShell is paused.":"One click installs the WinRust taskbar and pauses CuteShell. Explorer and Windows Search stay installed."))
+            .Add(58,Tile(active?"Ensure WinRust is running":"Install WinRust taskbar","Download, verify, install and sync the selected theme",delegate{WinRustCommand("QuickInstall");}))
             .Add(58,Tile("Rust taskbar + search","Keep Windows desktop",delegate{WinRustCommand("Taskbar");}),Tile("Full Rust desktop","Experimental Explorer replacement",delegate{WinRustCommand("Desktop");}))
             .Add(52,Note("Full desktop changes Explorer and Windows services. Try on a VM first. A sign-out or reboot may be needed."));
-        p.Card("Appearance").Add(55,Tile("Sync CuteOS theme","Active palette, centered apps and transparent bar",delegate{WinRustCommand("Theme");}),Tile("Undo WinRust theme","Restore previous shared settings",delegate{WinRustCommand("UndoTheme");}))
+        p.Card("Appearance").Add(55,Tile(active?"Sync CuteOS theme":"Install and sync theme","Selected palette, alignment and transparent bar",delegate{WinRustCommand("Theme");}),Tile("Undo WinRust theme","Restore previous shared settings",delegate{WinRustCommand("UndoTheme");}))
             .Add(42,Note("Seaside, Hu Tao, Cappie and Phoenix are also saved as WinRust templates. WinRust owns the shell while active."));
         p.Card("Individual components")
             .Add(55,Tile("File manager","Standalone, keep Explorer",delegate{WinRustCommand("FileManager");}),Tile("File search","Rust NTFS search",delegate{WinRustCommand("Search");}),Tile("Task Manager","Replace Task Manager",delegate{WinRustCommand("TaskManager");}))
