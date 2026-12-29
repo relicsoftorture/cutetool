@@ -149,6 +149,15 @@ static class Look
     }
 
     public static bool RustActive { get { return File.Exists(Path.Combine(Config.Root, "winrust-desktop.active")); } }
+    public static bool WinRustInstalled {
+        get {
+            string root = Environment.GetEnvironmentVariable("ProgramW6432") ?? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            try { return RustActive && File.ReadAllText(Path.Combine(Config.Root, "winrust-desktop.active")).Trim() == "active" &&
+                File.Exists(Path.Combine(root, "topbar", "topbar.exe")); }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+    }
     static bool rustUndo;
     static string ApplyRust(string action, string style)
     {
@@ -226,7 +235,7 @@ static class Look
             try {
                 CuteIni.SetMany(diff);
                 if (RustActive) {
-                    if (diff.ContainsKey("cutetool.style") || diff.ContainsKey("taskbar.alignment") || diff.ContainsKey("taskbar.style")) {
+                    if (WinRustInstalled && (diff.ContainsKey("cutetool.style") || diff.ContainsKey("taskbar.alignment") || diff.ContainsKey("taskbar.style"))) {
                         r = ApplyRust("Apply", Get("cutetool.style", "Seaside")); rustUndo = true;
                     }
                     r += " " + CuteIni.Run("apply-look");

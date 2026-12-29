@@ -33,9 +33,14 @@ foreach ($key in 'align-left.txt','start-left.txt') {
 }
 if ($Plan) { [pscustomobject]@{Style=$Style;Settings=$settings;Themes=@($palettes.Keys)} | ConvertTo-Json -Depth 4; return }
 $root = Join-Path $env:ProgramData 'WinRust'
-if (!(Test-Path -LiteralPath $root -PathType Container)) { throw 'WinRust is not installed.' }
 $marker = Join-Path $env:ProgramData 'PUPPYOS\winrust-desktop.active'
-if (!(Test-Path -LiteralPath $marker)) { throw 'Enable WinRust desktop integration first.' }
+$programRoot = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+if (!(Test-Path -LiteralPath $marker) -or (Get-Content -LiteralPath $marker -Raw).Trim() -ne 'active' -or
+    !(Test-Path -LiteralPath (Join-Path $programRoot 'topbar\topbar.exe') -PathType Leaf)) {
+    throw 'Open Desktop > WinRust > Install WinRust taskbar to set up or repair the integration.'
+}
+# WinRust can start with factory defaults before any shared settings exist.
+if ($Action -eq 'Apply') { New-Item -ItemType Directory -Path $root -Force | Out-Null }
 $backupPath = Join-Path $env:ProgramData 'PUPPYOS\winrust-look-undo.json'
 $utf8 = New-Object Text.UTF8Encoding($false,$true)
 $names = @($settings.Keys) + 'themes.txt'
