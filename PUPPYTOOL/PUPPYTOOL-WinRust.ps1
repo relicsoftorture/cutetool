@@ -1,8 +1,8 @@
 # WinRust integration. Upstream MIT/Apache-2.0: https://github.com/HuhDept/WinRust
-# Explicit user actions only. No shell is replaced during CuteOS setup.
+# Prepare only caches the installer; QuickInstall activates the taskbar after explicit selection or fresh CuteOS setup.
 [CmdletBinding()]
 param(
-    [ValidateSet('QuickInstall','Status','FileManager','Search','TaskManager','Taskbar','Desktop','Manage','Rollback','Theme','UndoTheme')]
+    [ValidateSet('Prepare','QuickInstall','Status','FileManager','Search','TaskManager','Taskbar','Desktop','Manage','Rollback','Theme','UndoTheme')]
     [string]$Action = 'Status',
     [switch]$Plan
 )
@@ -15,6 +15,7 @@ $sha = '4FE374A3B960CC1A7D1CDCF80CECB418960C457B2EE693BE333E57C7CB8EC55D'
 $uri = 'https://github.com/HuhDept/WinRust/releases/download/v0.9.0/WinRust.exe'
 $shell = Join-Path $PSScriptRoot 'cuteshell.exe'
 $commands = @{
+    Prepare = @()
     QuickInstall = @('install','topbar','--yes')
     Status = @('list')
     FileManager = @('install','rust-explorer-app','--yes')
@@ -42,13 +43,26 @@ function Invoke-CheckedProcess([string]$Path, [string[]]$Arguments) {
 function Get-WinRust {
     if ((Test-Path -LiteralPath $exe) -and ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -eq $sha)) { return }
     New-Item -ItemType Directory -Path $cache -Force | Out-Null
-    $temp = Join-Path $cache ('WinRust-' + [guid]::NewGuid().ToString('N') + '.download')
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $uri -OutFile $temp -UseBasicParsing -TimeoutSec 180
-        if ((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ne $sha) { throw 'WinRust SHA-256 mismatch. No executable was launched.' }
-        Move-Item -LiteralPath $temp -Destination $exe -Force
-    } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    for ($attempt=1; $attempt -le 3; $attempt++) {
+        $temp = Join-Path $cache ('WinRust-' + [guid]::NewGuid().ToString('N') + '.download')
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            try { Invoke-WebRequest -Uri $uri -OutFile $temp -UseBasicParsing -TimeoutSec 90 }
+            catch {
+                $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+                if (!(Test-Path -LiteralPath $curl)) { throw }
+                & $curl --fail --location --silent --show-error --max-time 90 --output $temp $uri
+                if ($LASTEXITCODE -ne 0) { throw "WinRust download failed (curl $LASTEXITCODE)." }
+            }
+            if ((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ne $sha) { throw 'WinRust SHA-256 mismatch. No executable was launched.' }
+            Move-Item -LiteralPath $temp -Destination $exe -Force
+            return
+        } catch {
+            if ($attempt -eq 3) { throw }
+            Write-Warning "WinRust download attempt $attempt failed: $($_.Exception.Message)"
+            Start-Sleep -Seconds (2*$attempt)
+        } finally { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    }
 }
 function Suspend-CuteShell {
     if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq 'active')) { return }
@@ -81,6 +95,10 @@ try {
     Write-Host 'Checking the official WinRust installer...'
     $ProgressPreference = 'SilentlyContinue'
     Get-WinRust
+    if ($Action -eq 'Prepare') {
+        Write-Host 'Official WinRust installer cached and SHA-256 verified. No shell changes made.'
+        return
+    }
     if ($Action -eq 'Status') {
         Write-Host "CuteShell suspended: $(Test-Path -LiteralPath $marker)"
         Invoke-CheckedProcess $exe $commands[$Action]

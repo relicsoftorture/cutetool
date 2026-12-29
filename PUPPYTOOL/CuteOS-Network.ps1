@@ -16,6 +16,7 @@
       -Defaults     the driver's own default for every setting it exposes (for comparisons)
       -Caps         list what this adapter's driver really supports: value, default, allowed values
       -Recover      put the last adapter snapshot back if a change was interrupted (RunOnce / watchdog)
+      -Repair       reapply existing preset without changing security/protocol bindings or restarting adapters
       -Confirmed    restart the adapter even during a game or a remote session (you asked for it)
     Since 3.48.0 every adapter value is checked against the driver's own list first (Ndi\params). Nothing the driver
     does not offer is created, too large numbers are lowered to its maximum, and an adapter restart that kills the
@@ -24,8 +25,9 @@
     Log: C:\ProgramData\PUPPYOS\network.log
 #>
 param([switch]$Install, [switch]$Deferred, [switch]$Once, [switch]$Mtu, [switch]$RssPin, [switch]$Undo,
-    [switch]$Defaults, [switch]$Caps, [switch]$Recover, [switch]$Watch, [switch]$Confirmed)
+    [switch]$Defaults, [switch]$Caps, [switch]$Recover, [switch]$Watch, [switch]$Confirmed, [switch]$Repair)
 $ErrorActionPreference = 'Continue'
+if ($Repair -and ($Watch -or $Install -or $Deferred -or $Mtu -or $Undo -or $Defaults -or $Recover -or $RssPin)) { throw 'Repair cannot be combined with reset, restart or rollback modes.' }
 . (Join-Path $PSScriptRoot 'CuteOS-NicLib.ps1')
 $root = $NicRoot
 New-Item -ItemType Directory -Path $root -Force | Out-Null
@@ -341,9 +343,9 @@ foreach ($a in @(
     'int tcp set heuristics disabled', 'int tcp set heuristics wsh=disabled',
     'int ipv4 set global loopbacklargemtu=disable', 'int ipv6 set global loopbacklargemtu=disable',
     'int ip set global sourceroutingbehavior=drop', 'int ipv6 set global sourceroutingbehavior=drop', 'int ip set global taskoffload=enabled',
-    'int ipv6 6to4 set state disabled', 'int teredo set state disabled', 'int isatap set state disabled')) { Netsh $a }
+    'int ipv6 6to4 set state disabled', 'int teredo set state disabled', 'int isatap set state disabled')) { if (!$Repair -or $a -notmatch '^int (tcp set security |ipv6 (6to4|isatap) |teredo )') { Netsh $a } }
 try { Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing Disabled -PacketCoalescingFilter Disabled -ErrorAction Stop; L 'offload globals: RSC off, packet coalescing filter off' } catch { L ('offload globals: ' + $_.Exception.Message) }
-try { Disable-NetAdapterBinding -Name '*' -ComponentID vmware_bridge, ms_lldp, ms_lltdio, ms_implat, ms_rspndr, ms_server, ms_msclient -ErrorAction SilentlyContinue; L 'unused protocol bindings off' } catch { }
+if (!$Repair) { try { Disable-NetAdapterBinding -Name '*' -ComponentID vmware_bridge, ms_lldp, ms_lltdio, ms_implat, ms_rspndr, ms_server, ms_msclient -ErrorAction SilentlyContinue; L 'unused protocol bindings off' } catch { } }
 & ipconfig.exe /flushdns | Out-Null
 
 if ($Deferred) { Restart-Nics }

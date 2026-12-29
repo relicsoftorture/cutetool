@@ -727,7 +727,7 @@ class Hud : Form, IMessageFilter
             new string[] { "clean", "Clean temporary files", "temporary files and caches", "temp cache junk" },
             new string[] { "dns", "Flush DNS cache", "network name cache", "network" },
             new string[] { "check", "Check CuteOS", "verify applied configuration", "verify" },
-            new string[] { "repair", "Repair CuteOS", "re-apply supported settings", "fix" },
+            new string[] { "repair", "Repair CuteOS", "reapply OS baseline and installed components", "fix" },
             new string[] { "health-stability", "Stability report", "WHEA, crash events and ZIP", "diagnostics health" },
             new string[] { "health-snapshot", "Configuration snapshot", "save current configuration", "diagnostics health" },
             new string[] { "health-compare", "Compare configuration", "changes since baseline", "diagnostics health" },
@@ -791,7 +791,7 @@ class Hud : Form, IMessageFilter
         p.Card("Desktop and games").Add(52, bEq, bRpcHome);
         TweakDash.AddCards(p, delegate(string id) { Go(id); });
         p.Card("Maintenance").Add(50, Act("Clean temporary files", "temporary files and caches", "clean"), Act("Flush DNS cache", "network name cache", "dns"))
-            .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "re-apply supported settings", "repair"));
+            .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "reapply OS baseline and installed components", "repair"));
         bTray = Tile("Tray customization", "media bar, sensors and placement", delegate { Go("tray"); });
         p.Card("TASKBAR EXPERIENCE").Add(50, bTray);
         footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.BackColor = Color.Transparent; footer.AutoSize = false;
@@ -1026,25 +1026,31 @@ class Hud : Form, IMessageFilter
         using (var h=System.Security.Cryptography.SHA256.Create())
             return Convert.ToBase64String(h.ComputeHash(System.Text.Encoding.UTF8.GetBytes(a+"\0"+b)));
     }
-    void OrbitHelper(string script, string action)
+    void DependencyCommand(string action, string helper = "")
     {
         try {
-            string path=Path.Combine(Config.Root,"PUPPYTOOL",script);
-            if (!File.Exists(path)) throw new IOException("Missing helper. Install the complete Orbit package.");
-            string python=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"py.exe");
-            string flags="-3 -I ";
-            if (!File.Exists(python)) {
-                python=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","Python","Launcher","py.exe");
-                if (!File.Exists(python)) {
-                    using (OpenFileDialog d=new OpenFileDialog()) {
-                        d.Title="Choose your trusted Python 3.10+ interpreter"; d.Filter="Python|python.exe";
-                        if (d.ShowDialog(this)!=DialogResult.OK || !Path.GetFileName(d.FileName).Equals("python.exe",StringComparison.OrdinalIgnoreCase)) return;
-                        python=d.FileName; flags="-I ";
-                    }
-                }
-            }
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(python,flags+"\""+path+"\" "+action){UseShellExecute=true,WorkingDirectory=Path.GetDirectoryName(path)});
-        } catch(Exception ex) {MessageBox.Show(this,ex.Message,"Orbit");}
+            string path=Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-Dependencies.ps1");
+            if (!File.Exists(path)) throw new IOException("Missing dependency controller. Reinstall CuteTool.");
+            string args="-NoLogo -NoProfile -NoExit -ExecutionPolicy Bypass -File \""+path+"\" -Action "+action;
+            if (helper.Length!=0) args+=" -Helper "+helper;
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",args){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(path)});
+        } catch(Exception ex) {MessageBox.Show(this,ex.Message,"Dependencies");}
+    }
+    void RepairBaselineCommand(bool undo)
+    {
+        if (undo && MessageBox.Show(this,"Undo journaled registry, service and task changes from the last baseline repair? Other component repairs are not included.","Undo baseline repair",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes) return;
+        try {
+            string path=Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-Repair.ps1");
+            if (!File.Exists(path)) throw new IOException("Missing repair controller. Reinstall CuteTool.");
+            string args="-NoLogo -NoProfile -NoExit -ExecutionPolicy Bypass -File \""+path+"\" "+(undo?"-UndoBaseline":"-Plan");
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",args){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(path)});
+        } catch(Exception ex) {MessageBox.Show(this,ex.Message,"Repair CuteOS");}
+    }
+    void OrbitHelper(string script, string action)
+    {
+        // Bundled helpers need only Python's standard library. The controller installs
+        // a signed, isolated interpreter on demand, without PATH changes or pip.
+        DependencyCommand("RunPythonHelper",script);
     }
     void OrbitRoblox(int quality)
     {
@@ -1083,7 +1089,7 @@ class Hud : Form, IMessageFilter
             .Add(52,Act("Original", "Previous bundled tuning", "eqlegacy"),Act("Restore", "Undo profile change", "eqrestore"))
             .Add(44,Note("System-wide while Music EQ is enabled. Start at low volume. Profile selection leaves the on/off switch unchanged."));
         p.Card("Spotify").Add(56,Tile("Transfer liked songs", "Review public SoundCloud likes before saving",delegate { OrbitHelper("TransferLikes.py",""); }))
-            .Add(48,Note("Requires Python, SoundCloud API credentials and a Spotify developer app. No passwords. Only confirmed matches are added."));
+            .Add(48,Note("Python is installed automatically if needed. SoundCloud API credentials and a Spotify developer app are still required."));
         p.Card("MUSIC EQ").Add(50, Act("Music EQ setup", "install or re-attach audio profile", "eqsetup"));
         return p;
     }
@@ -1333,7 +1339,9 @@ class Hud : Form, IMessageFilter
     {
         FlowPage p = new FlowPage();
         p.Card("CLEAN & REPAIR").Add(50, Act("Clean temporary files", "temporary files and caches", "clean"), Act("Flush DNS cache", "network name cache", "dns"))
-            .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "re-apply supported settings", "repair"));
+            .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "reapply OS baseline and installed components", "repair"));
+        p.Card("REPAIR BASELINE").Add(50,Tile("Preview repair scope","Registry, services and tasks",delegate{RepairBaselineCommand(false);}),Tile("Undo baseline repair","Restore last journaled baseline changes",delegate{RepairBaselineCommand(true);}));
+        p.Card("DEPENDENCIES").Add(50,Tile("Prepare missing dependencies","Repair VC++ and cache verified WinRust",delegate{DependencyCommand("Prepare");}),Tile("Dependency status","Installed runtimes, Python and WinRust",delegate{DependencyCommand("Status");}));
         p.Card("STABILITY & CONFIGURATION").Add(50, Act("Stability report", "WHEA, crash events and ZIP", "health-stability"), Act("Configuration snapshot", "save current configuration", "health-snapshot"))
             .Add(50, Act("Compare configuration", "changes since baseline", "health-compare"), Act("Latency experiments", "scheduler and packet coalescing", "health-experiment"));
         p.Card("DRIVER STORE").Add(50, Act("Driver-store audit", "older unbound packages", "health-drivers"), Act("Selective cleanup", "export before removal", "health-clean"));
