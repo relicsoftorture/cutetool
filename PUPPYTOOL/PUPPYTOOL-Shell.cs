@@ -572,14 +572,14 @@ class Hud : Form, IMessageFilter
         nav.SearchClick += delegate { OpenSearch(); };
         bar.BackClick += delegate { Back(); };
         bar.MinClick += delegate { WindowState = FormWindowState.Minimized; };
-        bar.CloseClick += delegate { HideHud(); };
+        bar.CloseClick += delegate { Close(); };
         search.SetEntries(entries);
         search.Chosen += delegate(SearchEntry s) { if (s.Run != null) s.Run(); };
         search.Closed += delegate { if (current != null) current.Focus(); };
 
         // The HUD hides when you click another program. It must NOT hide because one of CuteTool's own windows or dialogs took the focus
         // (a tool page being built, the GitHub-updates page, a message box): that was the "GitHub updates closes CuteTool" bug.
-        Deactivate += delegate { if (WindowState != FormWindowState.Minimized && !(current is EmbedHost) && !search.Visible && Visible && navDepth == 0 && (DateTime.Now - shownAt).TotalMilliseconds > 600 && (DateTime.Now - lastNav).TotalMilliseconds > 900 && !OwnWindowInFront()) HideHud(); };
+        Deactivate += delegate { if (!CuteTaskbarPin.Requesting && WindowState != FormWindowState.Minimized && !(current is EmbedHost) && !search.Visible && Visible && navDepth == 0 && (DateTime.Now - shownAt).TotalMilliseconds > 600 && (DateTime.Now - lastNav).TotalMilliseconds > 900 && !OwnWindowInFront()) HideHud(); };
         KeyDown += delegate(object s, KeyEventArgs e)
         {
             if (e.Control && e.KeyCode == Keys.K) { OpenSearch(); e.Handled = true; }
@@ -1442,6 +1442,16 @@ class Hud : Form, IMessageFilter
     }
     public void ShowTool(string id) { Go(id); if (!Visible) ShowNearTray(); else Activate(); }
     void OpenSearch() { search.Open(ClientRectangle); }
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        // X, Alt+F4 and taskbar Close hide the HUD. Let explicit Exit and Windows shutdown through.
+        if (e.CloseReason == CloseReason.UserClosing) {
+            e.Cancel = true;
+            HideHud();
+        }
+        base.OnFormClosing(e);
+    }
+
     void HideHud() { HiddenAt = DateTime.Now; search.Close(); Hide(); }
 
     // ---- layout

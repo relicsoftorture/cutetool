@@ -7583,7 +7583,7 @@ class TrayApp : ApplicationContext
         if (!hasDesk) { mAuto.Enabled = false; mDesk.Enabled = false; }
         EnsurePlans();
         Ui.StyleMenu(m);
-        menu = m;   // opened from HUD > More... (right-click now opens the HUD, like before)
+        menu = m; tray.ContextMenuStrip = m;
         tray.Icon = icoLow; tray.Text = "CUTETOOL"; tray.Visible = true;
         MusicEq(false);   // apply the music EQ (on whenever enabled)
         WallpaperEngine.Start(delegate { return activeGame.Length > 0; });
@@ -7595,7 +7595,7 @@ class TrayApp : ApplicationContext
         ShowUpdateNotes();
         ReopenHudAfterUpdate();
         updTimer.Interval = 60000; updTimer.Tick += delegate { UpdateTick(); }; updTimer.Start();
-        tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) ToggleHud(); };
+        tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ToggleHud(); };
         timer.Interval = 2000; timer.Tick += delegate { Tick(); }; timer.Start();
         try { screenshotHotkey = new PuppyScreenshot.Hotkey(delegate { PuppyScreenshot.Capture(); }); if (!screenshotHotkey.Registered) Log.W("screenshot: unable to register Win+Shift+S or install keyboard fallback"); else if (screenshotHotkey.UsingKeyboardHook) Log.W("screenshot: using low-level fallback because Windows reserved Win+Shift+S"); } catch (Exception ex) { Log.W("screenshot hotkey: " + ex.Message); }
         try { TrayHost.Start(this); } catch (Exception ex) { Log.W("tray: start: " + ex.Message); }
@@ -7609,7 +7609,7 @@ class TrayApp : ApplicationContext
     // tray icon: solid power-mode indicator
     static Icon MakeIcon(Color c) { return Theme.AppIcon(32, c); }
     void ToggleHud() { if (hud.Visible && !hud.Minimised) hud.Hide(); else if (hud.Minimised || (DateTime.Now - hud.HiddenAt).TotalMilliseconds > 400) ShowHud(); }
-    void ShowHud() { Tick(); hud.ShowNearTray(); }
+    public void ShowHud() { hud.ShowNearTray(); }
 
     // ---- Discord Rich Presence
     public void ToggleRpc()
@@ -8702,16 +8702,35 @@ static class Program
         if (CopyPath.Handle(args)) return;   // right-click "Copy path as"
         if (CliCommands.Handle(args)) return;   // PUPPYTOOL.exe --cmd rpc on
         if (args.Length > 0 && args[0] == "--netecho") { NetProbe.Echo(NetProbe.Port, new ManualResetEvent(false)); return; }   // other side of the UDP test, runs until closed
+        // A normal Start/taskbar launch opens the existing window. Logon and maintenance stay quiet.
+        bool interactive = args.Length == 0 || args[0] == "--show";
         bool created;
+        using (EventWaitHandle open = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\CuteTool.OpenDashboard"))
         using (Mutex mx = new Mutex(true, @"Global\PUPPYTOOL", out created))
         {
-            if (!created) return;
+            if (!created) {
+                if (interactive) open.Set();
+                return;
+            }
             try { SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log.W("error: " + e.Exception.Message + " | " + (e.Exception.StackTrace ?? "").Replace("\r\n", " > ")); };
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.W("CRASH: " + e.ExceptionObject); };
-            Application.Run(new TrayApp());
+            using (TrayApp app = new TrayApp())
+            using (Control dispatch = new Control())
+            {
+                dispatch.CreateControl();
+                // The dispatcher survives HUD recreation when switching themes. No polling timer.
+                RegisteredWaitHandle listener = ThreadPool.RegisterWaitForSingleObject(open, delegate {
+                    try { dispatch.BeginInvoke((MethodInvoker)app.ShowHud); }
+                    catch (InvalidOperationException) { /* Message loop has exited. */ }
+                }, null, Timeout.Infinite, false);
+                try {
+                    if (interactive) dispatch.BeginInvoke((MethodInvoker)app.ShowHud);
+                    Application.Run(app);
+                } finally { listener.Unregister(null); }
+            }
         }
     }
 }

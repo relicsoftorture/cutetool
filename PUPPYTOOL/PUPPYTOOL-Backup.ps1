@@ -276,12 +276,12 @@ if ($Restore) {
         $si = Read-BackupInfo $snap
         foreach ($c in $done) { try { Restore-Category $si $c (New-Object System.Collections.ArrayList) } catch { L ('  rollback of {0} failed: {1}' -f $c, $_.Exception.Message) } }
         foreach ($f in $created) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
-        if ($restartTool -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.exe'))) { Start-Process (Join-Path $PT.Dir 'PUPPYTOOL.exe') }
+        if ($restartTool -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.exe'))) { Start-Process (Join-Path $PT.Dir 'PUPPYTOOL.exe') -ArgumentList '--tray' }
         Done ('Restore failed and was rolled back. Your previous state is also in ' + $snap); exit 2
     }
     Get-ChildItem $Base -Directory -Filter '_pre-restore-*' | Sort-Object Name -Descending | Select-Object -Skip 3 | Remove-Item -Recurse -Force
     $tail = ''
-    if ($restartTool -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.exe'))) { Start-Process (Join-Path $PT.Dir 'PUPPYTOOL.exe'); $tail = ' CuteTool was restarted.' }
+    if ($restartTool -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.exe'))) { Start-Process (Join-Path $PT.Dir 'PUPPYTOOL.exe') -ArgumentList '--tray'; $tail = ' CuteTool was restarted.' }
     Done ('Restore done.' + $tail + ' To undo: restore the "' + (Split-Path $snap -Leaf) + '" entry the same way.'); exit 0
 }
 

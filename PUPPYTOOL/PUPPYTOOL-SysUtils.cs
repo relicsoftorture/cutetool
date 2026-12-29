@@ -556,6 +556,47 @@ static class ExplorerFolders
 }
 
 // ---- taskbar settings Windows keeps in the registry (size, seconds, corner, badges, clock format)
+static class CuteTaskbarPin
+{
+    public static bool Requesting { get; private set; }
+    // Resolve WinRT dynamically so the inbox Framework compiler needs no Windows SDK.
+    static System.Threading.Tasks.Task<bool> AsTask(object operation)
+    {
+        var runtime = System.Reflection.Assembly.Load("System.Runtime.WindowsRuntime, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089");
+        foreach (var m in runtime.GetType("System.WindowsRuntimeSystemExtensions", true).GetMethods()) {
+            var p = m.GetParameters();
+            if (m.Name == "AsTask" && p.Length == 1 && p[0].ParameterType.Name == "IAsyncOperation`1")
+                return (System.Threading.Tasks.Task<bool>)m.MakeGenericMethod(typeof(bool)).Invoke(null, new object[] { operation });
+        }
+        throw new NotSupportedException();
+    }
+
+    public static VButton Button()
+    {
+        return Shell.Button("Pin CuteTool to taskbar", true, async delegate(object sender, EventArgs e) {
+            Control button = (Control)sender;
+            Form owner = button.FindForm();
+            if (Requesting || owner == null || Form.ActiveForm != owner) return;
+            Requesting = true;
+            button.Enabled = false;
+            try {
+                Type type = Type.GetType("Windows.UI.Shell.TaskbarManager, Windows.UI.Shell, ContentType=WindowsRuntime", true);
+                object manager = type.GetMethod("GetDefault").Invoke(null, null);
+                if (await AsTask(type.GetMethod("IsCurrentAppPinnedAsync").Invoke(manager, null))) {
+                    if (!owner.IsDisposed) MessageBox.Show(owner, "CuteTool is already pinned.", "Taskbar");
+                    return;
+                }
+                if (button.IsDisposed || !button.Visible || Form.ActiveForm != owner) return;
+                if (!(bool)type.GetProperty("IsPinningAllowed").GetValue(manager, null)) throw new NotSupportedException();
+                await AsTask(type.GetMethod("RequestPinCurrentAppAsync").Invoke(manager, null));
+            } catch (Exception ex) {
+                Log.W("Taskbar pin unavailable: " + ex.GetBaseException().Message);
+                if (!owner.IsDisposed) MessageBox.Show(owner, "Right-click the CuteTool icon on the taskbar and select Pin to taskbar. You can also search Start for CuteTool and right-click it.", "Pin CuteTool");
+            } finally { Requesting = false; if (!button.IsDisposed) button.Enabled = true; }
+        });
+    }
+}
+
 class TaskbarPage : ToolPage
 {
     const string Adv = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", Intl = @"Control Panel\International";
@@ -565,6 +606,9 @@ class TaskbarPage : ToolPage
     {
         if (!Look.Busy && !Look.Dirty) Look.Reload();
         if (Look.Sync == null || Look.Sync.IsDisposed) Look.Sync = this;
+        Flow.Card("CUTETOOL SHORTCUT")
+            .Add(42, CuteTaskbarPin.Button())
+            .Add(42, LookUi.Note("Closing the window keeps CuteTool in the tray. Click the pinned icon to reopen it. Right-click the tray icon to exit."));
         Flow.Card("TASKBAR LAYOUT")
             .Add(44, new SegRow("App alignment", "taskbar.alignment", new string[] { "center", "left", "keep" }, new string[] { "Center", "Left", "Keep" }))
             .Add(42, LookUi.Note("Center leaves space on the left for the media bar. Apply saves all pending Design changes. Right-click the media bar to reset its position."))

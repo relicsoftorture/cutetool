@@ -207,7 +207,7 @@ if ((Test-Path (Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburn
 try { PT-FeaturePin { param($m) L $m } } catch { L ('feature-update lock: ' + $_.Exception.Message) }
 if ($env:USERNAME -notlike '*$') {
     $startedAt = Get-Date
-    if (Test-Path $exe) { Start-Process $exe } else { Start-Process wscript.exe ('"' + (Join-Path $PT.Dir 'PUPPYTOOL.vbs') + '"') }
+    if (Test-Path $exe) { Start-Process $exe -ArgumentList '--tray' } else { Start-Process wscript.exe ('"' + (Join-Path $PT.Dir 'PUPPYTOOL.vbs') + '"') }
     L 'started'
     # health check after an update: the new CuteTool writes health.txt (version|time) once it has run for 15 s.
     # If that doesn't happen within 2 minutes, the previous version is put back.
