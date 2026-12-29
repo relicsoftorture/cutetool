@@ -25,7 +25,7 @@ $failed=0
 $skipped=0
 function Step([string]$label,[scriptblock]$body) {
     L "---- $label"
-    try { & $body; L "Completed: $label" } catch { $script:failed++; L "FAILED: $label — $($_.Exception.Message)" }
+    try { & $body; L "Completed: $label" } catch { $script:failed++; L "FAILED: $label - $($_.Exception.Message)" }
 }
 function Skip([string]$reason) {$script:skipped++; L "SKIP: $reason"}
 function Child([string]$path,[string[]]$arguments=@()) {
