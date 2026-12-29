@@ -91,3 +91,10 @@ if ($normal.ChangesShell -or !$setup.ChangesShell -or !$setup.Scheduled -or $hel
 if ($normal.RuntimeUrls.x64 -ne 'https://aka.ms/vc14/vc_redist.x64.exe' -or $normal.RuntimeUrls.x86 -ne 'https://aka.ms/vc14/vc_redist.x86.exe' -or $helper.PythonUrl -notlike 'https://www.python.org/ftp/python/*-amd64.exe') { throw 'Unexpected installer source' }
 if ((Test-Path -LiteralPath $marker) -ne $before) { throw 'Dependency preview changed handoff marker' }
 Write-Host 'Dependency preparation and fresh-install automation plans verified.'
+
+$repair=Join-Path (Split-Path -Parent $Controller) 'PUPPYTOOL-Repair.ps1'
+$baseline=Join-Path (Split-Path -Parent $Controller) 'CuteOS-RepairBaseline.ps1'
+$plan=& $repair -Plan | ConvertFrom-Json
+if ($plan.Registry -lt 300 -or $plan.Services -lt 10 -or $plan.Tasks -lt 10 -or $plan.DestructiveSetup) {throw 'Unexpected repair scope'}
+& $baseline -Action SelfTest
+Write-Host 'Repair catalog, typed registry write and guarded undo verified.'
