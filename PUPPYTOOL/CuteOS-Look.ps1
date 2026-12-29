@@ -1,5 +1,5 @@
 <#
-    CuteOS-Look.ps1 - the CuteTool look for all of Windows: CuteTool palette accent (Theme.Accent #FF796D),
+    CuteOS-Look.ps1 - the CuteTool look for all of Windows: CuteTool palette accent (Theme.Accent #F29BAF),
     dark graphite translucent taskbar/Start, minimal cursors, sound scheme and the "CuteOS" theme.
     Only Windows settings: copies the cursors to C:\Windows\Cursors\CuteOS and the sounds to
     C:\Windows\Media\CuteOS, writes the per-user cursor/sound schemes and accent colour, renames the
@@ -81,27 +81,27 @@ Set-Default 'HKCU:\AppEvents\Schemes\Names\CuteOS' 'CuteOS'
 Set-Default 'HKCU:\AppEvents\Schemes' 'CuteOS'
 L 'sounds: CuteOS scheme applied (other events stay silent)'
 
-# ---------------------------------------------------------------- accent = CuteTool Theme.Accent #FF796D (+ Accent2 #F5C47E)
+# ---------------------------------------------------------------- accent = CuteTool Theme.Accent #F29BAF (+ Accent2 #A5CFF5)
 if (-not $NoAccent) {
-    $pal = [byte[]](0xFF,0xE8,0xD8,0,0xFF,0xBF,0xA8,0,0xFF,0x98,0x86,0,0xFF,0x79,0x6D,0,0xCC,0x51,0x4A,0,0x93,0x2F,0x34,0,0x60,0x20,0x27,0,0xF5,0xC4,0x7E,0)
+    $pal = [byte[]](0xFF,0xEA,0xF0,0x00,0xFF,0xD5,0xDF,0x00,0xFF,0xBE,0xCE,0x00,0xF2,0x9B,0xAF,0x00,0xBB,0x62,0x7C,0x00,0x81,0x3F,0x5B,0x00,0x55,0x2B,0x44,0x00,0xA5,0xCF,0xF5,0x00)
     $ak = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent'
     if (-not (Test-Path $ak)) { New-Item -Path $ak -Force | Out-Null }
     New-ItemProperty -Path $ak -Name AccentPalette -Value $pal -PropertyType Binary -Force | Out-Null
     function D([string]$k, [string]$n, [uint32]$v) { New-ItemProperty -Path $k -Name $n -Value ([BitConverter]::ToInt32([BitConverter]::GetBytes($v), 0)) -PropertyType DWord -Force | Out-Null }
-    D $ak AccentColorMenu 4285364735          # 0xFF6D79FF (ABGR; decimal - PS 5.1 reads big hex literals as negative Int32)
-    D $ak StartColorMenu 4282863526           # 0xFF474FA6
+    D $ak AccentColorMenu 4289698802          # 0xFFAF9BF2 (ABGR; decimal - PS 5.1 reads big hex literals as negative Int32)
+    D $ak StartColorMenu 4286341819           # 0xFF7C62BB
     $dk = 'HKCU:\Software\Microsoft\Windows\DWM'
     if (-not (Test-Path $dk)) { New-Item -Path $dk -Force | Out-Null }
-    D $dk AccentColor 4285364735               # 0xFF6D79FF
-    D $dk ColorizationColor 3305077101         # 0xC4FF796D (ARGB)
-    D $dk ColorizationAfterglow 3305077101
+    D $dk AccentColor 4289698802               # 0xFFAF9BF2
+    D $dk ColorizationColor 3304233903         # 0xC4F29BAF (ARGB)
+    D $dk ColorizationAfterglow 3304233903
     New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AutoColorization -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
     $pk = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
     D $pk EnableTransparency 1                 # translucent taskbar / Start (same as playbook 10-explorer.yml)
     D $pk ColorPrevalence 0                    # neutral graphite taskbar and title bars
     D $pk SystemUsesLightTheme 0
     D $pk AppsUseLightTheme 0
-    L 'accent: CuteTool #FF796D, dark mode, transparency on (Settings > Personalization > Colors to change)'
+    L 'accent: CuteTool #F29BAF, dark mode, transparency on (Settings > Personalization > Colors to change)'
 }
 
 # ---------------------------------------------------------------- Themes service (older CuteOS installs had it disabled)
@@ -158,7 +158,7 @@ try {
     $t.Add('TileWallpaper=0'); $t.Add('WallpaperStyle=10'); $t.Add('')
     $t.Add('[VisualStyles]')
     $t.Add('Path=%SystemRoot%\resources\themes\Aero\Aero.msstyles'); $t.Add('ColorStyle=NormalColor'); $t.Add('Size=NormalSize')
-    $t.Add('AutoColorization=0'); $t.Add('ColorizationColor=0XC4FF796D')
+    $t.Add('AutoColorization=0'); $t.Add('ColorizationColor=0XC4F29BAF')
     $t.Add('SystemMode=' + $sys); $t.Add('AppMode=' + $app); $t.Add('')
     $t.Add('[Control Panel\Cursors]')
     foreach ($r in $roles.Keys) { $t.Add($r + '=%SystemRoot%\Cursors\CuteOS\' + $roles[$r]) }
@@ -173,9 +173,9 @@ try {
 # ---------------------------------------------------------------- Windows Terminal + console colours (CuteTool palette)
 try {
     $pal = [ordered]@{
-        background = '#160F11'; foreground = '#FFF1D9'; cursorColor = '#FF796D'; selectionBackground = '#61373A'
-        black = '#241719'; red = '#F77570'; green = '#A8D5BA'; yellow = '#F5C47E'; blue = '#9DB4E8'; purple = '#D3AECA'; cyan = '#A5D8E0'; white = '#ECD7CB'
-        brightBlack = '#61373A'; brightRed = '#FFABA0'; brightGreen = '#C0E6CE'; brightYellow = '#F5E8C4'; brightBlue = '#B8C9F2'; brightPurple = '#F0B2CB'; brightCyan = '#C2E8EE'; brightWhite = '#FFF1D9'
+        background = '#191B2A'; foreground = '#FFF3F5'; cursorColor = '#F29BAF'; selectionBackground = '#52435E'
+        black = '#241719'; red = '#F77570'; green = '#A8D5BA'; yellow = '#A5CFF5'; blue = '#9DB4E8'; purple = '#D3AECA'; cyan = '#A5D8E0'; white = '#ECD7CB'
+        brightBlack = '#52435E'; brightRed = '#FFABA0'; brightGreen = '#C0E6CE'; brightYellow = '#F5E8C4'; brightBlue = '#B8C9F2'; brightPurple = '#F0B2CB'; brightCyan = '#C2E8EE'; brightWhite = '#FFF3F5'
     }
     $scheme = [ordered]@{ name = 'CuteOS' }
     foreach ($k in $pal.Keys) { $scheme[$k] = $pal[$k] }

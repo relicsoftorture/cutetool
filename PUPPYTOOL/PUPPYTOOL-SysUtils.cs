@@ -563,13 +563,26 @@ class TaskbarPage : ToolPage
     readonly PInput timeFmt, dateFmt;
     public TaskbarPage()
     {
+        if (!Look.Busy && !Look.Dirty) Look.Reload();
+        if (Look.Sync == null || Look.Sync.IsDisposed) Look.Sync = this;
+        Flow.Card("TASKBAR LAYOUT")
+            .Add(44, new SegRow("App alignment", "taskbar.alignment", new string[] { "center", "left", "keep" }, new string[] { "Center", "Left", "Keep" }))
+            .Add(42, LookUi.Note("Center leaves space on the left for the media bar. Apply saves all pending Design changes. Right-click the media bar to reset its position."))
+            .Add(42, new ApplyBar())
+            .Add(42, Shell.Button("Center apps and reset media to left", false, delegate {
+                if (Look.Busy || Look.Dirty) {
+                    MessageBox.Show("Apply or discard pending Design changes first.", "Taskbar");
+                    return;
+                }
+                Look.Apply("Taskbar layout", true);
+            }));
         FlowCard s = Flow.Card("SIZE AND BUTTONS");
         PSeg size = new PSeg(null, new string[] { "Small", "Default", "Large" }, Math.Max(0, Math.Min(2, RegUi.Get(Adv, "TaskbarSi", 1))), 0, 0, 100);
         size.Changed += delegate { RegUi.Set(Adv, "TaskbarSi", size.Selected); Say("Size saved. The taskbar changes after Explorer restarts (Maintenance > Restart Explorer) or after you sign out."); };
         s.Add(38, size);
         s.Add(52, RegUi.Tile("Show seconds in the clock", "the taskbar clock counts seconds", Adv, "ShowSecondsInSystemClock", 1, 0, false, null), RegUi.Tile("Show desktop corner", "the thin button at the far right", Adv, "TaskbarSD", 1, 0, false, null));
         s.Add(52, RegUi.Tile("Badges on taskbar buttons", "unread counts and flashing", Adv, "TaskbarBadges", 1, 0, true, null));
-        s.Add(30, LookUi.Note("Small and Large taskbar sizes and seconds in the clock are honoured by Windows 11 22H2 and newer. Alignment (left or centred) is under CuteShell."));
+        s.Add(30, LookUi.Note("Small and Large taskbar sizes and seconds in the clock are honoured by Windows 11 22H2 and newer."));
 
         FlowCard c = Flow.Card("CLOCK FORMAT");
         timeFmt = new PInput(null, Read("sShortTime", "HH:mm"), 0, 0, 100, 38, false); timeFmt.Cue = "Time, e.g. HH:mm or HH:mm:ss";
