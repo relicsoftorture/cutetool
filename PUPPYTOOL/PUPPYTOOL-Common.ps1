@@ -131,7 +131,7 @@ function PT-EnsureDesktopPlan {
 # PUPPYTOOL logon task: native exe if it was built, otherwise the PowerShell tray version
 function PT-RegisterPuppytoolTask {
     $exe = Join-Path $PT.Dir 'PUPPYTOOL.exe'
-    if (Test-Path $exe) { PT-RegisterLogonTask 'PUPPYTOOL' $exe '' $PT.Dir 'PT0S' 'S-1-5-32-544' }
+    if (Test-Path $exe) { PT-RegisterLogonTask 'PUPPYTOOL' $exe '--tray' $PT.Dir 'PT0S' 'S-1-5-32-544' }
     else { PT-RegisterLogonTask 'PUPPYTOOL' 'wscript.exe' ('"{0}"' -f (Join-Path $PT.Dir 'PUPPYTOOL.vbs')) $PT.Dir 'PT0S' 'S-1-5-32-544' }
 }
 function PT-RegisterLogonTask([string]$name, [string]$exe, [string]$arguments, [string]$workDir, [string]$delay = 'PT10S', [string]$groupId = 'S-1-5-32-545') {

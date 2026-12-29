@@ -433,6 +433,9 @@ class WelcomePage : ToolPage
 {
     public WelcomePage(Action<string> go)
     {
+        Flow.Card("QUICK ACCESS")
+            .Add(42, CuteTaskbarPin.Button())
+            .Add(42, LookUi.Note("Close to the tray to keep ThreadBoost and screenshots available. Click the pinned icon to reopen CuteTool."));
         FlowCard a = Flow.Card("1  PICK A LOOK");
         a.Add(30, LookUi.Note("This colours the taskbar, Start menu, windows and tools. You can change it any time under Appearance."));
         string[] names = Look.BuiltinNames();

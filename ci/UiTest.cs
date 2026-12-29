@@ -118,6 +118,10 @@ static class UiTest
                 bool back = hud.Visible && hud.WindowState == FormWindowState.Normal;
                 Console.WriteLine((stillThere && back ? "ok   " : "FAIL ") + "minimised window stays and comes back (visible " + stillThere + ", restored " + back + ")");
                 if (!(stillThere && back)) fail++;
+                hud.Close(); Pump(100);
+                if (hud.IsDisposed || hud.Visible) throw new Exception("User close did not hide to tray");
+                hud.ShowNearTray(); Pump(150);
+                if (!hud.Visible || hud.IsDisposed || !hud.ShowInTaskbar) throw new Exception("Hidden HUD failed to reopen");
                 hud.Hide();
             }
         }
