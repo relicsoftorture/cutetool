@@ -496,7 +496,7 @@ class VButton : Control
         }
         Color ink=active&&Enabled?Theme.Bg:Enabled?Theme.Text:Theme.Muted;
         Color subInk=active&&Enabled?Theme.Card:Theme.Muted;
-        float x=12*k,right=Toggle?48*k:9*k;
+        float x=(Compact||Primary||Tab?4:12)*k,right=Toggle?48*k:(Compact||Primary||Tab?4:9)*k;
         if(Dot!=Color.Empty){using(SolidBrush dot=new SolidBrush(Dot))g.FillEllipse(dot,x,Height/2f-4*k,8*k,8*k);x+=14*k;}
         using(StringFormat sf=new StringFormat(StringFormatFlags.NoWrap))
         using(Font f=Ui.Semi(9.5f))using(Font small=Ui.Reg(8f))
@@ -967,7 +967,7 @@ class PSwitch : Control
             using (SolidBrush lb=new SolidBrush(Enabled?Shell.Mix(hover?Theme.PanelHi:Theme.Bg,Theme.Accent,pos):Theme.Panel))g.FillPath(lb,tp);
         }
         float kn = 14 * k;
-        using (SolidBrush kb = new SolidBrush(on && Enabled ? Color.White : Theme.Muted)) g.FillEllipse(kb, tr.X+2*k+(tr.Width-kn-4*k)*pos, tr.Y + 2 * k, kn, kn);
+        using (SolidBrush kb = new SolidBrush(on && Enabled ? Theme.Bg : Theme.Muted)) g.FillEllipse(kb, tr.X+2*k+(tr.Width-kn-4*k)*pos, tr.Y + 2 * k, kn, kn);
         using(StringFormat sf = new StringFormat()) { sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
         using (Font f = Ui.Reg(9.5f)) using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(130, Theme.Muted) : hover ? Color.White : Theme.Text))
             g.DrawString(Text, f, b, new RectangleF(tr.Right + 10 * k, 0, Width - tr.Right - 10 * k, Height), sf); }
@@ -1003,7 +1003,7 @@ class PSeg : Control
             RectangleF c = new RectangleF(3 + i * w, 3, w, Height - 7);
             if (i == sel) using (GraphicsPath p = Theme.Round(c, c.Height / 2)) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(c.X, c.Y, c.Width + 1, c.Height), Enabled ? Theme.Low : Theme.PanelHi, Enabled ? Theme.Accent : Theme.PanelHi, 0f)) g.FillPath(lb, p);
             else if (i == hover && Enabled) using (GraphicsPath p = Theme.Round(c, c.Height / 2)) using (SolidBrush hb = new SolidBrush(Theme.PanelHi)) g.FillPath(hb, p);
-            Color tc = !Enabled ? Color.FromArgb(130, Theme.Muted) : i == sel ? Color.White : i == hover ? Theme.Text : Theme.Muted;
+            Color tc = !Enabled ? Color.FromArgb(130, Theme.Muted) : i == sel ? Theme.Bg : i == hover ? Theme.Text : Theme.Muted;
             using (Font f = i == sel ? Ui.Semi(9f) : Ui.Reg(9f)) using (SolidBrush b = new SolidBrush(tc)) g.DrawString(items[i], f, b, c, sf);
         }
     }
@@ -4669,6 +4669,7 @@ static class TrayHost
         form.Show(); form.Activate();
     }
     public static void Changed() { S.Save(); Apply(); }
+    public static void RefreshAppearance(){if(media!=null&&!media.IsDisposed)media.Render();}
 
     public static void Apply()
     {
@@ -7642,7 +7643,7 @@ class TrayApp : ApplicationContext
         if(hud==null||hud.IsDisposed||(!force&&Theme.Style==style))return;
         try{hud.BeginInvoke((MethodInvoker)delegate{
             if(hud==null||hud.IsDisposed)return;Hud previous=hud;
-            Theme.SelectStyle(style);
+            Theme.SelectStyle(style);TrayHost.RefreshAppearance();
             Icon oldLow=icoLow,oldDesk=icoDesk;icoLow=MakeIcon(Theme.Low);icoDesk=MakeIcon(Theme.Desk);
             if(tray!=null)tray.Icon=tray.Icon==oldDesk?icoDesk:icoLow;
             oldLow.Dispose();oldDesk.Dispose();

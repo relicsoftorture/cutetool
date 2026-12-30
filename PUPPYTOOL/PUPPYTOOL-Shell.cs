@@ -110,7 +110,7 @@ class FlowPage : SmoothScrollPanel
         int w = ClientSize.Width - Shell.S(4), gap = Shell.S(14), y = 0, off = AutoScrollPosition.Y;
         for(int i=0;i<cards.Count;i++){
             FlowCard c=cards[i];if(c.Hidden)continue;
-            if(w>=Shell.S(740)&&c.Half&&i+1<cards.Count&&cards[i+1].Half&&!cards[i+1].Hidden){
+            if(w>=Shell.S(700)&&c.Half&&i+1<cards.Count&&cards[i+1].Half&&!cards[i+1].Hidden){
                 FlowCard other=cards[++i];int first=(w-gap)/2; c.LayoutTo(first);other.LayoutTo(w-gap-first);
                 c.Location=new Point(0,y+off);other.Location=new Point(first+gap,y+off);
                 int h=Math.Max(c.Height,other.Height);c.Height=h;other.Height=h;y+=h+gap;
@@ -864,7 +864,7 @@ class Hud : Form, IMessageFilter
         bTray = Tile("Tray customization", "media bar, sensors and placement", delegate { Go("tray"); });
         p.Card("Taskbar experience").Add(50, bTray);
         footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.BackColor = Color.Transparent; footer.AutoSize = false;
-        p.Card("Recent activity").Add(36, footer);
+        p.Card("Recent activity").Add(44, footer).Add(50,Link("Tweak history","Review and undo applied tweaks","tweak-history"),Link("Restore points","Review recovery points","restore"),Act("Open logs","Operation logs and settings","logs"));
         return p;
     }
     Control BuildDiagnostics()

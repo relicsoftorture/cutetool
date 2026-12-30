@@ -93,7 +93,7 @@ static class UiTest
         // Seaside responsive pair layout and animation cancellation.
         try{
             using(FlowPage fp=new FlowPage()){
-                fp.Size=new Size(Shell.S(850),Shell.S(400));FlowCard a=fp.Card("A",true).Add(50,new VButton()),b=fp.Card("B",true).Add(50,new VButton());
+                fp.Size=new Size(Shell.S(725),Shell.S(400));FlowCard a=fp.Card("A",true).Add(50,new VButton()),b=fp.Card("B",true).Add(50,new VButton());
                 fp.Relayout();if(a.Top!=b.Top||b.Left<=a.Right||a.Width+b.Width>fp.Width)throw new Exception("paired cards overlap");
                 fp.Size=new Size(Shell.S(500),Shell.S(400));fp.Relayout();if(b.Top<a.Bottom||b.Left!=0)throw new Exception("narrow layout overlap");
             }
