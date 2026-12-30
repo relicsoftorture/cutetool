@@ -1,0 +1,15 @@
+name: NVIDIA uncapped profile regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  profile:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate profiles and import plan (no GPU required)
+        shell: powershell
+        run: .\checks\test-nvidia-profile.ps1 -ToolDir 'PUPPYTOOL' -Mirror 'Extras/PUPPYOS-Base.nip'

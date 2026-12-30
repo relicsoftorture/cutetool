@@ -76,19 +76,15 @@ try {
         $gpu=Join-Path $PSScriptRoot 'PUPPYOS-GPU.ps1'
         if (!(Test-Path -LiteralPath $gpu)) {$gpu=Join-Path $PT.Root 'PUPPYOS-GPU.ps1'}
         Step 'NVIDIA per-adapter power settings (preserve GPU tuning history)' {Child $gpu}
-        # Only reuse an existing installed inspector. Do not fetch and execute an unsigned tool silently.
-        $inspector=Join-Path $PT.Root 'nvidiaProfileInspector.exe'
+        # Reuse an existing Inspector rather than downloading a tool during repair.
+        $inspector=Get-ChildItem -LiteralPath (Join-Path $PT.Root 'Tools\nvpi') -Filter 'nvidiaProfileInspector.exe' -File -Recurse -ErrorAction SilentlyContinue | Sort-Object {$_.FullName.Length} | Select-Object -First 1
         $nip=Join-Path $PSScriptRoot 'PUPPYOS-Base.nip'
-        if (!(Test-Path -LiteralPath $nip)) {$nip=Join-Path $PT.Root 'PUPPYOS-Base.nip'}
-        if ((Test-Path -LiteralPath $inspector) -and (Test-Path -LiteralPath $nip) -and !(Get-Process nvidiaProfileInspector -ErrorAction SilentlyContinue)) {
-            Step 'Bundled NVIDIA profile (Inspector may show a result dialog)' {
-                $doc=[xml](Get-Content -LiteralPath $nip -Raw)
-                if ($doc.DocumentElement.LocalName -ne 'ArrayOfProfile' -or !$doc.ArrayOfProfile.Profile) {throw 'Invalid bundled NVIDIA profile.'}
-                $p=Start-Process -FilePath $inspector -ArgumentList @('-replaceImport',('"{0}"' -f $nip)) -WorkingDirectory (Split-Path -Parent $inspector) -Wait -PassThru
-                if ($p.ExitCode -ne 0) {throw "Inspector exit $($p.ExitCode)"}
-                L 'Inspector exited; review its displayed import result, exit code does not prove import.'
+        if ($inspector -and (Test-Path -LiteralPath $nip) -and !(Get-Process nvidiaProfileInspector -ErrorAction SilentlyContinue)) {
+            Step 'Bundled NVIDIA profile (uncapped export/readback)' {
+                Copy-Item -LiteralPath $nip -Destination (Join-Path $PT.Root 'PUPPYOS-Base.nip') -Force -ErrorAction Stop
+                & (Join-Path $PSScriptRoot 'PUPPYTOOL-NvidiaProfile.ps1') -Inspector $inspector.FullName -ProfilePath $nip -Root $PT.Root
             }
-        } else {Skip 'NVIDIA profile: installed Inspector/profile missing or Inspector is open. Use GPU > NVIDIA profile.'}
+        } else {Skip 'NVIDIA profile: current Inspector/profile missing or Inspector is open. Use GPU > NVIDIA profile.'}
     } else {Skip 'NVIDIA-specific settings on non-NVIDIA PC'}
     Step 'Dependency preparation and enabled match-report recovery' {Child (Join-Path $PSScriptRoot 'PUPPYTOOL-Dependencies.ps1') @('-Action','Prepare')}
     Step 'Configured feature-version pin' {PT-FeaturePin {param($m) L $m}}

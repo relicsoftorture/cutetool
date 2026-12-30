@@ -17,7 +17,7 @@
     scewin      SCEWIN export of the hidden BIOS settings (AMI publishes no updates)
     nvprofile   Re-import the CuteOS NVIDIA profile (updates Profile Inspector first)
 #>
-param([Parameter(Mandatory = $true)][string]$Tool, [switch]$NoLaunch)
+param([Parameter(Mandatory = $true)][string]$Tool, [switch]$NoLaunch, [switch]$SilentProfile)
 $ErrorActionPreference = 'Continue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = 'SilentlyContinue'
@@ -30,7 +30,7 @@ function L($m, [string]$c = 'Gray') {
     Write-Host $m -ForegroundColor $c
     Add-Content -LiteralPath (Join-Path $Root 'tools.log') -Value ('{0}  [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Tool, $m) -ErrorAction SilentlyContinue
 }
-function Fail($m) { L $m 'Red'; if (-not $NoLaunch) { Read-Host 'Press Enter to close' | Out-Null }; exit 1 }
+function Fail($m) { L $m 'Red'; if (-not $NoLaunch -and -not $SilentProfile) { Read-Host 'Press Enter to close' | Out-Null }; exit 1 }
 function Done { L 'opening...' 'Green'; Start-Sleep -Milliseconds 1200; exit 0 }
 function Get-Installed($id) { $f = Join-Path $TR "$id\version.txt"; if (Test-Path $f) { (Get-Content $f -Raw).Trim() } else { '' } }
 function Set-Installed($id, $v) { Set-Content -LiteralPath (Join-Path $TR "$id\version.txt") -Value $v }
@@ -160,31 +160,11 @@ function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusT
     } elseif ($rel) { L "up to date ($($rel.ver))" 'Green' }
     elseif (-not $inst) {
         L 'no download found in its GitHub releases - opening the project page' 'Yellow'
-        if (-not $NoLaunch) { Start-Process "https://github.com/$repo"; Read-Host 'Press Enter to close' | Out-Null }; exit 1
+        if (-not $NoLaunch -and -not $SilentProfile) { Start-Process "https://github.com/$repo"; Read-Host 'Press Enter to close' | Out-Null }; exit 1
     }
     $e = Find-Exe $id $exePattern
     if (-not $e) { Fail "$exePattern not found in $(Join-Path $TR $id)" }
     return $e
-}
-
-# Profile Inspector is a GUI executable. PowerShell's call operator can return
-# before it exits and leave LASTEXITCODE unset (or carrying an unrelated value).
-# NVPI 3.0.2.3 also returns normally when an import reports warnings; keep its
-# result dialog visible and never treat a zero exit code as proof of import.
-function Invoke-NvidiaProfileImport([string]$exePath, [string]$profilePath) {
-    $exe = Get-Item -LiteralPath $exePath -ErrorAction Stop
-    $nipFile = Get-Item -LiteralPath $profilePath -ErrorAction Stop
-    if ($nipFile.PSIsContainer -or $nipFile.Extension -ne '.nip') { throw 'Expected a .nip profile file.' }
-    $doc = [xml](Get-Content -LiteralPath $nipFile.FullName -Raw -ErrorAction Stop)
-    if ($doc.DocumentElement.LocalName -ne 'ArrayOfProfile' -or -not $doc.ArrayOfProfile.Profile) { throw 'Invalid NVIDIA profile XML.' }
-    if (Get-Process -Name 'nvidiaProfileInspector' -ErrorAction SilentlyContinue) {
-        throw 'Close NVIDIA Profile Inspector, then try the import again (otherwise it may forward the import to an existing instance).'
-    }
-    # Preserve the old silent-import replacement mode but show the actual result.
-    # Absolute, quoted filename is needed for Windows paths containing spaces.
-    $p = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -ArgumentList @('-replaceImport', ('"{0}"' -f $nipFile.FullName)) -Wait -PassThru -ErrorAction Stop
-    if ($null -eq $p.ExitCode) { throw 'Inspector exited without a readable process exit code.' }
-    if ($p.ExitCode -ne 0) { throw "Inspector process exited with code $($p.ExitCode)." }
 }
 
 # CRU (ToastyX): newest version from the monitortests.com thread; used by 'cru' and 'restart64'
@@ -230,15 +210,17 @@ switch ($Tool) {
         $e = Update-GitHubTool 'nvpi' 'Orbmu2k/nvidiaProfileInspector' '\.zip$' 'nvidiaProfileInspector.exe'
         Copy-Item $e.FullName (Join-Path $Root 'nvidiaProfileInspector.exe') -Force   # used by Import-NVIDIA-Profile.bat
         if ($Tool -eq 'nvprofile') {
-            # One canonical copy is shared with PUPPYOS setup and its manual importer.
-            $nip = Join-Path $Root 'PUPPYOS-Base.nip'
-            if (-not (Test-Path $nip)) { Fail 'PUPPYOS-Base.nip not found in %ProgramData%\PUPPYOS - run the CuteTool installer to stage the shared profile' }
+            # Always use the installed versioned profile, not a stale ProgramData root copy.
+            $nip = Join-Path $PSScriptRoot 'PUPPYOS-Base.nip'
+            if (-not (Test-Path -LiteralPath $nip)) { Fail 'Bundled profile missing. Reinstall/update CuteTool.' }
+            Copy-Item -LiteralPath $nip -Destination (Join-Path $Root 'PUPPYOS-Base.nip') -Force -ErrorAction Stop
             if ($NoLaunch) { L 'Profile staged; import skipped (NoLaunch).' 'Yellow'; exit 0 }
             L ('Importing NVIDIA profile: ' + $nip)
-            L 'Inspector will show the actual import result. Review any warnings before restarting games.' 'Cyan'
-            try { Invoke-NvidiaProfileImport $e.FullName $nip }
-            catch { Fail ('NVIDIA profile import process failed: ' + $_.Exception.Message) }
-            L 'Inspector process exited (code 0). If its result dialog confirmed success, restart your games.' 'Green'; Start-Sleep 2; exit 0
+            try {
+                & (Join-Path $PSScriptRoot 'PUPPYTOOL-NvidiaProfile.ps1') -Inspector $e.FullName -ProfilePath $nip -Root $Root -Silent:$SilentProfile -Once:$SilentProfile
+            } catch { Fail ('NVIDIA profile not verified: ' + $_.Exception.Message) }
+            L 'Uncapped customized profile verified; restart your games. Details: nvidia-profile.log.' 'Green'
+            if (!$SilentProfile) { Start-Sleep 2 }; exit 0
         }
         if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
     }
