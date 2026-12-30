@@ -933,7 +933,7 @@ class Hud : Form, IMessageFilter
         p.Card("Individual components")
             .Add(55,Tile("File manager","Standalone, keep Explorer",delegate{WinRustCommand("FileManager");}),Tile("File search","Rust NTFS search",delegate{WinRustCommand("Search");}),Tile("Task Manager","Replace Task Manager",delegate{WinRustCommand("TaskManager");}))
             .Add(55,Tile("Manage components","Official installer & settings",delegate{WinRustCommand("Manage");}),Tile("Status","Installed components",delegate{WinRustCommand("Status");}));
-        p.Card("Media bar").Add(48,Link("Media bar settings","Draggable alongside WinRust without covering its buttons","tray")).Add(42,Note("Automatically follows the running taskbar. Playback stays available outside fullscreen games."));
+        p.Card("Media bar").Add(48,Link("Media bar settings","On the WinRust taskbar; drag to a free spot","tray")).Add(42,Note("Right-click the media bar to switch to beside-taskbar placement if app icons are crowded."));
         p.Card("Recovery").Add(55,Tile("Repair app launches","Restore Windows Task Manager and report launch compatibility",delegate{WinRustCommand("RepairLaunch");})).Add(55,Tile("Return to CuteShell","Uninstall WinRust and restore desktop",delegate{WinRustCommand("Rollback");}))
             .Add(62,Note("Uses the latest verified stable WinRust release. If the screen is blank, press Ctrl+Alt+Del, open Task Manager, run explorer.exe, then roll back WinRust."));
         return p;

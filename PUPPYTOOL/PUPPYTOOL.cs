@@ -2757,7 +2757,7 @@ class IntelligenceForm : PWindow
 class TraySettings
 {
     public static readonly string FilePath = Path.Combine(Config.Root, "tray.json");
-    public bool MediaOn = true, MediaArtist = true;
+    public bool MediaOn = true, MediaArtist = true, MediaOnWinRustTaskbar = true;
     public int MediaPosition = 0, MediaSize = 1; // normalized position 0..1000; compact/normal/wide
     public bool SensorsOn = true;
     // TraySense's own settings (same meaning, same defaults)
@@ -2821,6 +2821,7 @@ class TaskbarWidget : Form
     [DllImport("user32.dll")] protected static extern IntPtr FindWindow(string cls, string name);
     [DllImport("user32.dll")] protected static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string name);
     [DllImport("user32.dll")] protected static extern bool GetWindowRect(IntPtr hWnd, out WRECT r);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint command);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     [DllImport("user32.dll")] static extern IntPtr SetParent(IntPtr child, IntPtr parent);
     [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
@@ -2926,7 +2927,16 @@ class TaskbarWidget : Form
         {
             WRECT t; IntPtr tb = Anchor();
             if (tb != IntPtr.Zero && GetWindowRect(tb, out t)) { x += t.Left; y += t.Top; }
-            WRECT prior; if(!Visible || !GetWindowRect(Handle,out prior) || prior.Left!=x || prior.Top!=y || prior.Right-prior.Left!=w || prior.Bottom-prior.Top!=h) SetWindowPos(Handle, new IntPtr(-1), x, y, w, h, 0x0010);         // TOPMOST, NOACTIVATE
+            WRECT prior;
+            bool moved=!Visible || !GetWindowRect(Handle,out prior) || prior.Left!=x || prior.Top!=y || prior.Right-prior.Left!=w || prior.Bottom-prior.Top!=h;
+            if(moved)SetWindowPos(Handle,new IntPtr(-1),x,y,w,h,0x0010); // TOPMOST, NOACTIVATE
+            else if(tb!=IntPtr.Zero&&IsRustAnchor(tb)){
+                // Keep the media on the bar even if WinRust raises its own window, without forcing a z-order update every poll.
+                IntPtr above=GetWindow(Handle,3);
+                for(int n=0;above!=IntPtr.Zero&&n<128;n++,above=GetWindow(above,3)){
+                    if(above==tb){SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x0010|0x0001|0x0002);break;}
+                }
+            }
         }
         else SetWindowPos(Handle, IntPtr.Zero, x, y, w, h, 0x0010 | 0x0004);   // NOACTIVATE | NOZORDER
         if (resized) Render();
@@ -3027,7 +3037,7 @@ class MediaWidget : TaskbarWidget
     public TraySettings S;
     string title = "", artist = ""; bool playing, has;
     int hover, zPrevL, zPrevR, zPlayR, zNextR;
-    bool dragging; int dragGrab; bool rustPill;
+    bool dragging; int dragGrab; bool rustPill; // true while drawn inline on WinRust
     protected override IntPtr Anchor() { return MediaAnchor(); }
     // Choose the closest valid position without covering occupied sections.
     public static bool FitMedia(int tw, int desired, int width, int minWidth, List<Rectangle> slots, out int x, out int w)
@@ -3061,7 +3071,8 @@ class MediaWidget : TaskbarWidget
         else if (Visible) Hide();
     }
     // Geometry is relative to the real bar and monitor, including negative secondary-screen coordinates.
-    public static bool BesideRust(Rectangle bar, Rectangle screen, int desired, int width, int height, out Rectangle result)
+    // Inline is the default. Adjacent placement remains a manual fallback if a user's custom bar is crowded.
+    public static bool RustPlacement(Rectangle bar, Rectangle screen, int desired, int width, int height, bool inline, out Rectangle result)
     {
         result=Rectangle.Empty;
         if(bar.Width<bar.Height||bar.Height<22||width<145||height<22||screen.Width<145)return false;
@@ -3069,11 +3080,21 @@ class MediaWidget : TaskbarWidget
         if(visible.Height<bar.Height/2||visible.Width<145)return false;
         int left=Math.Max(bar.Left,screen.Left)+4, right=Math.Min(bar.Right,screen.Right)-4;
         int w=Math.Min(width,right-left);if(w<145)return false;
-        int x=Math.Max(left,Math.Min(right-w,bar.Left+desired));
-        bool lower=bar.Top+bar.Height/2>=screen.Top+screen.Height/2;
-        int y=lower?bar.Top-height-4:bar.Bottom+4;
+        int x=Math.Max(left,Math.Min(right-w,bar.Left+desired)), y;
+        if(inline){
+            if(height>visible.Height)return false;
+            y=bar.Top+(bar.Height-height)/2;
+            if(y<visible.Top||y+height>visible.Bottom)return false;
+        }else{
+            bool lower=bar.Top+bar.Height/2>=screen.Top+screen.Height/2;
+            y=lower?bar.Top-height-4:bar.Bottom+4;
+        }
         if(y<screen.Top||y+height>screen.Bottom)return false;
         result=new Rectangle(x-bar.Left,y-bar.Top,w,height);return true;
+    }
+    public static bool BesideRust(Rectangle bar, Rectangle screen, int desired, int width, int height, out Rectangle result)
+    {
+        return RustPlacement(bar,screen,desired,width,height,false,out result);
     }
     public override bool Place()
     {
@@ -3084,8 +3105,9 @@ class MediaWidget : TaskbarWidget
         bool rust=IsRustAnchor(anchor);
         if(rust){
             Rectangle bar=Rectangle.FromLTRB(tr.Left,tr.Top,tr.Right,tr.Bottom), screen=Screen.FromHandle(anchor).Bounds, r;
-            if(!BesideRust(bar,screen,desired,target,h,out r))return false;
-            bool changed=!rustPill;rustPill=true;MoveTo(r.X,r.Y,r.Width,r.Height);if(changed)Render();return true;
+            if(!RustPlacement(bar,screen,desired,target,h,S.MediaOnWinRustTaskbar,out r))return false;
+            bool changed=rustPill!=S.MediaOnWinRustTaskbar;rustPill=S.MediaOnWinRustTaskbar;
+            MoveTo(r.X,r.Y,r.Width,r.Height);if(changed)Render();return true;
         }
         rustPill=false;
         List<Rectangle> slots=TrayHost.MediaSlots(anchor,tw,th,false);int x,w;
@@ -3164,10 +3186,10 @@ class MediaWidget : TaskbarWidget
         {
             using (Graphics g = Graphics.FromImage(bmp))
             {
-                // The same visually transparent rendering is used on Explorer and WinRust.
-                // Keep 1/255 alpha for Windows layered-window hit-testing in empty drag/click areas.
-                // Only the outlined text, playback icons and momentary hover affordance are drawn.
-                g.Clear(Color.FromArgb(1, 0, 0, 0));
+                // Inline WinRust leaves unused space genuinely click-through, so a long transparent
+                // rectangle cannot swallow clicks on nearby taskbar buttons. Only the media hit targets
+                // receive an imperceptible 1/255 alpha; other engines retain the existing drag surface.
+                g.Clear(Color.FromArgb(rustPill?0:1, 0, 0, 0));
                 g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 float s = h / 40f, cy = h / 2f, gap = 30f * s, r0 = 13f * s, pad = 6f * s;
@@ -3190,6 +3212,10 @@ class MediaWidget : TaskbarWidget
                     float x0 = pad + r0;
                     float[] cx = new float[] { x0, x0 + gap, x0 + gap * 2 };
                     zPrevL = (int)(cx[0] - r0); zPrevR = (int)(cx[0] + gap / 2); zPlayR = (int)(cx[1] + gap / 2); zNextR = (int)(cx[2] + r0);
+                    if(rustPill)using(SolidBrush hit=new SolidBrush(Color.FromArgb(1,0,0,0))){
+                        g.FillRectangle(hit,zPrevL,0,zNextR-zPrevL,h);
+                        float textX=cx[2]+r0+14f*s;g.FillRectangle(hit,textX,0,Math.Max(0,Math.Min(textW,w-textX)),h);
+                    }
                     if (hover > 0) using (SolidBrush hb = new SolidBrush(Color.FromArgb(70, 0, 0, 0))) g.FillEllipse(hb, cx[hover - 1] - r0, cy - r0, r0 * 2, r0 * 2);
                     using (GraphicsPath p = new GraphicsPath())
                     {
@@ -3257,6 +3283,12 @@ class MediaWidget : TaskbarWidget
         if (e.Button == MouseButtons.Right) {
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Reset to left", null, delegate { S.MediaPosition = 0; S.Save(); Place(); });
+            if(IsRustAnchor(Anchor())){
+                ToolStripMenuItem onBar=new ToolStripMenuItem("On WinRust taskbar");
+                onBar.Checked=S.MediaOnWinRustTaskbar;
+                onBar.Click+=delegate {S.MediaOnWinRustTaskbar=!S.MediaOnWinRustTaskbar;S.Save();Place();Render();};
+                menu.Items.Add(onBar);
+            }
             string[] sizes = {"Compact","Normal","Wide"};
             for (int i=0;i<sizes.Length;i++) { int n=i; ToolStripMenuItem item = new ToolStripMenuItem(sizes[i]); item.Checked=S.MediaSize==n; item.Click+=delegate { S.MediaSize=n; S.Save(); Place(); }; menu.Items.Add(item); }
             menu.Closed += delegate { menu.Dispose(); }; menu.Show(System.Windows.Forms.Cursor.Position); return;
@@ -4627,7 +4659,7 @@ static class TrayHost
     public static List<Rectangle> MediaSlots(IntPtr tb, int tw, int th, bool rust)
     {
         List<Rectangle> result = new List<Rectangle>();
-        if (rust) return result; // WinRust uses the non-overlapping adjacent overlay.
+        if (rust) return result; // WinRust uses explicit draggable placement, not Explorer UIA slots.
         int[] a; G.RECT tr, prior; bool stale;
         if (!GetWindowRect(tb,out tr)) return result;
         lock(scan) {
@@ -5023,7 +5055,7 @@ class TrayForm : PWindow
         s = TrayHost.S ?? new TraySettings();
         // ---- left: media bar + sensors
         PCard cm = new PCard(this, "Media bar", 20, 84, 336, 112);
-        if(TaskbarWidget.IsRustAnchor(TaskbarWidget.MediaAnchor()))cm.Hint="Alongside WinRust";
+        if(TaskbarWidget.IsRustAnchor(TaskbarWidget.MediaAnchor()))cm.Hint=s.MediaOnWinRustTaskbar?"On WinRust":"Beside WinRust";
         Sw(cm, "Media bar (drag song title to move)", s.MediaOn, 14, 40, 308, delegate(bool v) { s.MediaOn = v; });
         Sw(cm, "Artist under the song", s.MediaArtist, 14, 72, 308, delegate(bool v) { s.MediaArtist = v; });
 

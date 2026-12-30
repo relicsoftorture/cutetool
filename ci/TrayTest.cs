@@ -87,27 +87,35 @@ static class TrayTest
         if(!MediaWidget.BesideRust(new Rectangle(-1920,0,1920,48),new Rectangle(-1920,0,1920,1080),1700,352,44,out placed)||placed.Right>1920||placed.Y!=52){Console.WriteLine("FAIL: WinRust top secondary monitor");fail++;}
         if(MediaWidget.BesideRust(new Rectangle(0,1079,1920,48),new Rectangle(0,0,1920,1080),0,352,44,out placed)){Console.WriteLine("FAIL: hidden WinRust bar");fail++;}
         if(MediaWidget.BesideRust(new Rectangle(0,0,40,1080),new Rectangle(0,0,1920,1080),0,352,44,out placed)){Console.WriteLine("FAIL: vertical bar must not overlap");fail++;}
+        if(!MediaWidget.RustPlacement(new Rectangle(0,1032,1920,48),new Rectangle(0,0,1920,1080),0,352,44,true,out placed)||placed.X!=4||placed.Y!=2||placed.Bottom>48){Console.WriteLine("FAIL: WinRust inline bottom bar");fail++;}
+        if(!MediaWidget.RustPlacement(new Rectangle(-1920,0,1920,48),new Rectangle(-1920,0,1920,1080),1700,352,44,true,out placed)||placed.Right>1920||placed.Y!=2||placed.Bottom>48){Console.WriteLine("FAIL: WinRust inline top secondary monitor");fail++;}
+        if(MediaWidget.RustPlacement(new Rectangle(0,1079,1920,48),new Rectangle(0,0,1920,1080),0,352,44,true,out placed)){Console.WriteLine("FAIL: hidden inline bar");fail++;}
+        if(MediaWidget.RustPlacement(new Rectangle(0,1040,1920,48),new Rectangle(0,0,1920,1080),0,352,44,true,out placed)){Console.WriteLine("FAIL: partially hidden inline bar");fail++;}
         using(MediaWidget rust=new MediaWidget(new TraySettings())){
             rust.TestSet("Example track","Example artist",true,true);
             using(Bitmap img=rust.Picture(352,44)){
                 Directory.CreateDirectory("shots");img.Save(Path.Combine("shots","winrust-media.png"));
                 // Empty corners, trailing space and top/bottom edges must have no visible fill or border.
-                if(img.GetPixel(0,0).A>1||img.GetPixel(351,43).A>1||img.GetPixel(300,22).A>1||img.GetPixel(200,2).A>1||img.GetPixel(200,41).A>1){Console.WriteLine("FAIL: WinRust media background is visible");fail++;}
+                if(img.GetPixel(0,0).A>1||img.GetPixel(351,43).A>1||img.GetPixel(300,22).A!=0||img.GetPixel(200,2).A>1||img.GetPixel(200,41).A>1){Console.WriteLine("FAIL: WinRust media background is visible");fail++;}
                 int controls=0,labels=0;
                 for(int y=0;y<img.Height;y++)for(int x=0;x<img.Width;x++)if(img.GetPixel(x,y).A>180){if(x<115)controls++;else labels++;}
-                if(controls<20||labels<20){Console.WriteLine("FAIL: WinRust media controls or song text invisible");fail++;}
-                // Both desktop engines use precisely the same transparent image for identical media.
+                if(controls<20||labels<20||img.GetPixel(20,2).A==0||img.GetPixel(130,2).A==0){Console.WriteLine("FAIL: WinRust media controls or song text invisible");fail++;}
+                // Visible ink is identical; unused inline background is click-through.
                 rust.TestSet("Example track","Example artist",true,false);
                 using(Bitmap standard=rust.Picture(352,44)){
-                    bool same=true;for(int y=0;y<img.Height&&same;y++)for(int x=0;x<img.Width;x++)if(img.GetPixel(x,y)!=standard.GetPixel(x,y)){same=false;break;}
+                    bool same=true;for(int y=0;y<img.Height&&same;y++)for(int x=0;x<img.Width;x++){
+                        Color a=img.GetPixel(x,y),b=standard.GetPixel(x,y);
+                        // Compare premultiplied visible ink, permitting the one-alpha hit-test difference.
+                        if(Math.Abs(a.A-b.A)>1||Math.Abs(a.R*a.A-b.R*b.A)>510||Math.Abs(a.G*a.A-b.G*b.A)>510||Math.Abs(a.B*a.A-b.B*b.A)>510){same=false;break;}
+                    }
                     if(!same){Console.WriteLine("FAIL: WinRust and Explorer media rendering differs");fail++;}
                 }
             }
         }
         using (Bitmap icon=Theme.TrayBitmap(64,Color.MediumPurple)) { if (icon.GetPixel(0,0).A!=0 || icon.GetPixel(32,32).A==0) { Console.WriteLine("FAIL: cat power icon alpha"); fail++; } icon.Save(Path.Combine("shots","cat-power.png")); }
-        TraySettings s = new TraySettings(); s.Layout = 2; s.Position = 1; s.Mask = 5; s.MediaPosition=650; s.MediaSize=2; s.Save();
+        TraySettings s = new TraySettings(); if(!s.MediaOnWinRustTaskbar){Console.WriteLine("FAIL: WinRust media not inline by default");fail++;} s.MediaOnWinRustTaskbar=false; s.Layout = 2; s.Position = 1; s.Mask = 5; s.MediaPosition=650; s.MediaSize=2; s.Save();
         TraySettings l = TraySettings.Load();
-        if (l.Layout != 2 || l.Position != 1 || l.Mask != 5 || l.MediaPosition != 650 || l.MediaSize != 2) { Console.WriteLine("FAIL: settings round trip"); fail++; }
+        if (l.Layout != 2 || l.Position != 1 || l.Mask != 5 || l.MediaPosition != 650 || l.MediaSize != 2 || l.MediaOnWinRustTaskbar) { Console.WriteLine("FAIL: settings round trip"); fail++; }
         File.Delete(TraySettings.FilePath);
         Console.WriteLine(fail == 0 ? "tray check OK" : fail + " check(s) failed");
         return fail == 0 ? 0 : 1;
