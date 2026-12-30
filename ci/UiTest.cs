@@ -90,6 +90,22 @@ static class UiTest
         }
         catch (Exception e) { Console.WriteLine("FAIL tray customization layout: " + e); fail++; }
 
+        // Seaside responsive pair layout and animation cancellation.
+        try{
+            using(FlowPage fp=new FlowPage()){
+                fp.Size=new Size(Shell.S(725),Shell.S(400));FlowCard a=fp.Card("A",true).Add(50,new VButton()),b=fp.Card("B",true).Add(50,new VButton());
+                fp.Relayout();if(a.Top!=b.Top||b.Left<=a.Right||a.Width+b.Width>fp.Width)throw new Exception("paired cards overlap");
+                fp.Size=new Size(Shell.S(500),Shell.S(400));fp.Relayout();if(b.Top<a.Bottom||b.Left!=0)throw new Exception("narrow layout overlap");
+            }
+            using(Hud h=new Hud(null)){
+                h.Show();Pump(300);h.Go("maintenance");h.Go("home");h.Go("winrust");Pump(350);
+                if(Get<Control>(h,"current").Visible==false||Get<ShellNav>(h,"nav").Selected!="winrust")throw new Exception("rapid navigation left page hidden");
+                h.Go("home");Pump(300);h.Hide();Pump(150);
+                if(Get<OrbitBanner>(h,"banner").Animating)throw new Exception("ambient clock ran in tray");
+            }
+            Console.WriteLine("Seaside responsive layout and transition cancellation OK");
+        }catch(Exception e){Console.WriteLine("FAIL: Seaside UI "+e);fail++;}
+
         // 3.42.1: the window follows its real size, every page scrolls with the wheel, and a minimised window comes back
         try
         {
@@ -261,6 +277,7 @@ static class UiTest
                 Snap(f, "hud.png", null);
                 f.Go("home"); Pump(400);
                 OrbitBanner kitten=Get<OrbitBanner>(f,"banner");
+                Shot(new Rectangle(f.Location,f.Size),"seaside-atelier.png");
                 for(int scene=0;scene<3;scene++){
                     Shot(new Rectangle(f.Location,f.Size),"pocket-"+scene+".png");
                     typeof(OrbitBanner).GetMethod("OnClick",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(kitten,new object[]{EventArgs.Empty});Pump(180);

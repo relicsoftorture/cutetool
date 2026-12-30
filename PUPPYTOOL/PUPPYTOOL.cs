@@ -18,6 +18,33 @@ using System.Net;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
 
+// Per-user, app-only appearance preferences. They do not modify Windows or other CuteOS themes.
+static class AtelierPrefs
+{
+    static readonly string FilePath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CuteOS","atelier-ui.json");
+    static readonly Dictionary<string,string> data=Load();
+    static Dictionary<string,string> Load(){
+        try{if(File.Exists(FilePath))return new JavaScriptSerializer().Deserialize<Dictionary<string,string>>(File.ReadAllText(FilePath))??new Dictionary<string,string>();}catch{}
+        return new Dictionary<string,string>();
+    }
+    public static bool Animations {get{return Get("motion")!="off";}}
+    public static bool Ambient {get{return Get("ambient")!="off";}}
+    public static string Get(string key){string value;return data.TryGetValue(key,out value)?value:"";}
+    public static void Set(string key,string value){
+        string previous=Get(key);
+        if(String.IsNullOrEmpty(value))data.Remove(key);else data[key]=value;
+        string tmp=FilePath+".tmp";
+        try{Directory.CreateDirectory(Path.GetDirectoryName(FilePath));File.WriteAllText(tmp,new JavaScriptSerializer().Serialize(data));
+            if(File.Exists(FilePath))File.Replace(tmp,FilePath,null);else File.Move(tmp,FilePath);
+        }catch{if(previous.Length==0)data.Remove(key);else data[key]=previous;try{File.Delete(tmp);}catch{}throw;}
+    }
+    public static Color ReadColor(string key,Color fallback){try{string v=Get(key);if(v.Length==7&&v[0]=='#')return ColorTranslator.FromHtml(v);}catch{}return fallback;}
+    public static double Contrast(Color a,Color b){double x=Luminance(a),y=Luminance(b);return (Math.Max(x,y)+.05)/(Math.Min(x,y)+.05);}
+    static double Luminance(Color c){return .2126*Channel(c.R)+.7152*Channel(c.G)+.0722*Channel(c.B);}
+    static double Channel(int c){double v=c/255.0;return v<=.04045?v/12.92:Math.Pow((v+.055)/1.055,2.4);}
+    public static string Hex(Color c){return "#"+c.R.ToString("X2")+c.G.ToString("X2")+c.B.ToString("X2");}
+}
+
 static class Theme
 {
     public static Color Bg, Panel, PanelHi, Accent, Accent2, Text, Muted, Low, Desk, Card, Line, CardTop;
@@ -32,12 +59,19 @@ static class Theme
     public static void SelectStyle(string name)
     {
         Style = name == "Cappie" || name == "Phoenix" || name == "Hu Tao" ? name : "Seaside";
-        string palette = Style == "Seaside" ? "191B2A 343650 52435E F29BAF A5CFF5 FFF3F5 D6C7D6 F29BAF A5CFF5 26293D 605575 30334A" :
-                         Style == "Cappie" ? "0C1230 253D76 51396E FF81C5 C2B6FF FFF6FE C5CFF5 FF81C5 A2B9FF 151F46 545A91 1E2B59" :
-                         Style == "Phoenix" ? "09162C 263D5F 3F5674 FFD477 FFE4A3 FFF9ED C4D7EA FFD477 95C7FF 122341 456183 1C3050" :
-                         "22111C 4D2732 703640 FF9277 FFCF92 FFF0D9 E8C1B7 DB7567 FFCF92 331926 7B414B 411E2C";
+        string palette = Style == "Seaside" ? "171923 262939 39334A FFB9CD A9C9EF FFF4F6 C5C3D0 FFB9CD A9C9EF 20222E 484257 2B2C40" :
+                         Style == "Cappie" ? "1B1829 2D2840 473754 FF9CD6 C2B6FF FFF6FE C8BFD8 FF9CD6 A2B9FF 242034 51445F 342940" :
+                         Style == "Phoenix" ? "141D2C 243247 394A63 F4D48C AFC9ED FFF9ED C4D7EA F4D48C 95C7FF 1C2739 43556D 2A394E" :
+                         "211617 352526 503236 FF957F FFCF92 FFF0D9 E8C1B7 FF957F FFCF92 2B1D1F 644047 3B272A";
         Color[] c = Array.ConvertAll(palette.Split(' '), delegate(string hex) { return ColorTranslator.FromHtml("#" + hex); });
         Bg = c[0]; Panel = c[1]; PanelHi = c[2]; Accent = c[3]; Accent2 = c[4]; Text = c[5]; Muted = c[6]; Low = c[7]; Desk = c[8]; Card = c[9]; Line = c[10]; CardTop = c[11];
+        Color customBg=AtelierPrefs.ReadColor(Style+".background",Bg);
+        if(customBg.GetBrightness()<=.24f&&AtelierPrefs.Contrast(customBg,Accent)>=4.5&&customBg!=Bg){
+            Bg=customBg;Card=Shell.Mix(Bg,Text,.045f);CardTop=Shell.Mix(Bg,Text,.09f);Panel=Shell.Mix(Bg,Text,.085f);PanelHi=Shell.Mix(Bg,Accent,.17f);Line=Shell.Mix(Bg,Muted,.27f);
+        }
+        Color customAccent=AtelierPrefs.ReadColor(Style+".accent",Accent);
+        if(AtelierPrefs.Contrast(customAccent,Bg)>=4.5)Accent=customAccent;
+
     }
     public static Bitmap TrayBitmap(int size, Color tint)
     {
@@ -92,7 +126,7 @@ static class Theme
 
     public static GraphicsPath Round(RectangleF r, float rad)
     {
-        float d = rad * 2; GraphicsPath p = new GraphicsPath();
+        rad = Math.Max(.1f, Math.Min(rad, Math.Min(r.Width, r.Height) / 2f)); float d = rad * 2; GraphicsPath p = new GraphicsPath();
         p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
         p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
         p.CloseFigure(); return p;
@@ -415,107 +449,71 @@ static class Log
 class VButton : Control
 {
     public bool Selected; public string Sub = ""; public Color Dot = Color.Empty;
-    public bool Toggle; public bool On;     // on/off setting: a switch on the right
-    public bool Tab;                        // tab bar: a pill when selected
-    public bool Primary, Compact;           // 3.34.0: gradient main button / plain centred button
-    bool hover, down;
-    float hoverAmount;
-    readonly System.Windows.Forms.Timer hoverTimer = new System.Windows.Forms.Timer();
+    public bool Toggle, Tab, Primary, Compact;
+    bool hover, down, on; float hot, togglePos; int hoverSerial, toggleSerial;
+    public bool On { get { return on; } set {
+        if (on == value) return; on = value;
+        float start = togglePos, end = on ? 1f : 0f; int serial = ++toggleSerial;
+        Motion.Run(Visible && IsHandleCreated && Toggle ? 135 : 0, delegate(float t) {
+            if (IsDisposed || serial != toggleSerial) return; togglePos = start + (end-start)*t; Invalidate();
+        }, null);
+    } }
     public VButton()
     {
-        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-        BackColor = Color.Transparent; Cursor = Cursors.Hand;
-        hoverTimer.Interval = 15;
-        hoverTimer.Tick += delegate
-        {
-            if (Motion.Off) hoverAmount = hover ? 1f : 0f;
-            else hoverAmount += ((hover ? 1f : 0f) - hoverAmount) * .38f;
-            if (hoverAmount >= .98f) { hoverAmount = 1f; hoverTimer.Stop(); }
-            if (hoverAmount <= .02f) { hoverAmount = 0f; hoverTimer.Stop(); }
-            Invalidate();
-        };
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor | ControlStyles.Selectable, true);
+        BackColor = Color.Transparent; Cursor = Cursors.Hand; TabStop = true; AccessibleRole = AccessibleRole.PushButton;
     }
-    protected override void OnMouseEnter(EventArgs e) { hover = true; hoverTimer.Start(); Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; hoverTimer.Start(); Invalidate(); base.OnMouseLeave(e); }
-    protected override void Dispose(bool disposing) { if (disposing) hoverTimer.Dispose(); base.Dispose(disposing); }
-    protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
-    protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+    void HoverTo(bool value) {
+        hover = value; float from = hot, to = value ? 1f : 0f; int serial = ++hoverSerial;
+        Motion.Run(Visible ? 130 : 0, delegate(float t) { if (!IsDisposed && serial==hoverSerial) { hot=from+(to-from)*t; Invalidate(); } }, null);
+    }
+    protected override void OnMouseEnter(EventArgs e) { HoverTo(true); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { down=false; HoverTo(false); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { if(e.Button==MouseButtons.Left){down=true; Focus(); Invalidate();} base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { down=false; Invalidate(); base.OnMouseUp(e); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { down=false; base.OnLostFocus(e); Invalidate(); }
+    protected override void OnKeyDown(KeyEventArgs e) { if(e.KeyCode==Keys.Space||e.KeyCode==Keys.Enter){down=true;Invalidate();e.Handled=true;} base.OnKeyDown(e); }
+    protected override void OnKeyUp(KeyEventArgs e) { if(down&&(e.KeyCode==Keys.Space||e.KeyCode==Keys.Enter)){down=false;Invalidate();if(Enabled)OnClick(EventArgs.Empty);e.Handled=true;} base.OnKeyUp(e); }
     protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
-    protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+    protected override void OnTextChanged(EventArgs e) { AccessibleName=Text; Invalidate(); base.OnTextChanged(e); }
     protected override void OnPaint(PaintEventArgs e)
     {
-        Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-        RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
-        if (!Tab && Height>15 && Width>12) {
-            float lift=down?0:2+hoverAmount;
-            r.Height-=3;r.Y+=3-lift;
-            using(GraphicsPath bevel=Theme.Round(new RectangleF(r.X,r.Y+lift,r.Width,r.Height),5))
-            using(SolidBrush shadow=new SolidBrush(Primary||Selected?Color.FromArgb(159,69,65):Theme.Bg))g.FillPath(shadow,bevel);
-
-        }
-        if (Primary || Compact)
+        if(Width<6||Height<6)return;
+        Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.ClearTypeGridFit;
+        float k=Ui.K(g), inset=down?2*k:1*k;
+        RectangleF r=new RectangleF(inset,inset,Width-2*inset,Height-2*inset);
+        bool active=Primary||Selected&&!Tab;
+        Color surface=active&&Enabled?Shell.Mix(Theme.Accent,Theme.Text,hot*.12f):Shell.Mix(Theme.Panel,Theme.PanelHi,down?1f:hot);
+        if(!Enabled)surface=Shell.Mix(Theme.Card,Theme.Panel,.3f);
+        if(Tab&&!Selected&&hot<.01f)surface=Theme.Card;
+        using(GraphicsPath path=Theme.Round(r,Math.Min(11*k,r.Height/2f)))
+        using(LinearGradientBrush brush=new LinearGradientBrush(r,Shell.Mix(surface,Theme.Text,active?.05f:.018f),surface,90f))
         {
-            using (GraphicsPath p = Theme.Round(r, Math.Min(6f * Ui.K(g), Height / 2f - 1)))
-            {
-                if (Primary && Enabled)
-                {
-                    using (SolidBrush primary = new SolidBrush(Theme.Accent)) g.FillPath(primary, p);
-                    if (hoverAmount > 0.01f || down) using (SolidBrush hb = new SolidBrush(Color.FromArgb(down ? 48 : (int)(34f * hoverAmount), 255, 255, 255))) g.FillPath(hb, p);
-                }
-                else
-                {
-                    using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(32, 22, 24) : down ? Theme.PanelHi : hover ? Theme.PanelHi : Theme.Panel)) g.FillPath(b, p);
-                    using (Pen pen = new Pen(Enabled && hoverAmount > 0.01f ? Color.FromArgb((int)(90 + 100 * hoverAmount), Theme.Accent) : Theme.Line, 1f + hoverAmount * 0.35f)) g.DrawPath(pen, p);
-                }
-            }
-            sf.Alignment = StringAlignment.Center;
-            using (Font f = new Font("Segoe UI Semibold", 9.5f)) using (SolidBrush tb = new SolidBrush(!Enabled ? Color.FromArgb(140, Theme.Muted) : Primary ? Theme.Bg : Theme.Text))
-                g.DrawString(Text, f, tb, new RectangleF(4, 0, Width - 8, Height), sf);
-            return;
+            g.FillPath(brush,path);
+            Color line=Focused?Theme.Accent:active?Shell.Mix(Theme.Accent,Theme.Text,.3f):Shell.Mix(Theme.Line,Theme.Accent,hot*.65f);
+            using(Pen pen=new Pen(line,Focused?1.6f:1f))g.DrawPath(pen,path);
         }
-        if (Tab)
+        Color ink=active&&Enabled?Theme.Bg:Enabled?Theme.Text:Theme.Muted;
+        Color subInk=active&&Enabled?Theme.Card:Theme.Muted;
+        float x=(Compact||Primary||Tab?4:12)*k,right=Toggle?48*k:(Compact||Primary||Tab?4:9)*k;
+        if(Dot!=Color.Empty){using(SolidBrush dot=new SolidBrush(Dot))g.FillEllipse(dot,x,Height/2f-4*k,8*k,8*k);x+=14*k;}
+        using(StringFormat sf=new StringFormat(StringFormatFlags.NoWrap))
+        using(Font f=Ui.Semi(9.5f))using(Font small=Ui.Reg(8f))
+        using(SolidBrush tb=new SolidBrush(ink))using(SolidBrush sb=new SolidBrush(subInk))
         {
-            if (Selected) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (SolidBrush selected = new SolidBrush(Theme.PanelHi)) { g.FillPath(selected, p); using (Pen outline = new Pen(Theme.Line, 1f)) g.DrawPath(outline, p); }
-            else if (hoverAmount > 0.01f) using (GraphicsPath p = Theme.Round(r, Height / 2f - 1)) using (SolidBrush hb = new SolidBrush(Color.FromArgb((int)(Theme.PanelHi.A * hoverAmount), Theme.PanelHi))) g.FillPath(hb, p);
-            sf.Alignment = StringAlignment.Center;
-            using (Font f = new Font("Segoe UI Semibold", 9f)) using (SolidBrush tb = new SolidBrush(Selected ? Color.White : (hover ? Theme.Text : Theme.Muted)))
-                g.DrawString(Text, f, tb, new RectangleF(0, 0, Width, Height), sf);
-            return;
+            sf.Trimming=StringTrimming.EllipsisCharacter;sf.LineAlignment=StringAlignment.Center;
+            if(Compact||Primary||Tab)sf.Alignment=StringAlignment.Center;
+            float ww=Math.Max(1f,Width-x-right);
+            if(!Compact&&!Primary&&!Tab&&Sub.Length>0&&Height>=30*k){
+                g.DrawString(Text,f,tb,new RectangleF(x,2*k,ww,Height/2f),sf);
+                g.DrawString(Sub,small,sb,new RectangleF(x,Height/2f-2*k,ww,Height/2f),sf);
+            }else g.DrawString(Text,f,tb,new RectangleF(x,0,ww,Height),sf);
         }
-        bool hi = Selected || (Toggle && On);
-        using (GraphicsPath p = Theme.Round(r, Math.Min(7f * Ui.K(g), Height / 2f - 1)))
-        {
-            Color fill = down || Selected ? Theme.PanelHi : Color.FromArgb(77+(int)(35*hoverAmount),39+(int)(15*hoverAmount),50+(int)(14*hoverAmount));
-            if (Selected && !down) fill = Theme.Accent;
-            using (SolidBrush b = new SolidBrush(fill)) g.FillPath(b, p);
-            if (hi) using (Pen pen = new Pen(Theme.Accent2, 1.2f)) g.DrawPath(pen, p);
-            else if(hoverAmount>.01f || Focused) using(Pen pen=new Pen(Color.FromArgb(Focused ? 225 : (int)(160*hoverAmount), Theme.Accent),1.4f)) g.DrawPath(pen,p);
-        }
-        float x = 13;
-        if (Dot != Color.Empty) { using (SolidBrush db = new SolidBrush(Dot)) g.FillEllipse(db, x, Height / 2f - 4, 8, 8); x += 15; }
-        float right = Toggle ? 50 : 10;
-        using (Font f = new Font("Segoe UI Semibold", 9.5f))
-        using (Font fs = new Font("Segoe UI", 8f))
-        using (SolidBrush tb = new SolidBrush(Selected&&!down?Theme.Bg:Theme.Text))
-        using (SolidBrush mb = new SolidBrush(Selected&&!down?Theme.Card:Theme.Muted))
-        {
-            if (Sub.Length > 0)
-            {
-                g.DrawString(Text, f, tb, new RectangleF(x, 3, Width - x - right, Height / 2f), sf);
-                g.DrawString(Sub, fs, mb, new RectangleF(x, Height / 2f - 3, Width - x - right, Height / 2f), sf);
-            }
-            else g.DrawString(Text, f, tb, new RectangleF(x, 0, Width - x - right, Height), sf);
-        }
-        if (Toggle)
-        {
-            RectangleF tr = new RectangleF(Width - 44, Height / 2f - 8, 32, 16);
-            using (GraphicsPath tp = Theme.Round(tr, 8))
-            {
-                if (On) using (SolidBrush active = new SolidBrush(Theme.Accent2)) g.FillPath(active, tp);
-                else using (SolidBrush ob = new SolidBrush(Color.FromArgb(55, 51, 62))) g.FillPath(ob, tp);
-            }
-            using (SolidBrush kb = new SolidBrush(On ? Theme.Bg : Theme.Muted)) g.FillEllipse(kb, On ? tr.Right - 14 : tr.X + 2, tr.Y + 2, 12, 12);
+        if(Toggle&&Width>50*k){
+            float w=33*k,h=18*k;RectangleF tr=new RectangleF(Width-w-12*k,(Height-h)/2,w,h);
+            using(GraphicsPath tp=Theme.Round(tr,h/2))using(SolidBrush track=new SolidBrush(Shell.Mix(Theme.Bg,Theme.Accent2,togglePos)))g.FillPath(track,tp);
+            float knob=12*k;using(SolidBrush kb=new SolidBrush(Shell.Mix(Theme.Muted,Theme.Bg,togglePos)))g.FillEllipse(kb,tr.X+3*k+(w-knob-6*k)*togglePos,tr.Y+3*k,knob,knob);
         }
     }
 }
@@ -885,14 +883,14 @@ class PCard : Panel
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
         float k = Ui.K(g);
         RectangleF r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        using (GraphicsPath p = Theme.Round(r, 8 * k))
+        using (GraphicsPath p = Theme.Round(r, 14 * k))
         {
-            using (SolidBrush fill = new SolidBrush(Theme.Card)) g.FillPath(fill, p);
+            using (LinearGradientBrush fill = new LinearGradientBrush(r, Shell.Mix(Theme.Card,Theme.CardTop,.45f),Theme.Card,90f)) g.FillPath(fill, p);
             using (Pen pen = new Pen(Theme.Line, 1f)) g.DrawPath(pen, p);
         }
         if (Title.Length == 0) return;
         string t = Ui.Nice(Title); float tw;
-        using (Font f = new Font("Consolas",10.5f,FontStyle.Bold)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) { g.DrawString(t, f, b, 14 * k, 9 * k); tw = g.MeasureString(t, f).Width; }
+        using (Font f = Ui.Semi(11f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) { g.DrawString(t, f, b, 14 * k, 9 * k); tw = g.MeasureString(t, f).Width; }
         if (Hint.Length > 0) using (Font f = Ui.Reg(8.5f)) using (SolidBrush b = new SolidBrush(Theme.Muted)) g.DrawString(Hint, f, b, 20 * k + tw, 12 * k);
         using (Pen rule = new Pen(Color.FromArgb(70, Theme.Line), 1f)) g.DrawLine(rule, 14 * k, 36 * k, Width - 14 * k, 36 * k);
     }
@@ -942,17 +940,18 @@ class PInput : Control
 // label + switch on one line (replaces the plain check boxes)
 class PSwitch : Control
 {
-    bool on, hover;
+    bool on, hover; float pos; int gen;
     public event EventHandler Changed;
     public PSwitch(Control parent, string text, bool value, int x, int y, int w)
     {
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-        BackColor = Color.Transparent; Text = text; on = value; Location = new Point(x, y); Size = new Size(w, 28); Cursor = Cursors.Hand;
+        BackColor = Color.Transparent; Text = text; on = value; pos=value?1f:0f; Location = new Point(x, y); Size = new Size(w, 28); Cursor = Cursors.Hand;
         if (parent != null) parent.Controls.Add(this);
     }
-    public bool Checked { get { return on; } set { if (on == value) return; on = value; Invalidate(); if (Changed != null) Changed(this, EventArgs.Empty); } }
+    public bool Checked { get { return on; } set { if (on == value) return; on = value; Animate(); if (Changed != null) Changed(this, EventArgs.Empty); } }
     // set without raising Changed (used to undo a change that isn't allowed)
-    public void Force(bool v) { on = v; Invalidate(); }
+    public void Force(bool v) { on = v; Animate(); }
+    void Animate(){float start=pos,end=on?1f:0f;int serial=++gen;Motion.Run(Visible&&IsHandleCreated?135:0,delegate(float t){if(!IsDisposed&&serial==gen){pos=start+(end-start)*t;Invalidate();}},null);}
     protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
     protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
     protected override void OnMouseUp(MouseEventArgs e) { if (e.Button == MouseButtons.Left && Enabled && ClientRectangle.Contains(e.Location)) Checked = !on; base.OnMouseUp(e); }
@@ -965,14 +964,13 @@ class PSwitch : Control
         RectangleF tr = new RectangleF(1, Height / 2f - 9 * k, 34 * k, 18 * k);
         using (GraphicsPath tp = Theme.Round(tr, 9 * k))
         {
-            if (on && Enabled) using (SolidBrush lb = new SolidBrush(Theme.Accent)) g.FillPath(lb, tp);
-            else using (SolidBrush ob = new SolidBrush(hover && Enabled ? Color.FromArgb(65, 58, 72) : Color.FromArgb(43, 40, 49))) g.FillPath(ob, tp);
+            using (SolidBrush lb=new SolidBrush(Enabled?Shell.Mix(hover?Theme.PanelHi:Theme.Bg,Theme.Accent,pos):Theme.Panel))g.FillPath(lb,tp);
         }
         float kn = 14 * k;
-        using (SolidBrush kb = new SolidBrush(on && Enabled ? Color.White : Theme.Muted)) g.FillEllipse(kb, on ? tr.Right - kn - 2 * k : tr.X + 2 * k, tr.Y + 2 * k, kn, kn);
-        StringFormat sf = new StringFormat(); sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
+        using (SolidBrush kb = new SolidBrush(on && Enabled ? Theme.Bg : Theme.Muted)) g.FillEllipse(kb, tr.X+2*k+(tr.Width-kn-4*k)*pos, tr.Y + 2 * k, kn, kn);
+        using(StringFormat sf = new StringFormat()) { sf.LineAlignment = StringAlignment.Center; sf.Trimming = StringTrimming.EllipsisCharacter; sf.FormatFlags = StringFormatFlags.NoWrap;
         using (Font f = Ui.Reg(9.5f)) using (SolidBrush b = new SolidBrush(!Enabled ? Color.FromArgb(130, Theme.Muted) : hover ? Color.White : Theme.Text))
-            g.DrawString(Text, f, b, new RectangleF(tr.Right + 10 * k, 0, Width - tr.Right - 10 * k, Height), sf);
+            g.DrawString(Text, f, b, new RectangleF(tr.Right + 10 * k, 0, Width - tr.Right - 10 * k, Height), sf); }
     }
 }
 
@@ -1005,7 +1003,7 @@ class PSeg : Control
             RectangleF c = new RectangleF(3 + i * w, 3, w, Height - 7);
             if (i == sel) using (GraphicsPath p = Theme.Round(c, c.Height / 2)) using (LinearGradientBrush lb = new LinearGradientBrush(new RectangleF(c.X, c.Y, c.Width + 1, c.Height), Enabled ? Theme.Low : Theme.PanelHi, Enabled ? Theme.Accent : Theme.PanelHi, 0f)) g.FillPath(lb, p);
             else if (i == hover && Enabled) using (GraphicsPath p = Theme.Round(c, c.Height / 2)) using (SolidBrush hb = new SolidBrush(Theme.PanelHi)) g.FillPath(hb, p);
-            Color tc = !Enabled ? Color.FromArgb(130, Theme.Muted) : i == sel ? Color.White : i == hover ? Theme.Text : Theme.Muted;
+            Color tc = !Enabled ? Color.FromArgb(130, Theme.Muted) : i == sel ? Theme.Bg : i == hover ? Theme.Text : Theme.Muted;
             using (Font f = i == sel ? Ui.Semi(9f) : Ui.Reg(9f)) using (SolidBrush b = new SolidBrush(tc)) g.DrawString(items[i], f, b, c, sf);
         }
     }
@@ -2859,16 +2857,19 @@ class TaskbarWidget : Form
 
     public static IntPtr Taskbar() { return FindWindow("Shell_TrayWnd", null); }
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    public static bool IsRustAnchor(IntPtr h)
+    {
+        if(h==IntPtr.Zero||!IsWindow(h))return false;
+        StringBuilder cls=new StringBuilder(64);GetClassName(h,cls,cls.Capacity);
+        if(!cls.ToString().Equals("topbar",StringComparison.OrdinalIgnoreCase))return false;
+        uint pid;GetWindowThreadProcessId(h,out pid);
+        try { using(Process p=Process.GetProcessById((int)pid))return p.ProcessName.Equals("topbar",StringComparison.OrdinalIgnoreCase); }catch{return false;}
+    }
     public static IntPtr MediaAnchor()
     {
-        if (Look.RustActive) {
-            IntPtr rust = FindWindow("topbar", "topbar");
-            if (rust == IntPtr.Zero) return IntPtr.Zero;
-            uint pid; GetWindowThreadProcessId(rust, out pid);
-            try { using (Process p = Process.GetProcessById((int)pid)) if (p.ProcessName.Equals("topbar", StringComparison.OrdinalIgnoreCase)) return rust; } catch { }
-            return IntPtr.Zero;
-        }
-        return Taskbar();
+        IntPtr rust=FindWindow("topbar",null);
+        if(IsRustAnchor(rust))return rust;
+        return Look.RustActive?IntPtr.Zero:Taskbar();
     }
     protected virtual IntPtr Anchor() { return Taskbar(); }
     public bool DockIn()
@@ -2877,7 +2878,7 @@ class TaskbarWidget : Form
         if (tb == IntPtr.Zero) return false;
         dockedTo = tb;
         // WinRust has a layered top-level bar; do not reparent into it.
-        if (Look.RustActive && this is MediaWidget) { Floating = true; return true; }
+        if (IsRustAnchor(tb) && this is MediaWidget) { Floating = true; TopMost = true; return true; }
         long style = GetWindowLongPtr(Handle, -16).ToInt64();
         style = (style & ~0x80000000L) | 0x40000000L;                  // -WS_POPUP +WS_CHILD
         SetWindowLongPtr(Handle, -16, new IntPtr(style));
@@ -2925,7 +2926,7 @@ class TaskbarWidget : Form
         {
             WRECT t; IntPtr tb = Anchor();
             if (tb != IntPtr.Zero && GetWindowRect(tb, out t)) { x += t.Left; y += t.Top; }
-            SetWindowPos(Handle, new IntPtr(-1), x, y, w, h, 0x0010);         // TOPMOST, NOACTIVATE
+            WRECT prior; if(!Visible || !GetWindowRect(Handle,out prior) || prior.Left!=x || prior.Top!=y || prior.Right-prior.Left!=w || prior.Bottom-prior.Top!=h) SetWindowPos(Handle, new IntPtr(-1), x, y, w, h, 0x0010);         // TOPMOST, NOACTIVATE
         }
         else SetWindowPos(Handle, IntPtr.Zero, x, y, w, h, 0x0010 | 0x0004);   // NOACTIVATE | NOZORDER
         if (resized) Render();
@@ -2943,7 +2944,19 @@ class TaskbarWidget : Form
         Log.W("tray: " + Text + " can't be docked into the taskbar - floating above it instead");
     }
     // floating only: hidden while something is fullscreen (docked bars are hidden by Windows itself)
-    public bool BlockedByFullscreen() { return Floating && FullscreenActive(); }
+    public bool BlockedByFullscreen() { return Floating && (IsRustAnchor(Anchor()) ? RustFullscreen(Anchor()) : FullscreenActive()); }
+    // WinRust appbars can cause Explorer's global notification state to report fullscreen while desktop apps open.
+    // Hide only when a real foreground window covers this bar's monitor; never overlay a running game.
+    static bool RustFullscreen(IntPtr anchor)
+    {
+        IntPtr fg=GetForegroundWindow(); if(fg==IntPtr.Zero||fg==anchor||IsZoomed(fg))return false;
+        StringBuilder c=new StringBuilder(64); GetClassName(fg,c,c.Capacity);
+        if(c.ToString()=="Progman"||c.ToString()=="WorkerW"||c.ToString()=="Shell_TrayWnd"||IsRustAnchor(fg))return false;
+        IntPtr mon=MonitorFromWindow(anchor,2); if(mon==IntPtr.Zero||MonitorFromWindow(fg,2)!=mon)return false;
+        WRECT r;MONINFO mi=new MONINFO();mi.cbSize=Marshal.SizeOf(typeof(MONINFO));
+        if(!GetWindowRect(fg,out r)||!GetMonitorInfo(mon,ref mi))return false;
+        return r.Left<=mi.rcMonitor.Left+1&&r.Top<=mi.rcMonitor.Top+1&&r.Right>=mi.rcMonitor.Right-1&&r.Bottom>=mi.rcMonitor.Bottom-1;
+    }
     public virtual void Render() { }
     public virtual bool Place() { return false; }
 
@@ -3014,7 +3027,7 @@ class MediaWidget : TaskbarWidget
     public TraySettings S;
     string title = "", artist = ""; bool playing, has;
     int hover, zPrevL, zPrevR, zPlayR, zNextR;
-    bool dragging; int dragGrab;
+    bool dragging; int dragGrab; bool rustPill;
     protected override IntPtr Anchor() { return MediaAnchor(); }
     // Choose the closest valid position without covering occupied sections.
     public static bool FitMedia(int tw, int desired, int width, int minWidth, List<Rectangle> slots, out int x, out int w)
@@ -3047,24 +3060,44 @@ class MediaWidget : TaskbarWidget
         if (has && TaskbarVisible() && Place()) { if (changed || !Visible) Render(); if (!Visible) Show(); }
         else if (Visible) Hide();
     }
+    // Geometry is relative to the real bar and monitor, including negative secondary-screen coordinates.
+    public static bool BesideRust(Rectangle bar, Rectangle screen, int desired, int width, int height, out Rectangle result)
+    {
+        result=Rectangle.Empty;
+        if(bar.Width<bar.Height||bar.Height<22||width<145||height<22||screen.Width<145)return false;
+        Rectangle visible=Rectangle.Intersect(bar,screen);
+        if(visible.Height<bar.Height/2||visible.Width<145)return false;
+        int left=Math.Max(bar.Left,screen.Left)+4, right=Math.Min(bar.Right,screen.Right)-4;
+        int w=Math.Min(width,right-left);if(w<145)return false;
+        int x=Math.Max(left,Math.Min(right-w,bar.Left+desired));
+        bool lower=bar.Top+bar.Height/2>=screen.Top+screen.Height/2;
+        int y=lower?bar.Top-height-4:bar.Bottom+4;
+        if(y<screen.Top||y+height>screen.Bottom)return false;
+        result=new Rectangle(x-bar.Left,y-bar.Top,w,height);return true;
+    }
     public override bool Place()
     {
-        int tw, th; if (!AnchorSize(out tw, out th) || (TrayHost.GameRunning || BlockedByFullscreen())) return false;
-        WRECT tr; if (!GetWindowRect(Anchor(), out tr)) return false;
-        int h = Math.Max(22, th - 4), target = Math.Max(170, h * (S.MediaSize == 0 ? 5 : S.MediaSize == 2 ? 10 : 8));
-        List<Rectangle> slots = TrayHost.MediaSlots(Anchor(), tw, th, Look.RustActive);
-        int desired = dragging ? System.Windows.Forms.Cursor.Position.X - tr.Left - dragGrab : (int)((long)Math.Max(0,tw-target)*S.MediaPosition/1000);
-        int x,w;
-        if (!FitMedia(tw, desired, target, Math.Max(145, h * 4), slots, out x, out w)) return false;
-        MoveTo(x, (th-h)/2, w, h);
-        return true;
+        int tw,th; if(!AnchorSize(out tw,out th)||TrayHost.GameRunning||BlockedByFullscreen())return false;
+        IntPtr anchor=Anchor();WRECT tr;if(!GetWindowRect(anchor,out tr))return false;
+        int h=Math.Max(22,th-4),target=Math.Max(170,h*(S.MediaSize==0?5:S.MediaSize==2?10:8));
+        int desired=dragging?System.Windows.Forms.Cursor.Position.X-tr.Left-dragGrab:(int)((long)Math.Max(0,tw-target)*S.MediaPosition/1000);
+        bool rust=IsRustAnchor(anchor);
+        if(rust){
+            Rectangle bar=Rectangle.FromLTRB(tr.Left,tr.Top,tr.Right,tr.Bottom), screen=Screen.FromHandle(anchor).Bounds, r;
+            if(!BesideRust(bar,screen,desired,target,h,out r))return false;
+            bool changed=!rustPill;rustPill=true;MoveTo(r.X,r.Y,r.Width,r.Height);if(changed)Render();return true;
+        }
+        rustPill=false;
+        List<Rectangle> slots=TrayHost.MediaSlots(anchor,tw,th,false);int x,w;
+        if(!FitMedia(tw,desired,target,Math.Max(145,h*4),slots,out x,out w))return false;
+        MoveTo(x,(th-h)/2,w,h);return true;
     }
     public override void Render()
     {
         int w = BarW, h = BarH; if (w < 20 || h < 10) return;
         using (Bitmap bmp = Picture(w, h)) Push(bmp);
     }
-    public void TestSet(string ti, string ar, bool pl) { title = ti; artist = ar; playing = pl; has = true; }   // CI
+    public void TestSet(string ti, string ar, bool pl, bool rust = false) { title = ti; artist = ar; playing = pl; has = true; rustPill=rust; }   // CI
     // crisp text on a transparent layered bitmap: hinted grayscale anti-aliasing, whole-pixel positions, 1 px shadow
     // 3.40.51: Windows' own hinted text (GDI, like the taskbar) instead of GDI+ grayscale. GDI can't draw onto a
     // see-through bitmap, so the text is drawn white-on-black once, its coverage becomes exact per-pixel alpha,
@@ -3132,6 +3165,12 @@ class MediaWidget : TaskbarWidget
             using (Graphics g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.FromArgb(1, 0, 0, 0));
+                if(rustPill) {
+                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    using(GraphicsPath pill=Theme.Round(new RectangleF(1,1,w-2,h-2),Math.Max(3,h/3f)))
+                    using(SolidBrush fill=new SolidBrush(Color.FromArgb(236,Theme.Card)))
+                    using(Pen line=new Pen(Color.FromArgb(180,Theme.Line))) {g.FillPath(fill,pill);g.DrawPath(line,pill);}
+                }
                 g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 float s = h / 40f, cy = h / 2f, gap = 30f * s, r0 = 13f * s, pad = 6f * s;
@@ -4591,20 +4630,7 @@ static class TrayHost
     public static List<Rectangle> MediaSlots(IntPtr tb, int tw, int th, bool rust)
     {
         List<Rectangle> result = new List<Rectangle>();
-        if (rust) {
-            // v0.9.0 has a settings gear at the far left and no accessible native button bounds.
-            // Reserve the entire center/right region. When aligned left, disable overlay.
-            try {
-                string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"WinRust");
-                foreach (string file in new string[] {"align-left.txt","start-left.txt"})
-                    if (File.Exists(Path.Combine(dir,file)) && File.ReadAllText(Path.Combine(dir,file)).Trim()=="1") return result;
-                if (File.Exists(Path.Combine(dir,"style.txt")) && File.ReadAllText(Path.Combine(dir,"style.txt")).Trim()!="normal") return result;
-            } catch { return result; }
-            int l = th*2, r=tw/4;
-            try { string gear = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "topbar-no-gear.txt"); if (File.Exists(gear) && File.ReadAllText(gear).Trim()=="1") l=4; } catch { }
-            if (r>l) result.Add(Rectangle.FromLTRB(l,0,r,th));
-            return result;
-        }
+        if (rust) return result; // WinRust uses the non-overlapping adjacent overlay.
         int[] a; G.RECT tr, prior; bool stale;
         if (!GetWindowRect(tb,out tr)) return result;
         lock(scan) {
@@ -4643,6 +4669,7 @@ static class TrayHost
         form.Show(); form.Activate();
     }
     public static void Changed() { S.Save(); Apply(); }
+    public static void RefreshAppearance(){if(media!=null&&!media.IsDisposed)media.Render();}
 
     public static void Apply()
     {
@@ -4725,11 +4752,11 @@ static class TrayHost
     {
         try
         {
-            if (media != null && media.DockLost()) { Log.W("tray: Explorer restarted - docking again"); media.Dispose(); media = null; Apply(); return; }
-            if (S.MediaOn && media == null && DateTime.Now > retryAt && TaskbarWidget.MediaAnchor() != IntPtr.Zero) { retryAt = DateTime.Now.AddSeconds(15); Apply(); return; }
+            if (media != null && media.DockLost()) { Log.W("tray: desktop bar changed - attaching media again"); media.Dispose(); media = null; Apply(); return; }
+            if (S.MediaOn && media == null && DateTime.Now > retryAt && TaskbarWidget.MediaAnchor() != IntPtr.Zero) { retryAt = DateTime.Now.AddSeconds(2); Apply(); return; }
             bool hidden = game || TaskbarWidget.FullscreenActive();
             Ts.Paused = hidden;
-            if (S.MediaOn && !Look.RustActive && !hidden && !scanning && (scanDirty || (DateTime.Now-lastScan).TotalSeconds >= 15)) StartScan();
+            if (S.MediaOn && !TaskbarWidget.IsRustAnchor(TaskbarWidget.MediaAnchor()) && !hidden && !scanning && (scanDirty || (DateTime.Now-lastScan).TotalSeconds >= 15)) StartScan();
             MediaSession.BarWanted = media != null && !game && !media.BlockedByFullscreen();
             if (S.SensorsOn && S.Mode == 0) foreach (TsBar b in bars) if (!b.Alive || !IsWindow(b.Tb)) { Refresh(true); break; }
         }
@@ -4996,9 +5023,10 @@ class TrayForm : PWindow
     readonly PSwitch[] sens = new PSwitch[Ts.N]; PSeg layout, position, showOn; VButton ml, mr, rp;
     public TrayForm() : base("Tray customization", "The media bar and the sensors (TraySense) on your taskbar. Changes apply right away.", 720, 678, true)
     {
-        s = TrayHost.S;
+        s = TrayHost.S ?? new TraySettings();
         // ---- left: media bar + sensors
         PCard cm = new PCard(this, "Media bar", 20, 84, 336, 112);
+        if(TaskbarWidget.IsRustAnchor(TaskbarWidget.MediaAnchor()))cm.Hint="Alongside WinRust";
         Sw(cm, "Media bar (drag song title to move)", s.MediaOn, 14, 40, 308, delegate(bool v) { s.MediaOn = v; });
         Sw(cm, "Artist under the song", s.MediaArtist, 14, 72, 308, delegate(bool v) { s.MediaArtist = v; });
 
@@ -7609,6 +7637,22 @@ class TrayApp : ApplicationContext
     ToolStripMenuItem mAuto, mLow, mDesk, mStatus;
     static readonly string Dir = Path.Combine(Config.Root, "PUPPYTOOL");
 
+    public void ReloadAppearance(bool force,string page)
+    {
+        string style=Look.Get("cutetool.style","Seaside");
+        if(hud==null||hud.IsDisposed||(!force&&Theme.Style==style))return;
+        try{hud.BeginInvoke((MethodInvoker)delegate{
+            if(hud==null||hud.IsDisposed)return;Hud previous=hud;
+            Theme.SelectStyle(style);TrayHost.RefreshAppearance();
+            Icon oldLow=icoLow,oldDesk=icoDesk;icoLow=MakeIcon(Theme.Low);icoDesk=MakeIcon(Theme.Desk);
+            if(tray!=null)tray.Icon=tray.Icon==oldDesk?icoDesk:icoLow;
+            oldLow.Dispose();oldDesk.Dispose();
+            hud=new Hud(this);hud.Bounds=previous.Bounds;
+            bool show=previous.Visible;previous.Hide();previous.Dispose();
+            if(show){hud.Show();hud.Go(page);}
+        });}catch(InvalidOperationException){}
+    }
+
     public TrayApp()
     {
         // 3.24.7: undo the High priority Thread boost gave to something that isn't a game (not a game)
@@ -7619,24 +7663,9 @@ class TrayApp : ApplicationContext
         hasDesk = Power.Exists(Power.DeskGuid);
         Power.EnsureLowName();
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
-        Motion.Suppress = delegate { return activeGame.Length > 0 || (hud != null && (!hud.Visible || hud.WindowState == FormWindowState.Minimized)); };
+        Motion.Suppress = delegate { return activeGame.Length > 0 || (hud != null && (!hud.Visible || hud.WindowState == FormWindowState.Minimized || !Hud.OwnWindowInFront())); };
         hud = new Hud(this);
-        Look.Applied += delegate {
-            string style = Look.Get("cutetool.style", "Seaside");
-            if (Theme.Style == style || hud.IsDisposed) return;
-            hud.BeginInvoke((MethodInvoker)delegate {
-                Hud previous = hud;
-                Theme.SelectStyle(style);
-                Icon oldLow = icoLow, oldDesk = icoDesk;
-                icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
-                tray.Icon = tray.Icon == oldDesk ? icoDesk : icoLow;
-                oldLow.Dispose(); oldDesk.Dispose();
-                hud = new Hud(this);
-                hud.Bounds = previous.Bounds;
-                if (previous.Visible) { hud.Show(); hud.Go("look"); }
-                previous.Dispose();
-            });
-        };
+        Look.Applied += delegate { ReloadAppearance(false,"look"); };
         // Hardware Hub: re-apply validated GPU tuning (or undo it after a crash), then watch it while it's being tested
         SynchronizationContext hwUi = SynchronizationContext.Current;
         HwGpu.Startup(delegate(string msg) { if (hwUi != null) hwUi.Post(delegate { Balloon(msg); }, null); }, delegate { return activeGame.Length > 0; });

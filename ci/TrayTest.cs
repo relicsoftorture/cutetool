@@ -82,6 +82,15 @@ static class TrayTest
         if (!MediaWidget.FitMedia(1920,1200,300,150,slots,out mediaX,out w) || mediaX!=1090 || w!=300) { Console.WriteLine("FAIL: media drag right"); fail++; }
         if (MediaWidget.FitMedia(1920,0,300,150,new List<Rectangle>(),out mediaX,out w)) { Console.WriteLine("FAIL: media overlaps a filled bar"); fail++; }
         if (!MediaWidget.FitMedia(1920,0,300,150,new List<Rectangle>{new Rectangle(10,0,180,48)},out mediaX,out w)||w!=180) { Console.WriteLine("FAIL: media compact fit"); fail++; }
+        Rectangle placed;
+        if(!MediaWidget.BesideRust(new Rectangle(0,1032,1920,48),new Rectangle(0,0,1920,1080),0,352,44,out placed)||placed.X!=4||placed.Y!=-48){Console.WriteLine("FAIL: WinRust bottom bar");fail++;}
+        if(!MediaWidget.BesideRust(new Rectangle(-1920,0,1920,48),new Rectangle(-1920,0,1920,1080),1700,352,44,out placed)||placed.Right>1920||placed.Y!=52){Console.WriteLine("FAIL: WinRust top secondary monitor");fail++;}
+        if(MediaWidget.BesideRust(new Rectangle(0,1079,1920,48),new Rectangle(0,0,1920,1080),0,352,44,out placed)){Console.WriteLine("FAIL: hidden WinRust bar");fail++;}
+        if(MediaWidget.BesideRust(new Rectangle(0,0,40,1080),new Rectangle(0,0,1920,1080),0,352,44,out placed)){Console.WriteLine("FAIL: vertical bar must not overlap");fail++;}
+        using(MediaWidget rust=new MediaWidget(new TraySettings())){
+            rust.TestSet("Example track","Example artist",true,true);
+            using(Bitmap img=rust.Picture(352,44)){Directory.CreateDirectory("shots");img.Save(Path.Combine("shots","winrust-media.png"));if(img.GetPixel(170,20).A<150){Console.WriteLine("FAIL: WinRust pill surface");fail++;}}
+        }
         using (Bitmap icon=Theme.TrayBitmap(64,Color.MediumPurple)) { if (icon.GetPixel(0,0).A!=0 || icon.GetPixel(32,32).A==0) { Console.WriteLine("FAIL: cat power icon alpha"); fail++; } icon.Save(Path.Combine("shots","cat-power.png")); }
         TraySettings s = new TraySettings(); s.Layout = 2; s.Position = 1; s.Mask = 5; s.MediaPosition=650; s.MediaSize=2; s.Save();
         TraySettings l = TraySettings.Load();

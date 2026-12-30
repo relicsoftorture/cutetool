@@ -16,17 +16,17 @@ using System.Windows.Forms;
 static class Motion
 {
     public static Func<bool> Suppress;
-    sealed class Anim { public DateTime T0; public int Ms; public Action<float> Step; public Action Done; }
+    sealed class Anim { public long T0; public int Ms; public Action<float> Step; public Action Done; }
     static readonly List<Anim> live = new List<Anim>();
     static System.Windows.Forms.Timer clock;
     public static float Ease(float t) { if (t <= 0f) return 0f; if (t >= 1f) return 1f; float u = 1f - t; return 1f - u * u * u; }
-    public static bool Off { get { try { return !SystemInformation.IsMenuAnimationEnabled || (Suppress != null && Suppress()); } catch { return false; } } }
+    public static bool Off { get { try { return !AtelierPrefs.Animations || (Suppress != null && Suppress()); } catch { return false; } } }
     public static void Run(int ms, Action<float> step, Action done)
     {
         if (ms <= 0 || Off) { step(1f); if (done != null) done(); return; }
-        Anim a = new Anim(); a.T0 = DateTime.UtcNow; a.Ms = ms; a.Step = step; a.Done = done;
+        Anim a = new Anim(); a.T0 = System.Diagnostics.Stopwatch.GetTimestamp(); a.Ms = ms; a.Step = step; a.Done = done;
         live.Add(a);
-        if (clock == null) { clock = new System.Windows.Forms.Timer(); clock.Interval = 12; clock.Tick += delegate { Pump(); }; }
+        if (clock == null) { clock = new System.Windows.Forms.Timer(); clock.Interval = 16; clock.Tick += delegate { Pump(); }; }
         if (!clock.Enabled) clock.Start();
     }
     static void Pump()
@@ -34,7 +34,7 @@ static class Motion
         Anim[] now = live.ToArray();
         foreach (Anim a in now)
         {
-            float t = (float)((DateTime.UtcNow - a.T0).TotalMilliseconds / a.Ms);
+            float t = Off ? 1f : (float)((System.Diagnostics.Stopwatch.GetTimestamp()-a.T0)*1000.0/System.Diagnostics.Stopwatch.Frequency/a.Ms);
             bool end = t >= 1f;
             try { a.Step(Motion.Ease(end ? 1f : t)); } catch (Exception ex) { Log.W("animation: " + ex.Message); end = true; }
             if (end) { live.Remove(a); try { if (a.Done != null) a.Done(); } catch (Exception ex) { Log.W("animation: " + ex.Message); } }
@@ -69,6 +69,7 @@ class FlowCard : PCard
 {
     sealed class FRow { public Control[] Items; public int H; public int MaxW; }
     readonly List<FRow> rows = new List<FRow>();
+    public bool Half;
     public bool Hidden;   // not laid out while true (a Control's own Visible is false for every card of a page that is not on screen)
     public FlowCard(string title) : base(null, title, 0, 0, 200, 100) { }
     public void SetShown(bool on) { Hidden = !on; Visible = on; }
@@ -86,10 +87,11 @@ class FlowCard : PCard
         foreach (FRow r in rows)
         {
             int n = r.Items.Length, rh = Shell.S(r.H);
-            int iw = (w - 2 * pad - gap * (n - 1)) / n;
+            int per = Half ? Math.Max(1,Math.Min(n,(w-2*pad+gap)/Shell.S(147))) : n;
+            int iw = Math.Max(1,(w - 2 * pad - gap * (per - 1)) / per);
             if (r.MaxW > 0 && n == 1) iw = Math.Min(iw, Shell.S(r.MaxW));
-            for (int i = 0; i < n; i++) r.Items[i].SetBounds(pad + i * (iw + gap), y, iw, rh);
-            y += rh + gap;
+            for (int i = 0; i < n; i++) r.Items[i].SetBounds(pad + (i%per) * (iw + gap), y+(i/per)*(rh+gap), iw, rh);
+            y += ((n+per-1)/per)*(rh+gap);
         }
         SetBounds(Left, Top, w, Math.Max(Shell.S(60), y - gap + pad));
     }
@@ -99,13 +101,21 @@ class FlowPage : SmoothScrollPanel
 {
     readonly List<FlowCard> cards = new List<FlowCard>();
     public FlowPage() { BackColor = Theme.Bg; AutoScrollMargin = new Size(0, Shell.S(20)); }
-    public FlowCard Card(string title) { FlowCard c = new FlowCard(title); cards.Add(c); Controls.Add(c); return c; }
+    public FlowCard Card(string title) { return Card(title,false); }
+    public FlowCard Card(string title,bool half) { FlowCard c = new FlowCard(title); c.Half=half; cards.Add(c); Controls.Add(c); return c; }
     public void Clear() { foreach (FlowCard c in cards) { Controls.Remove(c); c.Dispose(); } cards.Clear(); }
     public void Relayout()
     {
         if (cards.Count == 0 || ClientSize.Width < 120) return;
         int w = ClientSize.Width - Shell.S(4), gap = Shell.S(14), y = 0, off = AutoScrollPosition.Y;
-        foreach (FlowCard c in cards) { if (c.Hidden) continue; c.LayoutTo(w); c.Location = new Point(0, y + off); y += c.Height + gap; }
+        for(int i=0;i<cards.Count;i++){
+            FlowCard c=cards[i];if(c.Hidden)continue;
+            if(w>=Shell.S(700)&&c.Half&&i+1<cards.Count&&cards[i+1].Half&&!cards[i+1].Hidden){
+                FlowCard other=cards[++i];int first=(w-gap)/2; c.LayoutTo(first);other.LayoutTo(w-gap-first);
+                c.Location=new Point(0,y+off);other.Location=new Point(first+gap,y+off);
+                int h=Math.Max(c.Height,other.Height);c.Height=h;other.Height=h;y+=h+gap;
+            }else{c.LayoutTo(w);c.Location=new Point(0,y+off);y+=c.Height+gap;}
+        }
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
 }
@@ -147,11 +157,11 @@ class ShellNav : Control
     public string Selected = "", Version = "";
     public event Action<NavPage> PageClick; public event Action<NavGroup> GroupClick; public event Action SearchClick;
     sealed class Hit { public Rectangle R; public NavGroup G; public NavPage P; public int Kind; }
-    readonly List<Hit> hits = new List<Hit>(); Hit hover;
+    readonly List<Hit> hits = new List<Hit>(); Hit hover; Bitmap logo; float groupMarker=-1; int markerIndex=-1;
     public ShellNav()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        BackColor = Theme.Card; Cursor = Cursors.Default;
+        BackColor = Theme.Card; Cursor = Cursors.Default; logo=Theme.TrayBitmap(64,Theme.Accent);
     }
     public NavGroup GroupOf(string pageId) { foreach (NavGroup g in Groups) foreach (NavPage p in g.Pages) if (p.Id == pageId) return g; return null; }
     int generation;
@@ -160,9 +170,10 @@ class ShellNav : Control
     {
         int serial=++generation;
         if (target==null) return;
+        int index=Groups.IndexOf(target);float from=groupMarker<0?index:groupMarker;markerIndex=index;
         Motion.Run(animate ? 165 : 0, delegate(float t) {
             if (generation!=serial || IsDisposed) return;
-            keyPress=1f-t; Invalidate();
+            keyPress=1f-t;groupMarker=from+(index-from)*t; Invalidate();
         }, null);
     }
     Hit At(Point pt) { foreach (Hit h in hits) if(h.R.Contains(pt)) return h; return null; }
@@ -196,29 +207,32 @@ class ShellNav : Control
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        Graphics g=e.Graphics;g.Clear(Theme.Card);hits.Clear();
-        int rail=Shell.S(60),pad=rail+Shell.S(8),w=Width-pad-Shell.S(8);
+        Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Theme.Card);hits.Clear();
+        int rail=Shell.S(64),pad=rail+Shell.S(12),w=Width-pad-Shell.S(12);
         if(w<30||Groups.Count==0)return;
         NavGroup current=GroupOf(Selected)??Groups[0];
         int top=Shell.S(60),rh=Math.Min(Shell.S(60),(Height-top-Shell.S(10))/Groups.Count);
-        using(Font brand=new Font("Consolas",15,FontStyle.Bold))
+        using(Font brand=Ui.Semi(16))
         using(Font tiny=Ui.Semi(8))using(Font normal=Ui.Reg(9))using(Font bold=Ui.Semi(9)){
-            using(SolidBrush b=new SolidBrush(Theme.Bg))g.FillRectangle(b,0,0,rail,Height);
-            Pocket.Cat(g,rail/2,top/2,Math.Max(1,Shell.S(2)),0);
-            Caption(g,new Rectangle(pad,0,w,top),"CuteTool",brand,Theme.Text,false);
+            using(LinearGradientBrush b=new LinearGradientBrush(new Rectangle(0,0,rail,Math.Max(1,Height)),Theme.CardTop,Theme.Bg,90f))g.FillRectangle(b,0,0,rail,Height);
+            if(logo!=null)g.DrawImage(logo,new Rectangle((rail-Shell.S(32))/2,Shell.S(13),Shell.S(32),Shell.S(32)));
+            Caption(g,new Rectangle(pad,Shell.S(4),w,Shell.S(34)),"CuteTool",brand,Theme.Text,false);
+            Caption(g,new Rectangle(pad,Shell.S(34),w,Shell.S(18)),Theme.Style,tiny,Theme.Accent2,false);
+            if(groupMarker<0||markerIndex!=Groups.IndexOf(current)){groupMarker=Groups.IndexOf(current);markerIndex=(int)groupMarker;}
+            Fill(g,new Rectangle(Shell.S(5),top+(int)(groupMarker*rh)+Shell.S(3),rail-Shell.S(10),Math.Max(2,rh-Shell.S(9))),Theme.PanelHi,Shell.S(12));
             for(int i=0;i<Groups.Count;i++){
                 NavGroup group=Groups[i];bool active=current==group;
                 Rectangle r=new Rectangle(Shell.S(3),top+i*rh,rail-Shell.S(6),rh-Shell.S(3));
                 hits.Add(new Hit{G=group,R=r});
-                if(active)r.Offset(0,(int)Math.Round(keyPress*Shell.S(2)));
-                if(active||hover!=null&&hover.G==group)Fill(g,r,active?Theme.Accent:Theme.PanelHi,Shell.S(8));
-                Color ink=active?Theme.Bg:Theme.Muted;
-                if(r.Height>=Shell.S(35))Pocket.Icon(g,i,r.X+r.Width/2,r.Y+r.Height/3,Math.Max(1,Shell.S(2)),active?ink:Theme.Accent2);
+                if(!active&&hover!=null&&hover.G==group)Fill(g,r,Theme.Panel,Shell.S(10));
+                Color ink=active?Theme.Accent:Theme.Muted;
+                if(r.Height>=Shell.S(35)) DrawGlyph(g,i,r.X+r.Width/2,r.Y+r.Height/3,Math.Max(8,Shell.S(10)),ink);
+                if(active)Fill(g,new Rectangle(Shell.S(3),r.Y+Shell.S(10),Shell.S(2),Math.Max(2,r.Height-Shell.S(20))),Theme.Accent,Shell.S(2));
                 Caption(g,new Rectangle(r.X,r.Height>=Shell.S(35)?r.Bottom-Shell.S(20):r.Y,r.Width,r.Height>=Shell.S(35)?Shell.S(20):r.Height),group.Title,tiny,ink,true);
             }
             int y=top;
             Rectangle search=new Rectangle(pad,y,w,Shell.S(34));hits.Add(new Hit{R=search});
-            Fill(g,search,hover!=null&&hover.R==search?Theme.PanelHi:Theme.Bg,Shell.S(6));
+            Fill(g,search,hover!=null&&hover.R==search?Theme.PanelHi:Theme.Panel,Shell.S(10));
             Caption(g,new Rectangle(pad+Shell.S(7),y,w-Shell.S(55),search.Height),"Search",normal,Theme.Text,false);
             Caption(g,new Rectangle(search.Right-Shell.S(52),y,Shell.S(50),search.Height),"Ctrl K",tiny,Theme.Accent,true);
             y=search.Bottom+Shell.S(12);
@@ -227,8 +241,8 @@ class ShellNav : Control
             int step=Math.Min(Shell.S(40),Math.Max(1,(Height-y-Shell.S(8))/Math.Max(1,current.Pages.Count)));
             foreach(NavPage p in current.Pages){
                 Rectangle r=new Rectangle(pad,y,w,step-2);hits.Add(new Hit{P=p,R=r});bool active=p.Id==Selected;
-                if(active||hover!=null&&hover.P==p)Fill(g,r,active?Theme.PanelHi:Theme.Panel,Shell.S(6));
-                if(active)Pocket.Icon(g,9,pad+Shell.S(8),y+r.Height/2,Math.Max(1,Shell.S(1)),Theme.Accent);
+                if(active||hover!=null&&hover.P==p)Fill(g,r,active?Theme.PanelHi:Theme.Panel,Shell.S(10));
+                if(active)Fill(g,new Rectangle(pad+Shell.S(3),y+Shell.S(5),Shell.S(3),Math.Max(2,r.Height-Shell.S(10))),Theme.Accent,Shell.S(2));
                 int badge=p.Badge.Length==0?0:Shell.S(45);
                 Caption(g,new Rectangle(pad+Shell.S(17),y,w-Shell.S(18)-badge,r.Height),p.Title,active?bold:normal,active?Theme.Text:Theme.Muted,false);
                 if(badge>0)Caption(g,new Rectangle(r.Right-badge,y,badge,r.Height),p.Badge,tiny,Theme.Accent,true);
@@ -237,6 +251,25 @@ class ShellNav : Control
             if(Height-y>Shell.S(33))Caption(g,new Rectangle(pad,Height-Shell.S(31),w,Shell.S(24)),Version,tiny,Theme.Muted,true);
         }
     }
+    protected override void Dispose(bool disposing){if(disposing&&logo!=null){logo.Dispose();logo=null;}base.Dispose(disposing);}
+    static void DrawGlyph(Graphics g,int index,int x,int y,int z,Color color)
+    {
+        float a=z*.75f; using(Pen p=new Pen(color,Math.Max(1.5f,z*.155f))){
+            p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;p.LineJoin=LineJoin.Round;
+            switch(index){
+                case 0:g.DrawLines(p,new PointF[]{new PointF(x-a,y),new PointF(x,y-a),new PointF(x+a,y),new PointF(x+a*.7f,y),new PointF(x+a*.7f,y+a),new PointF(x-a*.7f,y+a),new PointF(x-a*.7f,y)});break;
+                case 1:g.DrawArc(p,x-a,y-a*.5f,a*2,a*1.35f,180,180);g.DrawLines(p,new PointF[]{new PointF(x-a,y+a*.2f),new PointF(x-a*.42f,y+a*.65f),new PointF(x,y+a*.15f),new PointF(x+a*.42f,y+a*.65f),new PointF(x+a,y+a*.2f)});g.DrawLine(p,x-a*.5f,y,x-a*.1f,y);g.DrawLine(p,x-a*.3f,y-a*.2f,x-a*.3f,y+a*.2f);break;
+                case 2:g.DrawLines(p,new PointF[]{new PointF(x-a,y+a*.5f),new PointF(x-a*.5f,y),new PointF(x,y+a*.25f),new PointF(x+a*.35f,y-a*.7f),new PointF(x+a,y-a*.45f)});break;
+                case 3:g.DrawRectangle(p,x-a*.55f,y-a*.55f,a*1.1f,a*1.1f);for(int i=-1;i<=1;i++){float d=i*a*.35f;g.DrawLine(p,x+d,y-a*.55f,x+d,y-a);g.DrawLine(p,x+d,y+a*.55f,x+d,y+a);g.DrawLine(p,x-a*.55f,y+d,x-a,y+d);g.DrawLine(p,x+a*.55f,y+d,x+a,y+d);}break;
+                case 4:g.DrawEllipse(p,x-a,y-a,a*2,a*2);g.DrawEllipse(p,x-a*.23f,y-a*.24f,a*.46f,a*.46f);g.DrawLine(p,x+a*.2f,y+a*.8f,x+a*.8f,y+a*.18f);break;
+                case 5:g.DrawRectangle(p,x-a,y-a*.65f,a*2,a*1.25f);g.DrawLine(p,x,y+a*.6f,x,y+a);g.DrawLine(p,x-a*.45f,y+a,x+a*.45f,y+a);break;
+                case 6:g.DrawLine(p,x-a*.25f,y+a*.3f,x-a*.25f,y-a*.7f);g.DrawLine(p,x-a*.25f,y-a*.7f,x+a*.6f,y-a);g.DrawLine(p,x+a*.6f,y-a,x+a*.6f,y+a*.05f);g.DrawEllipse(p,x-a*.75f,y+a*.1f,a*.5f,a*.5f);g.DrawEllipse(p,x+a*.1f,y-a*.15f,a*.5f,a*.5f);break;
+                case 7:g.DrawRectangle(p,x-a,y-a*.6f,a*2,a*1.35f);g.DrawLine(p,x-a,y-a*.05f,x+a,y-a*.05f);break;
+                default:g.DrawEllipse(p,x-a*.48f,y-a*.48f,a*.96f,a*.96f);for(int i=0;i<8;i++){double t=i*Math.PI/4;g.DrawLine(p,x+(float)Math.Cos(t)*a*.6f,y+(float)Math.Sin(t)*a*.6f,x+(float)Math.Cos(t)*a,y+(float)Math.Sin(t)*a);}break;
+            }
+        }
+    }
+
 }
 
 static class Pocket
@@ -272,65 +305,93 @@ class OrbitBanner : Control
 {
     string mode="Automatic",detail="Switch power plans when a game starts";
     readonly System.Windows.Forms.Timer pulse=new System.Windows.Forms.Timer();
-    int tick,scene,pet;
+    Bitmap[] frames; Bitmap logo; int tick,scene; long lastSample;
+    double cpu=-1,ram=-1,gpu=-1;long previousIdle,previousTotal;
+    [DllImport("kernel32.dll")]static extern bool GetSystemTimes(out long idle,out long kernel,out long user);
+    [StructLayout(LayoutKind.Sequential)]struct Mem { public uint Size,Load;public ulong Total,Avail,Page,PageAvail,Virtual,VirtualAvail,Extended; }
+    [DllImport("kernel32.dll")]static extern bool GlobalMemoryStatusEx(ref Mem m);
     public OrbitBanner(){
         DoubleBuffered=true;ResizeRedraw=true;BackColor=Theme.Card;Cursor=Cursors.Hand;TabStop=true;AccessibleRole=AccessibleRole.PushButton;
-        AccessibleName="Change Pocket scene";pulse.Interval=90;
-        pulse.Tick+=delegate{if(Motion.Off||!Visible){pulse.Stop();return;}if(pet>0)pet--;tick=(tick+1)%1200;Invalidate();};
+        AccessibleName="Change ambient background";logo=Theme.TrayBitmap(128,Theme.Accent);
+        pulse.Interval=90;pulse.Tick+=delegate{
+            if(!CanAnimate){pulse.Stop();return;}
+            tick=(tick+1)%240;Sample();
+            Invalidate();
+        };
     }
-    void Sync(){pulse.Enabled=Visible&&IsHandleCreated&&!Motion.Off&&!IsDisposed;}
-    protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);if(pulse!=null)Sync();}
-    protected override void Dispose(bool disposing){if(disposing)pulse.Dispose();base.Dispose(disposing);}
-    protected override void OnClick(EventArgs e){scene=(scene+1)%3;pet=Motion.Off?0:12;Invalidate();base.OnClick(e);}
+    bool CanAnimate {get{return Visible&&IsHandleCreated&&!IsDisposed&&!Motion.Off&&AtelierPrefs.Ambient&&Hud.OwnWindowInFront();}}
+    public void Sync(){if(pulse!=null&&!IsDisposed){if(CanAnimate&&!pulse.Enabled){Sample();pulse.Start();}else if(!CanAnimate)pulse.Stop();}}
+    public bool Animating {get{return pulse.Enabled;}}
+    protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);Sync();}
+    protected override void OnVisibleChanged(EventArgs e){base.OnVisibleChanged(e);Sync();}
+    protected override void Dispose(bool disposing){if(disposing){pulse.Dispose();FreeFrames();if(logo!=null)logo.Dispose();}base.Dispose(disposing);}
+    void FreeFrames(){if(frames!=null){foreach(Bitmap b in frames)if(b!=null)b.Dispose();frames=null;}}
+    protected override void OnClick(EventArgs e){scene=(scene+1)%3;tick=0;FreeFrames();Invalidate();base.OnClick(e);}
     protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Space||e.KeyCode==Keys.Enter){OnClick(EventArgs.Empty);e.Handled=true;}base.OnKeyDown(e);}
-    public void SetMode(string title,string hint){
-        Sync();if(title==mode&&detail==hint)return;mode=title;detail=hint;Invalidate();
+    public void SetMode(string title,string hint){Sync();if(Visible&&Hud.OwnWindowInFront()&&!Motion.Off)Sample();if(title==mode&&detail==hint){if(Visible&&!Animating)Invalidate();return;}mode=title;detail=hint;Invalidate();}
+    void Sample(){
+        long now=System.Diagnostics.Stopwatch.GetTimestamp();if(now-lastSample<System.Diagnostics.Stopwatch.Frequency)return;lastSample=now;
+        long idle,kernel,user;if(GetSystemTimes(out idle,out kernel,out user)){
+            long total=kernel+user;if(previousTotal>0&&total>previousTotal)cpu=Math.Max(0,Math.Min(100,100d*(1d-(double)(idle-previousIdle)/(total-previousTotal))));
+            previousIdle=idle;previousTotal=total;
+        }
+        Mem m=new Mem();m.Size=(uint)Marshal.SizeOf(typeof(Mem));if(GlobalMemoryStatusEx(ref m))ram=m.Load;
+        gpu=Ts.Wanted&&!Ts.Paused&&Ts.Ok[Ts.GPU]?Ts.Val[Ts.GPU]:-1;
+    }
+    void BuildFrames(){
+        if(frames!=null)return;frames=new Bitmap[24];
+        for(int i=0;i<frames.Length;i++){
+            Bitmap b=new Bitmap(384,100);
+            using(Graphics g=Graphics.FromImage(b)){
+                Rectangle r=new Rectangle(0,0,b.Width,b.Height);g.Clear(Theme.Card);
+                using(LinearGradientBrush bg=new LinearGradientBrush(r,Theme.Card,Shell.Mix(Theme.PanelHi,Theme.Bg,.2f),20f+scene*38f))g.FillRectangle(bg,r);
+                double t=i*Math.PI*2/frames.Length;
+                Color[] colors={Theme.Accent2,Theme.Accent};
+                for(int j=0;j<2;j++){
+                    float cx=(float)(b.Width*(.6+j*.25)+Math.Sin(t+j*2)*b.Width*.13);
+                    float cy=(float)(b.Height*(.15+j*.6)+Math.Cos(t+j)*b.Height*.25);
+                    using(GraphicsPath path=new GraphicsPath()){
+                        path.AddEllipse(cx-155,cy-78,310,156);
+                        using(PathGradientBrush glow=new PathGradientBrush(path)){glow.CenterColor=Color.FromArgb(j==0?105:82,colors[(j+scene)%2]);glow.SurroundColors=new Color[]{Color.FromArgb(0,colors[(j+scene)%2])};g.FillPath(glow,path);}
+                    }
+                }
+            }
+            frames[i]=b;
+        }
+    }
+    static string Readout(double v){return v<0?"—":Math.Round(v)+"%";}
+    void Metric(Graphics g,int x,int y,int w,string name,double value){
+        using(Font label=Ui.Reg(8))using(Font num=Ui.Semi(13)){
+            TextRenderer.DrawText(g,name,label,new Rectangle(x,y,w,Shell.S(17)),Theme.Muted,TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis);
+            TextRenderer.DrawText(g,Readout(value),num,new Rectangle(x,y+Shell.S(18),w,Shell.S(26)),Theme.Text,TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis);
+        }
+        Rectangle r=new Rectangle(x,y+Shell.S(49),Math.Max(1,w-Shell.S(12)),Shell.S(4));
+        using(SolidBrush bg=new SolidBrush(Theme.Line))g.FillRectangle(bg,r);
+        if(value>=0)using(SolidBrush b=new SolidBrush(Theme.Accent2))g.FillRectangle(b,r.X,r.Y,(int)(r.Width*Math.Max(0,Math.Min(100,value))/100),r.Height);
     }
     protected override void OnPaint(PaintEventArgs e){
         if(Width<20||Height<20)return;
-        Graphics g=e.Graphics;int w=Width,h=Height,s=Math.Max(1,Math.Min(h/27,w/54)),cx=w/5;
-        int phase=Motion.Off?0:tick;
-        Color sky=scene==0?Color.FromArgb(55,28,51):scene==1?Color.FromArgb(105,43,56):Color.FromArgb(32,29,60);
-        Color horizon=scene==0?Color.FromArgb(153,64,69):scene==1?Color.FromArgb(255,155,102):Color.FromArgb(88,67,133);
-        if(Theme.Style=="Cappie"){sky=Theme.Bg;horizon=scene==0?Color.FromArgb(116,56,152):scene==1?Theme.Accent:Theme.Panel;}
-        if(Theme.Style=="Seaside"){sky=Theme.Bg;horizon=scene==0?Color.FromArgb(86,111,151):scene==1?Color.FromArgb(168,97,121):Theme.PanelHi;}
-        if(Theme.Style=="Phoenix"){sky=Theme.Bg;horizon=scene==0?Color.FromArgb(52,106,170):scene==1?Theme.Accent:Theme.Panel;}
-        using(LinearGradientBrush bg=new LinearGradientBrush(ClientRectangle,sky,horizon,90f))g.FillRectangle(bg,ClientRectangle);
-        using(SolidBrush b=new SolidBrush(Theme.Accent2)){
-            int radius=h/5;
-            if(Theme.Style!="Hu Tao")b.Color=Theme.Accent;
-            g.FillEllipse(b,cx+10*s-radius,h/3-radius,2*radius,2*radius);
-            if(scene==0&&Theme.Style=="Hu Tao"){b.Color=sky;g.FillEllipse(b,cx+12*s-radius,h/3-radius-2*s,2*radius,2*radius);}
-            for(int i=0;i<39;i++){
-                int x=(i*167+phase*(i%2+1)/3)%w,y=(i*79+23)%h;
-                b.Color=Color.FromArgb(125+(int)(90*Math.Sin(i+phase*.14)),Theme.Text);
-                g.FillRectangle(b,x,y,2,2);if(i%6==0){g.FillRectangle(b,x-2,y,6,2);g.FillRectangle(b,x,y-2,2,6);}
+        Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBilinear;BuildFrames();
+        Rectangle r=new Rectangle(1,1,Width-2,Height-2);
+        using(GraphicsPath path=Theme.Round(r,Shell.S(17))){
+            GraphicsState state=g.Save();g.SetClip(path);
+            int i=(Motion.Off||!AtelierPrefs.Ambient)?0:tick/10;g.DrawImage(frames[i],r);
+            if(!Motion.Off&&AtelierPrefs.Ambient&&tick%10!=0){
+                using(ImageAttributes attr=new ImageAttributes()){ColorMatrix m=new ColorMatrix();m.Matrix33=(tick%10)/10f;attr.SetColorMatrix(m);g.DrawImage(frames[(i+1)%frames.Length],r,0,0,384,100,GraphicsUnit.Pixel,attr);}
             }
-            for(int layer=0;layer<2;layer++){
-                b.Color=Color.FromArgb(135+layer*90,Theme.Bg);
-                for(int x=0;x<w;x+=s){
-                    int y=h-(int)((.19-.08*layer)*h+s*(Math.Sin(x*.034+layer)+Math.Cos(x*.055)));
-                    if(Theme.Style=="Phoenix")y=h-s*(2+((x/(s*5)*17+layer*7)%6)+2*(1-layer));
-                    y=y/s*s;g.FillRectangle(b,x,y,s,h-y);
-                }
+            int pad=Shell.S(22),right=Width>=Shell.S(610)?Width*49/100:Width*56/100;
+            using(Font head=Ui.Semi(9))using(Font title=Ui.Semi(24))using(Font body=Ui.Reg(9)){
+                TextFormatFlags f=TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPadding;
+                TextRenderer.DrawText(g,"Performance mode",head,new Rectangle(pad,Shell.S(17),right-pad,Shell.S(22)),Theme.Accent2,f);
+                TextRenderer.DrawText(g,mode,title,new Rectangle(pad,Shell.S(43),right-pad,Shell.S(43)),Theme.Text,f);
+                TextRenderer.DrawText(g,detail,body,new Rectangle(pad,Shell.S(91),right-pad,Shell.S(26)),Theme.Muted,f);
+                TextRenderer.DrawText(g,new string[]{"Moonrise","Peach dusk","Dreamwave"}[scene]+"  ·  Click to change",body,new Rectangle(pad,Height-Shell.S(31),right-pad,Shell.S(20)),Theme.Accent,f);
             }
-            b.Color=Color.FromArgb(24,Theme.Bg);for(int y=1;y<h;y+=4)g.FillRectangle(b,0,y,w,1);
+            int mw=(Width-right-Shell.S(13))/3;
+            if(mw>Shell.S(45)){Metric(g,right,Shell.S(41),mw,"CPU",cpu);Metric(g,right+mw,Shell.S(41),mw,"RAM",ram);Metric(g,right+mw*2,Shell.S(41),mw,"GPU",gpu);}
+            if(logo!=null&&Width>Shell.S(700))g.DrawImage(logo,new Rectangle(Width-Shell.S(49),Shell.S(10),Shell.S(29),Shell.S(29)));
+            g.Restore(state);using(Pen pen=new Pen(Focused?Theme.Accent:Theme.Line))g.DrawPath(pen,path);
         }
-        using(LinearGradientBrush shade=new LinearGradientBrush(new Rectangle(w/4-2,0,w/4+5,h),Color.FromArgb(0,Theme.Bg),Color.FromArgb(210,Theme.Bg),0f)){
-            g.FillRectangle(shade,w/4,0,w/4,h);
-        }
-        using(SolidBrush b=new SolidBrush(Color.FromArgb(210,Theme.Bg)))g.FillRectangle(b,w/4*2,0,w-w/4*2,h);
-        Pocket.Cat(g,cx,h*56/100+(int)(s*.6*Math.Sin(phase*.14)),s,pet>0?2:phase%55>=53?1:0);
-        
-        int left=w*42/100,tw=w-left-Shell.S(10);
-        TextFormatFlags flags=TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter;
-        using(Font title=new Font("Consolas",w<Shell.S(510)?15:22,FontStyle.Bold))using(Font micro=new Font("Consolas",9,FontStyle.Bold))using(Font body=Ui.Reg(9)){
-            TextRenderer.DrawText(g,"POWER MODE",micro,new Rectangle(left,h/7,tw,h/6),Theme.Accent2,flags);
-            TextRenderer.DrawText(g,mode.ToUpperInvariant(),title,new Rectangle(left,h*29/100,tw,h/4),Theme.Text,flags);
-            TextRenderer.DrawText(g,detail,body,new Rectangle(left,h*53/100,tw,h/6),Theme.Muted,flags);
-            TextRenderer.DrawText(g,new string[]{"Moonrise","Peach dusk","Dreamwave"}[scene]+"  > ",micro,new Rectangle(left,h*75/100,tw,h/6),Theme.Accent,flags);
-        }
-        using(Pen border=new Pen(Focused?Theme.Accent:Theme.Line,3))g.DrawRectangle(border,1,1,w-3,h-3);
     }
 }
 
@@ -395,9 +456,9 @@ class ShellBar : Control
             }
         }
         if (Crumb.Length > 0) using (Font f = Ui.Semi(7.75f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) g.DrawString(Crumb, f, b, tx, 13 * k);
-        using (Font f = new Font("Consolas",18f,FontStyle.Bold)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(Title, f, b, tx - 1, 26 * k);
+        using (Font f = Ui.Semi(19f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(Title, f, b, tx - 1, 26 * k);
         if (Sub.Length > 0) using (Font f = Ui.Reg(8.75f))
-            TextRenderer.DrawText(g,Sub,f,new Rectangle((int)tx,Shell.S(54),Math.Max(1,Width-(int)tx-Shell.S(28)),Shell.S(24)),Theme.Muted,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g,Sub,f,new Rectangle((int)tx,Shell.S(54),Math.Max(1,Width-(int)tx-Shell.S(95)),Shell.S(24)),Theme.Muted,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
         DrawWin(g, MinRect, hover == 2, false); DrawWin(g, CloseRect, hover == 3, true);
         using (Pen line = new Pen(Theme.Line, 1f)) g.DrawLine(line, Shell.S(24), Height - 1, Width - Shell.S(24), Height - 1);
     }
@@ -530,13 +591,13 @@ class Hud : Form, IMessageFilter
     readonly List<SearchEntry> entries = new List<SearchEntry>();
     readonly Stack<string> history = new Stack<string>();
     ShellNav nav; ShellBar bar; Panel host; TransitionLayer layer; SearchPane search; ScrollRail rail;
-    Control current; string currentId = "";
+    Control current; string currentId = ""; Action finishTransition;
     string version = "";
     public DateTime HiddenAt = DateTime.MinValue;
     DateTime shownAt = DateTime.MinValue, lastNav = DateTime.MinValue; int navDepth;
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-    static bool OwnWindowInFront()
+    public static bool OwnWindowInFront()
     {
         try { uint pid; IntPtr fg = GetForegroundWindow(); if (fg == IntPtr.Zero) return false; GetWindowThreadProcessId(fg, out pid); return pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id; }
         catch { return false; }
@@ -579,7 +640,8 @@ class Hud : Form, IMessageFilter
 
         // The HUD hides when you click another program. It must NOT hide because one of CuteTool's own windows or dialogs took the focus
         // (a tool page being built, the GitHub-updates page, a message box): that was the "GitHub updates closes CuteTool" bug.
-        Deactivate += delegate { if (!CuteTaskbarPin.Requesting && WindowState != FormWindowState.Minimized && !(current is EmbedHost) && !search.Visible && Visible && navDepth == 0 && (DateTime.Now - shownAt).TotalMilliseconds > 600 && (DateTime.Now - lastNav).TotalMilliseconds > 900 && !OwnWindowInFront()) HideHud(); };
+        Activated += delegate { if(banner!=null)banner.Sync(); };
+        Deactivate += delegate { if(banner!=null)banner.Sync(); };
         KeyDown += delegate(object s, KeyEventArgs e)
         {
             if (e.Control && e.KeyCode == Keys.K) { OpenSearch(); e.Handled = true; }
@@ -634,7 +696,7 @@ class Hud : Form, IMessageFilter
     void BuildPages()
     {
         NavGroup area0 = Group("home", "Home");
-        Page(area0, "home", "Toolbox", "This PC, quick actions and game automation", "controls modes thread boost timer music eq Dashboard", BuildHome);
+        Page(area0, "home", "Overview", "This PC, quick actions and game automation", "controls modes thread boost timer music eq Dashboard", BuildHome);
         Page(area0, "welcome", "Welcome", "Four steps to set up CuteTool", "welcome setup first run start look games discord", delegate { return new WelcomePage(delegate(string id) { Go(id); }); }).NoCache = true;
         Tool(area0, "intelligence", "System scan", "System scan and recommendations", "scan advice CuteTool Intelligence", delegate { return new IntelligenceForm(app); }, "diagnostics");
         Page(area0, "maintenance", "Maintenance", "Clean, check, repair, backup and logs", "clean dns repair backup restore logs manual", BuildMaintenance);
@@ -773,29 +835,36 @@ class Hud : Form, IMessageFilter
         bDesk = Tile("Desktop", "Everyday use", delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
         banner=new OrbitBanner();
-        p.Card("").Add(134,banner).Add(50,bAuto,bLow,bDesk);
+        p.Card("").Add(148,banner).Add(52,bAuto,bLow,bDesk);
+        p.Card("Performance",true).Add(54,Link("CPU scheduler","Core masks","scheduler"),Link("Interrupts","Device affinity","interrupts"))
+            .Add(54,Link("Latency","Driver timing","latency"),Link("Processes","Tuner","processes"))
+            .Add(54,Link("Power","Plans","power"),Link("Compare","Frame times","compare"));
+        p.Card("Desktop & appearance",true).Add(54,Link("Personalize","Themes","look"),Link("WinRust","Desktop engine","winrust"))
+            .Add(54,Link("Media bar","Playback and placement","tray"),Link("Music & EQ","Moondrop LAN","audio"))
+            .Add(54,Link("Games","Profiles","gameprofiles"),Link("Game library","Launch a game","library"));
         Specs(p);
-        p.Card("Toolbox").Add(43,Link("Apps","Install or remove","apps"),Link("Drivers","Scan and manage","device-check"),Link("Startup","Logon entries","startup"),Link("Updates","CuteTool","updates"))
-            .Add(43,Link("Tuner","Processes","processes"),Link("CPU scheduler","Core masks","scheduler"),Link("Interrupts","Device affinity","interrupts"),Link("Latency","Driver timing","latency"))
-            .Add(43,Link("Power","Plans","power"),Link("Network","Adapters","network"),Link("Firmware","BIOS tools","firmware"),Link("Repair","Maintenance","maintenance"))
-            .Add(43,Link("Personalize","Themes","look"),Link("Optimizations","Evidence","optimizations"),Link("Game profiles","Presets","gameprofiles"),Link("Settings","CuteTool","cutetool"));
-        p.Card("System tools").Add(48,Link("Services","State and startup","services"),Tile("Tasks","Task Scheduler",delegate{OpenUtility("taskschd.msc");}),Tile("Security updates","Windows Update",delegate{OpenUtility("ms-settings:windowsupdate");}),Tile("Snip","Screen capture",delegate{OpenUtility("ms-screenclip:");}))
-            .Add(48,Link("Compare","Frame times","compare"),Link("Music & EQ","Moondrop LAN","audio"),Link("Game library","Launch a game","library"),Link("System scan","Review your PC","intelligence"));
+        p.Card("System tools",true).Add(50,Link("Apps","Install or remove","apps"),Link("Drivers","Scan and manage","device-check"))
+            .Add(50,Link("Startup","Logon entries","startup"),Link("Services","State and startup","services"))
+            .Add(50,Link("Network","Adapters","network"),Link("Firmware","BIOS tools","firmware"));
+        p.Card("Utilities",true).Add(50,Link("System scan","Review your PC","intelligence"),Link("Optimizations","Evidence","optimizations"))
+            .Add(50,Tile("Tasks","Task Scheduler",delegate{OpenUtility("taskschd.msc");}),Tile("Security updates","Windows Update",delegate{OpenUtility("ms-settings:windowsupdate");}))
+            .Add(50,Tile("Snip","Screen capture",delegate{OpenUtility("ms-screenclip:");}),Link("Updates","CuteTool","updates"))
+            .Add(50,Link("Repair","Maintenance","maintenance"),Link("Settings","CuteTool","cutetool"));
         bBoost = Sw("ThreadBoost", "Schedule game threads", delegate { app.ToggleBoost(); });
         bClose = Sw("Background apps", "close / lower apps", delegate { app.ToggleClose(); });
         bReport = Sw("Match report", "capture performance", delegate { app.ToggleReport(); });
         bTimer = Sw("Timer resolution", "game timer", delegate { app.ToggleTimer(); });
         bEq = Sw("Music EQ", "system-wide listening", delegate { app.Action("eq"); });
         bRpcHome = Sw("Discord presence", "CuteOS Rich Presence", delegate { app.ToggleRpc(); });
-        p.Card("When a game starts").Add(52, bBoost, bClose).Add(52, bReport, bTimer);
-        p.Card("Desktop and games").Add(52, bEq, bRpcHome);
+        p.Card("When a game starts",true).Add(54, bBoost, bClose).Add(54, bReport, bTimer);
+        p.Card("Desktop and games",true).Add(54, bEq, bRpcHome);
         TweakDash.AddCards(p, delegate(string id) { Go(id); });
         p.Card("Maintenance").Add(50, Act("Clean temporary files", "temporary files and caches", "clean"), Act("Flush DNS cache", "network name cache", "dns"))
             .Add(50, Act("Check CuteOS", "verify applied configuration", "check"), Act("Repair CuteOS", "reapply OS baseline and installed components", "repair"));
         bTray = Tile("Tray customization", "media bar, sensors and placement", delegate { Go("tray"); });
-        p.Card("TASKBAR EXPERIENCE").Add(50, bTray);
+        p.Card("Taskbar experience").Add(50, bTray);
         footer = new Label(); footer.Font = Ui.Reg(8.5f); footer.ForeColor = Theme.Muted; footer.BackColor = Color.Transparent; footer.AutoSize = false;
-        p.Card("LAST ACTIVITY").Add(36, footer);
+        p.Card("Recent activity").Add(44, footer).Add(50,Link("Tweak history","Review and undo applied tweaks","tweak-history"),Link("Restore points","Review recovery points","restore"),Act("Open logs","Operation logs and settings","logs"));
         return p;
     }
     Control BuildDiagnostics()
@@ -864,6 +933,7 @@ class Hud : Form, IMessageFilter
         p.Card("Individual components")
             .Add(55,Tile("File manager","Standalone, keep Explorer",delegate{WinRustCommand("FileManager");}),Tile("File search","Rust NTFS search",delegate{WinRustCommand("Search");}),Tile("Task Manager","Replace Task Manager",delegate{WinRustCommand("TaskManager");}))
             .Add(55,Tile("Manage components","Official installer & settings",delegate{WinRustCommand("Manage");}),Tile("Status","Installed components",delegate{WinRustCommand("Status");}));
+        p.Card("Media bar").Add(48,Link("Media bar settings","Draggable alongside WinRust without covering its buttons","tray")).Add(42,Note("Automatically follows the running taskbar. Playback stays available outside fullscreen games."));
         p.Card("Recovery").Add(55,Tile("Repair app launches","Restore Windows Task Manager and report launch compatibility",delegate{WinRustCommand("RepairLaunch");})).Add(55,Tile("Return to CuteShell","Uninstall WinRust and restore desktop",delegate{WinRustCommand("Rollback");}))
             .Add(62,Note("Uses the latest verified stable WinRust release. If the screen is blank, press Ctrl+Alt+Del, open Task Manager, run explorer.exe, then roll back WinRust."));
         return p;
@@ -1361,9 +1431,36 @@ class Hud : Form, IMessageFilter
         p.Card("ONE-TIME SETUP").Add(54, Tile("Save Orbit artwork", "1024 px Discord image", delegate { app.ExportBlob(); }), Tile("Discord developer portal", "create or manage your application", delegate { app.OpenUrl("https://discord.com/developers/applications"); })).Add(44, setup);
         return p;
     }
+    void PickAtelierColor(bool accent)
+    {
+        using(ColorDialog d=new ColorDialog()){
+            d.FullOpen=true;d.Color=accent?Theme.Accent:Theme.Bg;
+            if(d.ShowDialog(this)!=DialogResult.OK)return;
+            if(accent?AtelierPrefs.Contrast(d.Color,Theme.Bg)<4.5:d.Color.GetBrightness()>.24f||AtelierPrefs.Contrast(d.Color,Theme.Accent)<4.5){
+                MessageBox.Show(this,accent?"Choose a lighter accent for readable buttons.":"Choose a darker background for readable text.","CuteTool");return;
+            }
+            try{AtelierPrefs.Set(Theme.Style+(accent?".accent":".background"),AtelierPrefs.Hex(d.Color));if(app!=null)app.ReloadAppearance(true,"cutetool");}
+            catch(Exception e){MessageBox.Show(this,e.Message,"CuteTool");}
+        }
+    }
+    void ResetAtelier()
+    {
+        try{AtelierPrefs.Set(Theme.Style+".accent","");AtelierPrefs.Set(Theme.Style+".background","");if(app!=null)app.ReloadAppearance(true,"cutetool");}
+        catch(Exception e){MessageBox.Show(this,e.Message,"CuteTool");}
+    }
+    VButton AtelierSwitch(string text,string hint,bool currentValue,string key)
+    {
+        VButton b=Tile(text,hint,null);b.Toggle=true;b.On=currentValue;b.Click+=delegate{
+            try{AtelierPrefs.Set(key,b.On?"off":"on");b.On=!b.On;if(banner!=null)banner.Sync();}
+            catch(Exception e){MessageBox.Show(this,e.Message,"CuteTool");}
+        };return b;
+    }
     Control BuildCuteTool()
     {
         FlowPage p = new FlowPage();
+        p.Card("CuteTool appearance").Add(54,Tile("Accent color",AtelierPrefs.Hex(Theme.Accent),delegate{PickAtelierColor(true);}),Tile("Background color",AtelierPrefs.Hex(Theme.Bg),delegate{PickAtelierColor(false);}))
+            .Add(54,AtelierSwitch("Animations","Navigation, buttons and switches",AtelierPrefs.Animations,"motion"),AtelierSwitch("Ambient background","Animated dashboard gradient",AtelierPrefs.Ambient,"ambient"))
+            .Add(48,Tile("Reset custom colors","Restore the selected theme palette",delegate{ResetAtelier();}));
         p.Card("SETTINGS").Add(50, Link("Games & apps", "games and background app rules", "games"), Link("Tray customization", "media bar, sensors and placement", "tray"));
         p.Card("UPDATES").Add(50, Link("GitHub updates", "version, token and update check", "updates"), Act("More options", "rollback, exit and utilities", "more"));
         return p;
@@ -1419,6 +1516,7 @@ class Hud : Form, IMessageFilter
     }
     void OpenCore(NavPage p, int dir)
     {
+        if(finishTransition!=null)finishTransition();
         Control next = null;
         if (!p.Embedded && !p.NoCache && cache.ContainsKey(p.Id)) next = cache[p.Id];
         else
@@ -1454,15 +1552,19 @@ class Hud : Form, IMessageFilter
             {
                 layer.From = from; layer.To = to; layer.Dir = dir; layer.T = 0f; layer.Bounds = host.ClientRectangle; layer.Visible = true; layer.BringToFront();
                 old.Visible = false; next.Visible = false;
-                Motion.Run(245, delegate(float t) { layer.T = t; layer.Invalidate(); }, delegate
-                {
-                    layer.Visible = false; layer.From = null; layer.To = null; from.Dispose(); to.Dispose();
-                    if (current == next) { next.Visible = true; next.BringToFront(); }
-                    layer.SendToBack(); Retire(old, prev);
-                });
+                bool finished=false;
+                Action complete=delegate {
+                    if(finished)return;finished=true;finishTransition=null;
+                    layer.Visible=false;layer.From=null;layer.To=null;from.Dispose();to.Dispose();
+                    if(current==next&&!next.IsDisposed){next.Visible=true;next.BringToFront();}
+                    layer.SendToBack();Retire(old,prev);
+                };
+                finishTransition=complete;
+                Motion.Run(170,delegate(float t){if(!finished&&!IsDisposed){layer.T=t;layer.Invalidate();}},complete);
                 return;
             }
         }
+        if(from!=null)from.Dispose();
         old.Visible = false; next.BringToFront(); Retire(old, prev);
     }
     // embedded tool pages are rebuilt each visit, so the old one is closed and freed
@@ -1495,7 +1597,7 @@ class Hud : Form, IMessageFilter
         base.OnFormClosing(e);
     }
 
-    void HideHud() { HiddenAt = DateTime.Now; search.Close(); Hide(); }
+    void HideHud() { HiddenAt = DateTime.Now; if(finishTransition!=null)finishTransition(); search.Close(); Hide(); }
 
     // ---- layout
     void LayoutShell()
@@ -1503,7 +1605,7 @@ class Hud : Form, IMessageFilter
         if (nav == null) return;
         int cw = ClientSize.Width, ch = ClientSize.Height;
         if (IsHandleCreated && WindowState != FormWindowState.Minimized) { try { RECT r; if (GetClientRect(Handle, out r) && r.R - r.L > 200 && r.B - r.T > 200) { cw = r.R - r.L; ch = r.B - r.T; } } catch { } }   // what Windows really gave the window
-        int navW = Shell.S(238), barH = Shell.S(73), mx = Shell.S(21);
+        int navW = Shell.S(cw<Shell.S(1050)?218:252), barH = Shell.S(83), mx = Shell.S(20);
         nav.SetBounds(0, 0, navW, ch);
         bar.SetBounds(navW, 0, cw - navW, barH);
         host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2 + Shell.S(8)), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)));
@@ -1533,6 +1635,7 @@ class Hud : Form, IMessageFilter
         roundOk = Ui.Round(Handle, false); if (!roundOk) ApplyRegion();
         Application.AddMessageFilter(this);
     }
+    protected override void Dispose(bool disposing){if(disposing&&finishTransition!=null)finishTransition();base.Dispose(disposing);}
     protected override void OnHandleDestroyed(EventArgs e) { Application.RemoveMessageFilter(this); base.OnHandleDestroyed(e); }
     // the window has no frame: a grip in the corner resizes it; the mouse "Back" button goes back
     protected override void WndProc(ref Message m)
