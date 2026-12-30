@@ -1,0 +1,5 @@
+# 3.48.18 — Seaside Atelier and WinRust media
+- Native CuteTool presentation rebuild: theme-aware surfaces, vector navigation, a responsive two-column overview, cached ambient gradients, real CPU/RAM usage and available GPU data, animated buttons and switches. All existing routes remain.
+- Per-theme custom accent/background and independent animation/ambient preferences under Home > Settings. X/Alt+F4 still hides to tray; losing focus no longer closes the main window. Motion stops when inactive, minimized or gaming.
+- WinRust media bar uses its real window and process, follows taskbar geometry without Explorer UIA or guessed app button bounds, and displays an adjacent draggable non-activating media pill instead of covering WinRust controls. Handles restart, monitor offsets, top/bottom horizontal bars, and fullscreen suppression. Vertical bars are not supported by this overlay.
+- Existing stock Windows media docking remains. Regression tests exercise responsive layout, rapid navigation, hidden animations, media placement and rendered pill.
