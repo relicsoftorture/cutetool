@@ -78,7 +78,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
         exit 1
     }
 }
-foreach ($f in 'CuteOS-v2-3060Ti.nip', 'NVIDIA-v2.txt', 'PUPPYTOOL-Files.ps1', 'PUPPYTOOL-WinRust.ps1', 'PUPPYTOOL-Dependencies.ps1', 'CuteOS-WinRustTheme.ps1', 'Check-Start.cmd', 'Restore-Explorer.cmd', 'TransferLikes.py', 'Kovaaks.py', 'manifest.json', 'optimizations.json', 'Orbit.json', 'LAN-Clarity.txt', 'LAN-Air.txt', 'LAN-Legacy.txt', 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL-Shell.cs', 'PUPPYTOOL-Display.cs', 'PUPPYTOOL-Pages.cs', 'PUPPYTOOL-Appearance.cs', 'PUPPYTOOL-Wallpaper.cs', 'PUPPYTOOL-Studios.cs', 'PUPPYTOOL-FileTools.cs', 'PUPPYTOOL-SysUtils.cs', 'PUPPYTOOL-Rpc.cs', 'PUPPYTOOL-WinActions.cs', 'PUPPYTOOL-Play.cs', 'PUPPYTOOL-Tweaks.cs', 'PUPPYTOOL-DiscordInput.cs', 'PUPPYTOOL-Controls.cs', 'PUPPYTOOL-Desktop.cs', 'PUPPYTOOL-Edid.cs', 'PUPPYTOOL-Cru.cs', 'PUPPYTOOL-WinDisplay.cs', 'PUPPYTOOL-Sched.cs', 'PUPPYTOOL-Bench.cs', 'PUPPYTOOL-NetProbe.cs', 'PUPPYTOOL-Driver.cs', 'PUPPYTOOL-Inventory.cs', 'PUPPYTOOL-PerfPages.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'CuteOS-RepairBaseline.ps1', 'CuteOS-RepairBaseline.json', 'PUPPYOS-GPU.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS_Low_Latency.pow.b64', 'CuteOS-Look.ps1', 'CuteOS-ConsoleLnk.ps1', 'CuteOS-Network.ps1', 'CuteOS-NicLib.ps1', 'CuteOS-Privacy.ps1', 'CuteOS-Copilot.ps1', 'CuteOS-PowerPlans.ps1', 'CuteOS-NetTest.ps1', 'CuteOS-Health.ps1', 'cuteshell.exe', 'cuteshell_tap.dll') {
+foreach ($f in 'PUPPYOS-Base.nip', 'PUPPYTOOL-NvidiaProfile.ps1', 'CuteOS-v2-3060Ti.nip', 'NVIDIA-v2.txt', 'PUPPYTOOL-Files.ps1', 'PUPPYTOOL-WinRust.ps1', 'PUPPYTOOL-Dependencies.ps1', 'CuteOS-WinRustTheme.ps1', 'Check-Start.cmd', 'Restore-Explorer.cmd', 'TransferLikes.py', 'Kovaaks.py', 'manifest.json', 'optimizations.json', 'Orbit.json', 'LAN-Clarity.txt', 'LAN-Air.txt', 'LAN-Legacy.txt', 'version.txt', 'Install-PUPPYTOOL.ps1', 'PUPPYTOOL.cs', 'PUPPYTOOL-SystemTools.cs', 'PUPPYTOOL-Hardware.cs', 'PUPPYTOOL-HardwareTune.cs', 'PUPPYTOOL-HardwareLow.cs', 'PUPPYTOOL-HardwareRam.cs', 'PUPPYTOOL-Shell.cs', 'PUPPYTOOL-Display.cs', 'PUPPYTOOL-Pages.cs', 'PUPPYTOOL-Appearance.cs', 'PUPPYTOOL-Wallpaper.cs', 'PUPPYTOOL-Studios.cs', 'PUPPYTOOL-FileTools.cs', 'PUPPYTOOL-SysUtils.cs', 'PUPPYTOOL-Rpc.cs', 'PUPPYTOOL-WinActions.cs', 'PUPPYTOOL-Play.cs', 'PUPPYTOOL-Tweaks.cs', 'PUPPYTOOL-DiscordInput.cs', 'PUPPYTOOL-Controls.cs', 'PUPPYTOOL-Desktop.cs', 'PUPPYTOOL-Edid.cs', 'PUPPYTOOL-Cru.cs', 'PUPPYTOOL-WinDisplay.cs', 'PUPPYTOOL-Sched.cs', 'PUPPYTOOL-Bench.cs', 'PUPPYTOOL-NetProbe.cs', 'PUPPYTOOL-Driver.cs', 'PUPPYTOOL-Inventory.cs', 'PUPPYTOOL-PerfPages.cs', 'PUPPYTOOL.ps1', 'PUPPYTOOL.vbs', 'PUPPYTOOL-Common.ps1', 'PUPPYTOOL-Repair.ps1', 'CuteOS-RepairBaseline.ps1', 'CuteOS-RepairBaseline.json', 'PUPPYOS-GPU.ps1', 'PUPPYTOOL-Backup.ps1', 'PUPPYTOOL-Clean.ps1', 'PUPPYTOOL-Hidden.vbs', 'PUPPYTOOL-PresentMon.ps1', 'Set-GPUFanCurve.ps1', 'PUPPYTOOL-Tools.ps1', 'Apply-CRU-Profile.ps1', 'PUPPYTOOL-MusicEQ.ps1', 'PUPPYTOOL-DriverModder.ps1', 'PUPPYOS-Update-3.32.ps1', 'PUPPYTOOL.manifest', 'CuteOS-LowLatency-Settings.cmd', 'CuteOS_Low_Latency.pow.b64', 'CuteOS-Look.ps1', 'CuteOS-ConsoleLnk.ps1', 'CuteOS-Network.ps1', 'CuteOS-NicLib.ps1', 'CuteOS-Privacy.ps1', 'CuteOS-Copilot.ps1', 'CuteOS-PowerPlans.ps1', 'CuteOS-NetTest.ps1', 'CuteOS-Health.ps1', 'cuteshell.exe', 'cuteshell_tap.dll') {
     $src = Join-Path $PSScriptRoot $f
     if ((Test-Path $src) -and ((Resolve-Path $src).Path -ne (Join-Path $PT.Dir $f))) { Copy-Item -LiteralPath $src -Destination $PT.Dir -Force }
 }
@@ -95,11 +95,15 @@ if ((Test-Path $pio) -and ((Resolve-Path $pio).Path -ne (Join-Path $PT.Dir 'pawn
 # CuteOS look: cursors + sounds (applied once below, CuteTool > Tools > Cute look reapplies)
 $look = Join-Path $PSScriptRoot 'Look'
 if ((Test-Path $look) -and ((Resolve-Path $look).Path -ne (Join-Path $PT.Dir 'Look'))) { Remove-Item (Join-Path $PT.Dir 'Look') -Recurse -Force -ErrorAction SilentlyContinue; Copy-Item $look (Join-Path $PT.Dir 'Look') -Recurse -Force }
-# OS update files: the checklist script + NVIDIA profile, from the release zip (..\Extras) or the playbook (..\)
-foreach ($f in 'Apply-Checklist.ps1', 'PUPPYOS-Base.nip') {
-    foreach ($c in (Join-Path $PSScriptRoot ('..\Extras\' + $f)), (Join-Path $PSScriptRoot ('..\' + $f))) {
-        if (Test-Path $c) { Copy-Item -LiteralPath $c -Destination (Join-Path $PT.Dir $f) -Force; break }
-    }
+# Checklist is a shared extra. The NVIDIA profile lives inside the versioned tool folder
+# (including rollback copies); the old ProgramData root file is only a compatibility mirror.
+foreach ($c in (Join-Path $PSScriptRoot '..\Extras\Apply-Checklist.ps1'), (Join-Path $PSScriptRoot '..\Apply-Checklist.ps1')) {
+    if (Test-Path -LiteralPath $c) { Copy-Item -LiteralPath $c -Destination (Join-Path $PT.Dir 'Apply-Checklist.ps1') -Force; break }
+}
+$profile = Join-Path $PT.Dir 'PUPPYOS-Base.nip'
+if (Test-Path -LiteralPath $profile) {
+    Copy-Item -LiteralPath $profile -Destination (Join-Path $PT.Root 'PUPPYOS-Base.nip') -Force -ErrorAction Stop
+    L ('NVIDIA profile synchronized: ' + (Get-FileHash -LiteralPath $profile -Algorithm SHA256).Hash)
 }
 
 # Build the native HUD (PUPPYTOOL.exe) with Windows' built-in .NET Framework compiler - no
@@ -242,6 +246,19 @@ if ($env:USERNAME -notlike '*$') {
         }
     }
 } else { L 'install-time run - starts at the next sign-in' }
+# Apply the corrected NVIDIA profile once per profile hash, after successful install/update.
+# Run off the tray startup path; use the existing official Inspector updater and do not prompt.
+if (!$Rollback -and (Test-Path -LiteralPath $profile) -and (Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object Name -Match 'NVIDIA')) {
+    $mark = Join-Path $PT.Root 'nvidia-profile-applied.sha256'
+    $hash = (Get-FileHash -LiteralPath $profile -Algorithm SHA256).Hash
+    if (!(Test-Path -LiteralPath $mark) -or (Get-Content -LiteralPath $mark -Raw).Trim() -ne $hash) {
+        try {
+            $tool = Join-Path $PT.Dir 'PUPPYTOOL-Tools.ps1'
+            Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $tool),'-Tool','nvprofile','-SilentProfile') -WindowStyle Hidden
+            L 'Uncapped NVIDIA profile import started in background; see nvidia-profile.log and tools.log.'
+        } catch { L ('NVIDIA profile import launch failed: ' + $_.Exception.Message) }
+    }
+}
 # One-shot prerequisites, never on a rollback and never part of the tray's startup path.
 if (!$Rollback) {
     $deps = Join-Path $PT.Dir 'PUPPYTOOL-Dependencies.ps1'
