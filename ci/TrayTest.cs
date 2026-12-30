@@ -89,7 +89,20 @@ static class TrayTest
         if(MediaWidget.BesideRust(new Rectangle(0,0,40,1080),new Rectangle(0,0,1920,1080),0,352,44,out placed)){Console.WriteLine("FAIL: vertical bar must not overlap");fail++;}
         using(MediaWidget rust=new MediaWidget(new TraySettings())){
             rust.TestSet("Example track","Example artist",true,true);
-            using(Bitmap img=rust.Picture(352,44)){Directory.CreateDirectory("shots");img.Save(Path.Combine("shots","winrust-media.png"));if(img.GetPixel(170,20).A<150){Console.WriteLine("FAIL: WinRust pill surface");fail++;}}
+            using(Bitmap img=rust.Picture(352,44)){
+                Directory.CreateDirectory("shots");img.Save(Path.Combine("shots","winrust-media.png"));
+                // Empty corners, trailing space and top/bottom edges must have no visible fill or border.
+                if(img.GetPixel(0,0).A>1||img.GetPixel(351,43).A>1||img.GetPixel(300,22).A>1||img.GetPixel(200,2).A>1||img.GetPixel(200,41).A>1){Console.WriteLine("FAIL: WinRust media background is visible");fail++;}
+                int controls=0,labels=0;
+                for(int y=0;y<img.Height;y++)for(int x=0;x<img.Width;x++)if(img.GetPixel(x,y).A>180){if(x<115)controls++;else labels++;}
+                if(controls<20||labels<20){Console.WriteLine("FAIL: WinRust media controls or song text invisible");fail++;}
+                // Both desktop engines use precisely the same transparent image for identical media.
+                rust.TestSet("Example track","Example artist",true,false);
+                using(Bitmap standard=rust.Picture(352,44)){
+                    bool same=true;for(int y=0;y<img.Height&&same;y++)for(int x=0;x<img.Width;x++)if(img.GetPixel(x,y)!=standard.GetPixel(x,y)){same=false;break;}
+                    if(!same){Console.WriteLine("FAIL: WinRust and Explorer media rendering differs");fail++;}
+                }
+            }
         }
         using (Bitmap icon=Theme.TrayBitmap(64,Color.MediumPurple)) { if (icon.GetPixel(0,0).A!=0 || icon.GetPixel(32,32).A==0) { Console.WriteLine("FAIL: cat power icon alpha"); fail++; } icon.Save(Path.Combine("shots","cat-power.png")); }
         TraySettings s = new TraySettings(); s.Layout = 2; s.Position = 1; s.Mask = 5; s.MediaPosition=650; s.MediaSize=2; s.Save();

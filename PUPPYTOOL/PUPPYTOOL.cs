@@ -3164,13 +3164,10 @@ class MediaWidget : TaskbarWidget
         {
             using (Graphics g = Graphics.FromImage(bmp))
             {
+                // The same visually transparent rendering is used on Explorer and WinRust.
+                // Keep 1/255 alpha for Windows layered-window hit-testing in empty drag/click areas.
+                // Only the outlined text, playback icons and momentary hover affordance are drawn.
                 g.Clear(Color.FromArgb(1, 0, 0, 0));
-                if(rustPill) {
-                    g.SmoothingMode=SmoothingMode.AntiAlias;
-                    using(GraphicsPath pill=Theme.Round(new RectangleF(1,1,w-2,h-2),Math.Max(3,h/3f)))
-                    using(SolidBrush fill=new SolidBrush(Color.FromArgb(236,Theme.Card)))
-                    using(Pen line=new Pen(Color.FromArgb(180,Theme.Line))) {g.FillPath(fill,pill);g.DrawPath(line,pill);}
-                }
                 g.SmoothingMode = SmoothingMode.AntiAlias; g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                 float s = h / 40f, cy = h / 2f, gap = 30f * s, r0 = 13f * s, pad = 6f * s;
