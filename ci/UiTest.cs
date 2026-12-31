@@ -116,7 +116,7 @@ static class UiTest
                 ShellBar sbar = null; ShellNav snav = null;
                 foreach (Control c in hud.Controls) { if (c is ShellBar) sbar = (ShellBar)c; if (c is ShellNav) snav = (ShellNav)c; }
                 Rectangle scr = Screen.PrimaryScreen.Bounds; bool small = hud.ClientSize.Width > scr.Width || hud.ClientSize.Height > scr.Height;   // Windows never gives a window more than the screen
-                bool fits = sbar != null && snav != null && sbar.Right == hud.ClientSize.Width && snav.Height == hud.ClientSize.Height;
+                Size visible = hud.VisibleClientSize(); bool fits = sbar != null && snav != null && sbar.Right == visible.Width && snav.Height == visible.Height;
                 Console.WriteLine((fits ? "ok   " : "FAIL ") + "window layout follows the resized window" + (sbar != null && snav != null ? " (bar right " + sbar.Right + ", client " + hud.ClientSize + ", nav height " + snav.Height + ")" : " (parts not found)"));
                 if (!fits) fail++;
                 hud.ClientSize = new Size(1180, 640); Pump(300);
@@ -158,7 +158,8 @@ static class UiTest
                     ShellBar bar = Get<ShellBar>(hud, "bar");
                     EmbedHost page = Get<Control>(hud, "current") as EmbedHost;
                     if (page == null || !(page.Form is GitHubForm)) throw new Exception("Updates page not hosted");
-                    if (host.Right > hud.ClientSize.Width || host.Bottom > hud.ClientSize.Height || bar.Right != hud.ClientSize.Width)
+                    Size visible = hud.VisibleClientSize();
+                    if (host.Right > visible.Width || host.Bottom > visible.Height || bar.Right != visible.Width)
                         throw new Exception("HUD bounds exceed client area");
                     PWindow update = page.Form;
                     if (update.Left < 0 || update.Right > page.ClientSize.Width + 1 || Math.Abs(update.Left - (page.ClientSize.Width - update.Width)/2) > 2)
@@ -167,7 +168,7 @@ static class UiTest
                         if (c.Right > update.ClientSize.Width + 1 || c.Left < 0) throw new Exception("Clipped update control: " + c.Text);
                 }
                 hud.ShowNearTray(); Pump(200);
-                Shot(new Rectangle(hud.Location, hud.Size), "updates-layout.png");
+                Shot(new Rectangle(hud.PointToScreen(Point.Empty), hud.VisibleClientSize()), "updates-layout.png");
                 Console.WriteLine("Updates embedded layout fits on resize OK");
                 hud.Hide();
             }

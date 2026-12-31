@@ -1575,7 +1575,7 @@ class Hud : Form, IMessageFilter
         currentId = ""; Open(p, 0);
     }
     public void ShowTool(string id) { Go(id); if (!Visible) ShowNearTray(); else Activate(); }
-    void OpenSearch() { search.Open(ClientRectangle); }
+    void OpenSearch() { search.Open(new Rectangle(Point.Empty, VisibleClientSize())); }
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         // X, Alt+F4 and taskbar Close hide the HUD. Let explicit Exit and Windows shutdown through.
@@ -1589,12 +1589,25 @@ class Hud : Form, IMessageFilter
     void HideHud() { HiddenAt = DateTime.Now; if(finishTransition!=null)finishTransition(); search.Close(); Hide(); }
 
     // ---- layout
+    // WinForms can report the requested size after Windows clamps the window, while a DPI-virtualized
+    // native rectangle may be larger than the managed client. Use the tighter positive dimensions.
+    internal Size VisibleClientSize()
+    {
+        Size size = ClientSize;
+        if (IsHandleCreated && WindowState != FormWindowState.Minimized)
+        {
+            RECT native;
+            if (GetClientRect(Handle, out native) && native.R - native.L > 0 && native.B - native.T > 0)
+                size = new Size(Math.Min(size.Width, native.R - native.L), Math.Min(size.Height, native.B - native.T));
+        }
+        return size;
+    }
     void LayoutShell()
     {
         if (nav == null) return;
-        int cw = ClientSize.Width, ch = ClientSize.Height;
-        // Child controls use WinForms client coordinates. Native client pixels can differ under DPI virtualization.
-        // Mixing the two pushes the page and window controls past the visible right edge.
+        Size visible = VisibleClientSize();
+        int cw = visible.Width, ch = visible.Height;
+        if (cw < Shell.S(300) || ch < Shell.S(120)) return;
         int navW = Shell.S(cw<Shell.S(1050)?218:252), barH = Shell.S(83), mx = Shell.S(20);
         nav.SetBounds(0, 0, navW, ch);
         bar.SetBounds(navW, 0, cw - navW, barH);
@@ -1602,7 +1615,7 @@ class Hud : Form, IMessageFilter
         if (layer.Visible) layer.Bounds = host.ClientRectangle;
         if (rail != null) rail.SetBounds(host.Right + Shell.S(2), host.Top, Shell.S(12), host.Height);
         if (grip != null) { grip.SetBounds(cw - Shell.S(22), ch - Shell.S(22), Shell.S(22), Shell.S(22)); grip.BringToFront(); }
-        if (search.Visible) search.Open(ClientRectangle);
+        if (search.Visible) search.Open(new Rectangle(Point.Empty, visible));
     }
     protected override void OnResize(EventArgs e) { base.OnResize(e); LayoutShell(); if (!roundOk) ApplyRegion(); }
     protected override void OnShown(EventArgs e) { base.OnShown(e); LayoutShell(); Invalidate(true); }
