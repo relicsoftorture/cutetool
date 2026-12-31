@@ -154,7 +154,7 @@ class EmbedHost : SmoothScrollPanel
 class ShellNav : Control
 {
     public List<NavGroup> Groups = new List<NavGroup>();
-    public string Selected = "", Version = "";
+    public string ActiveSection=""; public string Selected = "", Version = "";
     public event Action<NavPage> PageClick; public event Action<NavGroup> GroupClick; public event Action SearchClick;
     sealed class Hit { public Rectangle R; public NavGroup G; public NavPage P; public int Kind; }
     readonly List<Hit> hits = new List<Hit>(); Hit hover; Bitmap logo; float groupMarker=-1; int markerIndex=-1;
@@ -207,48 +207,24 @@ class ShellNav : Control
     }
     protected override void OnPaint(PaintEventArgs e)
     {
-        Graphics g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.Clear(Theme.Card);hits.Clear();
-        int rail=Shell.S(64),pad=rail+Shell.S(12),w=Width-pad-Shell.S(12);
-        if(w<30||Groups.Count==0)return;
-        NavGroup current=GroupOf(Selected)??Groups[0];
-        int top=Shell.S(60),rh=Math.Min(Shell.S(60),(Height-top-Shell.S(10))/Groups.Count);
-        using(Font brand=Ui.Semi(16))
-        using(Font tiny=Ui.Semi(8))using(Font normal=Ui.Reg(9))using(Font bold=Ui.Semi(9)){
-            using(LinearGradientBrush b=new LinearGradientBrush(new Rectangle(0,0,rail,Math.Max(1,Height)),Theme.CardTop,Theme.Bg,90f))g.FillRectangle(b,0,0,rail,Height);
-            if(logo!=null)g.DrawImage(logo,new Rectangle((rail-Shell.S(32))/2,Shell.S(13),Shell.S(32),Shell.S(32)));
-            Caption(g,new Rectangle(pad,Shell.S(4),w,Shell.S(34)),"CuteTool",brand,Theme.Text,false);
-            Caption(g,new Rectangle(pad,Shell.S(34),w,Shell.S(18)),Theme.Style,tiny,Theme.Accent2,false);
-            if(groupMarker<0||markerIndex!=Groups.IndexOf(current)){groupMarker=Groups.IndexOf(current);markerIndex=(int)groupMarker;}
-            Fill(g,new Rectangle(Shell.S(5),top+(int)(groupMarker*rh)+Shell.S(3),rail-Shell.S(10),Math.Max(2,rh-Shell.S(9))),Theme.PanelHi,Shell.S(12));
+        Graphics g=e.Graphics; g.Clear(Theme.Bg); hits.Clear();
+        int step=Math.Min(Shell.S(51),Math.Max(1,(Height-Shell.S(20))/Math.Max(1,Groups.Count)));
+        string icons="⌂▦▣⌨▤◇♫▷▧⚙";
+        using(Font label=Ui.Reg(8.5f))
+        using(Font icon=new Font("Segoe UI Symbol",12))
+        using(Pen border=new Pen(Theme.Line)){
+            g.DrawLine(border,Width-1,0,Width-1,Height);
             for(int i=0;i<Groups.Count;i++){
-                NavGroup group=Groups[i];bool active=current==group;
-                Rectangle r=new Rectangle(Shell.S(3),top+i*rh,rail-Shell.S(6),rh-Shell.S(3));
-                hits.Add(new Hit{G=group,R=r});
-                if(!active&&hover!=null&&hover.G==group)Fill(g,r,Theme.Panel,Shell.S(10));
-                Color ink=active?Theme.Accent:Theme.Muted;
-                if(r.Height>=Shell.S(35)) DrawGlyph(g,i,r.X+r.Width/2,r.Y+r.Height/3,Math.Max(8,Shell.S(10)),ink);
-                if(active)Fill(g,new Rectangle(Shell.S(3),r.Y+Shell.S(10),Shell.S(2),Math.Max(2,r.Height-Shell.S(20))),Theme.Accent,Shell.S(2));
-                Caption(g,new Rectangle(r.X,r.Height>=Shell.S(35)?r.Bottom-Shell.S(20):r.Y,r.Width,r.Height>=Shell.S(35)?Shell.S(20):r.Height),group.Title,tiny,ink,true);
+                NavGroup group=Groups[i];
+                Rectangle r=new Rectangle(Shell.S(8),Shell.S(10)+step*i,Width-Shell.S(16),step-2);
+                hits.Add(new Hit{R=r,G=group});
+                bool on=group.Pages[0].Id==ActiveSection;
+                if(on || (hover!=null&&hover.G==group)) Fill(g,r,on?Theme.PanelHi:Theme.Panel,5);
+                if(on)g.FillRectangle(Brushes.White,r.Left,r.Top+7,2,Math.Max(1,r.Height-14));
+                Color ink=on?Theme.Text:Theme.Muted;
+                Caption(g,new Rectangle(r.X,r.Y,Shell.S(39),r.Height),icons[i%icons.Length].ToString(),icon,ink,true);
+                Caption(g,new Rectangle(r.X+Shell.S(41),r.Y,r.Width-Shell.S(41),r.Height),group.Title,label,ink,false);
             }
-            int y=top;
-            Rectangle search=new Rectangle(pad,y,w,Shell.S(34));hits.Add(new Hit{R=search});
-            Fill(g,search,hover!=null&&hover.R==search?Theme.PanelHi:Theme.Panel,Shell.S(10));
-            Caption(g,new Rectangle(pad+Shell.S(7),y,w-Shell.S(55),search.Height),"Search",normal,Theme.Text,false);
-            Caption(g,new Rectangle(search.Right-Shell.S(52),y,Shell.S(50),search.Height),"Ctrl K",tiny,Theme.Accent,true);
-            y=search.Bottom+Shell.S(12);
-            Caption(g,new Rectangle(pad+5,y,w-5,Shell.S(24)),current.Title.ToUpperInvariant(),tiny,Theme.Accent2,false);
-            y+=Shell.S(28);
-            int step=Math.Min(Shell.S(40),Math.Max(1,(Height-y-Shell.S(8))/Math.Max(1,current.Pages.Count)));
-            foreach(NavPage p in current.Pages){
-                Rectangle r=new Rectangle(pad,y,w,step-2);hits.Add(new Hit{P=p,R=r});bool active=p.Id==Selected;
-                if(active||hover!=null&&hover.P==p)Fill(g,r,active?Theme.PanelHi:Theme.Panel,Shell.S(10));
-                if(active)Fill(g,new Rectangle(pad+Shell.S(3),y+Shell.S(5),Shell.S(3),Math.Max(2,r.Height-Shell.S(10))),Theme.Accent,Shell.S(2));
-                int badge=p.Badge.Length==0?0:Shell.S(45);
-                Caption(g,new Rectangle(pad+Shell.S(17),y,w-Shell.S(18)-badge,r.Height),p.Title,active?bold:normal,active?Theme.Text:Theme.Muted,false);
-                if(badge>0)Caption(g,new Rectangle(r.Right-badge,y,badge,r.Height),p.Badge,tiny,Theme.Accent,true);
-                y+=step;
-            }
-            if(Height-y>Shell.S(33))Caption(g,new Rectangle(pad,Height-Shell.S(31),w,Shell.S(24)),Version,tiny,Theme.Muted,true);
         }
     }
     protected override void Dispose(bool disposing){if(disposing&&logo!=null){logo.Dispose();logo=null;}base.Dispose(disposing);}
@@ -438,7 +414,7 @@ class ShellBar : Control
     {
         Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit; float k = Shell.K;
         g.Clear(Theme.Bg);
-        float tx = Shell.S(28) + Shell.S(50) * back;
+        float tx = Shell.S(48) + Shell.S(50) * back;
         if (back > 0.01f)
         {
             Rectangle br = BackRect; int a = (int)(255 * back);
@@ -455,10 +431,8 @@ class ShellBar : Control
                 g.DrawLines(ap, new PointF[] { new PointF(cx - d * 0.2f, cy - d * 0.8f), new PointF(cx - d, cy), new PointF(cx - d * 0.2f, cy + d * 0.8f) });
             }
         }
-        if (Crumb.Length > 0) using (Font f = Ui.Semi(7.75f)) using (SolidBrush b = new SolidBrush(Theme.Accent2)) g.DrawString(Crumb, f, b, tx, 13 * k);
-        using (Font f = Ui.Semi(19f)) using (SolidBrush b = new SolidBrush(Theme.Text)) g.DrawString(Title, f, b, tx - 1, 26 * k);
-        if (Sub.Length > 0) using (Font f = Ui.Reg(8.75f))
-            TextRenderer.DrawText(g,Sub,f,new Rectangle((int)tx,Shell.S(54),Math.Max(1,Width-(int)tx-Shell.S(95)),Shell.S(24)),Theme.Muted,TextFormatFlags.NoPrefix|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter);
+        using(Font f=Ui.Semi(10)) TextRenderer.DrawText(g,canBack?"CuteTool   /   "+Title:"CuteTool",f,new Rectangle((int)tx,0,Math.Max(1,Width-(int)tx-Shell.S(140)),Height),Theme.Text,TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix);
+        if(!canBack)using(Bitmap logo=Theme.TrayBitmap(24,Color.White))g.DrawImage(logo,Shell.S(15),Shell.S(12),Shell.S(24),Shell.S(24));
         DrawWin(g, MinRect, hover == 2, false); DrawWin(g, CloseRect, hover == 3, true);
         using (Pen line = new Pen(Theme.Line, 1f)) g.DrawLine(line, Shell.S(24), Height - 1, Width - Shell.S(24), Height - 1);
     }
@@ -608,6 +582,7 @@ class Hud : Form, IMessageFilter
     public Hud(TrayApp a)
     {
         app = a;
+        MonoPanel.Palette();
         using (Graphics g0 = Graphics.FromHwnd(IntPtr.Zero)) Shell.K = Math.Max(1f, g0.DpiX / 96f);
         FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = true; StartPosition = FormStartPosition.Manual; Text = "CUTETOOL";
         BackColor = Theme.Bg; ForeColor = Theme.Text; KeyPreview = true; AutoScaleMode = AutoScaleMode.None;
@@ -627,6 +602,28 @@ class Hud : Form, IMessageFilter
 
         grip = new Grip(); Controls.Add(grip); grip.BringToFront();
         BuildPages();
+        groups.Clear(); entries.Clear();
+        Section("HOME","Overview","CuteOS and game automation","!check|Check CuteOS|Verify installed configuration","!repair|Repair CuteOS|Reapply the installed baseline","gameprofiles","games","compare");
+        Section("CPU","CPU","ThreadBoost and scheduling","threadboost","discord-input","scheduler","interrupts","latency|ISR / DPC test|Inspect driver execution times","!boostlog|Thread Director log|Review thread placement");
+        Section("GPU","NVIDIA","Driver profiles and utilities","profileReview|Bundled driver settings|Search the values in the CuteOS profile","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvtoolkit|NvToolKit|NVIDIA utilities","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
+        Section("INPUT","Input","Peripheral routing","mousePrefs|Mouse|Pointer speed and scrolling","keyboardPrefs|Keyboard|Windows typing preferences","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
+        Section("DISPLAY","Display","Monitor configuration","windisplay","display","cru");
+        Section("DESKTOP","Desktop","Shell and taskbar","winrust","tray|Media bar and TraySense|Playback, placement and sensors","trayicons");
+        Section("AUDIO","Audio","Playback and Discord","!eqsetup|Apply EQ profile|Set up Equalizer APO for Moondrop LAN","rpc","rpc-edit","rpc-extras");
+        Section("STARTUP","Startup","Sign-in applications","startup");
+        Section("APPS","Apps","Uninstall and review leftovers","uninstaller");
+        Section("SETTINGS","Settings","CuteTool preferences","~tray|Minimize to tray|Keep ThreadBoost running","updates|Updates|Check for new releases","~motion|Reduced motion|Interface animations","!more|More options|Rollback, exit and utilities");
+        Page(new NavGroup{Title="GPU"},"profileReview","Bundled driver settings","Profile values","",delegate{
+            var doc=new System.Xml.XmlDocument(); doc.XmlResolver=null;
+            doc.Load(Path.Combine(app==null?AppDomain.CurrentDomain.BaseDirectory:Config.Root,"PUPPYTOOL","PUPPYOS-Base.nip"));
+            List<string> settings=new List<string>();
+            foreach(System.Xml.XmlNode node in doc.SelectNodes("//ProfileSetting")){
+                string label=node["SettingNameInfo"]==null?"Setting":node["SettingNameInfo"].InnerText;
+                settings.Add("value|"+label.Replace('|',' ')+"|ID "+node["SettingID"].InnerText+"|"+node["SettingValue"].InnerText);
+            }
+            return new MonoPanel("Driver settings","Bundled values · not live driver state",settings.ToArray(),delegate(string unused){});
+        }).NoCache=true;
+
         nav.Groups = groups;
         nav.PageClick += delegate(NavPage p) { Go(p.Id); };
         nav.GroupClick += delegate(NavGroup gr) { if (nav.GroupOf(currentId) != gr || gr.Pages[0].Id != currentId) { NavPage first = gr.Pages.Count > 0 ? gr.Pages[0] : null; if (first != null) Go(first.Id); } else nav.Expand(gr, true); };
@@ -655,7 +652,7 @@ class Hud : Form, IMessageFilter
         };
         cache["home"] = pages["home"].Build(); cache["rpc"] = pages["rpc"].Build();   // Refresh2 / RefreshRpc write to these
         LayoutShell();
-        Go("home", false);
+        Go("monoHOME", false);
         if (app != null) PrewarmPerformance();
     }
     // Reads the slow Performance-page data (power settings, WMI device names) once, in the background, a few seconds after start,
@@ -692,6 +689,29 @@ class Hud : Form, IMessageFilter
             return eh;
         };
         return p;
+    }
+    readonly Dictionary<string,string> sectionMap=new Dictionary<string,string>();
+    void Section(string title,string caption,string hint,params string[] rows)
+    {
+        string key="mono"+title;
+        NavGroup group=Group(key,title);
+        for(int i=0;i<rows.Length;i++){
+            string id=rows[i].Split('|')[0];
+            if(pages.ContainsKey(id)){
+                if(!sectionMap.ContainsKey(id))sectionMap[id]=key;
+                if(rows[i]==id)rows[i]+="|"+pages[id].Title+"|"+pages[id].Hint;
+            }
+        }
+        Page(group,key,caption,hint,title,delegate{
+            return new MonoPanel(caption,hint,rows,delegate(string id){
+                if(id=="mousePrefs")OpenUtility("ms-settings:mousetouchpad");
+                else if(id=="keyboardPrefs")OpenUtility("ms-settings:typing");
+                else if(id[0]=='!')app.Action(id.Substring(1));
+                else if(id[0]=='@')app.Tool(id.Substring(1));
+                else Go(id);
+            });
+        }).NoCache=true;
+        entries.Add(new SearchEntry{Title=caption,Hint=hint,Keys=title+" "+String.Join(" ",rows),Run=delegate{Go(key);}});
     }
     void BuildPages()
     {
@@ -1527,7 +1547,7 @@ class Hud : Form, IMessageFilter
         NavPage prev = null; if (oldId.Length > 0) pages.TryGetValue(oldId, out prev);
         current = next; currentId = p.Id;
         string sel = p.Hidden && p.Parent.Length > 0 ? p.Parent : p.Id;
-        nav.Selected = sel;
+        nav.Selected=sel; nav.ActiveSection = sectionMap.ContainsKey(sel)?sectionMap[sel]:sel;
         NavGroup grp = nav.GroupOf(sel); if (grp != null) nav.Expand(grp, Visible);
         if ((DateTime.Now - badgeAt).TotalSeconds > 20 || oldId == "tweaks" || oldId == "tweak-history") RefreshTweakBadge();   // registry reads: not on every page change
         bar.Crumb = p.Group; bar.Title = p.Title; bar.Sub = p.Hint; bar.CanBack = history.Count > 0; bar.Invalidate(); nav.Invalidate();
@@ -1581,7 +1601,9 @@ class Hud : Form, IMessageFilter
         // X, Alt+F4 and taskbar Close hide the HUD. Let explicit Exit and Windows shutdown through.
         if (e.CloseReason == CloseReason.UserClosing) {
             e.Cancel = true;
-            HideHud();
+            if(AtelierPrefs.Get("closeTray")=="off"){
+                BeginInvoke((Action)delegate{if(Booster.Active)Booster.Stop();Application.Exit();});
+            } else HideHud();
         }
         base.OnFormClosing(e);
     }
@@ -1608,9 +1630,9 @@ class Hud : Form, IMessageFilter
         Size visible = VisibleClientSize();
         int cw = visible.Width, ch = visible.Height;
         if (cw < Shell.S(300) || ch < Shell.S(120)) return;
-        int navW = Shell.S(cw<Shell.S(1050)?218:252), barH = Shell.S(83), mx = Shell.S(20);
-        nav.SetBounds(0, 0, navW, ch);
-        bar.SetBounds(navW, 0, cw - navW, barH);
+        int navW=Shell.S(148), barH=Shell.S(48), mx=Shell.S(24);
+        nav.SetBounds(0, barH, navW, ch-barH);
+        bar.SetBounds(0,0,cw,barH);
         host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)));
         if (layer.Visible) layer.Bounds = host.ClientRectangle;
         if (rail != null) rail.SetBounds(host.Right + Shell.S(2), host.Top, Shell.S(12), host.Height);
@@ -2061,5 +2083,101 @@ internal static class KovaakImport
             MessageBox.Show(owner,(count==0?"Already installed.":"Installed "+count+" files.\nBackup: "+backup)+"\nSelect Orbit in KovaaK's.","KovaaK's");
         }catch(Exception e){if(!owner.IsDisposed)MessageBox.Show(owner,e.Message,"KovaaK's import");}
         finally{busy=false;}
+    }
+}
+
+sealed class MonoPanel : Panel
+{
+    public static void Palette()
+    {
+        Theme.Bg=Color.FromArgb(5,5,5); Theme.Panel=Color.FromArgb(16,16,16);
+        Theme.Card=Color.FromArgb(10,10,10); Theme.CardTop=Theme.Panel;
+        Theme.Line=Color.FromArgb(38,38,38); Theme.PanelHi=Color.FromArgb(28,28,28);
+        Theme.Text=Theme.Accent=Color.WhiteSmoke; Theme.Muted=Color.DarkGray;
+        Theme.Low=Theme.Desk=Theme.Accent2=Color.Gainsboro;
+    }
+    static int D(int n){return Shell.S(n);}
+    static Label Caption(string text,bool muted){
+        return new Label{Text=text,AutoEllipsis=true,UseMnemonic=false,BackColor=Color.Transparent,
+            ForeColor=muted?Theme.Muted:Theme.Text,Font=muted?Ui.Reg(8.5f):Ui.Semi(10)};
+    }
+    static Button Key(string label){
+        Button b=new Button{Text=label,FlatStyle=FlatStyle.Flat,BackColor=Theme.Panel,ForeColor=Theme.Text,Font=Ui.Reg(9),Cursor=Cursors.Hand};
+        b.FlatAppearance.BorderColor=Theme.Line;return b;
+    }
+    public MonoPanel(string title,string hint,string[] rows,Action<string> run)
+    {
+        BackColor=Theme.Bg;DoubleBuffered=true;
+        Label heading=Caption(title,false), sub=Caption(hint,true),status=Caption("",true);
+        heading.Font=Ui.Semi(17);
+        TextBox find=new TextBox{Font=Ui.Reg(10),BackColor=Theme.Panel,ForeColor=Theme.Text,BorderStyle=BorderStyle.None,AccessibleName="Search settings"};
+        Panel field=new Panel{BackColor=Theme.Panel};field.Controls.Add(find);
+        Label cue=Caption("Search settings…",true);field.Controls.Add(cue);cue.BringToFront();
+        cue.Click+=delegate{find.Focus();};find.Enter+=delegate{cue.Hide();};find.Leave+=delegate{cue.Visible=find.TextLength==0;};
+        Button refresh=Key("↻"),reset=Key("Reset"),save=Key("Apply changes");
+        refresh.AccessibleName="Reload saved preferences";
+        save.BackColor=Theme.Text;save.ForeColor=Theme.Bg;
+        Panel list=new Panel{AutoScroll=true,BackColor=Theme.Bg};
+        Controls.AddRange(new Control[]{heading,sub,field,refresh,reset,list,status,save});
+        Dictionary<string,ComboBox> choices=new Dictionary<string,ComboBox>();
+        List<Panel> cards=new List<Panel>();
+        foreach(string spec in rows){
+            string[] parts=spec.Split('|');string id=parts[0];
+            Panel row=new Panel{BackColor=Theme.Card,Tag=spec};
+            Label name=Caption(parts[1],false),detail=Caption(parts[2],true);
+            Control right;
+            if(id=="value"){Label v=Caption(parts[3],false);v.TextAlign=ContentAlignment.MiddleRight;right=v;}
+            else if(id.StartsWith("~")){
+                ComboBox c=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,Font=Ui.Reg(10),BackColor=Theme.Panel,ForeColor=Theme.Text};
+                c.Items.AddRange(id=="~tray"?new string[]{"Enabled","Disabled"}:new string[]{"Off","On"});
+                choices[id]=c;right=c;
+            }else{
+                Button b=Key(id=="!repair"||id=="!eqsetup"||id=="@nvprofile"?"APPLY":"OPEN");
+                b.Click+=delegate{run(id);};right=b;
+            }
+            right.AccessibleName=parts[1];row.Controls.AddRange(new Control[]{name,detail,right});
+            row.Resize+=delegate{
+                int w=Math.Min(D(165),row.Width/3),x=row.Width-w-D(16);
+                name.SetBounds(D(16),D(13),Math.Max(1,x-D(24)),D(21));
+                detail.SetBounds(D(16),D(35),Math.Max(1,x-D(24)),D(23));
+                right.SetBounds(x,D(16),w,D(34));
+                if(right is ComboBox)right.Top=(row.Height-right.Height)/2;
+            };
+            row.Paint+=delegate(object sender,PaintEventArgs e){using(Pen pen=new Pen(Theme.Line))e.Graphics.DrawRectangle(pen,0,0,row.Width-1,row.Height-1);};
+            cards.Add(row);list.Controls.Add(row);
+        }
+        Action arrange=delegate{
+            int w=ClientSize.Width,h=ClientSize.Height,y=0;
+            heading.SetBounds(0,D(5),w,D(33));sub.SetBounds(0,D(40),w,D(22));
+            field.SetBounds(0,D(77),Math.Max(1,w-D(110)),D(36));
+            find.SetBounds(D(12),D(9),Math.Max(1,field.Width-D(24)),D(21));cue.Bounds=find.Bounds;
+            refresh.SetBounds(w-D(101),D(77),D(36),D(36));reset.SetBounds(w-D(58),D(77),D(58),D(36));
+            list.SetBounds(0,D(125),w,Math.Max(1,h-D(125)-(choices.Count>0?D(56):0)));
+            list.SuspendLayout();list.AutoScrollPosition=Point.Empty;
+            int count=0;
+            foreach(Panel row in cards){
+                row.Visible=((string)row.Tag).IndexOf(find.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0;
+                if(((string)row.Tag).IndexOf(find.Text.Trim(),StringComparison.OrdinalIgnoreCase)<0)continue;
+                row.SetBounds(0,y,Math.Max(1,w-SystemInformation.VerticalScrollBarWidth),D(67));y+=D(67);count++;
+            }
+            list.ResumeLayout(true);
+            save.Visible=choices.Count>0;status.Visible=choices.Count>0||count==0;
+            int bottom=Math.Min(h-D(38),D(142)+y);
+            if(choices.Count>0||count==0)list.Height=Math.Max(1,bottom-list.Top-D(8));
+            save.BringToFront();status.BringToFront();
+            save.SetBounds(w-D(135),bottom,D(135),D(36));status.SetBounds(0,bottom+D(8),Math.Max(1,w-D(145)),D(25));
+            if(count==0)status.Text="No matching settings";else if(status.Text=="No matching settings")status.Text="";
+        };
+        Action load=delegate{
+            foreach(var pair in choices)pair.Value.SelectedIndex=AtelierPrefs.Get(pair.Key=="~tray"?"closeTray":"motion")=="off"?1:0;
+            find.Clear();status.Text="";
+        };
+        refresh.Click+=delegate{load();};
+        reset.Click+=delegate{find.Clear();foreach(var pair in choices)pair.Value.SelectedIndex=0;if(choices.Count>0)status.Text="Defaults staged";};
+        save.Click+=delegate{
+            try{foreach(var pair in choices)AtelierPrefs.Set(pair.Key=="~tray"?"closeTray":"motion",pair.Value.SelectedIndex==1?"off":"on");status.Text="Preferences saved";}
+            catch(Exception ex){status.Text=ex.Message;}
+        };
+        find.TextChanged+=delegate{cue.Visible=find.TextLength==0&&!find.Focused;arrange();};Resize+=delegate{arrange();};load();arrange();
     }
 }

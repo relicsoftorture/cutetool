@@ -77,6 +77,7 @@ static class UiTest
             using (Hud hud = new Hud(null))
             {
                 hud.StartPosition = FormStartPosition.Manual; hud.Location = new Point(20, 20); hud.Show(); Pump(500);
+                hud.Go("home"); Pump(400);
                 VButton trayButton = Get<VButton>(hud, "bTray");
                 Console.WriteLine("tray customization layout: button=" + trayButton.Width + "x" + trayButton.Height +
                                   " card=" + trayButton.Parent.Width + "x" + trayButton.Parent.Height);
@@ -116,7 +117,7 @@ static class UiTest
                 ShellBar sbar = null; ShellNav snav = null;
                 foreach (Control c in hud.Controls) { if (c is ShellBar) sbar = (ShellBar)c; if (c is ShellNav) snav = (ShellNav)c; }
                 Rectangle scr = Screen.PrimaryScreen.Bounds; bool small = hud.ClientSize.Width > scr.Width || hud.ClientSize.Height > scr.Height;   // Windows never gives a window more than the screen
-                Size visible = hud.VisibleClientSize(); bool fits = sbar != null && snav != null && sbar.Right == visible.Width && snav.Height == visible.Height;
+                Size visible = hud.VisibleClientSize(); bool fits = sbar != null && snav != null && sbar.Right == visible.Width && snav.Top == sbar.Bottom && snav.Bottom == visible.Height;
                 Console.WriteLine((fits ? "ok   " : "FAIL ") + "window layout follows the resized window" + (sbar != null && snav != null ? " (bar right " + sbar.Right + ", client " + hud.ClientSize + ", nav height " + snav.Height + ")" : " (parts not found)"));
                 if (!fits) fail++;
                 hud.ClientSize = new Size(1180, 640); Pump(300);
@@ -319,7 +320,7 @@ static class UiTest
                 ShellNav navigator=Get<ShellNav>(f,"nav");
                 MethodInfo clickPad=typeof(ShellNav).GetMethod("OnMouseUp",BindingFlags.NonPublic|BindingFlags.Instance);
                 foreach(int padIndex in new int[]{1,0}) {
-                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,Shell.S(30),Shell.S(padIndex==1?139:80),0)});
+                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,Shell.S(30),Shell.S(10)+Math.Min(Shell.S(51),(navigator.Height-Shell.S(20))/10)*padIndex+12,0)});
                     Pump(350);
                     if(navigator.Selected!=navigator.Groups[padIndex].Pages[0].Id)throw new Exception("Pocket key failed "+padIndex);
                 }
@@ -328,7 +329,8 @@ static class UiTest
                     if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
                     routes.Add(item.Id);
                 }
-                if(navigator.Groups.Count!=8 || routes.Count!=69 || navigator.Groups.Exists(delegate(NavGroup g) { return g.Id == "design"; })) throw new Exception("Unexpected Pocket navigation count");
+                if(navigator.Groups.Count!=10 || routes.Count!=10 || navigator.Groups.Exists(delegate(NavGroup g) { return g.Id == "design"; })) throw new Exception("Unexpected Pocket navigation count");
+                foreach(string legacy in Get<Dictionary<string,NavPage>>(f,"pages").Keys) if(!routes.Contains(legacy))routes.Add(legacy);
                 string[] ids=routes.ToArray();
                 string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
                 try { StringBuilder sb = new StringBuilder(); for (int i = 0; i < 12; i++) sb.Append("{\"date\":\"2026-01-" + (i + 10) + " 12:00\",\"game\":\"CI-SAMPLE\",\"frames\":60000,\"fps\":" + (230 + i % 3) + ",\"low1\":" + (170 + i % 4) + ",\"low01\":" + (120 + i % 5) + ",\"p99\":" + (i < 6 ? "5.8" : "5.9") + i % 3 + ",\"p95\":5.1,\"pacing\":0.4,\"boost\":\"" + (i % 2 == 0 ? "Adaptive" : "Windows only") + "\",\"timer\":\"0.5 ms\",\"gpuDriver\":\"32.0.16.2147\"}\n"); File.WriteAllText(Path.Combine(Config.Root, "match-sessions.jsonl"), sb.ToString()); } catch (Exception ex) { Console.WriteLine("sample matches: " + ex.Message); }
@@ -356,7 +358,23 @@ static class UiTest
                         packages.SetItemChecked(0,false);
                     }
                     if(id=="processes"||id=="services"||id=="device-check")Pump(2400);
-                    if (Array.IndexOf(photo, id) >= 0) Shot(new Rectangle(f.Location, f.Size), "shell-" + id + ".png");
+                    if(id=="monoSETTINGS"){
+                        Control settings=Get<Control>(f,"current");
+                        TextBox filter=null;Panel rows=null;
+                        foreach(Control container in settings.Controls){
+                            if(container is Panel && ((Panel)container).AutoScroll)rows=(Panel)container;
+                            foreach(Control child in container.Controls)if(child is TextBox)filter=(TextBox)child;
+                        }
+                        if(filter==null||rows==null)throw new Exception("Missing preferences");
+                        filter.Text="Reduced motion";Pump(100);int shown=0;
+                        foreach(Control row in rows.Controls)if(row.Visible)shown++;
+                        if(shown!=1)throw new Exception("Settings filter failed");
+                        filter.Clear();Pump(100);
+                        Button applyButton=null;
+                        foreach(Control ctl in settings.Controls)if(ctl.Text=="Apply changes")applyButton=ctl as Button;
+                        if(applyButton==null||!applyButton.Visible||rows.Bottom>applyButton.Top||applyButton.Bottom>settings.ClientSize.Height)throw new Exception("Apply button obscured");
+                    }
+                    if (id.StartsWith("mono") || Array.IndexOf(photo, id) >= 0) Shot(new Rectangle(f.Location, f.Size), "shell-" + id + ".png");
                 }
                 f.Back(); Pump(450); f.Back(); Pump(450);
                 typeof(Hud).GetMethod("OpenSearch", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(f, null); Pump(300);
