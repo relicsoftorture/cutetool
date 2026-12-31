@@ -37,6 +37,25 @@ public static class FakeNvpi {
     Set-Content -LiteralPath $bad -Value $xml
     $global:LASTEXITCODE=77
     [void](Read-Nip $ok)
+    $export=Join-Path $dir 'before.nip'
+    $name='Game '+[char]0x017E+[char]0x65E5
+    $data='<?xml version="1.0" encoding="utf-16"?>'+$xml.Replace('Base Profile',$name)
+    foreach ($enc in @([Text.UTF8Encoding]::new($false),[Text.Encoding]::UTF8,[Text.Encoding]::Unicode,[Text.Encoding]::BigEndianUnicode,[Text.UnicodeEncoding]::new($false,$false))) {
+        [IO.File]::WriteAllText($export,$data,$enc)
+        $hash=(Get-FileHash -LiteralPath $export).Hash
+        $parsed=Read-Nip $export
+        if ($parsed.SelectSingleNode('//ProfileName').InnerText -cne $name) {throw 'Profile name corrupted'}
+        $outPath=Join-Path $dir 'roundtrip.nip'
+        $parsed.Save($outPath)
+        $roundtrip=[Xml.XmlDocument]::new()
+        $roundtrip.Load($outPath)
+        if ($roundtrip.SelectSingleNode('//ProfileName').InnerText -cne $name -or (Get-FileHash -LiteralPath $export).Hash -ne $hash) {throw 'Export roundtrip failed'}
+    }
+    [IO.File]::WriteAllBytes($export,[byte[]](60,255,62))
+    $rejected=$false
+    try {[void](Read-Nip $export)} catch {$rejected=$true}
+    if (!$rejected) {throw 'Invalid bytes accepted'}
+    Write-Host 'NIP UTF-8/UTF-16 mismatch, Unicode names and backup integrity passed.'
     Invoke-Inspector @('-silentImport','-mergeImport',('"{0}"' -f $ok))
     if (!(Test-Path -LiteralPath "$ok.done")) {throw 'Importer returned before GUI process completed'}
     $failed=$false
