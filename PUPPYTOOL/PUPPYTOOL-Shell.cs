@@ -613,9 +613,9 @@ class Hud : Form, IMessageFilter
         Section("STARTUP","Startup","Sign-in applications","startup");
         Section("APPS","Apps","Uninstall and review leftovers","uninstaller");
         Section("SETTINGS","Settings","CuteTool preferences","~tray|Minimize to tray|Keep ThreadBoost running","updates|Updates|Check for new releases","~motion|Reduced motion|Interface animations","!more|More options|Rollback, exit and utilities");
-        Page(groups[2],"profileReview","Bundled driver settings","Profile values","",delegate{
+        Page(new NavGroup{Title="GPU"},"profileReview","Bundled driver settings","Profile values","",delegate{
             var doc=new System.Xml.XmlDocument(); doc.XmlResolver=null;
-            doc.Load(Path.Combine(Config.Root,"PUPPYTOOL","PUPPYOS-Base.nip"));
+            doc.Load(Path.Combine(app==null?AppDomain.CurrentDomain.BaseDirectory:Config.Root,"PUPPYTOOL","PUPPYOS-Base.nip"));
             List<string> settings=new List<string>();
             foreach(System.Xml.XmlNode node in doc.SelectNodes("//ProfileSetting")){
                 string label=node["SettingNameInfo"]==null?"Setting":node["SettingNameInfo"].InnerText;
@@ -623,7 +623,7 @@ class Hud : Form, IMessageFilter
             }
             return new MonoPanel("Driver settings","Bundled values · not live driver state",settings.ToArray(),delegate(string unused){});
         }).NoCache=true;
-        groups[2].Pages.Remove(pages["profileReview"]);
+
         nav.Groups = groups;
         nav.PageClick += delegate(NavPage p) { Go(p.Id); };
         nav.GroupClick += delegate(NavGroup gr) { if (nav.GroupOf(currentId) != gr || gr.Pages[0].Id != currentId) { NavPage first = gr.Pages.Count > 0 ? gr.Pages[0] : null; if (first != null) Go(first.Id); } else nav.Expand(gr, true); };
@@ -2141,6 +2141,7 @@ sealed class MonoPanel : Panel
                 name.SetBounds(D(16),D(13),Math.Max(1,x-D(24)),D(21));
                 detail.SetBounds(D(16),D(35),Math.Max(1,x-D(24)),D(23));
                 right.SetBounds(x,D(16),w,D(34));
+                if(right is ComboBox)right.Top=(row.Height-right.Height)/2;
             };
             row.Paint+=delegate(object sender,PaintEventArgs e){using(Pen pen=new Pen(Theme.Line))e.Graphics.DrawRectangle(pen,0,0,row.Width-1,row.Height-1);};
             cards.Add(row);list.Controls.Add(row);
