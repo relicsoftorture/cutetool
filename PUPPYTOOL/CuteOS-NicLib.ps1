@@ -121,3 +121,68 @@ function Compare-Paired([double[]]$a, [double[]]$b) {
     if ($n -lt 2) { return @{ N = $n; Diff = $m; Lo = [double]::NegativeInfinity; Hi = [double]::PositiveInfinity } }
     $v = 0; foreach ($x in $d) { $v += ($x - $m) * ($x - $m) }; $h = $t[[Math]::Min(8, $n - 2)] * [Math]::Sqrt($v / ($n - 1) / $n); return @{ N = $n; Diff = $m; Lo = $m - $h; Hi = $m + $h }
 }
+
+# Read PE imports without loading/executing a driver. A malformed or unrecognized file is Unknown.
+function Get-NicPeImports([byte[]]$bytes) {
+    try {
+        if ($bytes.Length -lt 256 -or [BitConverter]::ToUInt16($bytes,0) -ne 0x5A4D) { return }
+        $pe=[BitConverter]::ToInt32($bytes,60)
+        if ($pe -lt 64 -or $pe -gt ($bytes.Length-24) -or [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550) { return }
+        $sections=[BitConverter]::ToUInt16($bytes,$pe+6)
+        $optSize=[BitConverter]::ToUInt16($bytes,$pe+20)
+        $opt=$pe+24
+        if ($sections -gt 96 -or $opt+$optSize+40*$sections -gt $bytes.Length) { return }
+        $magic=[BitConverter]::ToUInt16($bytes,$opt)
+        $dataOffset=if ($magic -eq 0x20B) {112} elseif ($magic -eq 0x10B) {96} else {return}
+        if ($optSize -lt $dataOffset+16) {return}
+        if ([BitConverter]::ToUInt32($bytes,$opt+$dataOffset-4) -lt 2) {return}
+        $rva=[BitConverter]::ToUInt32($bytes,$opt+$dataOffset+8)
+        $dirSize=[BitConverter]::ToUInt32($bytes,$opt+$dataOffset+12)
+        $headers=[BitConverter]::ToUInt32($bytes,$opt+60)
+        if (!$rva -or $dirSize -lt 20) {return}
+        $sectionBase=$opt+$optSize
+        function Offset([uint32]$address) {
+            if ($address -lt $headers -and $address -lt $bytes.Length) {return [int]$address}
+            for($i=0;$i -lt $sections;$i++) {
+                $idx=$sectionBase+40*$i
+                $va=[BitConverter]::ToUInt32($bytes,$idx+12)
+                $rawSize=[BitConverter]::ToUInt32($bytes,$idx+16)
+                $raw=[BitConverter]::ToUInt32($bytes,$idx+20)
+                if ($address -ge $va -and ([long]$address-$va) -lt $rawSize) {
+                    $o=[long]$raw+$address-$va
+                    if ($o -ge 0 -and $o -lt $bytes.Length) {return [int]$o}
+                }
+            }
+            return -1
+        }
+        $limit=[Math]::Min(512,[Math]::Floor($dirSize/20))
+        for($i=0;$i -lt $limit;$i++) {
+            $entry=Offset ([uint32]($rva+20*$i))
+            if ($entry -lt 0 -or $entry -gt $bytes.Length-20) { break }
+            $nameRva=[BitConverter]::ToUInt32($bytes,$entry+12)
+            if (!$nameRva) {break}
+            $start=Offset $nameRva
+            if ($start -lt 0) {continue}
+            $end=$start
+            while ($end -lt $bytes.Length -and $end-$start -lt 256 -and $bytes[$end] -ne 0) {$end++}
+            if ($end -lt $bytes.Length -and $bytes[$end] -eq 0 -and $end -gt $start) { [Text.Encoding]::ASCII.GetString($bytes,$start,$end-$start).ToLowerInvariant() }
+        }
+    } catch {return}
+}
+function Get-CuteNicDriverModel([string]$instanceId) {
+    try {
+        $service=(Get-PnpDeviceProperty -InstanceId $instanceId -KeyName 'DEVPKEY_Device_Service' -ErrorAction Stop).Data
+        if (!$service -or $service -notmatch '^[A-Za-z0-9_.-]+$') {return 'Unknown'}
+        $image=(Get-ItemProperty -LiteralPath ("HKLM:\SYSTEM\CurrentControlSet\Services\"+$service) -Name ImagePath -ErrorAction Stop).ImagePath
+        $image=[Environment]::ExpandEnvironmentVariables("$image").Trim().Trim('"')
+        if ($image.StartsWith('\SystemRoot\',[StringComparison]::OrdinalIgnoreCase)) {$image=Join-Path $env:SystemRoot $image.Substring(12)}
+        elseif ($image.StartsWith('\??\')) {$image=$image.Substring(4)}
+        elseif ($image.StartsWith('System32\',[StringComparison]::OrdinalIgnoreCase)) {$image=Join-Path $env:SystemRoot $image}
+        $file=Get-Item -LiteralPath $image -ErrorAction Stop
+        if ($file.Extension -ne '.sys' -or $file.Length -gt 64MB -or $file.PSIsContainer) {return 'Unknown'}
+        $imports=@(Get-NicPeImports ([IO.File]::ReadAllBytes($file.FullName)))
+        if ($imports -contains 'netadaptercx.sys') {return 'NetAdapterCx'}
+        if ($imports -contains 'ndis.sys') {return 'NDIS'}
+        return 'Unknown'
+    } catch {return 'Unknown'}
+}

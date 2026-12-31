@@ -1,50 +1,52 @@
-# Exercises real GUI-subsystem process waiting/exit codes without an NVIDIA GPU.
+# Exercise the current NVIDIA helper without loading a real NVIDIA driver or profile.
 param([Parameter(Mandatory=$true)][string]$ToolsScript)
-$ErrorActionPreference = 'Stop'
-$tokens = $null; $errors = $null
-$ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $ToolsScript).Path, [ref]$tokens, [ref]$errors)
-if ($errors.Count) { throw ($errors | Out-String) }
-$helper = $ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-NvidiaProfileImport'}, $true)
-if (-not $helper) { throw 'Importer helper missing' }
-. ([scriptblock]::Create($helper.Extent.Text))
-$dir = Join-Path $env:TEMP ('CuteTool NPI test ' + [guid]::NewGuid().ToString('N'))
+$ErrorActionPreference='Stop'
+$scriptPath=Join-Path (Split-Path (Resolve-Path $ToolsScript).Path -Parent) 'PUPPYTOOL-NvidiaProfile.ps1'
+$tokens=$null; $errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile($scriptPath,[ref]$tokens,[ref]$errors)
+if ($errors.Count) {throw ($errors|Out-String)}
+foreach ($name in 'Read-Nip','Invoke-Inspector') {
+    $helper=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+    if (!$helper) {throw "Current NVIDIA helper missing: $name"}
+    . ([scriptblock]::Create($helper.Extent.Text))
+}
+$dir=Join-Path $env:TEMP ('CuteTool NPI test '+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $dir | Out-Null
 try {
-    $exe = Join-Path $dir 'FakeNvpi.exe'
+    $exePath=Join-Path $dir 'FakeNvpi.exe'
     Add-Type -TypeDefinition @'
 using System;
 using System.IO;
 using System.Threading;
 public static class FakeNvpi {
     public static int Main(string[] args) {
-        if (args.Length != 2 || args[0] != "-replaceImport" || !File.Exists(args[1])) return 91;
-        if (Directory.GetCurrentDirectory() != Path.GetDirectoryName(args[1])) return 92;
+        if (args.Length != 3 || args[0] != "-silentImport" || args[1] != "-mergeImport" || !File.Exists(args[2])) return 91;
+        if (Directory.GetCurrentDirectory() != Path.GetDirectoryName(args[2])) return 92;
         Thread.Sleep(500);
-        File.WriteAllText(args[1] + ".done", "completed");
-        return Path.GetFileName(args[1]).StartsWith("fail") ? 17 : 0;
+        File.WriteAllText(args[2]+".done","completed");
+        return Path.GetFileName(args[2]).StartsWith("fail") ? 17 : 0;
     }
 }
-'@ -OutputAssembly $exe -OutputType WindowsApplication
-    $ok = Join-Path $dir 'good profile.nip'
-    $bad = Join-Path $dir 'fail profile.nip'
-    $xml = '<ArrayOfProfile><Profile><ProfileName>Base Profile</ProfileName></Profile></ArrayOfProfile>'
+'@ -OutputAssembly $exePath -OutputType WindowsApplication
+    $exe=Get-Item -LiteralPath $exePath
+    $Silent=$true
+    $ok=Join-Path $dir 'good profile.nip'
+    $bad=Join-Path $dir 'fail profile.nip'
+    $xml='<ArrayOfProfile><Profile><ProfileName>Base Profile</ProfileName></Profile></ArrayOfProfile>'
     Set-Content -LiteralPath $ok -Value $xml
     Set-Content -LiteralPath $bad -Value $xml
-    # Simulate the stale value that used to confuse the importer.
-    $global:LASTEXITCODE = 77
-    Invoke-NvidiaProfileImport $exe $ok
-    if (!(Test-Path -LiteralPath "$ok.done")) { throw 'Importer returned before GUI process completed' }
-    $failed = $false
-    try { Invoke-NvidiaProfileImport $exe $bad } catch { if ($_.Exception.Message -notmatch 'code 17') { throw }; $failed = $true }
-    if (!$failed -or !(Test-Path -LiteralPath "$bad.done")) { throw 'Nonzero GUI exit code was not handled' }
-    $invalid = Join-Path $dir 'invalid.nip'
+    $global:LASTEXITCODE=77
+    [void](Read-Nip $ok)
+    Invoke-Inspector @('-silentImport','-mergeImport',('"{0}"' -f $ok))
+    if (!(Test-Path -LiteralPath "$ok.done")) {throw 'Importer returned before GUI process completed'}
+    $failed=$false
+    try {Invoke-Inspector @('-silentImport','-mergeImport',('"{0}"' -f $bad))} catch {if ($_.Exception.Message -notmatch 'exit 17') {throw};$failed=$true}
+    if (!$failed -or !(Test-Path -LiteralPath "$bad.done")) {throw 'Nonzero GUI exit code was not handled'}
+    $invalid=Join-Path $dir 'invalid.nip'
     Set-Content -LiteralPath $invalid -Value '<wrong/>'
-    $failed = $false
-    try { Invoke-NvidiaProfileImport $exe $invalid } catch { if ($_.Exception.Message -notmatch 'Invalid NVIDIA profile XML') { throw }; $failed = $true }
-    if (!$failed -or (Test-Path -LiteralPath "$invalid.done")) { throw 'Invalid profile reached the GUI process' }
+    $failed=$false
+    try {[void](Read-Nip $invalid)} catch {if ($_.Exception.Message -notmatch 'Invalid profile export') {throw};$failed=$true}
+    if (!$failed) {throw 'Invalid profile accepted'}
     Write-Host 'GUI process wait, quoted NIP path, exit status, and XML validation passed.'
-} finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
-
-# Actions' PowerShell wrapper propagates LASTEXITCODE, including our deliberately stale fixture.
-# Only reach this after every assertion succeeds.
+} finally {Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue}
 exit 0

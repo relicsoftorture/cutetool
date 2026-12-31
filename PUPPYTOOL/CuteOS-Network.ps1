@@ -331,14 +331,16 @@ foreach ($k in @(Get-ChildItem $NicClass -ErrorAction SilentlyContinue | Where-O
         $live = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { "$($_.InterfaceGuid)" -eq "$nid" -or ("$($_.InterfaceGuid)").Trim('{}') -eq ("$nid").Trim('{}') } | Select-Object -First 1
         $bps = 0.0
         if ($live -and $live.Status -eq 'Up') { $bps = [double]$live.ReceiveLinkSpeed }
-        if ($bps -gt 0) {
+        $model=if ($live -and $live.PnPDeviceID) {Get-CuteNicDriverModel $live.PnPDeviceID} else {'Unknown'}
+        L "Network driver model: $model"
+        if ($bps -gt 0 -and $model -eq 'NDIS') {
             $mbps = $bps / 1000000.0
             $target = if ($mbps -ge 500) { 1040 } elseif ($mbps -ge 100) { 528 } else { 272 }
             foreach ($name in '*ReceiveBuffers','*TransmitBuffers') {
                 if ($caps.ContainsKey($name)) { [void](Set-NicVal $path $name "$target") }
             }
             L "Adaptive buffers: negotiated $mbps Mbps; requested $target; driver bounds checked"
-        } else { L 'Adaptive buffers: link speed unavailable; preserving existing values' }
+        } else { L 'Adaptive buffers: unconfirmed NDIS model or link speed; preserving driver-managed values' }
     }
     if ($props -contains 'PnPCapabilities') { Set-Val $path 'PnPCapabilities' 24 DWord }
     if ($wired) {
