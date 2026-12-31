@@ -116,11 +116,11 @@ static class UiTest
                 ShellBar sbar = null; ShellNav snav = null;
                 foreach (Control c in hud.Controls) { if (c is ShellBar) sbar = (ShellBar)c; if (c is ShellNav) snav = (ShellNav)c; }
                 Rectangle scr = Screen.PrimaryScreen.Bounds; bool small = hud.ClientSize.Width > scr.Width || hud.ClientSize.Height > scr.Height;   // Windows never gives a window more than the screen
-                bool fits = sbar != null && snav != null && ((sbar.Right == hud.ClientSize.Width && snav.Height == hud.ClientSize.Height) || (small && sbar.Right > 300 && snav.Height > 300 && sbar.Right < hud.ClientSize.Width && snav.Height < hud.ClientSize.Height));
+                bool fits = sbar != null && snav != null && sbar.Right == hud.ClientSize.Width && snav.Height == hud.ClientSize.Height;
                 Console.WriteLine((fits ? "ok   " : "FAIL ") + "window layout follows the resized window" + (sbar != null && snav != null ? " (bar right " + sbar.Right + ", client " + hud.ClientSize + ", nav height " + snav.Height + ")" : " (parts not found)"));
                 if (!fits) fail++;
                 hud.ClientSize = new Size(1180, 640); Pump(300);
-                foreach (string pid in new string[] { "wallpaper", "taskbar", "look" })
+                foreach (string pid in new string[] { "wallpaper", "winrust" })
                 {
                     hud.Go(pid); Pump(700);
                     bool moved = false; Point at = hud.PointToScreen(new Point(hud.ClientSize.Width / 2, hud.ClientSize.Height / 2));
@@ -142,6 +142,37 @@ static class UiTest
             }
         }
         catch (Exception e) { Console.WriteLine("FAIL window scroll/restore test: " + e); fail++; }
+
+        // Regression: the Updates page must stay within the same managed client rectangle as the window chrome.
+        try
+        {
+            using (Hud hud = new Hud(null))
+            {
+                Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+                hud.ShowNearTray(); Pump(200);
+                hud.Go("updates"); Pump(250);
+                foreach (int width in new int[] { 940, 1480, 1100 })
+                {
+                    hud.ClientSize = new Size(Math.Min(width, wa.Width), Math.Min(700, wa.Height)); Pump(200);
+                    Panel host = Get<Panel>(hud, "host");
+                    ShellBar bar = Get<ShellBar>(hud, "bar");
+                    EmbedHost page = Get<Control>(hud, "current") as EmbedHost;
+                    if (page == null || !(page.Form is GitHubForm)) throw new Exception("Updates page not hosted");
+                    if (host.Right > hud.ClientSize.Width || host.Bottom > hud.ClientSize.Height || bar.Right != hud.ClientSize.Width)
+                        throw new Exception("HUD bounds exceed client area");
+                    PWindow update = page.Form;
+                    if (update.Left < 0 || update.Right > page.ClientSize.Width + 1 || Math.Abs(update.Left - (page.ClientSize.Width - update.Width)/2) > 2)
+                        throw new Exception("Updates content clipped or off-center");
+                    foreach (Control c in update.Controls)
+                        if (c.Right > update.ClientSize.Width + 1 || c.Left < 0) throw new Exception("Clipped update control: " + c.Text);
+                }
+                hud.ShowNearTray(); Pump(200);
+                Shot(new Rectangle(hud.Location, hud.Size), "updates-layout.png");
+                Console.WriteLine("Updates embedded layout fits on resize OK");
+                hud.Hide();
+            }
+        }
+        catch (Exception e) { Console.WriteLine("FAIL Updates layout: " + e); fail++; }
 
         // Embedded tool forms must fit the host width and recover their original layout when space returns.
         try
@@ -296,7 +327,7 @@ static class UiTest
                     if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
                     routes.Add(item.Id);
                 }
-                if(navigator.Groups.Count!=9 || routes.Count!=79) throw new Exception("Unexpected Pocket navigation count");
+                if(navigator.Groups.Count!=8 || routes.Count!=69 || navigator.Groups.Exists(delegate(NavGroup g) { return g.Id == "design"; })) throw new Exception("Unexpected Pocket navigation count");
                 string[] ids=routes.ToArray();
                 string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
                 try { StringBuilder sb = new StringBuilder(); for (int i = 0; i < 12; i++) sb.Append("{\"date\":\"2026-01-" + (i + 10) + " 12:00\",\"game\":\"CI-SAMPLE\",\"frames\":60000,\"fps\":" + (230 + i % 3) + ",\"low1\":" + (170 + i % 4) + ",\"low01\":" + (120 + i % 5) + ",\"p99\":" + (i < 6 ? "5.8" : "5.9") + i % 3 + ",\"p95\":5.1,\"pacing\":0.4,\"boost\":\"" + (i % 2 == 0 ? "Adaptive" : "Windows only") + "\",\"timer\":\"0.5 ms\",\"gpuDriver\":\"32.0.16.2147\"}\n"); File.WriteAllText(Path.Combine(Config.Root, "match-sessions.jsonl"), sb.ToString()); } catch (Exception ex) { Console.WriteLine("sample matches: " + ex.Message); }

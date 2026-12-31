@@ -1593,11 +1593,12 @@ class Hud : Form, IMessageFilter
     {
         if (nav == null) return;
         int cw = ClientSize.Width, ch = ClientSize.Height;
-        if (IsHandleCreated && WindowState != FormWindowState.Minimized) { try { RECT r; if (GetClientRect(Handle, out r) && r.R - r.L > 200 && r.B - r.T > 200) { cw = r.R - r.L; ch = r.B - r.T; } } catch { } }   // what Windows really gave the window
+        // Child controls use WinForms client coordinates. Native client pixels can differ under DPI virtualization.
+        // Mixing the two pushes the page and window controls past the visible right edge.
         int navW = Shell.S(cw<Shell.S(1050)?218:252), barH = Shell.S(83), mx = Shell.S(20);
         nav.SetBounds(0, 0, navW, ch);
         bar.SetBounds(navW, 0, cw - navW, barH);
-        host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2 + Shell.S(8)), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)));
+        host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)));
         if (layer.Visible) layer.Bounds = host.ClientRectangle;
         if (rail != null) rail.SetBounds(host.Right + Shell.S(2), host.Top, Shell.S(12), host.Height);
         if (grip != null) { grip.SetBounds(cw - Shell.S(22), ch - Shell.S(22), Shell.S(22), Shell.S(22)); grip.BringToFront(); }
@@ -1721,8 +1722,9 @@ class Hud : Form, IMessageFilter
         try
         {
             if (!IsHandleCreated || WindowState != FormWindowState.Normal) return;
-            Rectangle wa = Screen.FromHandle(Handle).WorkingArea; RECT wr;
-            Rectangle b = Bounds; if (GetWindowRect(Handle, out wr)) b = new Rectangle(wr.L, wr.T, wr.R - wr.L, wr.B - wr.T);
+            Rectangle wa = Screen.FromHandle(Handle).WorkingArea;
+            // Screen.WorkingArea, Bounds and SetBounds must use the same managed coordinate system.
+            Rectangle b = Bounds;
             int w = Math.Min(b.Width, wa.Width), h = Math.Min(b.Height, wa.Height);
             int x = Math.Max(wa.Left, Math.Min(b.Left, wa.Right - w)), y = Math.Max(wa.Top, Math.Min(b.Top, wa.Bottom - h));
             if (w != b.Width || h != b.Height || x != b.Left || y != b.Top) { SetBounds(x, y, w, h); LayoutShell(); Invalidate(true); }
