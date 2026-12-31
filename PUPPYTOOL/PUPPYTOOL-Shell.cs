@@ -154,7 +154,7 @@ class EmbedHost : SmoothScrollPanel
 class ShellNav : Control
 {
     public List<NavGroup> Groups = new List<NavGroup>();
-    public string Selected = "", Version = "";
+    public string ActiveSection=""; public string Selected = "", Version = "";
     public event Action<NavPage> PageClick; public event Action<NavGroup> GroupClick; public event Action SearchClick;
     sealed class Hit { public Rectangle R; public NavGroup G; public NavPage P; public int Kind; }
     readonly List<Hit> hits = new List<Hit>(); Hit hover; Bitmap logo; float groupMarker=-1; int markerIndex=-1;
@@ -218,7 +218,7 @@ class ShellNav : Control
                 NavGroup group=Groups[i];
                 Rectangle r=new Rectangle(Shell.S(8),Shell.S(10)+step*i,Width-Shell.S(16),step-2);
                 hits.Add(new Hit{R=r,G=group});
-                bool on=group.Pages[0].Id==Selected;
+                bool on=group.Pages[0].Id==ActiveSection;
                 if(on || (hover!=null&&hover.G==group)) Fill(g,r,on?Theme.PanelHi:Theme.Panel,5);
                 if(on)g.FillRectangle(Brushes.White,r.Left,r.Top+7,2,Math.Max(1,r.Height-14));
                 Color ink=on?Theme.Text:Theme.Muted;
@@ -605,14 +605,25 @@ class Hud : Form, IMessageFilter
         groups.Clear(); entries.Clear();
         Section("HOME","Overview","CuteOS and game automation","!check|Check CuteOS|Verify installed configuration","!repair|Repair CuteOS|Reapply the installed baseline","gameprofiles","games","compare");
         Section("CPU","CPU","ThreadBoost and scheduling","threadboost","discord-input","scheduler","interrupts","latency|ISR / DPC test|Inspect driver execution times","!boostlog|Thread Director log|Review thread placement");
-        Section("GPU","NVIDIA","Driver profiles and utilities","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvtoolkit|NvToolKit|NVIDIA utilities","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
-        Section("INPUT","Input","Peripheral routing","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
+        Section("GPU","NVIDIA","Driver profiles and utilities","profileReview|Bundled driver settings|Search the values in the CuteOS profile","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvtoolkit|NvToolKit|NVIDIA utilities","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
+        Section("INPUT","Input","Peripheral routing","mousePrefs|Mouse|Pointer speed and scrolling","keyboardPrefs|Keyboard|Windows typing preferences","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
         Section("DISPLAY","Display","Monitor configuration","windisplay","display","cru");
         Section("DESKTOP","Desktop","Shell and taskbar","winrust","tray|Media bar and TraySense|Playback, placement and sensors","trayicons");
         Section("AUDIO","Audio","Playback and Discord","!eqsetup|Apply EQ profile|Set up Equalizer APO for Moondrop LAN","rpc","rpc-edit","rpc-extras");
         Section("STARTUP","Startup","Sign-in applications","startup");
         Section("APPS","Apps","Uninstall and review leftovers","uninstaller");
         Section("SETTINGS","Settings","CuteTool preferences","~tray|Minimize to tray|Keep ThreadBoost running","updates|Updates|Check for new releases","~motion|Reduced motion|Interface animations","!more|More options|Rollback, exit and utilities");
+        Page(groups[2],"profileReview","Bundled driver settings","Profile values","",delegate{
+            var doc=new System.Xml.XmlDocument(); doc.XmlResolver=null;
+            doc.Load(Path.Combine(Config.Root,"PUPPYTOOL","PUPPYOS-Base.nip"));
+            List<string> settings=new List<string>();
+            foreach(System.Xml.XmlNode node in doc.SelectNodes("//ProfileSetting")){
+                string label=node["SettingNameInfo"]==null?"Setting":node["SettingNameInfo"].InnerText;
+                settings.Add("value|"+label.Replace('|',' ')+"|ID "+node["SettingID"].InnerText+"|"+node["SettingValue"].InnerText);
+            }
+            return new MonoPanel("Driver settings","Bundled values · not live driver state",settings.ToArray(),delegate(string unused){});
+        }).NoCache=true;
+        groups[2].Pages.Remove(pages["profileReview"]);
         nav.Groups = groups;
         nav.PageClick += delegate(NavPage p) { Go(p.Id); };
         nav.GroupClick += delegate(NavGroup gr) { if (nav.GroupOf(currentId) != gr || gr.Pages[0].Id != currentId) { NavPage first = gr.Pages.Count > 0 ? gr.Pages[0] : null; if (first != null) Go(first.Id); } else nav.Expand(gr, true); };
@@ -693,7 +704,9 @@ class Hud : Form, IMessageFilter
         }
         Page(group,key,caption,hint,title,delegate{
             return new MonoPanel(caption,hint,rows,delegate(string id){
-                if(id[0]=='!')app.Action(id.Substring(1));
+                if(id=="mousePrefs")OpenUtility("ms-settings:mousetouchpad");
+                else if(id=="keyboardPrefs")OpenUtility("ms-settings:typing");
+                else if(id[0]=='!')app.Action(id.Substring(1));
                 else if(id[0]=='@')app.Tool(id.Substring(1));
                 else Go(id);
             });
@@ -1534,7 +1547,7 @@ class Hud : Form, IMessageFilter
         NavPage prev = null; if (oldId.Length > 0) pages.TryGetValue(oldId, out prev);
         current = next; currentId = p.Id;
         string sel = p.Hidden && p.Parent.Length > 0 ? p.Parent : p.Id;
-        nav.Selected = sectionMap.ContainsKey(sel)?sectionMap[sel]:sel;
+        nav.Selected=sel; nav.ActiveSection = sectionMap.ContainsKey(sel)?sectionMap[sel]:sel;
         NavGroup grp = nav.GroupOf(sel); if (grp != null) nav.Expand(grp, Visible);
         if ((DateTime.Now - badgeAt).TotalSeconds > 20 || oldId == "tweaks" || oldId == "tweak-history") RefreshTweakBadge();   // registry reads: not on every page change
         bar.Crumb = p.Group; bar.Title = p.Title; bar.Sub = p.Hint; bar.CanBack = history.Count > 0; bar.Invalidate(); nav.Invalidate();
@@ -2113,7 +2126,8 @@ sealed class MonoPanel : Panel
             Panel row=new Panel{BackColor=Theme.Card,Tag=spec};
             Label name=Caption(parts[1],false),detail=Caption(parts[2],true);
             Control right;
-            if(id.StartsWith("~")){
+            if(id=="value"){Label v=Caption(parts[3],false);v.TextAlign=ContentAlignment.MiddleRight;right=v;}
+            else if(id.StartsWith("~")){
                 ComboBox c=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,Font=Ui.Reg(10),BackColor=Theme.Panel,ForeColor=Theme.Text};
                 c.Items.AddRange(id=="~tray"?new string[]{"Enabled","Disabled"}:new string[]{"Off","On"});
                 choices[id]=c;right=c;
