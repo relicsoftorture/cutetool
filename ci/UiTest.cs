@@ -366,6 +366,19 @@ static class UiTest
                             foreach(Control child in container.Controls)if(child is TextBox)filter=(TextBox)child;
                         }
                         if(filter==null||rows==null)throw new Exception("Missing preferences");
+                        Button pickerButton=null;
+                        foreach(Control row in rows.Controls)foreach(Control item in row.Controls)
+                            if(item.AccessibleName=="Minimize to tray")pickerButton=item as Button;
+                        if(pickerButton==null)throw new Exception("Missing tray dropdown");
+                        string savedChoice=pickerButton.Text;
+                        pickerButton.PerformClick();Pump(150);
+                        var popup=Get<ContextMenuStrip>(pickerButton,"popup");
+                        if(!popup.Visible)throw new Exception("Dropdown did not open");
+                        Shot(new Rectangle(f.Location,f.Size),"dropdown.png");
+                        popup.Items[savedChoice=="Enabled"?1:0].PerformClick();popup.Close();Pump(100);
+                        if(pickerButton.Text==savedChoice||pickerButton.ForeColor==pickerButton.BackColor)throw new Exception("Dropdown selection failed");
+                        foreach(Control ctl in settings.Controls)if(ctl.AccessibleName=="Reload saved preferences")((Button)ctl).PerformClick();
+                        if(pickerButton.Text!=savedChoice)throw new Exception("Reload did not restore saved selection");
                         filter.Text="Reduced motion";Pump(100);int shown=0;
                         foreach(Control row in rows.Controls)if(row.Visible)shown++;
                         if(shown!=1)throw new Exception("Settings filter failed");
