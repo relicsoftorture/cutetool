@@ -2101,10 +2101,84 @@ sealed class MonoPanel : Panel
         return new Label{Text=text,AutoEllipsis=true,UseMnemonic=false,BackColor=Color.Transparent,
             ForeColor=muted?Theme.Muted:Theme.Text,Font=muted?Ui.Reg(8.5f):Ui.Semi(10)};
     }
-    static Button Key(string label){
-        Button b=new Button{Text=label,FlatStyle=FlatStyle.Flat,BackColor=Theme.Panel,ForeColor=Theme.Text,Font=Ui.Reg(9),Cursor=Cursors.Hand};
-        b.FlatAppearance.BorderColor=Theme.Line;return b;
+    class InkButton : Button
+    {
+        protected bool picker, expanded;
+        bool hot, pressed;
+        public InkButton(){
+            FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;
+            BackColor=Theme.Panel;ForeColor=Theme.Text;Font=Ui.Reg(9);
+            Cursor=Cursors.Hand;DoubleBuffered=true;
+        }
+        protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hot=true;Invalidate();}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hot=false;Invalidate();}
+        protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);pressed=true;Invalidate();}
+        protected override void OnMouseUp(MouseEventArgs e){pressed=false;Invalidate();base.OnMouseUp(e);}
+        protected override void OnPaint(PaintEventArgs e){
+            Graphics g=e.Graphics;
+            g.Clear(Parent==null?Theme.Bg:Parent.BackColor);
+            if(Width<3||Height<3)return;
+            bool focus=expanded||(Focused&&ShowFocusCues);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            bool light=BackColor.GetBrightness()>.5f;
+            Color fill=light?(hot?Color.Gainsboro:BackColor):pressed?Color.FromArgb(38,38,38):hot?Color.FromArgb(24,24,24):BackColor;
+            using(GraphicsPath path=Theme.Round(new RectangleF(.5f,.5f,Width-1,Height-1),D(5)))
+            using(Brush brush=new SolidBrush(fill))
+            using(Pen edge=new Pen(focus?Color.Silver:hot?Color.DimGray:light?fill:Color.FromArgb(43,43,43))){
+                g.FillPath(brush,path);g.DrawPath(edge,path);
+            }
+            Rectangle area=ClientRectangle;
+            if(picker){
+                area.X=D(16);area.Width-=D(40);
+                int x=Width-D(11),y=Height/2,d=expanded?-D(2):D(2);
+                using(Pen pen=new Pen(ForeColor,1.6f*Shell.K)){
+                    pen.LineJoin=LineJoin.Round;
+                    g.DrawLines(pen,new Point[]{new Point(x-D(4),y-d),new Point(x,y+d),new Point(x+D(4),y-d)});
+                }
+            }
+            TextRenderer.DrawText(g,Text,Font,area,Enabled?ForeColor:Theme.Muted,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|(picker?TextFormatFlags.Left:TextFormatFlags.HorizontalCenter));
+        }
     }
+    sealed class Picker : InkButton
+    {
+        readonly string[] labels;
+        readonly ContextMenuStrip popup=new ContextMenuStrip();
+        int index;
+        public int SelectedIndex{get{return index;}set{index=value;Text=labels[value];AccessibleDescription=Text;Invalidate();}}
+        public Picker(string[] options){
+            picker=true;labels=options;SelectedIndex=0;
+            AccessibleRole=AccessibleRole.ButtonDropDown;
+            popup.ShowImageMargin=false;popup.BackColor=Theme.Panel;popup.ForeColor=Theme.Text;
+            popup.Renderer=new DarkMenu();
+            for(int i=0;i<labels.Length;i++){
+                int choice=i;
+                popup.Items.Add(labels[i],null,delegate{SelectedIndex=choice;});
+            }
+            popup.Closed+=delegate{expanded=false;Invalidate();};
+        }
+        protected override void OnClick(EventArgs e){
+            base.OnClick(e);
+            popup.MinimumSize=new Size(Width,0);
+            expanded=true;Invalidate();popup.Show(this,new Point(0,Height+D(3)));popup.Items[index].Select();
+        }
+        protected override bool ProcessCmdKey(ref Message msg,Keys key){
+            if(key==Keys.F4||key==(Keys.Alt|Keys.Down)){PerformClick();return true;}
+            if(key==Keys.Up||key==Keys.Down){SelectedIndex=key==Keys.Up?0:1;return true;}
+            return base.ProcessCmdKey(ref msg,key);
+        }
+        protected override void Dispose(bool disposing){if(disposing)popup.Dispose();base.Dispose(disposing);}
+        sealed class DarkMenu : ToolStripProfessionalRenderer
+        {
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
+                using(Brush brush=new SolidBrush(e.Item.Selected?Theme.PanelHi:Theme.Panel))e.Graphics.FillRectangle(brush,new Rectangle(Point.Empty,e.Item.Size));
+            }
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){e.TextColor=Theme.Text;base.OnRenderItemText(e);}
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){
+                using(Pen pen=new Pen(Theme.Line))e.Graphics.DrawRectangle(pen,0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1);
+            }
+        }
+    }
+    static Button Key(string label){return new InkButton{Text=label};}
     public MonoPanel(string title,string hint,string[] rows,Action<string> run)
     {
         BackColor=Theme.Bg;DoubleBuffered=true;
@@ -2119,7 +2193,7 @@ sealed class MonoPanel : Panel
         save.BackColor=Theme.Text;save.ForeColor=Theme.Bg;
         Panel list=new Panel{AutoScroll=true,BackColor=Theme.Bg};
         Controls.AddRange(new Control[]{heading,sub,field,refresh,reset,list,status,save});
-        Dictionary<string,ComboBox> choices=new Dictionary<string,ComboBox>();
+        Dictionary<string,Picker> choices=new Dictionary<string,Picker>();
         List<Panel> cards=new List<Panel>();
         foreach(string spec in rows){
             string[] parts=spec.Split('|');string id=parts[0];
@@ -2128,11 +2202,10 @@ sealed class MonoPanel : Panel
             Control right;
             if(id=="value"){Label v=Caption(parts[3],false);v.TextAlign=ContentAlignment.MiddleRight;right=v;}
             else if(id.StartsWith("~")){
-                ComboBox c=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList,FlatStyle=FlatStyle.Flat,Font=Ui.Reg(10),BackColor=Theme.Panel,ForeColor=Theme.Text};
-                c.Items.AddRange(id=="~tray"?new string[]{"Enabled","Disabled"}:new string[]{"Off","On"});
+                Picker c=new Picker(id=="~tray"?new string[]{"Enabled","Disabled"}:new string[]{"Off","On"});
                 choices[id]=c;right=c;
             }else{
-                Button b=Key(id=="!repair"||id=="!eqsetup"||id=="@nvprofile"?"APPLY":"OPEN");
+                Button b=Key(id=="updates"||id=="!repair"||id=="!eqsetup"||id=="@nvprofile"?"APPLY":"OPEN");
                 b.Click+=delegate{run(id);};right=b;
             }
             right.AccessibleName=parts[1];row.Controls.AddRange(new Control[]{name,detail,right});
@@ -2141,7 +2214,7 @@ sealed class MonoPanel : Panel
                 name.SetBounds(D(16),D(13),Math.Max(1,x-D(24)),D(21));
                 detail.SetBounds(D(16),D(35),Math.Max(1,x-D(24)),D(23));
                 right.SetBounds(x,D(16),w,D(34));
-                if(right is ComboBox)right.Top=(row.Height-right.Height)/2;
+
             };
             row.Paint+=delegate(object sender,PaintEventArgs e){using(Pen pen=new Pen(Theme.Line))e.Graphics.DrawRectangle(pen,0,0,row.Width-1,row.Height-1);};
             cards.Add(row);list.Controls.Add(row);
