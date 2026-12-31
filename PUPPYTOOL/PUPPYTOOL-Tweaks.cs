@@ -175,9 +175,9 @@ static class TweakCatalog
             S("HKCU", "SOFTWARE\\Microsoft\\DirectX\\UserGpuPreferences", "DirectXUserGlobalSettings", "SwapEffectUpgradeEnable=1;")));
         l.Add(T("fullscreen-opt", "Fullscreen optimizations off", "Display", "low", "none", true, false,
             "Games run in true exclusive fullscreen when they ask for it instead of Windows' borderless emulation (GameConfigStore FSE values).", "Alt-Tab from an exclusive fullscreen game is a little slower, and the Game Bar overlay may not draw over it.",
-            D("HKCU", "System\\GameConfigStore", "GameDVR_DSEBehavior", 2), D("HKCU", "System\\GameConfigStore", "GameDVR_DXGIHonorFSEWindowsCompatible", 0),
-            D("HKCU", "System\\GameConfigStore", "GameDVR_FSEBehavior", 2), D("HKCU", "System\\GameConfigStore", "GameDVR_FSEBehaviorMode", 1),
-            D("HKCU", "System\\GameConfigStore", "GameDVR_HonorUserFSEBehaviorMode", 1)));
+            D("HKCU", "System\\GameConfigStore", "GameDVR_DSEBehavior", 0), D("HKCU", "System\\GameConfigStore", "GameDVR_DXGIHonorFSEWindowsCompatible", 0),
+            D("HKCU", "System\\GameConfigStore", "GameDVR_FSEBehavior", 0), D("HKCU", "System\\GameConfigStore", "GameDVR_FSEBehaviorMode", 0),
+            D("HKCU", "System\\GameConfigStore", "GameDVR_HonorUserFSEBehaviorMode", 0)));
         l.Add(T("dpi-100", "Fixed 100% display scaling base", "Display", "low", "signout", true, false,
             "Sets the DPI base to 96 and uses the Windows 8 scaling mode (LogPixels = 96, Win8DpiScaling = 1).", "Per-monitor scaling set under Display > Scaling & modes still works, but the base for old apps is always 96 DPI.",
             D("HKCU", "Control Panel\\Desktop", "LogPixels", 96), D("HKCU", "Control Panel\\Desktop", "Win8DpiScaling", 1)));

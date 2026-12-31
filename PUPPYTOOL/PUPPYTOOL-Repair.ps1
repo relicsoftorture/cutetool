@@ -54,6 +54,7 @@ try {
         if (Test-Path -LiteralPath $mb) {Remove-Item -LiteralPath $mb -Force}
     }
     Step 'Power plans (repair missing plans, retain user edits and active plan)' {Child (Join-Path $PSScriptRoot 'CuteOS-PowerPlans.ps1') @('-Activate','none')}
+    Step 'Hardware-aware storage defaults' {Child (Join-Path $PSScriptRoot 'CuteOS-HardwarePolicy.ps1')}
     Step 'Current desktop appearance' {
         $shell=Join-Path $PSScriptRoot 'cuteshell.exe'
         if (!(Test-Path -LiteralPath $shell)) {throw 'CuteShell missing; update CuteTool.'}

@@ -56,9 +56,33 @@ print('Transfer fixture tests OK')
 # MMCSS preset contract (signed DWORD representation for the .NET registry writer).
 preset = json.loads((Path(__file__).resolve().parents[1] / 'PUPPYTOOL/optimizations.json').read_text(encoding='utf-8'))
 entries = [r for o in preset['items'] for r in o['regs'] if r['path'] == r'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile']
-expected_mmcss = {"NetworkThrottlingIndex":10,"SystemResponsiveness":20,"MaxThreadsPerProcess":8,"MaxThreadsTotal":64,"NoLazyMode":0,"SchedulerTimerResolution":10000,"LazyModeTimeout":-1,"SchedulerPeriod":1000000,"IdleDetectionCycles":31}
+expected_mmcss = {"NetworkThrottlingIndex":10,"SystemResponsiveness":10,"MaxThreadsPerProcess":8,"MaxThreadsTotal":64,"NoLazyMode":0,"SchedulerTimerResolution":10000,"LazyModeTimeout":-1,"SchedulerPeriod":1000000,"IdleDetectionCycles":1}
 assert len(entries) == len(expected_mmcss)
 assert {r['name']: int(r['cute']) for r in entries} == expected_mmcss
 assert all(r['hive'] == 'HKLM' and r['kind'] == 'dword' for r in entries)
 assert next(o for o in preset['items'] if o['id'] == 'cpu.mmcss')['advice'] == 'test'
 print('MMCSS preset contract OK')
+
+# Existing migration/repair and installer settings must agree with the selected defaults.
+tool_dir = Path(__file__).resolve().parents[1] / 'PUPPYTOOL'
+baseline = json.loads((tool_dir / 'CuteOS-RepairBaseline.json').read_text(encoding='utf-8'))
+mmcss = {r['name']: int(r['data']) for r in baseline['entries'] if r.get('kind') == 'registry' and r['name'] in ('SystemResponsiveness','IdleDetectionCycles')}
+assert mmcss == {'SystemResponsiveness':10,'IdleDetectionCycles':1}, mmcss
+shell = (tool_dir / 'PUPPYTOOL-Shell.cs').read_text(encoding='utf-8')
+assert 'Group("design"' not in shell
+assert 'Page(area5, "wallpaper"' in shell and 'Page(area5, "winrust"' in shell and 'Tool(area5, "tray"' in shell
+assert '893dee8e-2bef-41e0-89c6-b55d0929964c 100' in (tool_dir/'CuteOS-LowLatency-Settings.cmd').read_text(encoding='utf-8')
+print('Shared performance defaults and retained desktop features OK')
+
+# Nova privacy defaults and driver override isolation.
+permissions = [r for r in baseline['entries'] if r.get('permissionPolicy')]
+assert len(permissions) == 47 and len({(r['path'].lower(),r['name'].lower()) for r in permissions}) == 47
+assert all(r['kind']=='registry' and r['operation']=='set' for r in permissions)
+nova_gpu = [o for o in preset['items'] if o['id'].startswith('gpu.nova-')]
+assert len(nova_gpu)==13
+assert sum(o['experiment'] for o in nova_gpu)==9
+assert all(o['risk']=='advanced' and o['regs'][0]['path'].startswith('{nvidia}') for o in nova_gpu)
+assert not ({r['name'] for o in nova_gpu for r in o['regs']} & {r.get('name') for r in baseline['entries']})
+assert '-PermissionMigration' in (tool_dir/'Install-PUPPYTOOL.ps1').read_text()
+assert 'Preserved explicit privacy denial' in (tool_dir/'CuteOS-RepairBaseline.ps1').read_text()
+print('Nova privacy and graphics isolation contract OK')

@@ -78,6 +78,21 @@ if (Has $low) {
     }
 } else { L 'ERROR: Low Latency could not be created' }
 
+# Migrate the existing gaming plan once, without overwriting user-edited settings en masse.
+# On battery/battery-powered hardware keep the existing policy; Nova's 100% minimum is desktop AC only.
+$policyMarker = Join-Path $root 'gaming-minimum-v2.done'
+if (Has $low) {
+    $portable = @(Get-CimInstance Win32_SystemEnclosure -ErrorAction SilentlyContinue | ForEach-Object ChassisTypes | Where-Object { $_ -in 8,9,10,11,12,14,30,31,32 }).Count -gt 0
+    $portable = $portable -or @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue).Count -gt 0
+    if ($portable -and $lowCreated) {
+        [void](PC @('/setacvalueindex',$low,'54533251-82be-4824-96c1-47b60b740d00','893dee8e-2bef-41e0-89c6-b55d0929964c','5'))
+    } elseif (!$portable -and ($lowCreated -or !(Test-Path $policyMarker))) {
+        $r=PC @('/setacvalueindex',$low,'54533251-82be-4824-96c1-47b60b740d00','893dee8e-2bef-41e0-89c6-b55d0929964c','100')
+        if ($r.Code -eq 0) { Set-Content -LiteralPath $policyMarker -Value (Get-Date -Format s); L 'Gaming AC minimum migrated to 100%; Desktop and battery settings unchanged' }
+        else { L ('Gaming minimum migration failed: '+$r.Out) }
+    }
+}
+
 # ---------------------------------------------------------------- Desktop
 if ($Force -and (Has $desk)) { Park $desk; [void](PC @('/delete', $desk)) }
 $deskCreated = $false

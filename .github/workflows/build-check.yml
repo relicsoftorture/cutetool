@@ -11,6 +11,9 @@ jobs:
       - name: Test NVIDIA profile GUI process handling
         shell: powershell
         run: .\checks\test-nvidia-import.ps1 -ToolsScript 'PUPPYTOOL/PUPPYTOOL-Tools.ps1'
+      - name: Verify NIC driver PE import detection without executing drivers
+        shell: powershell
+        run: .\checks\test-nic-model.ps1 -NicLib 'PUPPYTOOL/CuteOS-NicLib.ps1'
       - name: Verify WinRust component commands without installing
         shell: powershell
         run: .\checks\test-winrust-plan.ps1 -Controller 'PUPPYTOOL/PUPPYTOOL-WinRust.ps1'
@@ -418,6 +421,9 @@ jobs:
       - name: Test Start key release ordering
         working-directory: cuteshell
         run: cargo test -p cuteshell --release start_key_tests
+      - name: Test native WinRust ownership handoff
+        shell: powershell
+        run: .\checks\test-winrust-handoff.ps1 -Shell 'cuteshell/target/release/cuteshell.exe'
       - name: Appearance engine for real (accent, colours, effects, fonts, Terminal scheme, window rules, undo)
         shell: pwsh
         run: |

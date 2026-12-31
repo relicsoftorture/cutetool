@@ -683,7 +683,7 @@
      "path": "System\\GameConfigStore",
      "name": "GameDVR_FSEBehavior",
      "kind": "dword",
-     "cute": "2",
+     "cute": "0",
      "default": null
     },
     {
@@ -691,7 +691,7 @@
      "path": "System\\GameConfigStore",
      "name": "GameDVR_FSEBehaviorMode",
      "kind": "dword",
-     "cute": "1",
+     "cute": "0",
      "default": null
     },
     {
@@ -699,7 +699,7 @@
      "path": "System\\GameConfigStore",
      "name": "GameDVR_HonorUserFSEBehaviorMode",
      "kind": "dword",
-     "cute": "1",
+     "cute": "0",
      "default": null
     },
     {
@@ -839,7 +839,7 @@
      "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
      "name": "SystemResponsiveness",
      "kind": "dword",
-     "cute": "20",
+     "cute": "10",
      "default": "20"
     },
     {
@@ -895,12 +895,12 @@
      "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
      "name": "IdleDetectionCycles",
      "kind": "dword",
-     "cute": "31",
+     "cute": "1",
      "default": null
     }
    ],
    "level": "Unknown",
-   "evidence": "Shared values from arsenzaaa/MMCSS-TWEAKER; only SystemResponsiveness is documented by Microsoft. No verified latency gain",
+   "evidence": "Nova-inspired scheduler defaults; only SystemResponsiveness is documented by Microsoft. No verified latency gain.",
    "effect": "May change multimedia scheduling; compare audio dropouts and frametimes after reboot",
    "mechanism": "Uses the editor's global scheduler timings and limits; leaves audio tasks and network worker affinity intact",
    "advice": "test",
@@ -1814,6 +1814,383 @@
    "file": "ntfs.sys",
    "experiment": true,
    "setby": "you"
+  },
+  {
+   "id": "gpu.nova-disableversionmismatchcheck",
+   "area": "gpu",
+   "name": "Nova: DisableVersionMismatchCheck",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "DisableVersionMismatchCheck",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Reference only: bypass/validation or process-status override is not applied",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "default",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": false,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-enableignorewin32processstatus",
+   "area": "gpu",
+   "name": "Nova: EnableIgnoreWin32ProcessStatus",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "EnableIgnoreWin32ProcessStatus",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Reference only: bypass/validation or process-status override is not applied",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "default",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": false,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-disablebaddrivercheckforhwprotection",
+   "area": "gpu",
+   "name": "Nova: DisableBadDriverCheckForHwProtection",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "DisableBadDriverCheckForHwProtection",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Reference only: bypass/validation or process-status override is not applied",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "default",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": false,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-disableboostedvsyncvirtualization",
+   "area": "gpu",
+   "name": "Nova: DisableBoostedVSyncVirtualization",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "DisableBoostedVSyncVirtualization",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Unverified; may cause rendering issues, stutter or instability",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-disableindependentvidpnvsync",
+   "area": "gpu",
+   "name": "Nova: DisableIndependentVidPnVSync",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "DisableIndependentVidPnVSync",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Unverified; may cause rendering issues, stutter or instability",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-allowadvancedetwlogging",
+   "area": "gpu",
+   "name": "Nova: AllowAdvancedEtwLogging",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "AllowAdvancedEtwLogging",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Unverified; may cause rendering issues, stutter or instability",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-disablemultisourcempocheck",
+   "area": "gpu",
+   "name": "Nova: DisableMultiSourceMPOCheck",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "DisableMultiSourceMPOCheck",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Unverified; may cause rendering issues, stutter or instability",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-enablefbrvalidation",
+   "area": "gpu",
+   "name": "Nova: EnableFbrValidation",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "EnableFbrValidation",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Reference only: bypass/validation or process-status override is not applied",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "default",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": false,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-knownprocessboostmode",
+   "area": "gpu",
+   "name": "Nova: KnownProcessBoostMode",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers",
+     "name": "KnownProcessBoostMode",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Unverified; may cause rendering issues, stutter or instability",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-adjustworkerthreadpriority",
+   "area": "gpu",
+   "name": "Nova: AdjustWorkerThreadPriority",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\Scheduler",
+     "name": "AdjustWorkerThreadPriority",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Unverified; may cause rendering issues, stutter or instability",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-autosynctocpupriority",
+   "area": "gpu",
+   "name": "Nova: AutoSyncToCPUPriority",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\Scheduler",
+     "name": "AutoSyncToCPUPriority",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Unverified; may cause rendering issues, stutter or instability",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-debuglargesmoothenedduration",
+   "area": "gpu",
+   "name": "Nova: DebugLargeSmoothenedDuration",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\Scheduler",
+     "name": "DebugLargeSmoothenedDuration",
+     "kind": "dword",
+     "cute": "0",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Unverified; may cause rendering issues, stutter or instability",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "tool"
+  },
+  {
+   "id": "gpu.nova-queuedpresentlimit",
+   "area": "gpu",
+   "name": "Nova: QueuedPresentLimit",
+   "regs": [
+    {
+     "hive": "HKLM",
+     "path": "{nvidia}SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers\\Scheduler",
+     "name": "QueuedPresentLimit",
+     "kind": "dword",
+     "cute": "1",
+     "default": null
+    }
+   ],
+   "level": "Unknown",
+   "evidence": "Exact Nova 6.4 registry value; Windows behavior and benefit not validated.",
+   "effect": "Unverified; may cause rendering issues, stutter or instability",
+   "mechanism": "Undocumented Windows graphics kernel flag; not an NVIDIA driver-specific setting",
+   "advice": "test",
+   "risk": "advanced",
+   "restart": "reboot",
+   "hardware": "NVIDIA display driver required; flags affect Windows graphics globally",
+   "builds": "Windows 11; not verified on this build",
+   "verify": "Compare frame times and display stability after reboot",
+   "rollback": "Restore uses the saved value; Windows default removes the override",
+   "file": "dxgkrnl.sys",
+   "experiment": true,
+   "setby": "tool"
   }
  ]
 }
