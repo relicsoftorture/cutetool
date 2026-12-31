@@ -184,9 +184,9 @@ if ($Mtu) {
         $times=@()
         foreach ($hostName in @('www.microsoft.com','www.cloudflare.com','www.iana.org')) {
             try {
-                $watch=[Diagnostics.Stopwatch]::StartNew()
+                $dnsStopwatch=[Diagnostics.Stopwatch]::StartNew()
                 Resolve-DnsName -Name $hostName -Server $resolver -Type A -DnsOnly -QuickTimeout -ErrorAction Stop | Out-Null
-                $watch.Stop(); $times += $watch.ElapsedMilliseconds
+                $dnsStopwatch.Stop(); $times += $dnsStopwatch.ElapsedMilliseconds
             } catch {}
         }
         if ($times.Count -eq 3) { $dnsResults += [pscustomobject]@{Server=$resolver;MedianMs=(@($times | Sort-Object))[1]} }
@@ -319,9 +319,9 @@ foreach ($k in @(Get-ChildItem $NicClass -ErrorAction SilentlyContinue | Where-O
     $path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\' + $k.PSChildName
     $wired = $props -contains '*SpeedDuplex'
     if ($wired -and $Defaults) { $dc = Get-NicCaps $path; foreach ($name in $dc.Keys) { if ($name -ne 'NetworkAddress' -and $dc[$name].Default -ne '') { [void](Set-NicVal $path $name $dc[$name].Default) } }; continue }
-    $caps = Get-NicCaps $path
+    $adapterCaps = Get-NicCaps $path
     foreach ($name in $adapter.Keys) {
-        if ($name -in @('*NumRssQueues','*RSS','*UdpRsc','*UsoIPv4','*UsoIPv6') -and !$caps.ContainsKey($name)) { continue }
+        if ($name -in @('*NumRssQueues','*RSS','*UdpRsc','*UsoIPv4','*UsoIPv6') -and !$adapterCaps.ContainsKey($name)) { continue }
         if ($props -contains $name) { [void](Set-NicVal $path $name $adapter[$name]) }
     }
     # Link speed is an upper bound, not a measured throughput result. Preserve driver-managed
@@ -334,14 +334,14 @@ foreach ($k in @(Get-ChildItem $NicClass -ErrorAction SilentlyContinue | Where-O
         $model=if ($live -and $live.PnPDeviceID) {Get-CuteNicDriverModel $live.PnPDeviceID} else {'Unknown'}
         L "Network driver model: $model"
         # Nova NetAdapterCx override, only when explicitly advertised by the active driver.
-        if ($model -eq 'NetAdapterCx' -and $caps.ContainsKey('*IdleRestriction')) {
+        if ($model -eq 'NetAdapterCx' -and $adapterCaps.ContainsKey('*IdleRestriction')) {
             [void](Set-NicVal $path '*IdleRestriction' '1')
         }
         if ($bps -gt 0 -and $model -eq 'NDIS') {
             $mbps = $bps / 1000000.0
             $target = if ($mbps -ge 500) { 1040 } elseif ($mbps -ge 100) { 528 } else { 272 }
             foreach ($name in '*ReceiveBuffers','*TransmitBuffers') {
-                if ($caps.ContainsKey($name)) { [void](Set-NicVal $path $name "$target") }
+                if ($adapterCaps.ContainsKey($name)) { [void](Set-NicVal $path $name "$target") }
             }
             L "Adaptive buffers: negotiated $mbps Mbps; requested $target; driver bounds checked"
         } else { L 'Adaptive buffers: unconfirmed NDIS model or link speed; preserving driver-managed values' }
