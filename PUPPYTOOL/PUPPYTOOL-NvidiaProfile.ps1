@@ -19,7 +19,30 @@ $limitIds = [uint32[]](@(0x10115C89,0x10115C8A,0x10115C8B,0x10115C8C,0x10115C8D,
 function Read-Nip([string]$path) {
     $doc = [System.Xml.XmlDocument]::new()
     $doc.XmlResolver = $null
-    $doc.Load((Get-Item -LiteralPath $path -ErrorAction Stop).FullName)
+    # Inspector can serialize through a UTF-16 StringWriter and persist UTF-8 bytes.
+    # Trust byte signatures for these exports. Keep the original backup untouched.
+    try {
+        $bytes = [IO.File]::ReadAllBytes((Get-Item -LiteralPath $path -ErrorAction Stop).FullName)
+        $encoding = [Text.UTF8Encoding]::new($false,$true)
+        if ($bytes.Length -ge 4) {
+            $prefix = [BitConverter]::ToString($bytes,0,4)
+            if ($prefix -match '^(FF-FE-|3C-00-)') {
+                $encoding = [Text.UnicodeEncoding]::new($false,$false,$true)
+            } elseif ($prefix -match '^(FE-FF-|00-3C-)') {
+                $encoding = [Text.UnicodeEncoding]::new($true,$false,$true)
+            }
+        }
+        $text = $encoding.GetString($bytes).TrimStart([char]0xFEFF)
+        $options = [Xml.XmlReaderSettings]::new()
+        $options.DtdProcessing = [Xml.DtdProcessing]::Prohibit
+        $options.XmlResolver = $null
+        $inputText = [IO.StringReader]::new($text)
+        try {
+            $reader = [Xml.XmlReader]::Create($inputText,$options)
+            try { $doc.Load($reader) } finally { $reader.Dispose() }
+        } finally { $inputText.Dispose() }
+        if ($doc.FirstChild -is [Xml.XmlDeclaration]) { $doc.FirstChild.Encoding = 'utf-8' }
+    } catch { throw "Cannot read NVIDIA profile '$path': $($_.Exception.Message)" }
     if ($doc.DocumentElement.LocalName -ne 'ArrayOfProfile') { throw "Invalid profile export: $path" }
     return ,$doc
 }
