@@ -157,12 +157,17 @@ static class UiTest
                     hud.ClientSize = new Size(Math.Min(width, wa.Width), Math.Min(700, wa.Height)); Pump(200);
                     Panel host = Get<Panel>(hud, "host");
                     ShellBar bar = Get<ShellBar>(hud, "bar");
-                    EmbedHost page = Get<Control>(hud, "current") as EmbedHost;
-                    if (page == null || !(page.Form is GitHubForm)) throw new Exception("Updates page not hosted");
+                    UpdatesPanel page = Get<Control>(hud,"current") as UpdatesPanel;
+                    if(page==null || page.Parent!=host || page.FindForm()!=hud)throw new Exception("Updates not inside HUD");
+                    hud.ShowTool("updates"); Pump(100);
+                    if(Get<Control>(hud,"current")!=page)throw new Exception("Duplicate Updates panel");
+                    foreach(Form other in Application.OpenForms)
+                        if(other!=hud && other.TopLevel && other.Visible && other.Text.IndexOf("GitHub updates",StringComparison.OrdinalIgnoreCase)>=0)
+                            throw new Exception("Detached updater");
                     Size visible = hud.VisibleClientSize();
                     if (host.Right > visible.Width || host.Bottom > visible.Height || bar.Right != visible.Width)
                         throw new Exception("HUD bounds exceed client area");
-                    PWindow update = page.Form;
+                    Control update = page.Controls[0];
                     if (update.Left < 0 || update.Right > page.ClientSize.Width + 1 || Math.Abs(update.Left - (page.ClientSize.Width - update.Width)/2) > 2)
                         throw new Exception("Updates content clipped or off-center");
                     foreach (Control c in update.Controls)

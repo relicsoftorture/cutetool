@@ -723,7 +723,7 @@ class Hud : Form, IMessageFilter
         Page(area0, "restore", "Restore points", "Create and roll back restore points", "restore point system restore rollback", delegate { return new RestorePage(); }).NoCache = true;
         Page(area0, "packs", "Settings packs", "Add your own switches from a JSON file", "packs json registry tweaks custom settings", delegate { return new PacksPage(); }).NoCache = true;
         Page(area0, "cutetool", "Settings", "Games, tray, GitHub updates, rollback", "update github rollback exit Settings & updates", BuildCuteTool);
-        Tool(area0, "updates", "Updates", "Version, token and update check", "update token GitHub updates", delegate { return new GitHubForm(app); }, "cutetool");
+        Page(area0, "updates", "Updates", "Version, token and update check", "update token GitHub updates", delegate { return new UpdatesPanel(app); }).NoCache=true;
         NavGroup area1 = Group("play", "Play");
         Page(area1, "gameprofiles", "Game profiles", "Fortnite, Roblox and KovaaK's", "graphics competitive balanced import orbit southtowne roblox fortnite kovaaks", OrbitGames);
         Page(area1, "library", "Game library", "Steam, Epic, Riot and Prism games, play time", "games library steam epic riot prism minecraft launch play time sessions recap", delegate { return new GameLibraryPage(); }).NoCache = true;
@@ -1594,7 +1594,7 @@ class Hud : Form, IMessageFilter
         NavPage p; if (!pages.TryGetValue(id, out p) || currentId != id) return;
         currentId = ""; Open(p, 0);
     }
-    public void ShowTool(string id) { Go(id); if (!Visible) ShowNearTray(); else Activate(); }
+    public void ShowTool(string id) { Go(id); if (!Visible || Minimised) ShowNearTray(); else Activate(); }
     void OpenSearch() { search.Open(new Rectangle(Point.Empty, VisibleClientSize())); }
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
@@ -2205,7 +2205,7 @@ sealed class MonoPanel : Panel
                 Picker c=new Picker(id=="~tray"?new string[]{"Enabled","Disabled"}:new string[]{"Off","On"});
                 choices[id]=c;right=c;
             }else{
-                Button b=Key(id=="updates"||id=="!repair"||id=="!eqsetup"||id=="@nvprofile"?"APPLY":"OPEN");
+                Button b=Key(id=="!repair"||id=="!eqsetup"||id=="@nvprofile"?"APPLY":"OPEN");
                 b.Click+=delegate{run(id);};right=b;
             }
             right.AccessibleName=parts[1];row.Controls.AddRange(new Control[]{name,detail,right});

@@ -5762,36 +5762,45 @@ static class Trinity
     }
 }
 
-class GitHubForm : PWindow
+sealed class UpdatesPanel : Panel
 {
     PInput tok; Label st, installed; readonly TrayApp app;
     VButton save, check;
-    public GitHubForm(TrayApp a) : base("GitHub updates", "Check, download and install published CuteTool releases.", 640, 465, false)
+    public UpdatesPanel(TrayApp a)
     {
         app = a;
-        PCard access = new PCard(this, "UPDATE ACCESS", 20, 84, 600, 174);
+        BackColor=Theme.Bg; ForeColor=Theme.Text; Font=Ui.Reg(9f);
+        AutoScroll=true;
+        Panel body=new Panel{BackColor=Theme.Bg,Size=new Size(640,398)};
+        Controls.Add(body);
+        PCard access = new PCard(body, "UPDATE ACCESS", 20, 12, 600, 174);
         Ui.Wrap(access, "Use a GitHub fine-grained token with Contents: Read-only for relicsoftorture/cutetool. Trinity and power-plan publishing use their own repository permissions. Your token is encrypted for this Windows account.", 16, 36, 566, 58, Theme.Muted, 8.5f);
         Ui.Text(access, "GitHub token", 16, 97, Theme.Text, 8.5f, true);
         tok = new PInput(access, "", 16, 118, 566, 38, false); tok.Box.UseSystemPasswordChar = true;
-        PCard update = new PCard(this, "RELEASE STATUS", 20, 270, 600, 122);
+        PCard update = new PCard(body, "RELEASE STATUS", 20, 198, 600, 122);
         installed = Ui.Text(update, "Installed: " + GitHub.Installed(GitHub.Apps[0]), 16, 32, Theme.Text, 9.5f, true);
         st = Ui.Wrap(update, "", 16, 55, 566, 59, Theme.Muted, 9f);
-        Ui.Button(this, "Token settings", 20, 409, 130, 40, false, delegate { if (app != null) app.OpenUrl("https://github.com/settings/personal-access-tokens"); });
-        save = Ui.Button(this, "Save token", 158, 409, 116, 40, false, delegate
+        Ui.Button(body, "Token settings", 20, 337, 130, 40, false, delegate { if (app != null) app.OpenUrl("https://github.com/settings/personal-access-tokens"); });
+        save = Ui.Button(body, "Save token", 158, 337, 116, 40, false, delegate
         {
             if (tok.Text.Trim().Length < 20) { GitHub.Status = "Enter a valid GitHub token."; RefreshStatus(); return; }
             try { GitHub.SaveToken(tok.Text); tok.Text = ""; GitHub.Status = "Token saved. Checking CuteTool release..."; if (app != null) app.CheckUpdates(true); }
             catch (Exception ex) { GitHub.Status = "Could not save token: " + ex.Message; }
             RefreshStatus();
         });
-        check = Ui.Button(this, "Check & update", 282, 409, 148, 40, true, delegate { if (app != null) app.CheckUpdates(true); RefreshStatus(); });
-        Ui.Button(this, "View releases", 438, 409, 182, 40, false, delegate { if (app != null) app.OpenUrl("https://github.com/relicsoftorture/cutetool/releases"); });
+        check = Ui.Button(body, "Check & update", 282, 337, 148, 40, true, delegate { if (app != null) app.CheckUpdates(true); RefreshStatus(); });
+        Ui.Button(body, "View releases", 438, 337, 182, 40, false, delegate { if (app != null) app.OpenUrl("https://github.com/relicsoftorture/cutetool/releases"); });
         System.Windows.Forms.Timer statusTimer = new System.Windows.Forms.Timer();
         statusTimer.Interval = 400;
         statusTimer.Tick += delegate { RefreshStatus(); };
         statusTimer.Start();
         Disposed += delegate { statusTimer.Stop(); statusTimer.Dispose(); };
-        RefreshStatus(); Finish();
+        RefreshStatus();
+        if(Shell.K>1.01f)body.Scale(new SizeF(Shell.K,Shell.K));
+        Action position=delegate{
+            body.Left=Math.Max(0,(ClientSize.Width-body.Width)/2)+AutoScrollPosition.X;
+        };
+        Resize+=delegate{position();};position();
     }
     void RefreshStatus()
     {
@@ -7719,7 +7728,7 @@ class TrayApp : ApplicationContext
         Item(m, "Repair CuteOS", delegate { Action("repair"); });
         Item(m, "Re-test timer resolution", delegate { RunTimerTest(); });
         Item(m, "Network test - lowest-latency adapter values (10-20 min)", delegate { RunNetTest(false); });
-        Item(m, "GitHub updates...", delegate { new GitHubForm(this).Show(); });
+        Item(m, "GitHub updates...", delegate { hud.ShowTool("updates"); });
         Item(m, "Roll back CuteTool", delegate
         {
             string prev = Path.Combine(Config.Root, @"PUPPYTOOL.prev\Install-PUPPYTOOL.ps1");
@@ -8030,7 +8039,7 @@ class TrayApp : ApplicationContext
         updMinutes++;
         // 3.29.0: right after a CuteOS install there is no token yet - ask once, so the newest
         // PUPPYTOOL / PUPPYTRINITY come straight from GitHub instead of the copy in the playbook
-        if (updMinutes == 1 && !GitHub.HasToken && !cfg.GhAsked) { cfg.GhAsked = true; cfg.Save(); new GitHubForm(this).Show(); }
+        if (updMinutes == 1 && !GitHub.HasToken && !cfg.GhAsked) { cfg.GhAsked = true; cfg.Save(); Balloon("Open Settings > Updates to save your GitHub token."); }
         if (updMinutes == 1 && EqInstalled && cfg.MusicEq && EqDetached())
             Balloon("Music EQ isn't attached to your playback device (new device or driver?) - HUD > Music EQ to re-attach.");
         if (updMinutes == 2 || updMinutes % 360 == 0) CheckUpdates(false);       // 2 min after start, then every 6 h
@@ -8743,7 +8752,7 @@ class TrayApp : ApplicationContext
         if (!GitHub.HasToken)
         {
             if (have) { try { Trinity.Launch(cfg); } catch (Exception ex) { Balloon("PUPPYTRINITY could not start: " + ex.Message); } }
-            else { Balloon("Trinity downloads from your private GitHub repo - save a token first."); new GitHubForm(this).Show(); }
+            else { Balloon("Trinity downloads from your private GitHub repo - save a token first."); hud.ShowTool("updates"); }
             return;
         }
         Balloon(have ? "Trinity: checking for an update..." : "Downloading Trinity...");
@@ -8773,7 +8782,7 @@ class TrayApp : ApplicationContext
         if (!GitHub.HasToken)
         {
             Balloon("Save a GitHub read-only token first to check for Trinity updates.");
-            new GitHubForm(this).Show();
+            hud.ShowTool("updates");
             return;
         }
         if (updBusy) { Balloon("An update check is already running."); return; }
