@@ -95,15 +95,15 @@ function Get-WinRust {
     }
 }
 function Suspend-CuteShell {
-    if ((Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq 'active')) { return }
+    $alreadyActive = (Test-Path -LiteralPath $marker) -and ((Get-Content -LiteralPath $marker -Raw).Trim() -eq 'active')
     # The marker prevents CuteTool watchdog and theme helper from racing the replacement.
-    Set-Content -LiteralPath $marker -Value 'pending' -Encoding ASCII
+    if (!$alreadyActive) { Set-Content -LiteralPath $marker -Value 'pending' -Encoding ASCII }
     if (Test-Path -LiteralPath $shell) {
         Invoke-CheckedProcess $shell @('quit')
         Start-Sleep -Milliseconds 500
         $session = (Get-Process -Id $PID).SessionId
         Get-Process -Name cuteshell -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session | Stop-Process -Force -ErrorAction Stop
-        Invoke-CheckedProcess $shell @('restore','--hard')
+        if (!$alreadyActive) { Invoke-CheckedProcess $shell @('restore','--hard') }
     }
 }
 # CuteShell features that don't need its taskbar: dark Registry Editor / MMC panes and the About window.
@@ -242,8 +242,8 @@ try {
         $winlogon = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -Name Shell
         if ($winlogon.Shell -notmatch '^\s*"?explorer\.exe"?\s*$') { throw "Windows shell is still '$($winlogon.Shell)'. Use WinRust recovery before returning to CuteShell." }
         if (Test-Path -LiteralPath $marker) {
-            if (Test-Path -LiteralPath $shell) { Invoke-CheckedProcess $shell @('apply','--restart-explorer') }
             Remove-Item -LiteralPath $marker -Force
+            try { if (Test-Path -LiteralPath $shell) { Invoke-CheckedProcess $shell @('apply','--restart-explorer') } } catch { Set-Content -LiteralPath $marker -Value 'pending' -Encoding ASCII; throw }
         }
         Write-Host 'WinRust rollback completed. CuteTool restarts CuteShell within 30 seconds; sign out and back in if needed.'
     } else {

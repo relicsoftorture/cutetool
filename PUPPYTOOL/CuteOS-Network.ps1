@@ -2,7 +2,7 @@
     CuteOS-Network.ps1 - ALL CuteOS network settings in one script (3.40.51).
     Replaces the old 13-network.yml's adapter/TCP lines, PUPPYOS-Network.bat, Apply-Network.ps1,
     Set-AutoMTU.ps1, the network part of Apply-Checklist.ps1 and the 3.40.50 network extras.
-    Duplicates merged; conflicts settled for lowest latency (RSS on with 1 queue, RSC / USO / URO /
+    Duplicates merged; conflicts settled for lowest latency (RSS up to 2 queues, adaptive buffers, RSC / USO / URO /
     LSO off, autotuning normal instead of "experimental", BBR2 kept).
 
       (no switch)   apply everything (backed up for -Undo). Adapter changes need a restart.
@@ -146,6 +146,16 @@ if ($Caps) {
 # ---------------------------------------------------------------- -Undo
 if ($Undo) {
     Restore-Globals
+    foreach ($snapshot in @(Get-ChildItem -LiteralPath $root -Filter 'mtu-*-before.json' -File -ErrorAction SilentlyContinue)) {
+        try {
+            $m=Get-Content -LiteralPath $snapshot.FullName -Raw | ConvertFrom-Json
+            $a=Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { "$($_.InterfaceGuid)" -eq "$($m.InterfaceGuid)" } | Select-Object -First 1
+            if ($a -and [int]$m.Mtu -ge 1280) {
+                Set-NetIPInterface -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -NlMtuBytes ([int]$m.Mtu) -ErrorAction Stop
+                Remove-Item -LiteralPath $snapshot.FullName -Force
+            }
+        } catch { L "MTU undo failed: $_" }
+    }
     foreach ($b in $saved) {
         if ($null -eq $b.Old) { Remove-ItemProperty -Path $b.Path -Name $b.Name -ErrorAction SilentlyContinue }
         else { Set-ItemProperty -Path $b.Path -Name $b.Name -Value $b.Old -ErrorAction SilentlyContinue }
@@ -158,23 +168,61 @@ if ($Undo) {
 
 # ---------------------------------------------------------------- -Mtu (first logon, internet up)
 if ($Mtu) {
-    $target = '1.1.1.1'
-    function Test-Size([int]$payload) { return ((& ping.exe -n 1 -w 1500 -f -l $payload $target 2>&1 | Out-String) -match 'TTL=') }
-    $deadline = (Get-Date).AddMinutes(5)
-    while (-not (Test-Size 64)) { if ((Get-Date) -gt $deadline) { L "MTU: $target not reachable after 5 minutes - not changed"; exit 0 }; Start-Sleep -Seconds 10 }
-    $lo = 1200; $hi = 1472
-    if (Test-Size $hi) { $best = $hi }
-    else {
-        if (-not (Test-Size $lo)) { L "MTU: even $lo bytes fragment - not changed"; exit 0 }
-        while ($hi - $lo -gt 1) { $mid = [int](($lo + $hi) / 2); if (Test-Size $mid) { $lo = $mid } else { $hi = $mid } }
-        $best = $lo
+    $targets = @('1.1.1.1','8.8.8.8','9.9.9.9')
+    $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
+        Sort-Object @{Expression={$_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).InterfaceMetric}} | Select-Object -First 1
+    if (!$route) { L 'MTU: no route; skipped'; exit 0 }
+    $idx=$route.InterfaceIndex
+    $nic=Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object ifIndex -eq $idx | Select-Object -First 1
+    $ipif=Get-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue
+    $source=Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.AddressState -eq 'Preferred' -and !$_.SkipAsSource } | Select-Object -First 1
+    if (!$nic -or !$source -or !$ipif -or $ipif.NlMtu -lt 1280) { L 'MTU: no safe physical route; skipped'; exit 0 }
+    $old=[int]$ipif.NlMtu
+    # Compare public resolvers as diagnostics. Keep configured DNS (local names, VPN and policy).
+    $dnsResults = @()
+    foreach ($resolver in @('1.1.1.1','8.8.8.8','9.9.9.9','208.67.222.222')) {
+        $times=@()
+        foreach ($hostName in @('www.microsoft.com','www.cloudflare.com','www.iana.org')) {
+            try {
+                $watch=[Diagnostics.Stopwatch]::StartNew()
+                Resolve-DnsName -Name $hostName -Server $resolver -Type A -DnsOnly -QuickTimeout -ErrorAction Stop | Out-Null
+                $watch.Stop(); $times += $watch.ElapsedMilliseconds
+            } catch {}
+        }
+        if ($times.Count -eq 3) { $dnsResults += [pscustomobject]@{Server=$resolver;MedianMs=(@($times | Sort-Object))[1]} }
     }
-    $mtuVal = $best + 28
-    if ($mtuVal -lt 1280) { L "MTU: $mtuVal is below 1280 - not changed"; exit 0 }
-    $route = Get-CimInstance -ClassName Win32_IP4RouteTable -Filter "Destination='0.0.0.0'" -ErrorAction SilentlyContinue | Sort-Object Metric1 | Select-Object -First 1
-    if (-not $route) { L 'MTU: no default route - not changed'; exit 0 }
-    Netsh ("interface ipv4 set subinterface {0} mtu={1} store=persistent" -f $route.InterfaceIndex, $mtuVal)
-    L "MTU: largest unfragmented payload $best -> MTU $mtuVal on interface $($route.InterfaceIndex)"
+    if ($dnsResults.Count) {
+        $dnsResults | Sort-Object MedianMs | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $root 'dns-measurements.json') -Encoding UTF8
+        L 'DNS measurements saved; resolver settings unchanged'
+    }
+    function Test-Size([string]$target,[int]$payload) {
+        return ((& ping.exe -4 -S $source.IPAddress -n 2 -w 1100 -f -l $payload $target 2>&1 | Out-String) -match 'TTL=')
+    }
+    $results=@()
+    foreach ($target in $targets) {
+        if (!(Test-Size $target 1252)) { continue }
+        $lo=1252; $hi=[Math]::Min(1472,$old-28)
+        while ($lo -lt $hi) {
+            $mid=[int][Math]::Ceiling(($hi+$lo)/2.0)
+            if (Test-Size $target $mid) { $lo=$mid } else { $hi=$mid-1 }
+        }
+        $results += $lo+28
+        L "MTU: $target reachable at $($lo+28)"
+    }
+    if ($results.Count -lt 2) { L 'MTU: fewer than two responding targets; skipped'; exit 0 }
+    $new=($results | Measure-Object -Minimum).Minimum
+    # Only reduce when a repeat on at least two destinations supports it. A single
+    # ICMP failure is not proof of MTU failure; no forced jumbo/MTU increase.
+    if ($new -ge $old -or $new -lt 1280 -or @($results | Where-Object {$_ -eq $new}).Count -lt 2) { L 'MTU: no corroborated reduction'; exit 0 }
+    $current=Get-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $idx -ErrorAction SilentlyContinue | Where-Object NextHop -eq $route.NextHop
+    if (!$current) { L 'MTU: route changed; skipped'; exit 0 }
+    $backupPath=Join-Path $root "mtu-$idx-before.json"
+    if (!(Test-Path $backupPath)) { @{InterfaceGuid="$($nic.InterfaceGuid)";Mtu=$old} | ConvertTo-Json | Set-Content -LiteralPath $backupPath -Encoding UTF8 }
+    try {
+        Set-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4 -NlMtuBytes $new -ErrorAction Stop
+        if (@($targets | Where-Object { Test-Size $_ 1252 }).Count -lt 2) { throw 'post-change connectivity check failed' }
+        L "MTU: $old -> $new on $idx"
+    } catch { Set-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4 -NlMtuBytes $old -ErrorAction SilentlyContinue; L "MTU rolled back: $_" }
     exit 0
 }
 
@@ -200,6 +248,7 @@ function Sync-RssPin($nics) {
             Set-Val $n.Key '*RssBaseProcNumber' "$cpu" String
             Set-Val $n.Key '*RssMaxProcNumber' "$cpu" String
             Set-Val $n.Key '*MaxRssProcessors' '1' String
+            if ($rc.ContainsKey('*NumRssQueues')) { [void](Set-NicVal $n.Key '*NumRssQueues' '1') }
             L ("{0}: RSS follows the interrupt pin -> CPU {1}" -f $n.Name, $cpu)
         } else {
             foreach ($v in '*RssBaseProcNumber', '*RssMaxProcNumber', '*MaxRssProcessors') { Remove-Val $n.Key $v }
@@ -208,7 +257,7 @@ function Sync-RssPin($nics) {
     }
 }
 if ($RssPin) { Sync-RssPin (Get-WiredNics); Save-Backup; exit 0 }
-if ($Once -and (Test-Path $marker)) { L 'already applied (-Once) - skipped'; exit 0 }
+if ($Once -and (Test-Path $marker) -and ((Get-Content $marker -Raw -ErrorAction SilentlyContinue) -match '^adaptive-v3:')) { L 'already applied (-Once) - skipped'; exit 0 }
 
 # ---------------------------------------------------------------- -Install: stack reset + NIC reinstall
 if ($Install) {
@@ -250,8 +299,8 @@ $adapter = [ordered]@{
     '*PMNSOffload' = '1'; '*PMARPOffload' = '1'; '*PMWiFiRekeyOffload' = '1'; 'LinkNegotiationProcess' = '0'; 'MulticastFilterType' = '0'; 'Downshift' = '0'
     # latency: no batching / coalescing, no interrupt moderation, no flow control
     '*FlowControl' = '0'; '*InterruptModeration' = '0'; 'ITR' = '0'
-    '*RscIPv4' = '0'; '*RscIPv6' = '0'; '*UdpRsc' = '0'; '*UsoIPv4' = '0'; '*UsoIPv6' = '0'; '*LsoV1IPv4' = '0'; '*LsoV2IPv4' = '0'; '*LsoV2IPv6' = '0'
-    '*RSS' = '1'; '*NumRssQueues' = '1'; '*ReceiveBuffers' = '2048'; '*TransmitBuffers' = '2048'
+    '*RscIPv4' = '0'; '*RscIPv6' = '0'; '*UdpRsc' = '1'; '*UsoIPv4' = '1'; '*UsoIPv6' = '1'; '*LsoV1IPv4' = '0'; '*LsoV2IPv4' = '0'; '*LsoV2IPv6' = '0'
+    '*RSS' = '1'; '*NumRssQueues' = '2'
     # checksum offload stays on (3 = Rx & Tx): it saves CPU without delaying packets
     '*TCPChecksumOffloadIPv4' = '3'; '*TCPChecksumOffloadIPv6' = '3'; '*TCPUDPChecksumOffloadIPv4' = '3'; '*TCPUDPChecksumOffloadIPv6' = '3'
     '*UDPChecksumOffloadIPv4' = '3'; '*UDPChecksumOffloadIPv6' = '3'; '*IPChecksumOffloadIPv4' = '3'
@@ -270,7 +319,27 @@ foreach ($k in @(Get-ChildItem $NicClass -ErrorAction SilentlyContinue | Where-O
     $path = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}\' + $k.PSChildName
     $wired = $props -contains '*SpeedDuplex'
     if ($wired -and $Defaults) { $dc = Get-NicCaps $path; foreach ($name in $dc.Keys) { if ($name -ne 'NetworkAddress' -and $dc[$name].Default -ne '') { [void](Set-NicVal $path $name $dc[$name].Default) } }; continue }
-    foreach ($name in $adapter.Keys) { if ($props -contains $name) { [void](Set-NicVal $path $name $adapter[$name]) } }
+    $caps = Get-NicCaps $path
+    foreach ($name in $adapter.Keys) {
+        if ($name -in @('*NumRssQueues','*RSS','*UdpRsc','*UsoIPv4','*UsoIPv6') -and !$caps.ContainsKey($name)) { continue }
+        if ($props -contains $name) { [void](Set-NicVal $path $name $adapter[$name]) }
+    }
+    # Link speed is an upper bound, not a measured throughput result. Preserve driver-managed
+    # buffers if the link/driver limits are unknown, and let measured manual winners override.
+    if ($wired) {
+        $nid = (Get-NicValue $path 'NetCfgInstanceId')
+        $live = Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { "$($_.InterfaceGuid)" -eq "$nid" -or ("$($_.InterfaceGuid)").Trim('{}') -eq ("$nid").Trim('{}') } | Select-Object -First 1
+        $bps = 0.0
+        if ($live -and $live.Status -eq 'Up') { $bps = [double]$live.ReceiveLinkSpeed }
+        if ($bps -gt 0) {
+            $mbps = $bps / 1000000.0
+            $target = if ($mbps -ge 500) { 1040 } elseif ($mbps -ge 100) { 528 } else { 272 }
+            foreach ($name in '*ReceiveBuffers','*TransmitBuffers') {
+                if ($caps.ContainsKey($name)) { [void](Set-NicVal $path $name "$target") }
+            }
+            L "Adaptive buffers: negotiated $mbps Mbps; requested $target; driver bounds checked"
+        } else { L 'Adaptive buffers: link speed unavailable; preserving existing values' }
+    }
     if ($props -contains 'PnPCapabilities') { Set-Val $path 'PnPCapabilities' 24 DWord }
     if ($wired) {
         foreach ($name in $tested.Keys) {   # test winners (incl. hidden Realtek values it kept), in the driver's own value type
@@ -345,10 +414,10 @@ foreach ($a in @(
     'int ip set global sourceroutingbehavior=drop', 'int ipv6 set global sourceroutingbehavior=drop', 'int ip set global taskoffload=enabled',
     'int ipv6 6to4 set state disabled', 'int teredo set state disabled', 'int isatap set state disabled')) { if (!$Repair -or $a -notmatch '^int (tcp set security |ipv6 (6to4|isatap) |teredo )') { Netsh $a } }
 try { Set-NetOffloadGlobalSetting -ReceiveSegmentCoalescing Disabled -PacketCoalescingFilter Disabled -ErrorAction Stop; L 'offload globals: RSC off, packet coalescing filter off' } catch { L ('offload globals: ' + $_.Exception.Message) }
-if (!$Repair) { try { Disable-NetAdapterBinding -Name '*' -ComponentID vmware_bridge, ms_lldp, ms_lltdio, ms_implat, ms_rspndr, ms_server, ms_msclient -ErrorAction SilentlyContinue; L 'unused protocol bindings off' } catch { } }
+if ($Install -and !$Repair) { try { Disable-NetAdapterBinding -Name '*' -ComponentID vmware_bridge, ms_lldp, ms_lltdio, ms_implat, ms_rspndr, ms_server, ms_msclient -ErrorAction SilentlyContinue; L 'unused protocol bindings off' } catch { } }
 & ipconfig.exe /flushdns | Out-Null
 
 if ($Deferred) { Restart-Nics }
-if ($nics.Count) { Set-Content -LiteralPath $marker -Value (Get-Date -Format s) }
+if ($nics.Count) { Set-Content -LiteralPath $marker -Value ('adaptive-v3:' + (Get-Date -Format s)) }
 L 'network settings applied - adapter changes take effect after a restart'
 exit 0

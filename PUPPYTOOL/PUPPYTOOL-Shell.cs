@@ -735,20 +735,9 @@ class Hud : Form, IMessageFilter
         Page(area3, "display", "Display profiles", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
         Page(area3, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
         Page(area3, "firmware", "Firmware", "BIOS editor and hidden settings export", "bios scewin BIOS & firmware", BuildFirmware);
-        NavGroup area4 = Group("design", "Design");
-        Page(area4, "look", "Themes", "Presets, live preview and accent colour", "appearance theme look preset accent colour color preview Looks", delegate { return new LooksPage(this, app); }).NoCache = true;
-        Page(area4, "colours", "Window colours", "Title bars, focus border, per-program rules, consoles, old tools", "window border focus rules terminal console regedit dark caption corner mica Colours and windows", delegate { return new WindowsPage(); });
-        Page(area4, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
-        Page(area4, "lock", "Lock screen", "Lock screen picture and sign-in blur", "lock screen sign in blur picture", delegate { return new LockPage(this); });
-        Page(area4, "fonts", "Fonts and effects", "Fonts, animations, transparency and the 31 system colours", "font scrollbar animation transparency effects system colours cleartype", delegate { return new FontsPage(); });
-        Page(area4, "cursors", "Cursors", "Cursor packs, per-cursor files and pointer size", "cursor pointer mouse pack ani cur size", delegate { return new CursorPage(this); }).NoCache = true;
-        Page(area4, "icons", "Icons", "Desktop, folder, file-type and drive icons", "icon ico recycle bin this pc folder drive pack", delegate { return new IconPage(this); }).NoCache = true;
-        Page(area4, "picker", "Colour picker", "Pick colours from the screen, palette and contrast check", "eyedropper colour color palette contrast hex", delegate { return new PalettePage(this); });
-        Page(area4, "sounds", "Sounds", "Every Windows event sound, packs, startup sound", "sound wav startup mute notification pack", delegate { return new SoundPage(this); }).NoCache = true;
         NavGroup area5 = Group("desktop", "Desktop");
+        Page(area5, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
         Page(area5, "winrust", "WinRust", "Rust desktop and Windows tools", "rust shell explorer search task manager taskbar lightweight rollback", BuildWinRust).NoCache = true;
-        Tool(area5, "cuteshell", "Start & Run", "Taskbar, Start menu, Explorer, right-click menu", "taskbar start explorer menu CuteShell", delegate { return new CuteShellForm(); }, "");
-        Page(area5, "taskbar", "Taskbar", "App alignment, size, seconds and clock format", "taskbar alignment center middle left size small large clock seconds format date time corner badges", delegate { return new TaskbarPage(); }).NoCache = true;
         Page(area5, "trayicons", "Tray icons", "Show or hide each taskbar corner icon", "tray icons overflow notification area hide show", delegate { return new TrayIconsPage(); }).NoCache = true;
         Tool(area5, "tray", "Media bar", "Media bar, sensors and placement", "taskbar widget sensors Tray customization", delegate { return new TrayForm(); }, "cutetool");
         Page(area5, "desktopicons", "Desktop icons", "Save and restore icon positions", "desktop icons layout positions save restore resolution game scrambled", delegate { return new DesktopIconsPage(); }).NoCache = true;
@@ -839,7 +828,7 @@ class Hud : Form, IMessageFilter
         p.Card("Performance",true).Add(54,Link("CPU scheduler","Core masks","scheduler"),Link("Interrupts","Device affinity","interrupts"))
             .Add(54,Link("Latency","Driver timing","latency"),Link("Processes","Tuner","processes"))
             .Add(54,Link("Power","Plans","power"),Link("Compare","Frame times","compare"));
-        p.Card("Desktop & appearance",true).Add(54,Link("Personalize","Themes","look"),Link("WinRust","Desktop engine","winrust"))
+        p.Card("Desktop",true).Add(54,Link("Wallpaper","Backgrounds","wallpaper"),Link("WinRust","Desktop engine","winrust"))
             .Add(54,Link("Media bar","Playback and placement","tray"),Link("Music & EQ","Moondrop LAN","audio"))
             .Add(54,Link("Games","Profiles","gameprofiles"),Link("Game library","Launch a game","library"));
         Specs(p);

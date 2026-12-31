@@ -8187,11 +8187,16 @@ class TrayApp : ApplicationContext
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowW(string cls, string name);
     // the agent (Start menu, taskbar) and the theme helper are both cuteshell.exe, so "is it running" asks for the agent's window
     static bool ShellAgentRunning() { return FindWindowW("CuteShellAgent", null) != IntPtr.Zero; }
+    [DllImport("user32.dll", EntryPoint="PostMessageW")] static extern bool PostShellMessage(IntPtr hwnd, uint msg, IntPtr wp, IntPtr lp);
+    static void StopCompetingShell() {
+        IntPtr hwnd=FindWindowW("CuteShellAgent", null);
+        if(hwnd!=IntPtr.Zero) PostShellMessage(hwnd,0x0010,IntPtr.Zero,IntPtr.Zero);
+    }
     static bool WinRustHandoff { get { return File.Exists(Path.Combine(Config.Root, "winrust-desktop.active")); } }
     static bool WinRustThemeActive { get { try { return File.ReadAllText(Path.Combine(Config.Root, "winrust-desktop.active")).Trim() == "active"; } catch { return false; } } }
     void StartShell()
     {
-        if (WinRustHandoff) { if (WinRustThemeActive) StartThemer(); return; }
+        if (WinRustHandoff) { StopCompetingShell(); if (WinRustThemeActive) StartThemer(); return; }
         if (!File.Exists(ShellExe)) return;
         // a second agent exits at once (mutex), so a start race is harmless
         try { if (!ShellAgentRunning()) StartUnelevated(ShellExe); }
@@ -8543,7 +8548,7 @@ class TrayApp : ApplicationContext
         if ((DateTime.Now - shellCheck).TotalSeconds >= 30)
         {
             shellCheck = DateTime.Now;
-            try { if (!WinRustHandoff && !rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } else if (WinRustThemeActive && !rustBusy) StartThemer(); } catch { }
+            try { if (!WinRustHandoff && !rustBusy && File.Exists(ShellExe)) { if (!ShellAgentRunning()) { Log.W("CuteShell was not running - restarted"); StartShell(); } else StartThemer(); } else if (WinRustHandoff && !rustBusy) { StopCompetingShell(); if (WinRustThemeActive) StartThemer(); } } catch { }
         }
         try
         {
@@ -8848,7 +8853,7 @@ class TrayApp : ApplicationContext
             case "hardware": hud.ShowTool("hardware"); break;
             case "uninstaller": hud.ShowTool("uninstaller"); break;
             case "autoruns": hud.ShowTool("startup"); break;
-            case "cuteshell": hud.ShowTool("cuteshell"); break;
+            case "cuteshell": hud.ShowTool("winrust"); break;
             case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (wallpaper, cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
             case "scheduler": hud.ShowTool("scheduler"); break;

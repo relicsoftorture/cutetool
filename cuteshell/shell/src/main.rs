@@ -62,6 +62,10 @@ static mut RUN_SWALLOWED: bool = false;
 static START_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static RUN_KEY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+fn winrust_handoff() -> bool {
+    std::env::var_os("ProgramData").map(|p| std::path::PathBuf::from(p).join("PUPPYOS").join("winrust-desktop.active").exists()).unwrap_or(false)
+}
+
 fn with<R>(f: impl FnOnce(&mut Agent) -> R) -> Option<R> {
     AGENT.with(|a| match a.try_borrow_mut() { Ok(mut g) => g.as_mut().map(f), Err(_) => None })
 }
@@ -104,6 +108,10 @@ mod start_key_tests {
 unsafe extern "system" fn kb_hook(code: i32, w: usize, l: isize) -> isize {
     if code >= 0 {
         let k = &*(l as *const KBDLLHOOKSTRUCT);
+        if matches!(k.vkCode, 0x5B | 0x5C | 0x52 | 0x1B) && winrust_handoff() {
+            WIN_DOWN = false; WIN_COMBO = false; RUN_SWALLOWED = false; CTRL_ESC = false;
+            return CallNextHookEx(0, code, w, l);
+        }
         if k.flags & 0x10 == 0 {   // ignore injected input (including our own)
             let down = w == 0x100 || w == 0x104;
             let up = w == 0x101 || w == 0x105;
@@ -165,6 +173,12 @@ impl Agent {
 }
 
 unsafe extern "system" fn agent_proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
+    // Reject queued Start/Run and stop the old agent even if handoff happened after launch.
+    if matches!(m, 0x0113 | WM_APP_TOGGLE | WM_APP_RUN | WM_APP_RELOAD | WM_APP_FOREGROUND | 0x8007) && winrust_handoff() {
+        HOOK_WANTED.store(false, std::sync::atomic::Ordering::SeqCst);
+        win::PostQuitMessage(0);
+        return 0;
+    }
     match m {
         0x8007 => {
             with(|a| {
@@ -417,6 +431,7 @@ unsafe fn start_window() -> HWND {
 }
 
 unsafe fn run_agent() {
+    if winrust_handoff() { log("agent suppressed: WinRust owns desktop"); return; }
     let name = wide("Local\\CuteShellAgent");
     let mtx = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
     if mtx == 0 || GetLastError() == 183 { return; }
@@ -593,6 +608,7 @@ fn cmd_apply_look() -> i32 {
 }
 
 fn cmd_apply(restart: bool) -> i32 {
+    if winrust_handoff() { return cmd_apply_look(); }
     let cp = compat::detect();
     let c = cfg::Cfg::load();
     let mut l = vec![format!("CuteShell apply on build {}.{}", cp.build, cp.ubr)];
@@ -687,8 +703,10 @@ fn main() {
             "apply-look" => cmd_apply_look(),
             "restore" => cmd_restore(flag("--hard")),
             "set" if args.len() >= 3 => match cfg::set(&args[1], &args[2..].join(" ")) { Ok(_) => { out(&[format!("{} = {}", args[1], args[2..].join(" "))]); 0 } Err(e) => { out(&[format!("error: {}", e)]); 1 } },
+            "start" if winrust_handoff() => { out(&["Start belongs to WinRust".into()]); 0 }
             "start" => { let a = agent_window(); if a != 0 { PostMessageW(a, WM_APP_TOGGLE, 0, 0); 0 } else { out(&["agent not running".into()]); 1 } }
             "quit" => { let a = agent_window(); if a != 0 { PostMessageW(a, 0x0010, 0, 0); } 0 }
+            "inject" if winrust_handoff() => { out(&["Taskbar belongs to WinRust".into()]); 0 }
             "inject" => match taskbar::inject() { Ok(s) => { out(&[s]); 0 } Err(e) => { out(&[e]); 1 } },
             "about" => panels::run_about(),
             "winver" if args.len() >= 2 => cmd_winver(&args[1]),

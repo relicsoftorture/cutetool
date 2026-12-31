@@ -161,7 +161,7 @@ powercfg /setacvalueindex %G% 54533251-82be-4824-96c1-47b60b740d00 7f2f5cfa-f10c
 powercfg /setdcvalueindex %G% 54533251-82be-4824-96c1-47b60b740d00 7f2f5cfa-f10c-4823-b5e1-e93ae85f46b5 0 >nul 2>&1
 powercfg /setacvalueindex %G% 54533251-82be-4824-96c1-47b60b740d00 828423eb-8662-4344-90f7-52bf15870f5a 255 >nul 2>&1
 powercfg /setdcvalueindex %G% 54533251-82be-4824-96c1-47b60b740d00 828423eb-8662-4344-90f7-52bf15870f5a 255 >nul 2>&1
-powercfg /setacvalueindex %G% 54533251-82be-4824-96c1-47b60b740d00 893dee8e-2bef-41e0-89c6-b55d0929964c 5 >nul 2>&1
+powercfg /setacvalueindex %G% 54533251-82be-4824-96c1-47b60b740d00 893dee8e-2bef-41e0-89c6-b55d0929964c 100 >nul 2>&1
 powercfg /setdcvalueindex %G% 54533251-82be-4824-96c1-47b60b740d00 893dee8e-2bef-41e0-89c6-b55d0929964c 5 >nul 2>&1
 powercfg /setacvalueindex %G% 54533251-82be-4824-96c1-47b60b740d00 893dee8e-2bef-41e0-89c6-b55d0929964d 100 >nul 2>&1
 powercfg /setdcvalueindex %G% 54533251-82be-4824-96c1-47b60b740d00 893dee8e-2bef-41e0-89c6-b55d0929964d 100 >nul 2>&1

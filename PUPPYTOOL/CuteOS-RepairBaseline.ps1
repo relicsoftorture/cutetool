@@ -1,6 +1,6 @@
 # Typed, journaled replay of the reviewed playbook manifest. No arbitrary commands.
 [CmdletBinding()]
-param([ValidateSet('Apply','Plan','Undo','SelfTest')][string]$Action='Apply')
+param([ValidateSet('Apply','Plan','Undo','SelfTest')][string]$Action='Apply',[switch]$PerformanceMigration)
 $ErrorActionPreference='Stop'
 $root=Join-Path $env:ProgramData 'PUPPYOS'
 $catalog=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'CuteOS-RepairBaseline.json') -Raw | ConvertFrom-Json
@@ -139,7 +139,7 @@ if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 $mutex=[Threading.Mutex]::new($false,'Global\CuteOSRepairBaseline')
 $held=$false
-$journal=Join-Path $root 'repair-baseline-last.jsonl'
+$journal=Join-Path $root $(if ($PerformanceMigration) {'performance-migration-last.jsonl'} else {'repair-baseline-last.jsonl'})
 $log=Join-Path $root 'repair-baseline.log'
 function L($m) {Write-Host $m; Add-Content -LiteralPath $log -Value ("$(Get-Date -Format s) $m") -Encoding UTF8}
 try {
@@ -172,6 +172,7 @@ try {
     $changed=0;$same=0;$skipped=0;$failed=0
     $nvidia=[bool](Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object Name -Match 'NVIDIA')
     foreach ($row in $catalog.entries) {
+        if ($PerformanceMigration -and ($row.kind -ne 'registry' -or $row.name -notin @('SystemResponsiveness','IdleDetectionCycles','GameDVR_DSEBehavior','GameDVR_FSEBehavior','GameDVR_FSEBehaviorMode','GameDVR_HonorUserFSEBehaviorMode'))) { continue }
         try {
             if ($row.kind -eq 'registry') {
                 if (!(Test-Build $row $build) -or $hist.ContainsKey(($row.path+'|'+$row.name))) {$skipped++;L "Preserved user choice/build gate: $($row.path) $($row.name)";continue}

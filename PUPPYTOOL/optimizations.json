@@ -683,7 +683,7 @@
      "path": "System\\GameConfigStore",
      "name": "GameDVR_FSEBehavior",
      "kind": "dword",
-     "cute": "2",
+     "cute": "0",
      "default": null
     },
     {
@@ -691,7 +691,7 @@
      "path": "System\\GameConfigStore",
      "name": "GameDVR_FSEBehaviorMode",
      "kind": "dword",
-     "cute": "1",
+     "cute": "0",
      "default": null
     },
     {
@@ -699,7 +699,7 @@
      "path": "System\\GameConfigStore",
      "name": "GameDVR_HonorUserFSEBehaviorMode",
      "kind": "dword",
-     "cute": "1",
+     "cute": "0",
      "default": null
     },
     {
@@ -839,7 +839,7 @@
      "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
      "name": "SystemResponsiveness",
      "kind": "dword",
-     "cute": "20",
+     "cute": "10",
      "default": "20"
     },
     {
@@ -895,12 +895,12 @@
      "path": "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile",
      "name": "IdleDetectionCycles",
      "kind": "dword",
-     "cute": "31",
+     "cute": "1",
      "default": null
     }
    ],
    "level": "Unknown",
-   "evidence": "Shared values from arsenzaaa/MMCSS-TWEAKER; only SystemResponsiveness is documented by Microsoft. No verified latency gain",
+   "evidence": "Nova-inspired scheduler defaults; only SystemResponsiveness is documented by Microsoft. No verified latency gain.",
    "effect": "May change multimedia scheduling; compare audio dropouts and frametimes after reboot",
    "mechanism": "Uses the editor's global scheduler timings and limits; leaves audio tasks and network worker affinity intact",
    "advice": "test",
