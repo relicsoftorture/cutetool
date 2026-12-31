@@ -370,6 +370,9 @@ static class UiTest
                         foreach(Control row in rows.Controls)if(row.Visible)shown++;
                         if(shown!=1)throw new Exception("Settings filter failed");
                         filter.Clear();Pump(100);
+                        Button applyButton=null;
+                        foreach(Control ctl in settings.Controls)if(ctl.Text=="Apply changes")applyButton=ctl as Button;
+                        if(applyButton==null||!applyButton.Visible||rows.Bottom>applyButton.Top||applyButton.Bottom>settings.ClientSize.Height)throw new Exception("Apply button obscured");
                     }
                     if (id.StartsWith("mono") || Array.IndexOf(photo, id) >= 0) Shot(new Rectangle(f.Location, f.Size), "shell-" + id + ".png");
                 }

@@ -2132,7 +2132,7 @@ sealed class MonoPanel : Panel
                 c.Items.AddRange(id=="~tray"?new string[]{"Enabled","Disabled"}:new string[]{"Off","On"});
                 choices[id]=c;right=c;
             }else{
-                Button b=Key(id.StartsWith("!")||id.StartsWith("@")?"APPLY":"OPEN");
+                Button b=Key(id=="!repair"||id=="!eqsetup"||id=="@nvprofile"?"APPLY":"OPEN");
                 b.Click+=delegate{run(id);};right=b;
             }
             right.AccessibleName=parts[1];row.Controls.AddRange(new Control[]{name,detail,right});
@@ -2163,6 +2163,8 @@ sealed class MonoPanel : Panel
             list.ResumeLayout(true);
             save.Visible=choices.Count>0;status.Visible=choices.Count>0||count==0;
             int bottom=Math.Min(h-D(38),D(142)+y);
+            if(choices.Count>0||count==0)list.Height=Math.Max(1,bottom-list.Top-D(8));
+            save.BringToFront();status.BringToFront();
             save.SetBounds(w-D(135),bottom,D(135),D(36));status.SetBounds(0,bottom+D(8),Math.Max(1,w-D(145)),D(25));
             if(count==0)status.Text="No matching settings";else if(status.Text=="No matching settings")status.Text="";
         };
@@ -2176,6 +2178,6 @@ sealed class MonoPanel : Panel
             try{foreach(var pair in choices)AtelierPrefs.Set(pair.Key=="~tray"?"closeTray":"motion",pair.Value.SelectedIndex==1?"off":"on");status.Text="Preferences saved";}
             catch(Exception ex){status.Text=ex.Message;}
         };
-        find.TextChanged+=delegate{cue.Visible=false;arrange();};Resize+=delegate{arrange();};load();arrange();
+        find.TextChanged+=delegate{cue.Visible=find.TextLength==0&&!find.Focused;arrange();};Resize+=delegate{arrange();};load();arrange();
     }
 }
