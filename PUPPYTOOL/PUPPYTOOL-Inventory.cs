@@ -50,6 +50,7 @@ static class Inventory
     }
     public static string Resolve(string path)
     {
+        if (path.StartsWith("{nvidia}", StringComparison.Ordinal)) { if (ClassKey("{4d36e968-e325-11ce-bfc1-08002be10318}", "NVIDIA").Length == 0) return ""; return path.Substring(8); }
         if (path == "{gpu}") { if (gpuKey == null) gpuKey = ClassKey("{4d36e968-e325-11ce-bfc1-08002be10318}", "NVIDIA"); return gpuKey; }
         if (path == "{tcpif}") { if (tcpIf == null) { tcpIf = ""; try { foreach (System.Net.NetworkInformation.NetworkInterface n in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()) if (n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.GetIPProperties().GatewayAddresses.Count > 0) { tcpIf = @"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\" + n.Id; break; } } catch { } } return tcpIf; }
         return path;
@@ -80,7 +81,7 @@ static class Inventory
     static string Defaults(OptItem o) { List<string> l = new List<string>(); foreach (OptReg r in o.Regs) l.Add(r.Name + " " + (r.Default == null ? "not set" : "= " + r.Default)); return string.Join("; ", l.ToArray()); }
     public static Tweak AsTweak(OptItem o)
     {
-        Tweak t = new Tweak(); t.Id = "opt." + o.Id; t.Name = o.Name; t.Category = "Performance"; t.Risk = o.Risk; t.Restart = o.Restart; foreach (OptReg r in o.Regs) { string p = Resolve(r.Path); if (p.Length == 0 || r.Kind == "binary") continue; TwReg q = new TwReg(); q.Hive = r.Hive; q.Path = p; q.Name = r.Name; q.Kind = r.Kind; q.Data = r.Cute; q.OffData = r.Default; q.NeedKey = r.Path == "{gpu}"; t.Regs.Add(q); } return t;
+        Tweak t = new Tweak(); t.Id = "opt." + o.Id; t.Name = o.Name; t.Category = "Performance"; t.Risk = o.Risk; t.Restart = o.Restart; if (!o.Experiment) return t; foreach (OptReg r in o.Regs) { string p = Resolve(r.Path); if (p.Length == 0 || r.Kind == "binary") continue; TwReg q = new TwReg(); q.Hive = r.Hive; q.Path = p; q.Name = r.Name; q.Kind = r.Kind; q.Data = r.Cute; q.OffData = r.Default; q.NeedKey = r.Path == "{gpu}" || r.Path.StartsWith("{nvidia}", StringComparison.Ordinal); t.Regs.Add(q); } return t;
     }
     // Restore = undo of the newest change made here that is not undone yet
     public static string LastBatch(OptItem o, List<TwLogEntry> hist) { for (int i = hist.Count - 1; i >= 0; i--) if (hist[i].TweakId == "opt." + o.Id && hist[i].Action != "undo" && !TweakEngine.IsUndone(hist, hist[i].Batch)) return hist[i].Batch; return ""; }

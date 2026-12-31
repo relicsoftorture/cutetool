@@ -203,6 +203,14 @@ if (!$Rollback -and !(Test-Path $migrationMarker)) {
         Set-Content -LiteralPath $migrationMarker -Value (Get-Date -Format s)
     } catch { L ('Performance migration: '+$_.Exception.Message) }
 }
+# Per-user privacy migration, journaled and applied only once.
+$permissionMarker=Join-Path $PT.Root ('nova-permissions-v1-'+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value+'.done')
+if (!$Rollback -and !(Test-Path $permissionMarker)) {
+    try {
+        & (Join-Path $PT.Dir 'CuteOS-RepairBaseline.ps1') -Action Apply -PermissionMigration
+        Set-Content -LiteralPath $permissionMarker -Value (Get-Date -Format s)
+    } catch { L ('Permission migration: '+$_.Exception.Message) }
+}
 $hardwarePolicy=Join-Path $PT.Dir 'CuteOS-HardwarePolicy.ps1'
 if (!$Rollback -and (Test-Path $hardwarePolicy)) { try { & $hardwarePolicy } catch { L ('Hardware policy: '+$_.Exception.Message) } }
 L ('Power plans: Low Latency={0}; Desktop={1} (details: powerplans.log)' -f (PT-PlanExists $PT.LowGuid), (PT-PlanExists $PT.DeskGuid))

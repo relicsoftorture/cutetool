@@ -333,6 +333,10 @@ foreach ($k in @(Get-ChildItem $NicClass -ErrorAction SilentlyContinue | Where-O
         if ($live -and $live.Status -eq 'Up') { $bps = [double]$live.ReceiveLinkSpeed }
         $model=if ($live -and $live.PnPDeviceID) {Get-CuteNicDriverModel $live.PnPDeviceID} else {'Unknown'}
         L "Network driver model: $model"
+        # Nova NetAdapterCx override, only when explicitly advertised by the active driver.
+        if ($model -eq 'NetAdapterCx' -and $caps.ContainsKey('*IdleRestriction')) {
+            [void](Set-NicVal $path '*IdleRestriction' '1')
+        }
         if ($bps -gt 0 -and $model -eq 'NDIS') {
             $mbps = $bps / 1000000.0
             $target = if ($mbps -ge 500) { 1040 } elseif ($mbps -ge 100) { 528 } else { 272 }

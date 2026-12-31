@@ -73,3 +73,16 @@ assert 'Group("design"' not in shell
 assert 'Page(area5, "wallpaper"' in shell and 'Page(area5, "winrust"' in shell and 'Tool(area5, "tray"' in shell
 assert '893dee8e-2bef-41e0-89c6-b55d0929964c 100' in (tool_dir/'CuteOS-LowLatency-Settings.cmd').read_text(encoding='utf-8')
 print('Shared performance defaults and retained desktop features OK')
+
+# Nova privacy defaults and driver override isolation.
+permissions = [r for r in baseline['entries'] if r.get('permissionPolicy')]
+assert len(permissions) == 47 and len({(r['path'].lower(),r['name'].lower()) for r in permissions}) == 47
+assert all(r['kind']=='registry' and r['operation']=='set' for r in permissions)
+nova_gpu = [o for o in preset['items'] if o['id'].startswith('gpu.nova-')]
+assert len(nova_gpu)==13
+assert sum(o['experiment'] for o in nova_gpu)==9
+assert all(o['risk']=='advanced' and o['regs'][0]['path'].startswith('{nvidia}') for o in nova_gpu)
+assert not ({r['name'] for o in nova_gpu for r in o['regs']} & {r.get('name') for r in baseline['entries']})
+assert '-PermissionMigration' in (tool_dir/'Install-PUPPYTOOL.ps1').read_text()
+assert 'Preserved explicit privacy denial' in (tool_dir/'CuteOS-RepairBaseline.ps1').read_text()
+print('Nova privacy and graphics isolation contract OK')
