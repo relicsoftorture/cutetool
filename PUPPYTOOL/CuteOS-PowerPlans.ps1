@@ -89,8 +89,20 @@ $info = Get-ItemProperty -LiteralPath $key -ErrorAction Stop
 if ($info.FriendlyName -cne 'YURI' -or $info.Description) {
     $result = PC @('/changename',$low,'YURI')
     if ($result.Code) { throw $result.Out }
-    # Legacy PowerShell drops an empty final argument to powercfg.
-    Set-ItemProperty -LiteralPath $key -Name Description -Value '' -ErrorAction Stop
+    # Send the terminating UTF-16 NUL through the Windows power API.
+    if (!('Yuri.Scheme' -as [type])) {
+        Add-Type -Namespace Yuri -Name Scheme -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("powrprof.dll")]
+public static extern uint PowerWriteDescription(System.IntPtr root, ref System.Guid scheme,
+    System.IntPtr subgroup, System.IntPtr setting, byte[] description, uint size);
+'@ -ErrorAction Stop
+    }
+    $guid = [guid]$low
+    $zero = [IntPtr]::Zero
+    $rc = [Yuri.Scheme]::PowerWriteDescription($zero,[ref]$guid,$zero,$zero,[byte[]]@(0,0),2)
+    if ($rc) { throw "Cannot clear YURI description (Windows error $rc)" }
+    $info = Get-ItemProperty -LiteralPath $key -ErrorAction Stop
+    if ($info.FriendlyName -cne 'YURI' -or $info.Description) { throw 'YURI label verification failed' }
 }
 if ($Force -or (Active) -ne $low) {
     $result = PC @('/setactive',$low)

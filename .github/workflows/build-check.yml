@@ -4,6 +4,28 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
+  yuri-migration:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: YURI migration and repeated repair
+        shell: powershell
+        run: |
+          $ps = '.\PUPPYTOOL\CuteOS-PowerPlans.ps1'
+          $low = '77777777-7777-7777-7777-777777777777'
+          $desk = '77777777-7777-7777-7777-777777777778'
+          powercfg /duplicatescheme SCHEME_BALANCED $low
+          powercfg /changename $low 'CuteOS Low Latency' 'CuteOS gaming plan: latency-focused settings'
+          powercfg /duplicatescheme SCHEME_BALANCED $desk
+          powercfg /changename $desk 'CuteOS Desktop'
+          powercfg /setactive $desk
+          if ($LASTEXITCODE) {throw 'Migration fixture failed'}
+          foreach ($mode in 'desktop','none','low') {
+            & $ps -Force -Activate $mode
+            if ($LASTEXITCODE -or (powercfg /getactivescheme | Out-String) -notmatch $low -or (powercfg /list | Out-String) -match $desk) {throw 'Migration failed'}
+            $info = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$low"
+            if ($info.FriendlyName -cne 'YURI' -or $info.Description) {throw 'Wrong power plan label'}
+          }
   compile:
     runs-on: windows-latest
     steps:
@@ -278,22 +300,6 @@ jobs:
           if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\cute-look.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
           if ($bad) { exit 1 }
           Write-Host 'CuteOS look OK'
-      - name: YURI migration and repeated repair
-        shell: powershell
-        run: |
-          $ps = '.\PUPPYTOOL\CuteOS-PowerPlans.ps1'
-          $low = '77777777-7777-7777-7777-777777777777'
-          $desk = '77777777-7777-7777-7777-777777777778'
-          powercfg /duplicatescheme SCHEME_BALANCED $desk
-          powercfg /changename $desk 'CuteOS Desktop'
-          powercfg /setactive $desk
-          if ($LASTEXITCODE) {throw 'Migration fixture failed'}
-          foreach ($mode in 'desktop','none','low') {
-            & $ps -Force -Activate $mode
-            if ($LASTEXITCODE -or (powercfg /getactivescheme | Out-String) -notmatch $low -or (powercfg /list | Out-String) -match $desk) {throw 'Migration failed'}
-            $info = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$low"
-            if ($info.FriendlyName -cne 'YURI' -or $info.Description) {throw 'Wrong power plan label'}
-          }
       - name: Privacy extras apply, skip with -Once, and undo; Copilot removal runs clean (Windows PowerShell 5.1)
         shell: powershell
         run: |
