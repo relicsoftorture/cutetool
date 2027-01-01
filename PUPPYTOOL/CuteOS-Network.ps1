@@ -337,6 +337,11 @@ foreach ($k in @(Get-ChildItem $NicClass -ErrorAction SilentlyContinue | Where-O
         if ($model -eq 'NetAdapterCx' -and $adapterCaps.ContainsKey('*IdleRestriction')) {
             [void](Set-NicVal $path '*IdleRestriction' '1')
         }
+        if ($bps -gt 0 -and !$Defaults -and ("$($live.PhysicalMediaType)" -eq '802.3' -or "$($live.MediaType)" -eq '802.3')) {
+            foreach ($aliasName in @(Get-CuteWiredPowerAliases $adapterCaps $props)) {
+                if ((Get-NicValue $path $aliasName) -eq '1') { [void](Set-NicVal $path $aliasName '0') }
+            }
+        }
         if ($bps -gt 0 -and $model -eq 'NDIS') {
             $mbps = $bps / 1000000.0
             $target = if ($mbps -ge 500) { 1040 } elseif ($mbps -ge 100) { 528 } else { 272 }
