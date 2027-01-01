@@ -35,7 +35,7 @@ static class ReliabilityTest
         Config c2 = Config.Load();
         Check(c2.Mode == "Desktop", "config: damaged file falls back to .bak (got " + c2.Mode + ")");
         File.WriteAllText(bak, "garbage"); File.WriteAllText(f, "also garbage");
-        Check(Config.Load().Mode == "Auto", "config: both damaged -> defaults, no crash");
+        Check(Config.Load().Mode == "LowLatency", "config: both damaged -> defaults, no crash");
         File.Delete(f); File.Delete(bak);
         new Config().Save();
         Check(File.Exists(f) && !File.Exists(bak), "config: first save without an existing file");

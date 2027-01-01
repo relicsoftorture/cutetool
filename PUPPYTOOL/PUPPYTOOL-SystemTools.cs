@@ -347,10 +347,27 @@ static class SystemTools
             grid.CellMouseEnter+=delegate(object o,DataGridViewCellEventArgs e){grid.Cursor=e.RowIndex>=0&&e.ColumnIndex==4?Cursors.Hand:Cursors.Default;};
             status=Label(this,"Scanning...",20,594,1080,24,Theme.Muted);
             grid.SelectionChanged+=delegate{UpdateActionButtons();};
-            Ui.Button(this,"REFRESH",980,84,120,38,false,delegate{LoadRows();});
+            VButton refreshList=Ui.Button(this,"REFRESH",980,84,120,38,false,delegate{LoadRows();});
             toggleAction=Ui.Button(this,"Turn off",834,646,150,40,true,delegate{ToggleSelected();});
             openAction=Ui.Button(this,"Open location",20,646,150,40,false,delegate{OpenLocation();});
-            Ui.Button(this,"Done",996,646,104,40,true,delegate{Close();});
+            VButton doneList=Ui.Button(this,"Done",996,646,104,40,false,delegate{Close();});
+            Action reflow=delegate{
+                if(ClientSize.Width<360)return;
+                int margin=Shell.S(14),gap=Shell.S(9),w=ClientSize.Width-2*margin-(Embedded?Shell.S(16):0);
+                int button=Math.Min(w/5,Shell.S(112)),filter=Math.Min(Shell.S(250),w/3);
+                search.SetBounds(margin,Shell.S(84),w-button-filter-2*gap,Shell.S(38));
+                category.SetBounds(margin+w-button-filter-gap,Shell.S(84),filter,Shell.S(38));
+                refreshList.SetBounds(margin+w-button,Shell.S(84),button,Shell.S(38));
+                taskViewport.SetBounds(margin,Shell.S(136),w,Shell.S(448));
+                grid.Width=Math.Max(1,taskViewport.ClientSize.Width);
+                grid.Columns[2].Visible=w>=Shell.S(850);
+                grid.Columns[1].Visible=w>=Shell.S(540);
+                status.SetBounds(margin,Shell.S(594),w,Shell.S(34));
+                openAction.SetBounds(margin,Shell.S(646),Math.Min(w/3,Shell.S(148)),Shell.S(38));
+                toggleAction.SetBounds(margin+w-2*button-gap,Shell.S(646),button,Shell.S(38));
+                doneList.SetBounds(margin+w-button,Shell.S(646),button,Shell.S(38));
+            };
+            Load+=delegate{reflow();};Resize+=delegate{reflow();};
             LoadSeen(); Disposed+=delegate{MarkSeen();}; LoadRows(); if(!seenLoaded)MarkSeen(); Finish();
         }
         static string HiveName(RegistryHive h){return h==RegistryHive.CurrentUser?"HKCU":h==RegistryHive.LocalMachine?"HKLM":h==RegistryHive.Users?"HKU":h.ToString();}

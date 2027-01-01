@@ -2352,6 +2352,7 @@ sealed class InputWorkbench : Panel
         rows.Controls.Add(status);
         status.Text=mouse?Detect()+"Windows pointer settings only. Raw input games may ignore these changes.":"Windows key repeat   /   Does not change switch actuation.";
         if(mouse){
+            rows.Controls.Add(new IncaControl());
             Add("Pointer speed",0x70,0x71,1,20);
             Add("Lines per wheel step",0x68,0x69,0,100);
         }else{
@@ -2401,5 +2402,135 @@ sealed class InputWorkbench : Panel
             apply.SetBounds(row.Width-Shell.S(143),Shell.S(40),Shell.S(128),Shell.S(34));
         };
         rows.Controls.Add(row);
+    }
+}
+
+// Protocol references: OpenMouse-Project/mouse-protocol docs/lamzu-inca-testing.md,
+// src/drivers/lamzu/hid.ts and src/lamzu/index.ts. Only the normal INCA MI_02 channel.
+// No bootloader, firmware flash, pairing commands or background polling.
+sealed class IncaControl : Panel
+{
+    [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern uint CM_Get_Device_Interface_ListW(ref Guid type,string id,[Out] char[] paths,uint size,uint flags);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr security,uint creation,uint attrs,IntPtr template);
+    [DllImport("hid.dll")] static extern bool HidD_GetFeature(Microsoft.Win32.SafeHandles.SafeFileHandle h,[In,Out]byte[] bytes,int count);
+    [DllImport("hid.dll")] static extern bool HidD_SetFeature(Microsoft.Win32.SafeHandles.SafeFileHandle h,byte[] bytes,int count);
+    static readonly byte[] codes={8,4,2,1,16,32,64,128};
+    static readonly int[] hz={125,250,500,1000,1000,2000,4000,8000};
+    static int busy;
+    readonly Label summary=new Label{ForeColor=Theme.Text,Font=Ui.Reg(9),AutoEllipsis=true};
+    readonly DarkCombo rates=new DarkCombo();
+    readonly Button scan=MonoPanel.Key("READ"),apply=MonoPanel.Key("APPLY"),undo=MonoPanel.Key("UNDO");
+    string detected;
+    byte profile,original;
+    public IncaControl(){
+        BackColor=Theme.Card;Height=Shell.S(136);
+        summary.Text="INCA 8K   /   Close other mouse configurators, then read the current polling rate.";
+        Controls.AddRange(new Control[]{summary,rates,scan,apply,undo});
+        rates.Enabled=apply.Enabled=undo.Enabled=false;
+        Resize+=delegate{
+            int w=Width-Shell.S(28),gap=Shell.S(6),b=Math.Min(w/5,Shell.S(103));
+            summary.SetBounds(Shell.S(14),Shell.S(10),w,Shell.S(72));
+            rates.SetBounds(Shell.S(14),Shell.S(86),Math.Max(1,w-3*(gap+b)),Shell.S(34));
+            int x=Shell.S(14)+w-3*b-2*gap;
+            foreach(Button key in new[]{scan,apply,undo}){key.SetBounds(x,Shell.S(86),b,Shell.S(34));x+=b+gap;}
+        };
+        scan.Click+=delegate{Operate(-1);};
+        apply.Click+=delegate{
+            if(rates.SelectedIndex<0)return;
+            if(MessageBox.Show(this,"Change the active INCA profile polling rate? This is experimental. CuteTool will read it back and keep Undo available on this page.","INCA polling rate",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK)
+                Operate(Int32.Parse(rates.SelectedItem.ToString().Split(' ')[0]));
+        };
+        undo.Click+=delegate{Operate(0);};
+    }
+    static string Device(){
+        Guid hid=new Guid("4d1e55b2-f16f-11cf-88cb-001111000030");
+        char[] list=new char[131072];string found=null;
+        if(CM_Get_Device_Interface_ListW(ref hid,null,list,(uint)list.Length,0)!=0)throw new IOException("HID enumeration failed.");
+        foreach(string path in new string(list).Split('\0')){
+            if(!path.StartsWith(@"\\?\hid#vid_37b0&pid_0009&mi_02#",StringComparison.OrdinalIgnoreCase)&&
+               !path.StartsWith(@"\\?\hid#vid_37b0&pid_0010&mi_02#",StringComparison.OrdinalIgnoreCase))continue;
+            if(found!=null)throw new IOException("Connect only one INCA interface (cable or 8K receiver).");
+            found=path;
+        }
+        if(found==null)throw new IOException("INCA cable or 8K receiver not detected.");
+        return found;
+    }
+    static byte[] Exchange(Microsoft.Win32.SafeHandles.SafeFileHandle h,byte target,byte page,byte cmd,byte length,params byte[] args){
+        byte[] report=new byte[65];report[3]=target;report[4]=length;report[5]=page;report[6]=cmd;
+        Array.Copy(args,0,report,7,args.Length);
+        if(!HidD_SetFeature(h,report,65))throw new IOException("INCA request rejected.");
+        for(int i=0;i<12;i++){
+            Thread.Sleep(30);
+            byte[] answer=new byte[65];
+            if(!HidD_GetFeature(h,answer,65)||answer[1]==0xa2)throw new IOException("INCA read failed.");
+            if(answer[1]!=0xa1||answer[3]!=target||answer[5]!=page||answer[6]!=cmd)continue;
+            if(answer[4]>58)break;
+            byte[] data=new byte[answer[4]];Array.Copy(answer,7,data,0,data.Length);return data;
+        }
+        throw new IOException("INCA did not confirm the command.");
+    }
+    static byte Rate(Microsoft.Win32.SafeHandles.SafeFileHandle h,byte p){
+        byte[] r=Exchange(h,2,1,0x80,2,p);
+        if(r.Length!=2||r[0]!=p||Array.IndexOf(codes,r[1])<0)throw new IOException("Unknown polling response.");
+        return r[1];
+    }
+    static void Set(Microsoft.Win32.SafeHandles.SafeFileHandle h,byte p,byte v){
+        Exchange(h,2,1,0,2,p,v);
+        if(hz[Array.IndexOf(codes,Rate(h,p))]!=hz[Array.IndexOf(codes,v)])throw new IOException("Polling readback mismatch.");
+    }
+    internal static bool Compatible(byte[] mouse,byte[] dongle){
+        return mouse.Length>=6&&mouse[0]==0&&mouse[1]==0&&mouse[2]==0&&mouse[3]==18&&mouse[4]==0&&mouse[5]==9&&
+            (dongle==null||(dongle.Length>=9&&dongle[0]==0&&dongle[1]==0&&dongle[2]==0&&dongle[3]==18&&dongle[4]==0&&dongle[5]==0x37&&dongle[6]==0xb0&&dongle[7]==0&&dongle[8]==16));
+    }
+    void Operate(int request){
+        if(Interlocked.CompareExchange(ref busy,1,0)!=0)return;
+        apply.Enabled=undo.Enabled=scan.Enabled=rates.Enabled=false;summary.Text="Reading INCA…";
+        ThreadPool.QueueUserWorkItem(delegate{
+            string result="";bool verified=false,wireless=false;int current=0;
+            try{
+                string path=Device();wireless=path.IndexOf("pid_0010",StringComparison.OrdinalIgnoreCase)>=0;
+                using(var h=CreateFileW(path,0xc0000000,3,IntPtr.Zero,3,0,IntPtr.Zero)){
+                    if(h.IsInvalid)throw new IOException("Cannot open INCA. Close other mouse tools.");
+                    byte[] m=Exchange(h,2,0,0x81,16),d=wireless?Exchange(h,0,0,0x81,16):null;
+                    if(!Compatible(m,d))throw new IOException("Unverified INCA firmware. Writes require 0.18 on the mouse and connected receiver.");
+                    byte[] a=Exchange(h,2,0,0x85,1);
+                    if(a.Length!=1||a[0]<1||a[0]>5)throw new IOException("Unknown active profile.");
+                    byte p=a[0],before=Rate(h,p);
+                    if(request<0){
+                        if(wireless?before==4||before==8:before>16)throw new IOException("Unexpected rate for this connection.");
+                        if(path!=detected||profile!=p){detected=path;profile=p;original=before;}
+                    }else{
+                        if(path!=detected||profile!=p)throw new IOException("Device or profile changed. Read again.");
+                        int index=Array.IndexOf(hz,request);
+                        if(request!=0&&(index<0||(wireless?request<500:request>1000)))throw new IOException("Unsupported rate.");
+                        byte next=request==0?original:codes[index];
+                        if(next!=before){
+                            try{Set(h,p,next);}
+                            catch{
+                                try{Set(h,p,before);}
+                                catch{throw new IOException("Could not verify recovery. Check the rate in LAMZU Aurora.");}
+                                throw new IOException("Change failed. Previous rate restored.");
+                            }
+                        }
+                    }
+                    current=hz[Array.IndexOf(codes,Rate(h,p))];verified=true;
+                    result="INCA 8K   /   "+(wireless?"Receiver":"Wired")+"   /   Firmware 0.18   /   Profile "+p+"\nPolling rate   "+current+" Hz     ·     Undo restores "+hz[Array.IndexOf(codes,original)]+" Hz";
+                }
+            }catch(Exception e){result=e.Message;}
+            finally{Interlocked.Exchange(ref busy,0);}
+            try{BeginInvoke(new Action(delegate{
+                if(IsDisposed)return;scan.Enabled=true;summary.Text=result;rates.SelectedIndex=-1;rates.Items.Clear();
+                if(!verified)return;
+                foreach(int value in new[]{125,250,500,1000,2000,4000,8000}){
+                    if(wireless?value<500:value>1000)continue;
+                    rates.Items.Add(value+" Hz");
+                    if(value==current)rates.SelectedIndex=rates.Items.Count-1;
+                }
+                apply.Enabled=rates.Enabled=rates.SelectedIndex>=0;
+                undo.Enabled=current!=hz[Array.IndexOf(codes,original)];
+            }));}catch(InvalidOperationException){}
+        });
     }
 }

@@ -350,6 +350,14 @@ static class UiTest
                         Shot(new Rectangle(f.Location, f.Size), "perf-" + id + ".png"); FlowPage fp = FindFlow(f, 0);
                         if (fp != null) for (int part = 2; part <= 3; part++) { int before = fp.AutoScrollPosition.Y; for (int w = 0; w < 5; w++) typeof(Control).GetMethod("OnMouseWheel", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(fp, new object[] { new MouseEventArgs(MouseButtons.None, 0, 10, 10, -120) }); Pump(900); if (fp.AutoScrollPosition.Y == before) break; Shot(new Rectangle(f.Location, f.Size), "perf-" + id + "-" + part + ".png"); }
                     }
+                    if(id=="pointer"){
+                        byte[] mouseVersion={0,0,0,18,0,9},receiverVersion={0,0,0,18,0,55,176,0,16};
+                        if(!IncaControl.Compatible(mouseVersion,null)||!IncaControl.Compatible(mouseVersion,receiverVersion))throw new Exception("INCA 0.18 fixture");
+                        receiverVersion[8]=2;
+                        if(IncaControl.Compatible(mouseVersion,receiverVersion))throw new Exception("Bootloader accepted");
+                        mouseVersion[3]=19;
+                        if(IncaControl.Compatible(mouseVersion,null))throw new Exception("Unknown firmware accepted");
+                    }
                     if(id=="monoBIOS"){
                         FirmwareView bios=Get<Control>(f,"current") as FirmwareView;
                         if(bios==null||Get<Button>(bios,"read").Enabled)throw new Exception("Test must not start SCEWIN");
