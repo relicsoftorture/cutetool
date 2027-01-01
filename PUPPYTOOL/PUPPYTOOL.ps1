@@ -29,7 +29,8 @@ public static class PTPower {
 '@
 
 $cfg = PT-ReadConfig
-$hasDesk = PT-EnsureDesktopPlan
+$hasDesk = $false
+$cfg.mode = 'LowLatency'
 PT-Log 'puppytool.log' ("PUPPYTOOL started (user {0}, mode {1}, desktop plan {2})" -f $env:USERNAME, $cfg.mode, $hasDesk)
 
 function New-PTIcon([string]$hex) {
@@ -68,11 +69,11 @@ $status = Add-Item $menu 'CuteTool' $null; $status.Enabled = $false
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $pp = Add-Item $menu 'Power plan' $null
 $mAuto = Add-Sub $pp 'Auto - Low Latency only while a game runs' { Set-Mode 'Auto' }
-$mLow  = Add-Sub $pp 'Always CuteOS Low Latency' { Set-Mode 'LowLatency' }
+$mLow  = Add-Sub $pp 'YURI' { Set-Mode 'LowLatency' }
 $mDesk = Add-Sub $pp 'Always CuteOS Desktop (quiet, turbo off)' { Set-Mode 'Desktop' }
 [void]$pp.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 Add-Sub $pp 'Edit game list...' { Start-Process notepad.exe ('"' + $PT.Config + '"') } | Out-Null
-if (-not $hasDesk) { $mAuto.Enabled = $false; $mDesk.Enabled = $false }
+if (-not $hasDesk) { $mAuto.Visible = $false; $mDesk.Visible = $false }
 
 Add-Item $menu 'Repair CuteOS' {
     $tray.ShowBalloonTip(3000, 'CuteTool', 'Repairing CuteOS... the check report opens when done.', 'Info')
@@ -124,21 +125,14 @@ function Tick {
     }
     if ($running) { $script:lastGameSeen = Get-Date; $script:game = $running }
     $want = $PT.LowGuid
-    switch ($script:cfg.mode) {
-        'Desktop' { $want = $PT.DeskGuid }
-        'Auto' {
-            if (-not $running -and ((Get-Date) - $script:lastGameSeen).TotalSeconds -gt [int]$script:cfg.switchBackSeconds) { $want = $PT.DeskGuid }
-        }
-    }
-    if (-not $hasDesk) { $want = $PT.LowGuid }
     $cur = [PTPower]::Get()
     if ($cur -ne $want) {
-        if ([PTPower]::Set($want)) { PT-Log 'puppytool.log' ("plan -> {0} ({1})" -f $(if ($want -eq $PT.LowGuid) { 'Low Latency' } else { 'Desktop' }), $(if ($running) { "game: $running" } else { "mode $($script:cfg.mode)" })) }
+        if ([PTPower]::Set($want)) { PT-Log 'puppytool.log' ("plan -> {0} ({1})" -f $(if ($want -eq $PT.LowGuid) { 'YURI' } else { 'Desktop' }), $(if ($running) { "game: $running" } else { "mode $($script:cfg.mode)" })) }
         $cur = [PTPower]::Get()
     }
     $isLow = ($cur -eq $PT.LowGuid)
     $tray.Icon = $(if ($isLow) { $icoLow } else { $icoDesk })
-    $planName = $(if ($isLow) { 'Low Latency' } elseif ($cur -eq $PT.DeskGuid) { 'Desktop' } else { 'other plan' })
+    $planName = $(if ($isLow) { 'YURI' } elseif ($cur -eq $PT.DeskGuid) { 'Desktop' } else { 'other plan' })
     $why = $(if ($running) { " - $running" } else { '' })
     $status.Text = "CuteTool - $planName$why"
     $t = "CuteTool: $planName$why"; if ($t.Length -gt 63) { $t = $t.Substring(0, 63) }

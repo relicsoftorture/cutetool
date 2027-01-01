@@ -325,7 +325,7 @@ static class UiTest
                 ShellNav navigator=Get<ShellNav>(f,"nav");
                 MethodInfo clickPad=typeof(ShellNav).GetMethod("OnMouseUp",BindingFlags.NonPublic|BindingFlags.Instance);
                 foreach(int padIndex in new int[]{1,0}) {
-                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,Shell.S(30),Shell.S(10)+Math.Min(Shell.S(51),(navigator.Height-Shell.S(20))/10)*padIndex+12,0)});
+                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,Shell.S(30),Shell.S(10)+Math.Min(Shell.S(51),(navigator.Height-Shell.S(20))/11)*padIndex+12,0)});
                     Pump(350);
                     if(navigator.Selected!=navigator.Groups[padIndex].Pages[0].Id)throw new Exception("Pocket key failed "+padIndex);
                 }
@@ -334,7 +334,7 @@ static class UiTest
                     if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
                     routes.Add(item.Id);
                 }
-                if(navigator.Groups.Count!=10 || routes.Count!=10 || navigator.Groups.Exists(delegate(NavGroup g) { return g.Id == "design"; })) throw new Exception("Unexpected Pocket navigation count");
+                if(navigator.Groups.Count!=11 || routes.Count!=11 || navigator.Groups.Exists(delegate(NavGroup g) { return g.Id == "design"; })) throw new Exception("Unexpected Pocket navigation count");
                 foreach(string legacy in Get<Dictionary<string,NavPage>>(f,"pages").Keys) if(!routes.Contains(legacy))routes.Add(legacy);
                 string[] ids=routes.ToArray();
                 string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
@@ -350,6 +350,8 @@ static class UiTest
                         Shot(new Rectangle(f.Location, f.Size), "perf-" + id + ".png"); FlowPage fp = FindFlow(f, 0);
                         if (fp != null) for (int part = 2; part <= 3; part++) { int before = fp.AutoScrollPosition.Y; for (int w = 0; w < 5; w++) typeof(Control).GetMethod("OnMouseWheel", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(fp, new object[] { new MouseEventArgs(MouseButtons.None, 0, 10, 10, -120) }); Pump(900); if (fp.AutoScrollPosition.Y == before) break; Shot(new Rectangle(f.Location, f.Size), "perf-" + id + "-" + part + ".png"); }
                     }
+                    if(id.StartsWith("mono")||Array.IndexOf(new string[]{"pointer","typing","scheduler","interrupts","startup","windisplay"},id)>=0)
+                        Shot(new Rectangle(f.Location,f.Size),"yuri-"+id+".png");
                     if(id=="apps"){
                         Control page=Get<Control>(f,"current"); TextBox search=null;CheckedListBox packages=null;
                         foreach(Control card in page.Controls)foreach(Control child in card.Controls){

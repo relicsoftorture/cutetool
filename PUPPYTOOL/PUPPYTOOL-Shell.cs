@@ -209,7 +209,7 @@ class ShellNav : Control
     {
         Graphics g=e.Graphics; g.Clear(Theme.Bg); hits.Clear();
         int step=Math.Min(Shell.S(51),Math.Max(1,(Height-Shell.S(20))/Math.Max(1,Groups.Count)));
-        string icons="⌂▦▣⌨▤◇♫▷▧⚙";
+        string icons="⌂▦▣⌨▤◇♫▷▧⚙▥";
         using(Font label=Ui.Reg(8.5f))
         using(Font icon=new Font("Segoe UI Symbol",12))
         using(Pen border=new Pen(Theme.Line)){
@@ -603,27 +603,21 @@ class Hud : Form, IMessageFilter
         grip = new Grip(); Controls.Add(grip); grip.BringToFront();
         BuildPages();
         groups.Clear(); entries.Clear();
-        Section("HOME","Overview","CuteOS and game automation","!check|Check CuteOS|Verify installed configuration","!repair|Repair CuteOS|Reapply the installed baseline","gameprofiles","games","compare");
+        Section("HOME","Overview","CuteOS and game automation","quickBoost|ThreadBoost|Game thread placement","quickDiscord|Discord input|Runs while ThreadBoost is on","!check|Check CuteOS|Verify installed configuration","!repair|Repair CuteOS|Reapply the installed baseline","gameprofiles","games","compare");
         Section("CPU","CPU","ThreadBoost and scheduling","threadboost","discord-input","scheduler","interrupts","latency|ISR / DPC test|Inspect driver execution times","!boostlog|Thread Director log|Review thread placement");
-        Section("GPU","NVIDIA","Driver profiles and utilities","profileReview|Bundled driver settings|Search the values in the CuteOS profile","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvtoolkit|NvToolKit|NVIDIA utilities","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
-        Section("INPUT","Input","Peripheral routing","mousePrefs|Mouse|Pointer speed and scrolling","keyboardPrefs|Keyboard|Windows typing preferences","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
+        Section("GPU","NVIDIA","Driver profiles and utilities","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvtoolkit|NvToolKit|NVIDIA utilities","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
+        Section("INPUT","Input","Peripheral routing","pointer|Mouse|Pointer speed and scrolling","typing|Keyboard|Repeat speed and delay","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
         Section("DISPLAY","Display","Monitor configuration","windisplay","display","cru");
         Section("DESKTOP","Desktop","Shell and taskbar","winrust","tray|Media bar and TraySense|Playback, placement and sensors","trayicons");
         Section("AUDIO","Audio","Playback and Discord","!eqsetup|Apply EQ profile|Set up Equalizer APO for Moondrop LAN","rpc","rpc-edit","rpc-extras");
         Section("STARTUP","Startup","Sign-in applications","startup");
         Section("APPS","Apps","Uninstall and review leftovers","uninstaller");
         Section("SETTINGS","Settings","CuteTool preferences","~tray|Minimize to tray|Keep ThreadBoost running","updates|Updates|Check for new releases","~motion|Reduced motion|Interface animations","!more|More options|Rollback, exit and utilities");
-        Page(new NavGroup{Title="GPU"},"profileReview","Bundled driver settings","Profile values","",delegate{
-            var doc=new System.Xml.XmlDocument(); doc.XmlResolver=null;
-            doc.Load(Path.Combine(app==null?AppDomain.CurrentDomain.BaseDirectory:Config.Root,"PUPPYTOOL","PUPPYOS-Base.nip"));
-            List<string> settings=new List<string>();
-            foreach(System.Xml.XmlNode node in doc.SelectNodes("//ProfileSetting")){
-                string label=node["SettingNameInfo"]==null?"Setting":node["SettingNameInfo"].InnerText;
-                settings.Add("value|"+label.Replace('|',' ')+"|ID "+node["SettingID"].InnerText+"|"+node["SettingValue"].InnerText);
-            }
-            return new MonoPanel("Driver settings","Bundled values · not live driver state",settings.ToArray(),delegate(string unused){});
-        }).NoCache=true;
-
+        Page(Group("monoBIOS","BIOS"),"monoBIOS","BIOS","Firmware export","scewin",delegate{return new FirmwareView(app!=null);}).NoCache=true;
+        Page(new NavGroup{Title="INPUT"},"pointer","Mouse","Pointer and wheel","",delegate{return new InputWorkbench(true);}).NoCache=true;
+        Page(new NavGroup{Title="INPUT"},"typing","Keyboard","Repeat and delay","",delegate{return new InputWorkbench(false);}).NoCache=true;
+        sectionMap["pointer"]=sectionMap["typing"]="monoINPUT";
+        entries.Add(new SearchEntry{Title="BIOS",Hint="Read firmware settings",Keys="scewin bios",Run=delegate{Go("monoBIOS");}});
         nav.Groups = groups;
         nav.PageClick += delegate(NavPage p) { Go(p.Id); };
         nav.GroupClick += delegate(NavGroup gr) { if (nav.GroupOf(currentId) != gr || gr.Pages[0].Id != currentId) { NavPage first = gr.Pages.Count > 0 ? gr.Pages[0] : null; if (first != null) Go(first.Id); } else nav.Expand(gr, true); };
@@ -704,12 +698,17 @@ class Hud : Form, IMessageFilter
         }
         Page(group,key,caption,hint,title,delegate{
             return new MonoPanel(caption,hint,rows,delegate(string id){
-                if(id=="mousePrefs")OpenUtility("ms-settings:mousetouchpad");
-                else if(id=="keyboardPrefs")OpenUtility("ms-settings:typing");
+                if(id=="quickBoost"){if(app!=null)app.ToggleBoost();}
+                else if(id=="quickDiscord"){
+                    if(app==null)return;
+                    app.Cfg.DiscordInBoost=!app.Cfg.DiscordInBoost;
+                    DiscordInput.Mode=app.Cfg.DiscordMode;
+                    app.Cfg.Save();
+                }
                 else if(id[0]=='!')app.Action(id.Substring(1));
                 else if(id[0]=='@')app.Tool(id.Substring(1));
                 else Go(id);
-            });
+            },delegate(string id){return app!=null && (id=="quickBoost"?app.Cfg.ThreadBoost:app.Cfg.DiscordInBoost);});
         }).NoCache=true;
         entries.Add(new SearchEntry{Title=caption,Hint=hint,Keys=title+" "+String.Join(" ",rows),Run=delegate{Go(key);}});
     }
@@ -2178,8 +2177,8 @@ sealed class MonoPanel : Panel
             }
         }
     }
-    static Button Key(string label){return new InkButton{Text=label};}
-    public MonoPanel(string title,string hint,string[] rows,Action<string> run)
+    internal static Button Key(string label){return new InkButton{Text=label};}
+    public MonoPanel(string title,string hint,string[] rows,Action<string> run,Func<string,bool> state=null)
     {
         BackColor=Theme.Bg;DoubleBuffered=true;
         Label heading=Caption(title,false), sub=Caption(hint,true),status=Caption("",true);
@@ -2200,7 +2199,18 @@ sealed class MonoPanel : Panel
             Panel row=new Panel{BackColor=Theme.Card,Tag=spec};
             Label name=Caption(parts[1],false),detail=Caption(parts[2],true);
             Control right;
-            if(id=="value"){Label v=Caption(parts[3],false);v.TextAlign=ContentAlignment.MiddleRight;right=v;}
+            if(id=="quickBoost"||id=="quickDiscord"){
+                Button toggle=Key("");
+                Action sync=delegate{
+                    bool on=state(id);
+                    toggle.Text=on?"ON   /   TURN OFF":"OFF   /   TURN ON";
+                    toggle.BackColor=on?Theme.Text:Theme.Panel;
+                    toggle.ForeColor=on?Theme.Bg:Theme.Text;
+                };
+                toggle.Click+=delegate{run(id);sync();};
+                refresh.Click+=delegate{sync();};VisibleChanged+=delegate{sync();};sync();right=toggle;
+            }
+            else if(id=="value"){Label v=Caption(parts[3],false);v.TextAlign=ContentAlignment.MiddleRight;right=v;}
             else if(id.StartsWith("~")){
                 Picker c=new Picker(id=="~tray"?new string[]{"Enabled","Disabled"}:new string[]{"Off","On"});
                 choices[id]=c;right=c;
@@ -2252,5 +2262,134 @@ sealed class MonoPanel : Panel
             catch(Exception ex){status.Text=ex.Message;}
         };
         find.TextChanged+=delegate{cue.Visible=find.TextLength==0&&!find.Focused;arrange();};Resize+=delegate{arrange();};load();arrange();
+    }
+}
+
+sealed class FirmwareView : Panel
+{
+    static int busy;
+    readonly TextBox query=new TextBox{BackColor=Theme.Panel,ForeColor=Theme.Text,BorderStyle=BorderStyle.FixedSingle,Font=Ui.Reg(10),AccessibleName="Search BIOS"};
+    readonly Label status=new Label{ForeColor=Theme.Muted,Font=Ui.Reg(9),AutoEllipsis=true};
+    readonly DataGridView table=new DataGridView();
+    readonly Button read=MonoPanel.Key("EXPORT");
+    HwBiosDump snapshot;
+    public FirmwareView(bool live)
+    {
+        BackColor=Theme.Bg;
+        Label title=new Label{Text="BIOS   /   Read only",Font=Ui.Semi(15),ForeColor=Theme.Text};
+        table.EnableHeadersVisualStyles=false;table.BackgroundColor=Theme.Bg;table.GridColor=Theme.Line;
+        table.BorderStyle=BorderStyle.None;table.RowHeadersVisible=false;table.AllowUserToAddRows=false;
+        table.AllowUserToDeleteRows=false;table.ReadOnly=true;table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        table.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;
+        table.DefaultCellStyle=new DataGridViewCellStyle{BackColor=Theme.Card,ForeColor=Theme.Text,SelectionBackColor=Theme.PanelHi,SelectionForeColor=Theme.Text,Font=Ui.Reg(9)};
+        table.ColumnHeadersDefaultCellStyle=new DataGridViewCellStyle{BackColor=Theme.Panel,ForeColor=Theme.Muted,Font=Ui.Semi(9)};
+        table.Columns.Add("question","SETTING");table.Columns.Add("value","CURRENT");table.Columns.Add("token","TOKEN");
+        table.Columns[0].FillWeight=55;table.Columns[1].FillWeight=30;table.Columns[2].FillWeight=15;
+        table.RowTemplate.Height=Shell.S(34);
+        Controls.AddRange(new Control[]{title,query,read,table,status});
+        Resize+=delegate{
+            int w=ClientSize.Width,h=ClientSize.Height;
+            title.SetBounds(0,0,w,Shell.S(35));status.SetBounds(0,Shell.S(38),w,Shell.S(40));
+            query.SetBounds(0,Shell.S(82),Math.Max(1,w-Shell.S(130)),Shell.S(32));
+            read.SetBounds(w-Shell.S(120),Shell.S(78),Shell.S(120),Shell.S(32));
+            table.SetBounds(0,Shell.S(122),w,Math.Max(1,h-Shell.S(122)));
+        };
+        query.TextChanged+=delegate{RenderRows();};
+        read.Enabled=live;read.Click+=delegate{Export();};
+        status.Text="Search by name, value or token";
+        bool started=false;
+        HandleCreated+=delegate{if(live&&!started){started=true;BeginInvoke(new Action(Export));}};
+    }
+    void RenderRows(){
+        table.Rows.Clear();if(snapshot==null)return;
+        foreach(HwBiosQ q in snapshot.Qs)
+            if((q.Question+" "+q.Current+" "+q.Token).IndexOf(query.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0)
+                table.Rows.Add(q.Question,q.Current,q.Token);
+    }
+    static bool Verified(string exe){
+        if(String.IsNullOrEmpty(exe))return false;
+        string ps=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+        string script="$s=Get-AuthenticodeSignature -LiteralPath $env:CUTE_SCE; if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=\"?American Megatrends'){exit 1};exit 0";
+        var si=new System.Diagnostics.ProcessStartInfo(ps,"-NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)));
+        si.UseShellExecute=false;si.CreateNoWindow=true;si.EnvironmentVariables["CUTE_SCE"]=exe;
+        using(var p=System.Diagnostics.Process.Start(si)){return p.WaitForExit(20000)&&p.ExitCode==0;}
+    }
+    void Export(){
+        if(IsDisposed)return;
+        if(Interlocked.CompareExchange(ref busy,1,0)!=0){status.Text="Another export is running. Retry shortly.";return;}
+        read.Enabled=false;status.Text="Reading firmware settings with SCEWIN…";
+        ThreadPool.QueueUserWorkItem(delegate{
+            HwBiosDump data=null;string error="";
+            try{
+                string exe=HwBios.Exe();
+                if(!File.Exists(exe))error="SCEWIN missing from CuteOS Manual.";
+                else using(FileStream held=File.Open(exe,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                    if(!Verified(exe))error="Cannot verify the AMI signature. Export skipped.";
+                    else error=HwBios.Export(Path.Combine(HwBios.Dir,"settings-"+Guid.NewGuid().ToString("N")+".txt"),out data);
+                }
+            }catch(Exception ex){error=ex.Message;}
+            finally{Interlocked.Exchange(ref busy,0);}
+            try{BeginInvoke(new Action(delegate{
+                if(IsDisposed)return;read.Enabled=true;
+                if(error.Length>0){status.Text=error;return;}
+                snapshot=data;status.Text=data.Qs.Count+" settings   /   "+data.File;RenderRows();
+            }));}catch(InvalidOperationException){}
+        });
+    }
+}
+
+sealed class InputWorkbench : Panel
+{
+    [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",SetLastError=true)]
+    static extern bool Read(uint action,uint arg,out int result,uint flags);
+    [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",SetLastError=true)]
+    static extern bool Write(uint action,uint arg,IntPtr data,uint flags);
+    readonly FlowLayoutPanel rows=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
+    readonly Label status=new Label{ForeColor=Theme.Muted,Font=Ui.Reg(9),Height=Shell.S(58)};
+    public InputWorkbench(bool mouse){
+        BackColor=Theme.Bg;Controls.Add(rows);
+        rows.Controls.Add(new Label{Text=mouse?"Mouse":"Keyboard",Font=Ui.Semi(16),ForeColor=Theme.Text,Height=Shell.S(44)});
+        rows.Controls.Add(status);
+        status.Text=mouse?Detect()+"Windows pointer settings only. Raw input games may ignore these changes.":"Windows key repeat   /   Does not change switch actuation.";
+        if(mouse){
+            Add("Pointer speed",0x70,0x71,1,20);
+            Add("Lines per wheel step",0x68,0x69,0,100);
+        }else{
+            Add("Repeat speed   /   0 slow to 31 fast",10,11,0,31);
+            Add("Repeat delay   /   0 short to 3 long",22,23,0,3);
+        }
+        rows.Resize+=delegate{foreach(Control c in rows.Controls)c.Width=Math.Max(1,rows.ClientSize.Width-Shell.S(30));};
+        foreach(Control c in rows.Controls)c.Width=Math.Max(1,rows.ClientSize.Width-Shell.S(30));
+    }
+    // OpenMouse mouse-protocol/src/lamzu device identifiers. A receiver ID alone does not establish pairing.
+    static string Detect(){
+        try{using(var usb=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\USB")){
+            foreach(string k in usb.GetSubKeyNames()){
+                if(k=="VID_37B0&PID_0009"||k=="VID_37B0&PID_000F"||k=="VID_37B0&PID_0010")
+                    return "LAMZU INCA-compatible USB history   /   "+k+"\n";
+            }
+        }}catch(Exception){}
+        return "";
+    }
+    void Add(string name,uint get,uint set,int min,int max){
+        Panel row=new Panel{Height=Shell.S(88),BackColor=Theme.Card};
+        Label title=new Label{Text=name,Font=Ui.Semi(10),ForeColor=Theme.Text};
+        NumericUpDown number=new NumericUpDown{Minimum=min,Maximum=max,BackColor=Theme.Panel,ForeColor=Theme.Text,Font=Ui.Reg(10),AccessibleName=name};
+        Button apply=MonoPanel.Key("APPLY");
+        int value;
+        if(!Read(get,0,out value,0)||value<min||value>max){number.Enabled=apply.Enabled=false;title.Text+="  (custom or unavailable)";}
+        else number.Value=value;
+        apply.Click+=delegate{
+            int result,n=(int)number.Value;
+            bool ok=Write(set,set==0x71?0u:(uint)n,set==0x71?new IntPtr(n):IntPtr.Zero,3);
+            status.Text=ok&&Read(get,0,out result,0)&&result==n?"Applied and verified   /   "+name:"Could not verify "+name;
+        };
+        row.Controls.AddRange(new Control[]{title,number,apply});
+        row.Resize+=delegate{
+            title.SetBounds(Shell.S(14),Shell.S(9),row.Width-Shell.S(26),Shell.S(25));
+            number.SetBounds(Shell.S(14),Shell.S(43),Math.Max(1,row.Width-Shell.S(170)),Shell.S(32));
+            apply.SetBounds(row.Width-Shell.S(143),Shell.S(40),Shell.S(128),Shell.S(34));
+        };
+        rows.Controls.Add(row);
     }
 }

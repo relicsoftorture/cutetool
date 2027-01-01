@@ -1,6 +1,6 @@
 <#
     Install-PUPPYTOOL.ps1 - PUPPYOS
-    Copies PUPPYTOOL to C:\ProgramData\PUPPYOS\PUPPYTOOL, creates the "PUPPYOS Desktop" power plan,
+    Copies PUPPYTOOL to C:\ProgramData\PUPPYOS\PUPPYTOOL, creates the YURI power plan,
     writes default settings (Auto mode, Fortnite / Valorant / Minecraft), the logon task "PUPPYTOOL"
     and a Start menu shortcut, blocks the automatic feature upgrade, and starts it when run by a
     signed-in user. Log: C:\ProgramData\PUPPYOS\puppytool.log
@@ -189,13 +189,8 @@ if ((-not $Rollback) -and (Test-Path $cruPs) -and -not (Test-Path $cruMark)) {
 # music EQ boot keeper (SYSTEM task) - only if Equalizer APO is installed
 $eqs = Join-Path $PT.Dir 'PUPPYTOOL-MusicEQ.ps1'
 if (Test-Path $eqs) { & $eqs -Register }
-# Both CuteOS power plans: CuteOS-PowerPlans.ps1 creates whichever is missing (never stops halfway;
-# existing plans and power-plan-editor edits are kept). The Desktop .pow, if shipped, is used for Desktop.
-$deskPow = Join-Path (Split-Path $PSScriptRoot -Parent) 'CuteOS_Desktop.pow'
-if (Test-Path -LiteralPath $deskPow) { Copy-Item -LiteralPath $deskPow -Destination (Join-Path $PT.Dir 'CuteOS_Desktop.pow') -Force }
-$hadDesk = PT-PlanExists $PT.DeskGuid
 $plansPs = Join-Path $PT.Dir 'CuteOS-PowerPlans.ps1'
-try { & $plansPs -Activate $(if ($hadDesk) { 'none' } else { 'desktop' }) | Out-Null } catch { L ('power plans: ' + $_.Exception.Message) }
+try { & $plansPs -Activate low | Out-Null } catch { L ('power plans: ' + $_.Exception.Message) }
 $migrationMarker=Join-Path $PT.Root ('performance-v3-'+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value+'.done')
 if (!$Rollback -and !(Test-Path $migrationMarker)) {
     try {

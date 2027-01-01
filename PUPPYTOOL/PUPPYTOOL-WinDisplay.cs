@@ -208,14 +208,16 @@ class WinDisplayPage : ToolPage
         if (screens.Count == 0) dc.Add(30, LookUi.Note("Windows did not report any active display."));
 
         cRes = new DarkCombo(); cHz = new DarkCombo(); orient = new PSeg(null, new string[] { "Landscape", "Portrait", "Landscape (flipped)", "Portrait (flipped)" }, 0, 0, 0, 100);
-        FlowCard mc = Flow.Card("RESOLUTION, REFRESH RATE AND ORIENTATION");
-        mc.Add(18, LookUi.Note("Resolution"), LookUi.Note("Refresh rate")); mc.Add(38, cRes, cHz); mc.Add(38, orient);
-        mc.Add(40, Shell.Button("Apply mode", true, delegate { ApplyMode(); }), Shell.Button("Make this the primary display", false, delegate { MakePrimary(); }));
-        mc.Add(46, LookUi.Note("Only modes the graphics driver offers are listed, and the driver builds that list from the monitor's EDID. To add a mode, use the Display editor, then come back here. Every change is tested first and reverts by itself after 15 seconds unless you keep it."));
+        FlowCard mc = Flow.Card("SCREEN MODE");
+        mc.Add(40,LookUi.Note("Resolution"),cRes);
+        mc.Add(40,LookUi.Note("Refresh rate"),cHz);
+        mc.Add(40,orient);
+        mc.Add(40,Shell.Button("Make primary",false,delegate{MakePrimary();}),Shell.Button("APPLY",true,delegate{ApplyMode();}));
+        mc.Add(32,LookUi.Note("Confirm within 15 seconds or the previous mode returns."));
 
         cDpi = new DarkCombo();
         FlowCard sc = Flow.Card("SCALING");
-        sc.Add(18, LookUi.Note("Text, apps and other items")); sc.Add(38, cDpi);
+        sc.Add(40, LookUi.Note("Text and apps"), cDpi);
         sc.Add(40, Shell.Button("Apply scaling", true, delegate { ApplyDpi(); }), Shell.Button("Windows display settings", false, delegate { Open("ms-settings:display"); }), Shell.Button("Advanced display", false, delegate { Open("ms-settings:display-advanced"); }));
         sc.Add(46, LookUi.Note("Uses the same request as Windows' Settings app (undocumented), so it is untested here: if it is refused, use Windows display settings. Some apps need to be restarted or you need to sign out to pick up a new scale."));
 
@@ -223,7 +225,7 @@ class WinDisplayPage : ToolPage
         rlScale = new RowList(new string[] { "Monitor configuration", "Scaling" }, new int[] { 0, 190 });
         gc.Add(120, rlScale);
         cScale = new DarkCombo(); foreach (string n in WinDisp.ScalingNames) cScale.Items.Add(n); cScale.SelectedIndex = 2;
-        gc.Add(38, cScale);
+        gc.Add(40, LookUi.Note("Scaling mode"), cScale);
         gc.Add(40, Shell.Button("Set for the selected row", true, delegate { SetScaling(false); }), Shell.Button("Set for all", false, delegate { SetScaling(true); }));
         gc.Add(60, LookUi.Note("This is how the GPU fits a lower resolution onto the panel (stretch, keep aspect, or centre with bars). It is stored per monitor configuration and takes effect after the next mode change or restart. NVIDIA's own 'perform scaling on GPU / display' switch lives in the NVIDIA Control Panel."));
         Flow.Card("STATE").Add(30, Status); Finish();

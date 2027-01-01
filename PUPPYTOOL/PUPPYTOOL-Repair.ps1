@@ -53,8 +53,9 @@ try {
         $mb=Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\PUPPYOS Media Bar.lnk'
         if (Test-Path -LiteralPath $mb) {Remove-Item -LiteralPath $mb -Force}
     }
-    Step 'Power plans (repair missing plans, retain user edits and active plan)' {Child (Join-Path $PSScriptRoot 'CuteOS-PowerPlans.ps1') @('-Activate','none')}
+    Step 'Restore YURI low latency settings' {Child (Join-Path $PSScriptRoot 'CuteOS-PowerPlans.ps1') @('-Force','-Activate','low')}
     Step 'Hardware-aware storage defaults' {Child (Join-Path $PSScriptRoot 'CuteOS-HardwarePolicy.ps1')}
+    Step 'Restore CuteOS wallpaper, cursors, sounds and accent' {Child (Join-Path $PSScriptRoot 'CuteOS-Look.ps1')}
     Step 'Current desktop appearance' {
         $shell=Join-Path $PSScriptRoot 'cuteshell.exe'
         if (!(Test-Path -LiteralPath $shell)) {throw 'CuteShell missing; update CuteTool.'}
