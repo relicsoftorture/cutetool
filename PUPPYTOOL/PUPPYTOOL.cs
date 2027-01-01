@@ -7675,9 +7675,8 @@ class TrayApp : ApplicationContext
     ContextMenuStrip menu;
     public void ShowMenu() { if (menu != null) menu.Show(Cursor.Position); }
     DateTime lastGame = DateTime.MinValue;
-    bool hasDesk;
     volatile bool plansReady;   // 3.40.51: no plan switching until both plans are checked / created at start
-    ToolStripMenuItem mAuto, mLow, mDesk, mStatus;
+    ToolStripMenuItem mLow, mStatus;
     static readonly string Dir = Path.Combine(Config.Root, "PUPPYTOOL");
 
     public void ReloadAppearance(bool force,string page)
@@ -7703,7 +7702,7 @@ class TrayApp : ApplicationContext
         List<string> wrong = new List<string>();
         foreach (string g in cfg.HighGames) if (GameDetect.Ignored(g, "")) { Booster.SetGameHigh(g, false); wrong.Add(g); Log.W("thread boost: High priority removed from " + g + " (not a game)"); }
         if (wrong.Count > 0) { foreach (string g in wrong) cfg.HighGames.Remove(g); cfg.Save(); }
-        hasDesk = false; cfg.Mode = "LowLatency";
+        cfg.Mode = "LowLatency";
         Power.EnsureLowName();
         icoLow = MakeIcon(Theme.Low); icoDesk = MakeIcon(Theme.Desk);
         Motion.Suppress = delegate { return activeGame.Length > 0 || (hud != null && (!hud.Visible || hud.WindowState == FormWindowState.Minimized || !Hud.OwnWindowInFront())); };
@@ -7722,9 +7721,7 @@ class TrayApp : ApplicationContext
         m.ForeColor = Theme.Text; m.ShowImageMargin = false; m.ShowCheckMargin = true;   // the tick shows the current mode
         mStatus = Item(m, "CUTETOOL", null); mStatus.Enabled = false;
         m.Items.Add(new ToolStripSeparator());
-        mAuto = Item(m, "Auto - Low Latency while a game runs", delegate { SetMode("Auto"); });
         mLow = Item(m, "YURI", delegate { SetMode("LowLatency"); });
-        mDesk = Item(m, "Always Quiet (Desktop plan)", delegate { SetMode("Desktop"); });
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Power plans...", delegate { new PowerForm().Show(); });
         m.Items.Add(new ToolStripSeparator());
@@ -7765,7 +7762,6 @@ class TrayApp : ApplicationContext
         Item(m, "Exit CUTETOOL", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
         Application.ApplicationExit += delegate { if (screenshotHotkey != null) screenshotHotkey.Dispose(); if (Booster.Active) Booster.Stop(); DiscordInput.Shutdown(); DiscordRpc.Shutdown(); };
         HookForeground();
-        mAuto.Visible = mDesk.Visible = false;
         EnsurePlans();
         Ui.StyleMenu(m);
         menu = m; tray.ContextMenuStrip = m;
@@ -7784,7 +7780,7 @@ class TrayApp : ApplicationContext
         timer.Interval = 2000; timer.Tick += delegate { Tick(); }; timer.Start();
         try { screenshotHotkey = new PuppyScreenshot.Hotkey(delegate { PuppyScreenshot.Capture(); }); if (!screenshotHotkey.Registered) Log.W("screenshot: unable to register Win+Shift+S or install keyboard fallback"); else if (screenshotHotkey.UsingKeyboardHook) Log.W("screenshot: using low-level fallback because Windows reserved Win+Shift+S"); } catch (Exception ex) { Log.W("screenshot hotkey: " + ex.Message); }
         try { TrayHost.Start(this); } catch (Exception ex) { Log.W("tray: start: " + ex.Message); }
-        Log.W("CuteTool (native) started, mode " + cfg.Mode + ", desktop plan " + hasDesk);
+        Log.W("CuteTool (native) started, mode " + cfg.Mode);
         Tick();
     }
     static ToolStripMenuItem Item(ContextMenuStrip m, string text, EventHandler click)
@@ -8594,14 +8590,14 @@ class TrayApp : ApplicationContext
             if (running.Length > 0) lastGame = DateTime.Now;
             string want = Power.LowGuid;
             string cur = Power.Get();
-            if (plansReady && cur != want && Power.Set(want)) { Log.W("plan -> " + (want == Power.LowGuid ? "Low Latency" : "Desktop") + (running.Length > 0 ? " (game: " + running + ")" : " (mode " + cfg.Mode + ")")); cur = Power.Get(); }
+            if (plansReady && cur != want && Power.Set(want)) { Log.W("plan -> " + "YURI" + (running.Length > 0 ? " (game: " + running + ")" : " (mode " + cfg.Mode + ")")); cur = Power.Get(); }
             bool low = cur == Power.LowGuid;
             string plan = low ? "YURI" : "Other plan";
             string why = running.Length > 0 ? "Game running: " + running + (activeAuto ? " (auto-detected)" : "") : (cfg.Mode == "Auto" ? (low ? "Game just closed - switching soon" : "No game running") : "Fixed mode");
             tray.Icon = low ? icoLow : icoDesk;
             string tip = "CUTETOOL: " + plan; if (tip.Length > 63) tip = tip.Substring(0, 63); tray.Text = tip;
             mStatus.Text = "CUTETOOL - " + plan;
-            mAuto.Checked = cfg.Mode == "Auto"; mLow.Checked = cfg.Mode == "LowLatency"; mDesk.Checked = cfg.Mode == "Desktop";
+            mLow.Checked = low;
             BoostTick();
             LiveAB.Tick(); { FrameTail ft = tail; if (ft != null && activeGame.Length > 0 && !LiveAB.Running) ThreadPool.QueueUserWorkItem(delegate { double p = ft.Next(); if (!double.IsNaN(p)) Booster.FrameWindow(p); }); }
             hud.Refresh2(plan, why, low, cfg);
@@ -8682,9 +8678,8 @@ class TrayApp : ApplicationContext
                 }
             }
             catch (Exception ex) { Log.W("power plans: " + ex.Message); }
-            bool desk = false;
-            if (ui != null) ui.Post(delegate { hasDesk = desk; if (mAuto != null) { mAuto.Enabled = desk; mDesk.Enabled = desk; } plansReady = true; }, null);
-            else { hasDesk = desk; plansReady = true; }
+            if (ui != null) ui.Post(delegate { plansReady = true; }, null);
+            else plansReady = true;
         });
         t.IsBackground = true; t.Start();
     }

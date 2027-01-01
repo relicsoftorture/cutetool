@@ -4,7 +4,7 @@ $PT = @{
     Dir      = $(if ($env:PUPPYOS_TEST_ROOT) { Join-Path $env:PUPPYOS_TEST_ROOT 'PUPPYTOOL' } else { Join-Path $env:ProgramData 'PUPPYOS\PUPPYTOOL' })
     Config   = $(if ($env:PUPPYOS_TEST_ROOT) { Join-Path $env:PUPPYOS_TEST_ROOT 'puppytool.json' } else { Join-Path $env:ProgramData 'PUPPYOS\puppytool.json' })
     LowGuid  = '77777777-7777-7777-7777-777777777777'   # CuteOS Low Latency (imported by the playbook)
-    DeskGuid = '77777777-7777-7777-7777-777777777778'   # CuteOS Desktop (created by PUPPYTOOL)
+    DeskGuid = '77777777-7777-7777-7777-777777777778'   # Retired GUID for legacy imports only
 }
 function PT-Log([string]$file, [string]$m) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
@@ -13,7 +13,7 @@ function PT-Log([string]$file, [string]$m) {
 }
 function PT-DefaultConfig {
     [ordered]@{
-        mode       = 'LowLatency'      # Auto | LowLatency | Desktop
+        mode       = 'LowLatency'
         games      = @('FortniteClient-Win64-Shipping', 'VALORANT-Win64-Shipping', 'javaw')
         switchBackSeconds = 30
         closeApps  = $false      # game mode: close the apps below while a game runs

@@ -1,12 +1,9 @@
 <#
     PUPPYTOOL.ps1 - CuteOS tray tool
     Tray icon (right-click):
-      Power plan  - Auto (Low Latency while a game runs, Desktop otherwise) / always Low Latency /
-                    always Desktop. Games: C:\ProgramData\PUPPYOS\puppytool.json ("games", process
-                    names without .exe). Switch back to Desktop 30 s after the last game closes.
+      YURI stays active with or without a running game.
       Repair CuteOS, Backup / Restore settings, Tools (Check, Raw Accel curves, Flush DNS, clean
       temp files, restart media bar, Manual folder).
-    Icon colour: pink = Low Latency active, blue = Desktop active.
     Started at logon by the scheduled task "PUPPYTOOL". Log: C:\ProgramData\PUPPYOS\puppytool.log
 #>
 $ErrorActionPreference = 'SilentlyContinue'
@@ -29,9 +26,10 @@ public static class PTPower {
 '@
 
 $cfg = PT-ReadConfig
-$hasDesk = $false
+$planScript = Join-Path $PSScriptRoot 'CuteOS-PowerPlans.ps1'
+if (Test-Path $planScript) { & $planScript -Activate low | Out-Null }
 $cfg.mode = 'LowLatency'
-PT-Log 'puppytool.log' ("PUPPYTOOL started (user {0}, mode {1}, desktop plan {2})" -f $env:USERNAME, $cfg.mode, $hasDesk)
+PT-Log 'puppytool.log' ("PUPPYTOOL started (user {0}, mode {1})" -f $env:USERNAME, $cfg.mode )
 
 function New-PTIcon([string]$hex) {
     $bmp = New-Object System.Drawing.Bitmap 32, 32
@@ -68,12 +66,9 @@ function Run-PS([string]$script, [string]$arguments = '', [switch]$Visible) {
 $status = Add-Item $menu 'CuteTool' $null; $status.Enabled = $false
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $pp = Add-Item $menu 'Power plan' $null
-$mAuto = Add-Sub $pp 'Auto - Low Latency only while a game runs' { Set-Mode 'Auto' }
 $mLow  = Add-Sub $pp 'YURI' { Set-Mode 'LowLatency' }
-$mDesk = Add-Sub $pp 'Always CuteOS Desktop (quiet, turbo off)' { Set-Mode 'Desktop' }
 [void]$pp.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 Add-Sub $pp 'Edit game list...' { Start-Process notepad.exe ('"' + $PT.Config + '"') } | Out-Null
-if (-not $hasDesk) { $mAuto.Visible = $false; $mDesk.Visible = $false }
 
 Add-Item $menu 'Repair CuteOS' {
     $tray.ShowBalloonTip(3000, 'CuteTool', 'Repairing CuteOS... the check report opens when done.', 'Info')
@@ -137,7 +132,7 @@ function Tick {
     $status.Text = "CuteTool - $planName$why"
     $t = "CuteTool: $planName$why"; if ($t.Length -gt 63) { $t = $t.Substring(0, 63) }
     $tray.Text = $t
-    $mAuto.Checked = ($script:cfg.mode -eq 'Auto'); $mLow.Checked = ($script:cfg.mode -eq 'LowLatency'); $mDesk.Checked = ($script:cfg.mode -eq 'Desktop')
+    $mLow.Checked = $isLow
 }
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 2000

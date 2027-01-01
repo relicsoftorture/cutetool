@@ -48,7 +48,7 @@ function Get-Items {
     if (Test-Path $alt) { $i += @{ Cat = 'rawaccel'; Live = $alt; Rel = 'rawaccel\Alternatives'; NoRestore = $true } }
     return $i
 }
-$Plans = @(@{ Guid = $PT.LowGuid; File = 'powerplans\cuteos-lowlatency.pow' }, @{ Guid = $PT.DeskGuid; File = 'powerplans\cuteos-desktop.pow' })
+$Plans = @(@{ Guid = $PT.LowGuid; File = 'powerplans\cuteos-lowlatency.pow' })
 
 function Hash($f) { (Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash.ToLower() }
 function RelUnder($root, $full) { $full.Substring($root.TrimEnd('\').Length + 1) }
