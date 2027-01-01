@@ -325,7 +325,7 @@ static class SystemTools
         VButton toggleAction, openAction;
         static readonly string[] Categories=new string[]{"Apps that start with Windows","Tasks that run at sign-in","Advanced: program redirects","Everything"};
         const string DisabledSuffix=" [CuteTool disabled]";
-        public AutorunsForm():base("Startup","Double-click a row to change its sign-in state.",1120,760,true)
+        public AutorunsForm():base("Startup","Click the state in the last column to toggle an app.",1120,760,true)
         {
             category=new DarkCombo(); category.Location=new Point(702,84); category.Size=new Size(266,38);
             category.Items.AddRange(Categories); category.SelectedIndex=0;
@@ -334,9 +334,17 @@ static class SystemTools
             search=new PInput(this,"",20,84,670,38,false); search.Cue="Search apps or commands";
             search.Box.TextChanged+=delegate{RenderRows();};
             taskViewport=new FormScrollPanel(); taskViewport.SetBounds(20,136,1080,448); taskViewport.BackColor=Theme.Bg; Controls.Add(taskViewport);
-            grid=Grid(taskViewport,0,0,1080,448); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=36;
+            grid=Grid(taskViewport,0,0,1080,448); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=44;
             AddCol(grid,"name","App",270); AddCol(grid,"publisher","Publisher",170); AddCol(grid,"command","Runs",330); AddCol(grid,"category","Where",120); AddCol(grid,"state","At startup",90);
-            grid.CellDoubleClick+=delegate(object o,DataGridViewCellEventArgs e){ if(e.RowIndex>=0)ToggleSelected(); };
+            grid.CellDoubleClick+=delegate(object o,DataGridViewCellEventArgs e){ if(e.RowIndex>=0&&e.ColumnIndex!=4)ToggleSelected(); };
+            grid.CellMouseClick+=delegate(object o,DataGridViewCellMouseEventArgs e){
+                if(e.Button!=MouseButtons.Left||e.RowIndex<0||e.ColumnIndex!=4||e.Clicks!=1)return;
+                grid.CurrentCell=grid.Rows[e.RowIndex].Cells[4];
+                ToggleSelected();
+            };
+            grid.Columns[4].DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleCenter;
+            grid.Columns[4].DefaultCellStyle.Padding=Padding.Empty;
+            grid.CellMouseEnter+=delegate(object o,DataGridViewCellEventArgs e){grid.Cursor=e.RowIndex>=0&&e.ColumnIndex==4?Cursors.Hand:Cursors.Default;};
             status=Label(this,"Scanning...",20,594,1080,24,Theme.Muted);
             grid.SelectionChanged+=delegate{UpdateActionButtons();};
             Ui.Button(this,"REFRESH",980,84,120,38,false,delegate{LoadRows();});
@@ -579,6 +587,8 @@ static class SystemTools
                 int n=grid.Rows.Add((isNew?"NEW  ":"")+FriendlyName(it),Publisher(it.Command),it.Command,where,state);
                 if(isNew)grid.Rows[n].DefaultCellStyle.ForeColor=Theme.Accent;
                 grid.Rows[n].Tag=it;
+                grid.Rows[n].Cells[4].Style.BackColor=it.Disabled?Theme.Panel:Theme.PanelHi;
+                grid.Rows[n].Cells[4].ToolTipText=it.Disabled?"Enable at sign-in":"Disable at sign-in";
             }
             int visible=grid.Rows.Count;
             int contentHeight=grid.ColumnHeadersHeight+4;
@@ -586,7 +596,7 @@ static class SystemTools
             grid.Height=Math.Max(taskViewport.ClientSize.Height,contentHeight);
             grid.Width=taskViewport.ClientSize.Width;
             taskViewport.PerformLayout();
-            status.Text=visible+" shown · double-click an app to turn it on or off · changes apply at the next sign-in";
+            status.Text=visible+" shown · click its state to toggle · changes apply at the next sign-in";
             UpdateActionButtons();
         }
         AutorunItem Selected(){return grid.SelectedRows.Count>0?grid.SelectedRows[0].Tag as AutorunItem:null;}
@@ -651,36 +661,40 @@ static class SystemTools
             int n=Math.Min(64,Environment.ProcessorCount);
             content=new FormScrollPanel(); content.SetBounds(20,82,990,520); content.BackColor=Theme.Bg; Controls.Add(content);
             string[] names=CpuLabels(); bool[] ecore=ECores();
-            Label h1=Label(content,"RESERVED PROCESSORS",10,0,520,22,Theme.Text);
-            Label(content,"Select logical processors to reserve. Clear the selection for normal scheduling.",10,26,645,34,Theme.Muted);
-            Ui.Button(content,"None",880,22,90,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);Advice();});
-            Ui.Button(content,"Only E-cores",680,22,190,30,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,i<ecore.Length&&ecore[i]);Advice();});
-            reserved=new CoreGrid(); reserved.NeutralSelection=true; reserved.AutoHeight=true; reserved.Location=new Point(10,60); reserved.Size=new Size(960,150);
+            Label h1=Label(content,"RESERVED PROCESSORS",10,0,455,22,Theme.Text);
+            Label(content,"Select logical processors to reserve. Clear the selection for normal scheduling.",10,28,454,44,Theme.Muted);
+            Ui.Button(content,"None",257,78,208,32,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,false);Advice();});
+            Ui.Button(content,"Only E-cores",10,78,237,32,false,delegate{for(int i=0;i<reserved.Items.Count;i++)reserved.SetItemChecked(i,i<ecore.Length&&ecore[i]);Advice();});
+            reserved=new CoreGrid{ChipWidth=106,ChipHeight=32,Spacing=5}; reserved.NeutralSelection=true; reserved.AutoHeight=true; reserved.Location=new Point(10,122); reserved.Size=new Size(456,150);
             ulong reservedMask=ReadReserved(); for(int i=0;i<n;i++)reserved.Items.Add(i<names.Length?names[i]:"CPU "+i,MaskHas(reservedMask,i)); content.Controls.Add(reserved);
-            Label h2=Label(content,"EFFICIENCY MASK",10,230,520,22,Theme.Text);
-            Label d2=Label(content,"Tells Windows which cores are the small efficiency cores. \"Match E-cores\" ticks exactly your E-cores (read from the CPU).",10,256,600,36,Theme.Muted);
-            Control m1=Ui.Button(content,"Match E-cores",680,252,200,30,true,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
-            Control m2=Ui.Button(content,"None",890,252,80,30,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,false);});
-            small=new CoreGrid(); small.NeutralSelection=true; small.AutoHeight=true; small.Location=new Point(10,300); small.Size=new Size(960,150);
+            Label h2=Label(content,"EFFICIENCY MASK",498,0,455,22,Theme.Text);
+            Label d2=Label(content,"Tells Windows which cores are the small efficiency cores. \"Match E-cores\" ticks exactly your E-cores (read from the CPU).",498,28,454,44,Theme.Muted);
+            Control m1=Ui.Button(content,"Match E-cores",498,78,237,32,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,i<ecore.Length&&ecore[i]);info.Text="E-cores ticked - press Apply.";});
+            Control m2=Ui.Button(content,"None",745,78,208,32,false,delegate{for(int i=0;i<small.Items.Count;i++)small.SetItemChecked(i,false);});
+            small=new CoreGrid{ChipWidth=106,ChipHeight=32,Spacing=5}; small.NeutralSelection=true; small.AutoHeight=true; small.Location=new Point(498,122); small.Size=new Size(456,150);
             uint mask=ReadSmall();
             for(int i=0;i<n&&i<32;i++)small.Items.Add(i<names.Length?names[i]:"CPU "+i,((mask>>i)&1)!=0); content.Controls.Add(small);
             info=Label(content,"Current settings are read from the registry. Applying changes requires administrator rights and a restart.",10,466,960,38,Theme.Muted);
             bulkTitle=Label(content,"DEVICE INTERRUPT PRIORITY",10,0,500,22,Theme.Text);
-            bulkInfo=Label(content,"Set all present devices with an interrupt-management policy to High, or restore their previous values. Restart Windows after either action.",10,0,600,42,Theme.Muted);
-            highButton=Ui.Button(content,"Set all interrupts High",10,0,270,36,true,delegate{BulkPriority(false);});
+            bulkInfo=Label(content,"Set all present devices with an interrupt-management policy to High, or restore their previous values. Restart Windows after either action.",10,0,950,42,Theme.Muted);
+            highButton=Ui.Button(content,"Set all interrupts High",10,0,270,36,false,delegate{BulkPriority(false);});
             undoHighButton=Ui.Button(content,"Restore priorities",292,0,205,36,false,delegate{BulkPriority(true);});
             // every row of both grids is shown (no inner scrollbars): the second block and the summary follow the first grid's real height
             Action stack=delegate
             {
-                int y=reserved.Bottom+20; h2.Top=y; d2.Top=y+26; m1.Top=y+22; m2.Top=y+22; small.Top=y+70; info.Top=small.Bottom+16; bulkTitle.Top=info.Bottom+20; bulkInfo.Top=bulkTitle.Bottom+4; highButton.Top=undoHighButton.Top=bulkInfo.Bottom+8;
+                info.Top=Math.Max(reserved.Bottom,small.Bottom)+12;
+                bulkTitle.Top=info.Bottom+14;
+                bulkInfo.Top=bulkTitle.Bottom+4;
+                highButton.Top=undoHighButton.Top=bulkInfo.Bottom+6;
             };
+            h1.Font=h2.Font=bulkTitle.Font=Ui.Semi(10);
             reserved.SizeChanged+=delegate{stack();}; small.SizeChanged+=delegate{stack();};
             reserved.FitNow(); small.FitNow(); stack();
             ecores=ecore; reserved.Toggled+=delegate{Advice();}; small.Toggled+=delegate{Advice();}; Advice();
             Ui.Button(this,"Refresh",30,620,110,36,false,delegate{RefreshValues();});
-            Ui.Button(this,"Apply (reboot)",150,620,160,36,true,delegate{Apply();});
-            Ui.Button(this,"Restore previous",320,620,210,36,false,delegate{Restore();});
-            Ui.Button(this,"Done",906,620,104,36,true,delegate{Close();});
+            Ui.Button(this,"APPLY",746,620,150,36,true,delegate{Apply();});
+            Ui.Button(this,"Restore previous",150,620,210,36,false,delegate{Restore();});
+            Ui.Button(this,"Done",906,620,104,36,false,delegate{Close();});
             Finish();
         }
         void BulkPriority(bool restore)
@@ -802,7 +816,7 @@ static class SystemTools
             maxButton=Ui.Button(this,"Safe max",144,687,130,40,false,delegate{SetVerifiedMaximums();});
             restoreButton=Ui.Button(this,"Restore",286,687,120,40,false,delegate{Restore();});
             doneButton=Ui.Button(this,"Done",842,687,122,40,false,delegate{Close();});
-            applyButton=Ui.Button(this,"Apply device",976,687,124,40,true,delegate{Apply();});
+            applyButton=Ui.Button(this,"APPLY",976,687,124,40,true,delegate{Apply();});
             showAll.Changed+=delegate{FillGrid(lastScanError);};
             filter.Box.TextChanged+=delegate{FillGrid(lastScanError);};
             category.SelectedIndexChanged+=delegate{FillGrid(lastScanError);};
@@ -829,18 +843,18 @@ static class SystemTools
                 if(narrow){
                     grid.SetBounds(margin,S(151),inner,S(116));editorTop=S(277);editorX=margin;editorW=inner;editorH=S(345);
                 }else{
-                    int listW=inner*29/100;grid.SetBounds(margin,S(151),listW,S(471));editorTop=S(151);editorX=margin+listW+gap;editorW=inner-listW-gap;editorH=S(471);
+                    int listW=inner*32/100;grid.SetBounds(margin,S(151),listW,S(471));editorTop=S(151);editorX=margin+listW+gap;editorW=inner-listW-gap;editorH=S(471);
                 }
                 editCard.SetBounds(editorX,editorTop,editorW,editorH);
-                int pad=S(12), usable=editorW-pad*2-gap, left=usable*53/100,right=usable-left,rightX=pad+left+gap;
+                int pad=S(12), usable=editorW-pad*2-gap, left=usable*55/100,right=usable-left,rightX=pad+left+gap;
                 deviceTitle.SetBounds(pad,S(40),editorW-pad*2,S(26));deviceDetail.SetBounds(pad,S(68),editorW-pad*2,S(34));
                 cpuLabel.SetBounds(pad,S(105),left,S(20));
                 int cpuBottom=narrow?S(282):S(400);
                 cpus.SetBounds(pad,S(126),left,Math.Max(S(40),cpuBottom-S(126)));
-                cpus.ChipWidth=104;cpus.FitNow();
+                cpus.ChipWidth=left>=S(320)?100:88;cpus.FitNow();
                 maskLabel.SetBounds(pad,cpuBottom+S(2),left,S(22));
                 int bw=(left-gap)/2;suggestButton.SetBounds(pad,cpuBottom+S(25),bw,S(30));clearButton.SetBounds(pad+bw+gap,cpuBottom+S(25),left-bw-gap,S(30));
-                suggestButton.Text="Suggest";clearButton.Text="Clear";
+                suggestButton.Text="SUGGEST";clearButton.Text="CLEAR";
                 msi.SetBounds(rightX,S(102),right,S(27));msi.Text="MSI enabled";
                 limitLabel.SetBounds(rightX,S(130),right,S(18));limitLabel.Text="MSI limit (0 = default)";
                 limit.SetBounds(rightX,S(148),right,S(30));

@@ -280,7 +280,7 @@ static class UiTest
             Console.WriteLine("plan name before: " + Power.Name(Power.LowGuid));
             Power.EnsureLowName();
             string n = Power.Name(Power.LowGuid); Console.WriteLine("plan name after: " + n);
-            if (n != Power.LowName) { Console.WriteLine("FAIL: plan name"); fail++; }
+            if (n != "YURI" || Power.LowName != "YURI" || Power.LowDesc != "") { Console.WriteLine("FAIL: plan name"); fail++; }
             Run("powercfg", "/delete " + Power.LowGuid);
         }
         catch (Exception e) { Console.WriteLine("FAIL plan name: " + e.Message); fail++; }
@@ -349,6 +349,17 @@ static class UiTest
                     {
                         Shot(new Rectangle(f.Location, f.Size), "perf-" + id + ".png"); FlowPage fp = FindFlow(f, 0);
                         if (fp != null) for (int part = 2; part <= 3; part++) { int before = fp.AutoScrollPosition.Y; for (int w = 0; w < 5; w++) typeof(Control).GetMethod("OnMouseWheel", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(fp, new object[] { new MouseEventArgs(MouseButtons.None, 0, 10, 10, -120) }); Pump(900); if (fp.AutoScrollPosition.Y == before) break; Shot(new Rectangle(f.Location, f.Size), "perf-" + id + "-" + part + ".png"); }
+                    }
+                    if(id=="monoBIOS"){
+                        FirmwareView bios=Get<Control>(f,"current") as FirmwareView;
+                        if(bios==null||Get<Button>(bios,"read").Enabled)throw new Exception("Test must not start SCEWIN");
+                        HwBiosDump fixture=new HwBiosDump();
+                        fixture.Qs.Add(new HwBiosQ{Question="Test setting one",Value="Enabled",Token="00A1"});
+                        fixture.Qs.Add(new HwBiosQ{Question="Test setting two",Value="Disabled",Token="00B2"});
+                        typeof(FirmwareView).GetField("snapshot",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(bios,fixture);
+                        TextBox q=Get<TextBox>(bios,"query");DataGridView rows=Get<DataGridView>(bios,"table");
+                        q.Text="00b2";if(rows.Rows.Count!=1)throw new Exception("BIOS token filter");
+                        q.Clear();if(rows.Rows.Count!=2)throw new Exception("BIOS reset");
                     }
                     if(id.StartsWith("mono")||Array.IndexOf(new string[]{"pointer","typing","scheduler","interrupts","startup","windisplay"},id)>=0)
                         Shot(new Rectangle(f.Location,f.Size),"yuri-"+id+".png");

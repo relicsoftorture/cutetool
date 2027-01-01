@@ -432,9 +432,9 @@ static class HwBios
     static string Field(string l) { int eq = l.IndexOf('='); string v = eq >= 0 ? l.Substring(eq + 1) : ""; int c = v.IndexOf("//"); if (c >= 0) v = v.Substring(0, c); return v.Trim(); }
 
     // ---- run SCEWIN (needs administrator; CuteTool normally runs elevated)
-    static string Run(string args, out string output)
+    static string Run(string args, out string output, string verifiedPath = null)
     {
-        output = ""; string exe = Exe();
+        output = ""; string exe = verifiedPath ?? Exe();
         if (exe.Length == 0) return "SCEWIN isn't in the CuteOS Manual folder";
         if (!new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
             return "reading the BIOS needs CuteTool running as administrator";
@@ -443,9 +443,9 @@ static class HwBios
         si.UseShellExecute = false; si.CreateNoWindow = true; si.RedirectStandardOutput = true; si.RedirectStandardError = true;
         using (Process p = Process.Start(si))
         {
-            string so = p.StandardOutput.ReadToEnd(), se = p.StandardError.ReadToEnd();
+            var stdout = p.StandardOutput.ReadToEndAsync(); var stderr = p.StandardError.ReadToEndAsync();
             if (!p.WaitForExit(180000)) { try { p.Kill(); } catch { } return "SCEWIN didn't finish in 3 minutes"; }
-            output = (so + "\n" + se).Trim();
+            output = (stdout.Result + "\n" + stderr.Result).Trim();
             if (p.ExitCode != 0) return "SCEWIN failed (exit " + p.ExitCode + "): " + Last(output);
         }
         return "";
@@ -460,11 +460,11 @@ static class HwBios
     static TimeSpan Uptime() { return TimeSpan.FromMilliseconds(GetTickCount64()); }
     public static string RunScewin(string args, out string output) { return Run(args, out output); }
     static string Last(string s) { string[] l = s.Split('\n'); for (int i = l.Length - 1; i >= 0; i--) if (l[i].Trim().Length > 0) return l[i].Trim(); return ""; }
-    public static string Export(string file, out HwBiosDump dump)
+    public static string Export(string file, out HwBiosDump dump, string verifiedPath = null)
     {
         dump = null; Directory.CreateDirectory(Dir);
         try { if (File.Exists(file)) File.Delete(file); } catch { }
-        string outp, e = Run("/o /s \"" + file + "\"", out outp);
+        string outp, e = Run("/o /s \"" + file + "\"", out outp, verifiedPath);
         if (e.Length > 0) return e;
         if (!File.Exists(file)) return "SCEWIN didn't write the export: " + Last(outp);
         dump = Parse(File.ReadAllText(file, Encoding.Default)); dump.File = file; dump.Taken = DateTime.Now;

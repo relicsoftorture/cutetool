@@ -13,7 +13,7 @@ function PT-Log([string]$file, [string]$m) {
 }
 function PT-DefaultConfig {
     [ordered]@{
-        mode       = 'Auto'      # Auto | LowLatency | Desktop
+        mode       = 'LowLatency'      # Auto | LowLatency | Desktop
         games      = @('FortniteClient-Win64-Shipping', 'VALORANT-Win64-Shipping', 'javaw')
         switchBackSeconds = 30
         closeApps  = $false      # game mode: close the apps below while a game runs
@@ -91,12 +91,6 @@ function PT-FeaturePin([scriptblock]$log) {
 function PT-PlanExists([string]$guid) {
     return [bool]((& powercfg.exe /list) -match [regex]::Escape($guid))
 }
-# "CuteOS Desktop": a copy of CuteOS Low Latency tuned to be quiet for Discord / Spotify / YouTube:
-#   - turbo off (max processor state 99 % -> CPU stays at about 3.4 GHz base, much lower voltage)
-#   - CPU may clock down (min state 5 %) and idle
-#   - EPP 60 (P-cores) / 80 (E-cores): prefer efficiency
-# Everything else (PCIe, USB, core parking off) stays as in Low Latency. Created if missing; the
-# settings are re-applied every time, so updates to this list reach existing installs.
 function PT-RegisterPuppytoolTask {
     $exe = Join-Path $PT.Dir 'PUPPYTOOL.exe'
     if (Test-Path $exe) { PT-RegisterLogonTask 'PUPPYTOOL' $exe '--tray' $PT.Dir 'PT0S' 'S-1-5-32-544' }

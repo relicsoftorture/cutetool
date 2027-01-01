@@ -152,7 +152,7 @@ static class Power
     [DllImport("powrprof.dll")] static extern uint PowerReadDescription(IntPtr root, ref Guid scheme, IntPtr sub, IntPtr setting, byte[] buf, ref uint size);
     // the name you chose for the low-latency plan (3.25.0). The .pow carries an older name, and on some
     // installs the playbook's rename step didn't stick - PUPPYTOOL puts it back at start.
-    public const string LowName = "CuteOS Low Latency", LowDesc = "CuteOS gaming plan: latency-focused settings";
+    public const string LowName = "YURI", LowDesc = "";
     const string LegacyLowDesc = "For all the good boys.";
     public static string Name(string s)
     {
@@ -220,6 +220,12 @@ static class Power
                     Log.W("power plan migrated to 14700KF profile (E/P min 5/100%, scheduler 2/2, parking threshold 5): " + r);
                 }
                 else Log.W("power plan migration incomplete; will retry next launch");
+            }
+            if (desc != LegacyLowDesc && !String.IsNullOrEmpty(desc))
+            {
+                byte[] blank = Encoding.Unicode.GetBytes("\0");
+                uint result = PowerWriteDescription(IntPtr.Zero, ref g, IntPtr.Zero, IntPtr.Zero, blank, (uint)blank.Length);
+                if (result != 0) Log.W("YURI description reset failed: " + result);
             }
             if (cur != LowName)
             {
@@ -7261,7 +7267,7 @@ class PowerForm : PWindow
                 Power.Rename(g, nf.Value, "Made in CuteTool");
                 scheme = g; role = "new"; isNew = true; newName = nf.Value; LoadModel();
             }
-            else planSeg.Selected = role == "desktop" ? 1 : 0;
+            else planSeg.Selected = 0;
     }
     void DrawGroup(object s, DrawItemEventArgs e)
     {

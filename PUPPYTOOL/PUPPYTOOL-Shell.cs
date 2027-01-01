@@ -839,11 +839,11 @@ class Hud : Form, IMessageFilter
     {
         FlowPage p = new FlowPage();
         bAuto = Tile("Automatic", "Switch with games", delegate { app.SetMode("Auto"); }); bAuto.Selected = true;
-        bLow = Tile("Low latency", "Stay in game mode", delegate { app.SetMode("LowLatency"); });
+        bLow = Tile("YURI", "Low latency", delegate { app.SetMode("LowLatency"); });
         bDesk = Tile("Desktop", "Everyday use", delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
         banner=new OrbitBanner();
-        p.Card("").Add(148,banner).Add(52,bAuto,bLow,bDesk);
+        p.Card("").Add(148,banner).Add(52,bLow);
         p.Card("Performance",true).Add(54,Link("CPU scheduler","Core masks","scheduler"),Link("Interrupts","Device affinity","interrupts"))
             .Add(54,Link("Latency","Driver timing","latency"),Link("Processes","Tuner","processes"))
             .Add(54,Link("Power","Plans","power"),Link("Compare","Frame times","compare"));
@@ -2325,7 +2325,7 @@ sealed class FirmwareView : Panel
                 if(!File.Exists(exe))error="SCEWIN missing from CuteOS Manual.";
                 else using(FileStream held=File.Open(exe,FileMode.Open,FileAccess.Read,FileShare.Read)){
                     if(!Verified(exe))error="Cannot verify the AMI signature. Export skipped.";
-                    else error=HwBios.Export(Path.Combine(HwBios.Dir,"settings-"+Guid.NewGuid().ToString("N")+".txt"),out data);
+                    else error=HwBios.Export(Path.Combine(HwBios.Dir,"settings-"+Guid.NewGuid().ToString("N")+".txt"),out data,exe);
                 }
             }catch(Exception ex){error=ex.Message;}
             finally{Interlocked.Exchange(ref busy,0);}
@@ -2362,11 +2362,21 @@ sealed class InputWorkbench : Panel
         foreach(Control c in rows.Controls)c.Width=Math.Max(1,rows.ClientSize.Width-Shell.S(30));
     }
     // OpenMouse mouse-protocol/src/lamzu device identifiers. A receiver ID alone does not establish pairing.
+    [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern int CM_Locate_DevNodeW(out uint node,string id,uint flags);
     static string Detect(){
         try{using(var usb=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\USB")){
             foreach(string k in usb.GetSubKeyNames()){
-                if(k=="VID_37B0&PID_0009"||k=="VID_37B0&PID_000F"||k=="VID_37B0&PID_0010")
-                    return "LAMZU INCA-compatible USB history   /   "+k+"\n";
+                string kind=k=="VID_37B0&PID_0009"?"INCA wired":k=="VID_37B0&PID_000F"?"INCA 1K receiver":k=="VID_37B0&PID_0010"?"INCA 8K receiver":k=="VID_37B0&PID_005A"?"INCA V2 wired":null;
+                if(kind==null)continue;
+                using(var device=usb.OpenSubKey(k)){
+                    if(device==null)continue;
+                    foreach(string instance in device.GetSubKeyNames()){
+                        uint node;
+                        if(CM_Locate_DevNodeW(out node,@"USB\"+k+@"\"+instance,0)==0)
+                            return "LAMZU   /   "+kind+"   /   "+k+"\n";
+                    }
+                }
             }
         }}catch(Exception){}
         return "";

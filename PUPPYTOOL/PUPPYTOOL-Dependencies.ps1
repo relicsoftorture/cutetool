@@ -4,6 +4,7 @@ param(
     [ValidateSet('Prepare','Status','RunPythonHelper')][string]$Action = 'Prepare',
     [ValidateSet('TransferLikes.py','Kovaaks.py')][string]$Helper = 'TransferLikes.py',
     [switch]$AutoWinRust,
+    [switch]$SkipRuntimes,
     [switch]$Scheduled,
     [switch]$Plan
 )
@@ -123,8 +124,10 @@ try {
         Ensure-Python
     } else {
         $failures = @()
-        foreach ($arch in $vc.Keys) {
+        if (!$SkipRuntimes) {
+          foreach ($arch in $vc.Keys) {
             try { Ensure-Vc $arch } catch { $failures += "VC++ ${arch}: $($_.Exception.Message)"; Log $failures[-1] }
+          }
         }
         try {
             $controller = Join-Path $PSScriptRoot 'PUPPYTOOL-WinRust.ps1'

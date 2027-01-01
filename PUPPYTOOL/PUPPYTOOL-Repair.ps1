@@ -1,6 +1,6 @@
 <#
     Complete, non-destructive CuteOS baseline repair. Does not reinstall Windows, delete apps,
-    disable security, reset hardware, override chosen theme or run old/deprecated setup scripts.
+    disable security, reset hardware, run old/deprecated setup scripts.
     -FeaturePin retains the old standalone feature-lock action.
     -Plan previews scope; -UndoBaseline restores only the journaled baseline values.
 #>
@@ -68,11 +68,8 @@ try {
         $process=Start-Process -FilePath $shell -ArgumentList $action -Wait -PassThru
         if ($process.ExitCode -ne 0) {throw "CuteShell exit $($process.ExitCode)"}
     }
-    # Require the existing network ownership marker; don't take over a new PC or a user-restored adapter.
-    if (Test-Path -LiteralPath (Join-Path $PT.Root 'network-2.done')) {
-        if ($env:SESSIONNAME -match '^RDP') {Skip 'Network repair during a remote session'}
-        else {Step 'Previously applied network settings (no reset, restart or binding changes)' {Child (Join-Path $PSScriptRoot 'CuteOS-Network.ps1') @('-Repair')}}
-    } else {Skip 'Network preset not previously owned by CuteOS; use the Network page to apply it.'}
+    if ($env:SESSIONNAME -match '^RDP') {Skip 'Network repair during a remote session'}
+    else {Step 'Network settings (no reset, restart or binding changes)' {Child (Join-Path $PSScriptRoot 'CuteOS-Network.ps1') @('-Repair')}}
     $nvidia=[bool](Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object Name -Match 'NVIDIA')
     if ($nvidia) {
         $gpu=Join-Path $PSScriptRoot 'PUPPYOS-GPU.ps1'
@@ -88,7 +85,7 @@ try {
             }
         } else {Skip 'NVIDIA profile: current Inspector/profile missing or Inspector is open. Use GPU > NVIDIA profile.'}
     } else {Skip 'NVIDIA-specific settings on non-NVIDIA PC'}
-    Step 'Dependency preparation and enabled match-report recovery' {Child (Join-Path $PSScriptRoot 'PUPPYTOOL-Dependencies.ps1') @('-Action','Prepare')}
+    Step 'Dependency preparation and enabled match-report recovery' {Child (Join-Path $PSScriptRoot 'PUPPYTOOL-Dependencies.ps1') @('-Action','Prepare','-SkipRuntimes')}
     Step 'Configured feature-version pin' {PT-FeaturePin {param($m) L $m}}
     L 'Not repeated: boot/BCD, driver install, app removal, security and logging changes, device disabling, permissions, clean-up/resetbase, display/CRU, affinity masks, fan curves, accessibility or shell replacement.'
     L "Repair finished: $failed failed stages, $skipped skipped components. Review repair-baseline.log and repair.log. Baseline undo: CuteOS-RepairBaseline.ps1 -Action Undo."
