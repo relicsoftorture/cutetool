@@ -280,7 +280,7 @@ static class UiTest
             Console.WriteLine("plan name before: " + Power.Name(Power.LowGuid));
             Power.EnsureLowName();
             string n = Power.Name(Power.LowGuid); Console.WriteLine("plan name after: " + n);
-            if (n != Power.LowName) { Console.WriteLine("FAIL: plan name"); fail++; }
+            if (n != "YURI" || Power.LowName != "YURI" || Power.LowDesc != "") { Console.WriteLine("FAIL: plan name"); fail++; }
             Run("powercfg", "/delete " + Power.LowGuid);
         }
         catch (Exception e) { Console.WriteLine("FAIL plan name: " + e.Message); fail++; }
@@ -325,7 +325,7 @@ static class UiTest
                 ShellNav navigator=Get<ShellNav>(f,"nav");
                 MethodInfo clickPad=typeof(ShellNav).GetMethod("OnMouseUp",BindingFlags.NonPublic|BindingFlags.Instance);
                 foreach(int padIndex in new int[]{1,0}) {
-                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,Shell.S(30),Shell.S(10)+Math.Min(Shell.S(51),(navigator.Height-Shell.S(20))/10)*padIndex+12,0)});
+                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,Shell.S(30),Shell.S(10)+Math.Min(Shell.S(51),(navigator.Height-Shell.S(20))/11)*padIndex+12,0)});
                     Pump(350);
                     if(navigator.Selected!=navigator.Groups[padIndex].Pages[0].Id)throw new Exception("Pocket key failed "+padIndex);
                 }
@@ -334,7 +334,7 @@ static class UiTest
                     if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
                     routes.Add(item.Id);
                 }
-                if(navigator.Groups.Count!=10 || routes.Count!=10 || navigator.Groups.Exists(delegate(NavGroup g) { return g.Id == "design"; })) throw new Exception("Unexpected Pocket navigation count");
+                if(navigator.Groups.Count!=11 || routes.Count!=11 || navigator.Groups.Exists(delegate(NavGroup g) { return g.Id == "design"; })) throw new Exception("Unexpected Pocket navigation count");
                 foreach(string legacy in Get<Dictionary<string,NavPage>>(f,"pages").Keys) if(!routes.Contains(legacy))routes.Add(legacy);
                 string[] ids=routes.ToArray();
                 string[] slow = new string[] { "threadboost", "compare", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
@@ -350,6 +350,27 @@ static class UiTest
                         Shot(new Rectangle(f.Location, f.Size), "perf-" + id + ".png"); FlowPage fp = FindFlow(f, 0);
                         if (fp != null) for (int part = 2; part <= 3; part++) { int before = fp.AutoScrollPosition.Y; for (int w = 0; w < 5; w++) typeof(Control).GetMethod("OnMouseWheel", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(fp, new object[] { new MouseEventArgs(MouseButtons.None, 0, 10, 10, -120) }); Pump(900); if (fp.AutoScrollPosition.Y == before) break; Shot(new Rectangle(f.Location, f.Size), "perf-" + id + "-" + part + ".png"); }
                     }
+                    if(id=="pointer"){
+                        byte[] mouseVersion={0,0,0,18,0,9},receiverVersion={0,0,0,18,0,55,176,0,16};
+                        if(!IncaControl.Compatible(mouseVersion,null)||!IncaControl.Compatible(mouseVersion,receiverVersion))throw new Exception("INCA 0.18 fixture");
+                        receiverVersion[8]=2;
+                        if(IncaControl.Compatible(mouseVersion,receiverVersion))throw new Exception("Bootloader accepted");
+                        mouseVersion[3]=19;
+                        if(IncaControl.Compatible(mouseVersion,null))throw new Exception("Unknown firmware accepted");
+                    }
+                    if(id=="monoBIOS"){
+                        FirmwareView bios=Get<Control>(f,"current") as FirmwareView;
+                        if(bios==null||Get<Button>(bios,"read").Enabled)throw new Exception("Test must not start SCEWIN");
+                        HwBiosDump fixture=new HwBiosDump();
+                        fixture.Qs.Add(new HwBiosQ{Question="Test setting one",Value="Enabled",Token="00A1"});
+                        fixture.Qs.Add(new HwBiosQ{Question="Test setting two",Value="Disabled",Token="00B2"});
+                        typeof(FirmwareView).GetField("snapshot",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(bios,fixture);
+                        TextBox q=Get<TextBox>(bios,"query");DataGridView rows=Get<DataGridView>(bios,"table");
+                        q.Text="00b2";if(rows.Rows.Count!=1)throw new Exception("BIOS token filter");
+                        q.Clear();if(rows.Rows.Count!=2)throw new Exception("BIOS reset");
+                    }
+                    if(id.StartsWith("mono")||Array.IndexOf(new string[]{"pointer","typing","scheduler","interrupts","startup","windisplay"},id)>=0)
+                        Shot(new Rectangle(f.Location,f.Size),"yuri-"+id+".png");
                     if(id=="apps"){
                         Control page=Get<Control>(f,"current"); TextBox search=null;CheckedListBox packages=null;
                         foreach(Control card in page.Controls)foreach(Control child in card.Controls){

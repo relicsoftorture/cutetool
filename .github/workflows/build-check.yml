@@ -4,6 +4,28 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
+  yuri-migration:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: YURI migration and repeated repair
+        shell: powershell
+        run: |
+          $ps = '.\PUPPYTOOL\CuteOS-PowerPlans.ps1'
+          $low = '77777777-7777-7777-7777-777777777777'
+          $desk = '77777777-7777-7777-7777-777777777778'
+          powercfg /duplicatescheme SCHEME_BALANCED $low
+          powercfg /changename $low 'CuteOS Low Latency' 'CuteOS gaming plan: latency-focused settings'
+          powercfg /duplicatescheme SCHEME_BALANCED $desk
+          powercfg /changename $desk 'CuteOS Desktop'
+          powercfg /setactive $desk
+          if ($LASTEXITCODE) {throw 'Migration fixture failed'}
+          foreach ($mode in 'desktop','none','low') {
+            & $ps -Force -Activate $mode
+            if ($LASTEXITCODE -or (powercfg /getactivescheme | Out-String) -notmatch $low -or (powercfg /list | Out-String) -match $desk) {throw 'Migration failed'}
+            $info = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$low"
+            if ($info.FriendlyName -cne 'YURI' -or $info.Description) {throw 'Wrong power plan label'}
+          }
   compile:
     runs-on: windows-latest
     steps:
@@ -278,22 +300,6 @@ jobs:
           if (-not ((Get-Content (Join-Path $env:ProgramData 'PUPPYOS\cute-look.log') -Tail 1) -like '*skipped*')) { Write-Host '-Once did not skip'; $bad++ }
           if ($bad) { exit 1 }
           Write-Host 'CuteOS look OK'
-      - name: Both power plans are created, and a missing one comes back (Windows PowerShell 5.1)
-        shell: powershell
-        run: |
-          $ps = '.\PUPPYTOOL\CuteOS-PowerPlans.ps1'
-          & $ps -Force -Activate desktop; $e1 = $LASTEXITCODE
-          $l = powercfg /list | Out-String
-          $both = ($l -match '77777777-7777-7777-7777-777777777777') -and ($l -match '77777777-7777-7777-7777-777777777778')
-          $act = (powercfg /getactivescheme | Out-String) -match '77777777-7777-7777-7777-777777777778'
-          powercfg /setactive 381b4222-f694-41f0-9685-ff5bb260df2e; powercfg /delete 77777777-7777-7777-7777-777777777778
-          & $ps; $e2 = $LASTEXITCODE
-          $back = (powercfg /list | Out-String) -match '77777777-7777-7777-7777-777777777778'
-          & $ps -Force -Activate low; $e3 = $LASTEXITCODE   # re-create while Low Latency is active must work too
-          & $ps -Force; $e4 = $LASTEXITCODE
-          Get-Content (Join-Path $env:ProgramData 'PUPPYOS\powerplans.log')
-          "both: $both  desktop active: $act  missing one recreated: $back  exits: $e1 $e2 $e3 $e4"
-          if (-not $both -or -not $act -or -not $back -or $e1 -or $e2 -or $e3 -or $e4) { exit 1 }
       - name: Privacy extras apply, skip with -Once, and undo; Copilot removal runs clean (Windows PowerShell 5.1)
         shell: powershell
         run: |

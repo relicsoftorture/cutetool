@@ -1,12 +1,9 @@
 <#
     PUPPYTOOL.ps1 - CuteOS tray tool
     Tray icon (right-click):
-      Power plan  - Auto (Low Latency while a game runs, Desktop otherwise) / always Low Latency /
-                    always Desktop. Games: C:\ProgramData\PUPPYOS\puppytool.json ("games", process
-                    names without .exe). Switch back to Desktop 30 s after the last game closes.
+      YURI stays active with or without a running game.
       Repair CuteOS, Backup / Restore settings, Tools (Check, Raw Accel curves, Flush DNS, clean
       temp files, restart media bar, Manual folder).
-    Icon colour: pink = Low Latency active, blue = Desktop active.
     Started at logon by the scheduled task "PUPPYTOOL". Log: C:\ProgramData\PUPPYOS\puppytool.log
 #>
 $ErrorActionPreference = 'SilentlyContinue'
@@ -29,8 +26,10 @@ public static class PTPower {
 '@
 
 $cfg = PT-ReadConfig
-$hasDesk = PT-EnsureDesktopPlan
-PT-Log 'puppytool.log' ("PUPPYTOOL started (user {0}, mode {1}, desktop plan {2})" -f $env:USERNAME, $cfg.mode, $hasDesk)
+$planScript = Join-Path $PSScriptRoot 'CuteOS-PowerPlans.ps1'
+if (Test-Path $planScript) { & $planScript -Activate low | Out-Null }
+$cfg.mode = 'LowLatency'
+PT-Log 'puppytool.log' ("PUPPYTOOL started (user {0}, mode {1})" -f $env:USERNAME, $cfg.mode )
 
 function New-PTIcon([string]$hex) {
     $bmp = New-Object System.Drawing.Bitmap 32, 32
@@ -67,12 +66,9 @@ function Run-PS([string]$script, [string]$arguments = '', [switch]$Visible) {
 $status = Add-Item $menu 'CuteTool' $null; $status.Enabled = $false
 [void]$menu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 $pp = Add-Item $menu 'Power plan' $null
-$mAuto = Add-Sub $pp 'Auto - Low Latency only while a game runs' { Set-Mode 'Auto' }
-$mLow  = Add-Sub $pp 'Always CuteOS Low Latency' { Set-Mode 'LowLatency' }
-$mDesk = Add-Sub $pp 'Always CuteOS Desktop (quiet, turbo off)' { Set-Mode 'Desktop' }
+$mLow  = Add-Sub $pp 'YURI' { Set-Mode 'LowLatency' }
 [void]$pp.DropDownItems.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 Add-Sub $pp 'Edit game list...' { Start-Process notepad.exe ('"' + $PT.Config + '"') } | Out-Null
-if (-not $hasDesk) { $mAuto.Enabled = $false; $mDesk.Enabled = $false }
 
 Add-Item $menu 'Repair CuteOS' {
     $tray.ShowBalloonTip(3000, 'CuteTool', 'Repairing CuteOS... the check report opens when done.', 'Info')
@@ -124,26 +120,19 @@ function Tick {
     }
     if ($running) { $script:lastGameSeen = Get-Date; $script:game = $running }
     $want = $PT.LowGuid
-    switch ($script:cfg.mode) {
-        'Desktop' { $want = $PT.DeskGuid }
-        'Auto' {
-            if (-not $running -and ((Get-Date) - $script:lastGameSeen).TotalSeconds -gt [int]$script:cfg.switchBackSeconds) { $want = $PT.DeskGuid }
-        }
-    }
-    if (-not $hasDesk) { $want = $PT.LowGuid }
     $cur = [PTPower]::Get()
     if ($cur -ne $want) {
-        if ([PTPower]::Set($want)) { PT-Log 'puppytool.log' ("plan -> {0} ({1})" -f $(if ($want -eq $PT.LowGuid) { 'Low Latency' } else { 'Desktop' }), $(if ($running) { "game: $running" } else { "mode $($script:cfg.mode)" })) }
+        if ([PTPower]::Set($want)) { PT-Log 'puppytool.log' ("plan -> {0} ({1})" -f $(if ($want -eq $PT.LowGuid) { 'YURI' } else { 'Desktop' }), $(if ($running) { "game: $running" } else { "mode $($script:cfg.mode)" })) }
         $cur = [PTPower]::Get()
     }
     $isLow = ($cur -eq $PT.LowGuid)
     $tray.Icon = $(if ($isLow) { $icoLow } else { $icoDesk })
-    $planName = $(if ($isLow) { 'Low Latency' } elseif ($cur -eq $PT.DeskGuid) { 'Desktop' } else { 'other plan' })
+    $planName = $(if ($isLow) { 'YURI' } elseif ($cur -eq $PT.DeskGuid) { 'Desktop' } else { 'other plan' })
     $why = $(if ($running) { " - $running" } else { '' })
     $status.Text = "CuteTool - $planName$why"
     $t = "CuteTool: $planName$why"; if ($t.Length -gt 63) { $t = $t.Substring(0, 63) }
     $tray.Text = $t
-    $mAuto.Checked = ($script:cfg.mode -eq 'Auto'); $mLow.Checked = ($script:cfg.mode -eq 'LowLatency'); $mDesk.Checked = ($script:cfg.mode -eq 'Desktop')
+    $mLow.Checked = $isLow
 }
 $timer = New-Object System.Windows.Forms.Timer
 $timer.Interval = 2000

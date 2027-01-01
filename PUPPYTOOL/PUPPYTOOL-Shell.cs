@@ -209,7 +209,7 @@ class ShellNav : Control
     {
         Graphics g=e.Graphics; g.Clear(Theme.Bg); hits.Clear();
         int step=Math.Min(Shell.S(51),Math.Max(1,(Height-Shell.S(20))/Math.Max(1,Groups.Count)));
-        string icons="⌂▦▣⌨▤◇♫▷▧⚙";
+        string icons="⌂▦▣⌨▤◇♫▷▧⚙▥";
         using(Font label=Ui.Reg(8.5f))
         using(Font icon=new Font("Segoe UI Symbol",12))
         using(Pen border=new Pen(Theme.Line)){
@@ -603,27 +603,21 @@ class Hud : Form, IMessageFilter
         grip = new Grip(); Controls.Add(grip); grip.BringToFront();
         BuildPages();
         groups.Clear(); entries.Clear();
-        Section("HOME","Overview","CuteOS and game automation","!check|Check CuteOS|Verify installed configuration","!repair|Repair CuteOS|Reapply the installed baseline","gameprofiles","games","compare");
+        Section("HOME","Overview","CuteOS and game automation","quickBoost|ThreadBoost|Game thread placement","quickDiscord|Discord input|Runs while ThreadBoost is on","!check|Check CuteOS|Verify installed configuration","!repair|Repair CuteOS|Reapply the installed baseline","gameprofiles","games","compare");
         Section("CPU","CPU","ThreadBoost and scheduling","threadboost","discord-input","scheduler","interrupts","latency|ISR / DPC test|Inspect driver execution times","!boostlog|Thread Director log|Review thread placement");
-        Section("GPU","NVIDIA","Driver profiles and utilities","profileReview|Bundled driver settings|Search the values in the CuteOS profile","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvtoolkit|NvToolKit|NVIDIA utilities","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
-        Section("INPUT","Input","Peripheral routing","mousePrefs|Mouse|Pointer speed and scrolling","keyboardPrefs|Keyboard|Windows typing preferences","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
+        Section("GPU","NVIDIA","Driver profiles and utilities","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvtoolkit|NvToolKit|NVIDIA utilities","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
+        Section("INPUT","Input","Peripheral routing","pointer|Mouse|Pointer speed and scrolling","typing|Keyboard|Repeat speed and delay","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
         Section("DISPLAY","Display","Monitor configuration","windisplay","display","cru");
         Section("DESKTOP","Desktop","Shell and taskbar","winrust","tray|Media bar and TraySense|Playback, placement and sensors","trayicons");
         Section("AUDIO","Audio","Playback and Discord","!eqsetup|Apply EQ profile|Set up Equalizer APO for Moondrop LAN","rpc","rpc-edit","rpc-extras");
         Section("STARTUP","Startup","Sign-in applications","startup");
         Section("APPS","Apps","Uninstall and review leftovers","uninstaller");
         Section("SETTINGS","Settings","CuteTool preferences","~tray|Minimize to tray|Keep ThreadBoost running","updates|Updates|Check for new releases","~motion|Reduced motion|Interface animations","!more|More options|Rollback, exit and utilities");
-        Page(new NavGroup{Title="GPU"},"profileReview","Bundled driver settings","Profile values","",delegate{
-            var doc=new System.Xml.XmlDocument(); doc.XmlResolver=null;
-            doc.Load(Path.Combine(app==null?AppDomain.CurrentDomain.BaseDirectory:Config.Root,"PUPPYTOOL","PUPPYOS-Base.nip"));
-            List<string> settings=new List<string>();
-            foreach(System.Xml.XmlNode node in doc.SelectNodes("//ProfileSetting")){
-                string label=node["SettingNameInfo"]==null?"Setting":node["SettingNameInfo"].InnerText;
-                settings.Add("value|"+label.Replace('|',' ')+"|ID "+node["SettingID"].InnerText+"|"+node["SettingValue"].InnerText);
-            }
-            return new MonoPanel("Driver settings","Bundled values · not live driver state",settings.ToArray(),delegate(string unused){});
-        }).NoCache=true;
-
+        Page(Group("monoBIOS","BIOS"),"monoBIOS","BIOS","Firmware export","scewin",delegate{return new FirmwareView(app!=null);}).NoCache=true;
+        Page(new NavGroup{Title="INPUT"},"pointer","Mouse","Pointer and wheel","",delegate{return new InputWorkbench(true);}).NoCache=true;
+        Page(new NavGroup{Title="INPUT"},"typing","Keyboard","Repeat and delay","",delegate{return new InputWorkbench(false);}).NoCache=true;
+        sectionMap["pointer"]=sectionMap["typing"]="monoINPUT";
+        entries.Add(new SearchEntry{Title="BIOS",Hint="Read firmware settings",Keys="scewin bios",Run=delegate{Go("monoBIOS");}});
         nav.Groups = groups;
         nav.PageClick += delegate(NavPage p) { Go(p.Id); };
         nav.GroupClick += delegate(NavGroup gr) { if (nav.GroupOf(currentId) != gr || gr.Pages[0].Id != currentId) { NavPage first = gr.Pages.Count > 0 ? gr.Pages[0] : null; if (first != null) Go(first.Id); } else nav.Expand(gr, true); };
@@ -704,12 +698,17 @@ class Hud : Form, IMessageFilter
         }
         Page(group,key,caption,hint,title,delegate{
             return new MonoPanel(caption,hint,rows,delegate(string id){
-                if(id=="mousePrefs")OpenUtility("ms-settings:mousetouchpad");
-                else if(id=="keyboardPrefs")OpenUtility("ms-settings:typing");
+                if(id=="quickBoost"){if(app!=null)app.ToggleBoost();}
+                else if(id=="quickDiscord"){
+                    if(app==null)return;
+                    app.Cfg.DiscordInBoost=!app.Cfg.DiscordInBoost;
+                    DiscordInput.Mode=app.Cfg.DiscordMode;
+                    app.Cfg.Save();
+                }
                 else if(id[0]=='!')app.Action(id.Substring(1));
                 else if(id[0]=='@')app.Tool(id.Substring(1));
                 else Go(id);
-            });
+            },delegate(string id){return app!=null && (id=="quickBoost"?app.Cfg.ThreadBoost:app.Cfg.DiscordInBoost);});
         }).NoCache=true;
         entries.Add(new SearchEntry{Title=caption,Hint=hint,Keys=title+" "+String.Join(" ",rows),Run=delegate{Go(key);}});
     }
@@ -840,11 +839,11 @@ class Hud : Form, IMessageFilter
     {
         FlowPage p = new FlowPage();
         bAuto = Tile("Automatic", "Switch with games", delegate { app.SetMode("Auto"); }); bAuto.Selected = true;
-        bLow = Tile("Low latency", "Stay in game mode", delegate { app.SetMode("LowLatency"); });
+        bLow = Tile("YURI", "Low latency", delegate { app.SetMode("LowLatency"); });
         bDesk = Tile("Desktop", "Everyday use", delegate { app.SetMode("Desktop"); });
         bLow.Dot = Theme.Low; bDesk.Dot = Theme.Desk;
         banner=new OrbitBanner();
-        p.Card("").Add(148,banner).Add(52,bAuto,bLow,bDesk);
+        p.Card("").Add(148,banner).Add(52,bLow);
         p.Card("Performance",true).Add(54,Link("CPU scheduler","Core masks","scheduler"),Link("Interrupts","Device affinity","interrupts"))
             .Add(54,Link("Latency","Driver timing","latency"),Link("Processes","Tuner","processes"))
             .Add(54,Link("Power","Plans","power"),Link("Compare","Frame times","compare"));
@@ -2178,8 +2177,8 @@ sealed class MonoPanel : Panel
             }
         }
     }
-    static Button Key(string label){return new InkButton{Text=label};}
-    public MonoPanel(string title,string hint,string[] rows,Action<string> run)
+    internal static Button Key(string label){return new InkButton{Text=label};}
+    public MonoPanel(string title,string hint,string[] rows,Action<string> run,Func<string,bool> state=null)
     {
         BackColor=Theme.Bg;DoubleBuffered=true;
         Label heading=Caption(title,false), sub=Caption(hint,true),status=Caption("",true);
@@ -2200,7 +2199,18 @@ sealed class MonoPanel : Panel
             Panel row=new Panel{BackColor=Theme.Card,Tag=spec};
             Label name=Caption(parts[1],false),detail=Caption(parts[2],true);
             Control right;
-            if(id=="value"){Label v=Caption(parts[3],false);v.TextAlign=ContentAlignment.MiddleRight;right=v;}
+            if(id=="quickBoost"||id=="quickDiscord"){
+                Button toggle=Key("");
+                Action sync=delegate{
+                    bool on=state(id);
+                    toggle.Text=on?"ON   /   TURN OFF":"OFF   /   TURN ON";
+                    toggle.BackColor=on?Theme.Text:Theme.Panel;
+                    toggle.ForeColor=on?Theme.Bg:Theme.Text;
+                };
+                toggle.Click+=delegate{run(id);sync();};
+                refresh.Click+=delegate{sync();};VisibleChanged+=delegate{sync();};sync();right=toggle;
+            }
+            else if(id=="value"){Label v=Caption(parts[3],false);v.TextAlign=ContentAlignment.MiddleRight;right=v;}
             else if(id.StartsWith("~")){
                 Picker c=new Picker(id=="~tray"?new string[]{"Enabled","Disabled"}:new string[]{"Off","On"});
                 choices[id]=c;right=c;
@@ -2252,5 +2262,275 @@ sealed class MonoPanel : Panel
             catch(Exception ex){status.Text=ex.Message;}
         };
         find.TextChanged+=delegate{cue.Visible=find.TextLength==0&&!find.Focused;arrange();};Resize+=delegate{arrange();};load();arrange();
+    }
+}
+
+sealed class FirmwareView : Panel
+{
+    static int busy;
+    readonly TextBox query=new TextBox{BackColor=Theme.Panel,ForeColor=Theme.Text,BorderStyle=BorderStyle.FixedSingle,Font=Ui.Reg(10),AccessibleName="Search BIOS"};
+    readonly Label status=new Label{ForeColor=Theme.Muted,Font=Ui.Reg(9),AutoEllipsis=true};
+    readonly DataGridView table=new DataGridView();
+    readonly Button read=MonoPanel.Key("EXPORT");
+    HwBiosDump snapshot;
+    public FirmwareView(bool live)
+    {
+        BackColor=Theme.Bg;
+        Label title=new Label{Text="BIOS   /   Read only",Font=Ui.Semi(15),ForeColor=Theme.Text};
+        table.EnableHeadersVisualStyles=false;table.BackgroundColor=Theme.Bg;table.GridColor=Theme.Line;
+        table.BorderStyle=BorderStyle.None;table.RowHeadersVisible=false;table.AllowUserToAddRows=false;
+        table.AllowUserToDeleteRows=false;table.ReadOnly=true;table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
+        table.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;
+        table.DefaultCellStyle=new DataGridViewCellStyle{BackColor=Theme.Card,ForeColor=Theme.Text,SelectionBackColor=Theme.PanelHi,SelectionForeColor=Theme.Text,Font=Ui.Reg(9)};
+        table.ColumnHeadersDefaultCellStyle=new DataGridViewCellStyle{BackColor=Theme.Panel,ForeColor=Theme.Muted,Font=Ui.Semi(9)};
+        table.Columns.Add("question","SETTING");table.Columns.Add("value","CURRENT");table.Columns.Add("token","TOKEN");
+        table.Columns[0].FillWeight=55;table.Columns[1].FillWeight=30;table.Columns[2].FillWeight=15;
+        table.RowTemplate.Height=Shell.S(34);
+        Controls.AddRange(new Control[]{title,query,read,table,status});
+        Resize+=delegate{
+            int w=ClientSize.Width,h=ClientSize.Height;
+            title.SetBounds(0,0,w,Shell.S(35));status.SetBounds(0,Shell.S(38),w,Shell.S(40));
+            query.SetBounds(0,Shell.S(82),Math.Max(1,w-Shell.S(130)),Shell.S(32));
+            read.SetBounds(w-Shell.S(120),Shell.S(78),Shell.S(120),Shell.S(32));
+            table.SetBounds(0,Shell.S(122),w,Math.Max(1,h-Shell.S(122)));
+        };
+        query.TextChanged+=delegate{RenderRows();};
+        read.Enabled=live;read.Click+=delegate{Export();};
+        status.Text="Search by name, value or token";
+        bool started=false;
+        HandleCreated+=delegate{if(live&&!started){started=true;BeginInvoke(new Action(Export));}};
+    }
+    void RenderRows(){
+        table.Rows.Clear();if(snapshot==null)return;
+        foreach(HwBiosQ q in snapshot.Qs)
+            if((q.Question+" "+q.Current+" "+q.Token).IndexOf(query.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0)
+                table.Rows.Add(q.Question,q.Current,q.Token);
+    }
+    static bool Verified(string exe){
+        if(String.IsNullOrEmpty(exe))return false;
+        string ps=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+        string script="$s=Get-AuthenticodeSignature -LiteralPath $env:CUTE_SCE; if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=\"?American Megatrends'){exit 1};exit 0";
+        var si=new System.Diagnostics.ProcessStartInfo(ps,"-NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)));
+        si.UseShellExecute=false;si.CreateNoWindow=true;si.EnvironmentVariables["CUTE_SCE"]=exe;
+        using(var p=System.Diagnostics.Process.Start(si)){return p.WaitForExit(20000)&&p.ExitCode==0;}
+    }
+    void Export(){
+        if(IsDisposed)return;
+        if(Interlocked.CompareExchange(ref busy,1,0)!=0){status.Text="Another export is running. Retry shortly.";return;}
+        read.Enabled=false;status.Text="Reading firmware settings with SCEWIN…";
+        ThreadPool.QueueUserWorkItem(delegate{
+            HwBiosDump data=null;string error="";
+            try{
+                string exe=HwBios.Exe();
+                if(!File.Exists(exe))error="SCEWIN missing from CuteOS Manual.";
+                else using(FileStream held=File.Open(exe,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                    if(!Verified(exe))error="Cannot verify the AMI signature. Export skipped.";
+                    else error=HwBios.Export(Path.Combine(HwBios.Dir,"settings-"+Guid.NewGuid().ToString("N")+".txt"),out data,exe);
+                }
+            }catch(Exception ex){error=ex.Message;}
+            finally{Interlocked.Exchange(ref busy,0);}
+            try{BeginInvoke(new Action(delegate{
+                if(IsDisposed)return;read.Enabled=true;
+                if(error.Length>0){status.Text=error;return;}
+                snapshot=data;status.Text=data.Qs.Count+" settings   /   "+data.File;RenderRows();
+            }));}catch(InvalidOperationException){}
+        });
+    }
+}
+
+sealed class InputWorkbench : Panel
+{
+    [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",SetLastError=true)]
+    static extern bool Read(uint action,uint arg,out int result,uint flags);
+    [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",SetLastError=true)]
+    static extern bool Write(uint action,uint arg,IntPtr data,uint flags);
+    readonly FlowLayoutPanel rows=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,FlowDirection=FlowDirection.TopDown,WrapContents=false};
+    readonly Label status=new Label{ForeColor=Theme.Muted,Font=Ui.Reg(9),Height=Shell.S(58)};
+    public InputWorkbench(bool mouse){
+        BackColor=Theme.Bg;Controls.Add(rows);
+        rows.Controls.Add(new Label{Text=mouse?"Mouse":"Keyboard",Font=Ui.Semi(16),ForeColor=Theme.Text,Height=Shell.S(44)});
+        rows.Controls.Add(status);
+        status.Text=mouse?Detect()+"Windows pointer settings only. Raw input games may ignore these changes.":"Windows key repeat   /   Does not change switch actuation.";
+        if(mouse){
+            rows.Controls.Add(new IncaControl());
+            Add("Pointer speed",0x70,0x71,1,20);
+            Add("Lines per wheel step",0x68,0x69,0,100);
+        }else{
+            Add("Repeat speed   /   0 slow to 31 fast",10,11,0,31);
+            Add("Repeat delay   /   0 short to 3 long",22,23,0,3);
+        }
+        rows.Resize+=delegate{foreach(Control c in rows.Controls)c.Width=Math.Max(1,rows.ClientSize.Width-Shell.S(30));};
+        foreach(Control c in rows.Controls)c.Width=Math.Max(1,rows.ClientSize.Width-Shell.S(30));
+    }
+    // OpenMouse mouse-protocol/src/lamzu device identifiers. A receiver ID alone does not establish pairing.
+    [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern int CM_Locate_DevNodeW(out uint node,string id,uint flags);
+    static string Detect(){
+        try{using(var usb=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\USB")){
+            foreach(string k in usb.GetSubKeyNames()){
+                string kind=k=="VID_37B0&PID_0009"?"INCA wired":k=="VID_37B0&PID_000F"?"INCA 1K receiver":k=="VID_37B0&PID_0010"?"INCA 8K receiver":k=="VID_37B0&PID_005A"?"INCA V2 wired":null;
+                if(kind==null)continue;
+                using(var device=usb.OpenSubKey(k)){
+                    if(device==null)continue;
+                    foreach(string instance in device.GetSubKeyNames()){
+                        uint node;
+                        if(CM_Locate_DevNodeW(out node,@"USB\"+k+@"\"+instance,0)==0)
+                            return "LAMZU   /   "+kind+"   /   "+k+"\n";
+                    }
+                }
+            }
+        }}catch(Exception){}
+        return "";
+    }
+    void Add(string name,uint get,uint set,int min,int max){
+        Panel row=new Panel{Height=Shell.S(88),BackColor=Theme.Card};
+        Label title=new Label{Text=name,Font=Ui.Semi(10),ForeColor=Theme.Text};
+        NumericUpDown number=new NumericUpDown{Minimum=min,Maximum=max,BackColor=Theme.Panel,ForeColor=Theme.Text,Font=Ui.Reg(10),AccessibleName=name};
+        Button apply=MonoPanel.Key("APPLY");
+        int value;
+        if(!Read(get,0,out value,0)||value<min||value>max){number.Enabled=apply.Enabled=false;title.Text+="  (custom or unavailable)";}
+        else number.Value=value;
+        apply.Click+=delegate{
+            int result,n=(int)number.Value;
+            bool ok=Write(set,set==0x71?0u:(uint)n,set==0x71?new IntPtr(n):IntPtr.Zero,3);
+            status.Text=ok&&Read(get,0,out result,0)&&result==n?"Applied and verified   /   "+name:"Could not verify "+name;
+        };
+        row.Controls.AddRange(new Control[]{title,number,apply});
+        row.Resize+=delegate{
+            title.SetBounds(Shell.S(14),Shell.S(9),row.Width-Shell.S(26),Shell.S(25));
+            number.SetBounds(Shell.S(14),Shell.S(43),Math.Max(1,row.Width-Shell.S(170)),Shell.S(32));
+            apply.SetBounds(row.Width-Shell.S(143),Shell.S(40),Shell.S(128),Shell.S(34));
+        };
+        rows.Controls.Add(row);
+    }
+}
+
+// Protocol references: OpenMouse-Project/mouse-protocol docs/lamzu-inca-testing.md,
+// src/drivers/lamzu/hid.ts and src/lamzu/index.ts. Only the normal INCA MI_02 channel.
+// No bootloader, firmware flash, pairing commands or background polling.
+sealed class IncaControl : Panel
+{
+    [DllImport("cfgmgr32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern uint CM_Get_Device_Interface_ListW(ref Guid type,string id,[Out] char[] paths,uint size,uint flags);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr security,uint creation,uint attrs,IntPtr template);
+    [DllImport("hid.dll")] static extern bool HidD_GetFeature(Microsoft.Win32.SafeHandles.SafeFileHandle h,[In,Out]byte[] bytes,int count);
+    [DllImport("hid.dll")] static extern bool HidD_SetFeature(Microsoft.Win32.SafeHandles.SafeFileHandle h,byte[] bytes,int count);
+    static readonly byte[] codes={8,4,2,1,16,32,64,128};
+    static readonly int[] hz={125,250,500,1000,1000,2000,4000,8000};
+    static int busy;
+    readonly Label summary=new Label{ForeColor=Theme.Text,Font=Ui.Reg(9),AutoEllipsis=true};
+    readonly DarkCombo rates=new DarkCombo();
+    readonly Button scan=MonoPanel.Key("READ"),apply=MonoPanel.Key("APPLY"),undo=MonoPanel.Key("UNDO");
+    string detected;
+    byte profile,original;
+    public IncaControl(){
+        BackColor=Theme.Card;Height=Shell.S(136);
+        summary.Text="INCA 8K   /   Close other mouse configurators, then read the current polling rate.";
+        Controls.AddRange(new Control[]{summary,rates,scan,apply,undo});
+        rates.Enabled=apply.Enabled=undo.Enabled=false;
+        Resize+=delegate{
+            int w=Width-Shell.S(28),gap=Shell.S(6),b=Math.Min(w/5,Shell.S(103));
+            summary.SetBounds(Shell.S(14),Shell.S(10),w,Shell.S(72));
+            rates.SetBounds(Shell.S(14),Shell.S(86),Math.Max(1,w-3*(gap+b)),Shell.S(34));
+            int x=Shell.S(14)+w-3*b-2*gap;
+            foreach(Button key in new[]{scan,apply,undo}){key.SetBounds(x,Shell.S(86),b,Shell.S(34));x+=b+gap;}
+        };
+        scan.Click+=delegate{Operate(-1);};
+        apply.Click+=delegate{
+            if(rates.SelectedIndex<0)return;
+            if(MessageBox.Show(this,"Change the active INCA profile polling rate? This is experimental. CuteTool will read it back and keep Undo available on this page.","INCA polling rate",MessageBoxButtons.OKCancel,MessageBoxIcon.Warning)==DialogResult.OK)
+                Operate(Int32.Parse(rates.SelectedItem.ToString().Split(' ')[0]));
+        };
+        undo.Click+=delegate{Operate(0);};
+    }
+    static string Device(){
+        Guid hid=new Guid("4d1e55b2-f16f-11cf-88cb-001111000030");
+        char[] list=new char[131072];string found=null;
+        if(CM_Get_Device_Interface_ListW(ref hid,null,list,(uint)list.Length,0)!=0)throw new IOException("HID enumeration failed.");
+        foreach(string path in new string(list).Split('\0')){
+            if(!path.StartsWith(@"\\?\hid#vid_37b0&pid_0009&mi_02#",StringComparison.OrdinalIgnoreCase)&&
+               !path.StartsWith(@"\\?\hid#vid_37b0&pid_0010&mi_02#",StringComparison.OrdinalIgnoreCase))continue;
+            if(found!=null)throw new IOException("Connect only one INCA interface (cable or 8K receiver).");
+            found=path;
+        }
+        if(found==null)throw new IOException("INCA cable or 8K receiver not detected.");
+        return found;
+    }
+    static byte[] Exchange(Microsoft.Win32.SafeHandles.SafeFileHandle h,byte target,byte page,byte cmd,byte length,params byte[] args){
+        byte[] report=new byte[65];report[3]=target;report[4]=length;report[5]=page;report[6]=cmd;
+        Array.Copy(args,0,report,7,args.Length);
+        if(!HidD_SetFeature(h,report,65))throw new IOException("INCA request rejected.");
+        for(int i=0;i<12;i++){
+            Thread.Sleep(30);
+            byte[] answer=new byte[65];
+            if(!HidD_GetFeature(h,answer,65)||answer[1]==0xa2)throw new IOException("INCA read failed.");
+            if(answer[1]!=0xa1||answer[3]!=target||answer[5]!=page||answer[6]!=cmd)continue;
+            if(answer[4]>58)break;
+            byte[] data=new byte[answer[4]];Array.Copy(answer,7,data,0,data.Length);return data;
+        }
+        throw new IOException("INCA did not confirm the command.");
+    }
+    static byte Rate(Microsoft.Win32.SafeHandles.SafeFileHandle h,byte p){
+        byte[] r=Exchange(h,2,1,0x80,2,p);
+        if(r.Length!=2||r[0]!=p||Array.IndexOf(codes,r[1])<0)throw new IOException("Unknown polling response.");
+        return r[1];
+    }
+    static void Set(Microsoft.Win32.SafeHandles.SafeFileHandle h,byte p,byte v){
+        Exchange(h,2,1,0,2,p,v);
+        if(hz[Array.IndexOf(codes,Rate(h,p))]!=hz[Array.IndexOf(codes,v)])throw new IOException("Polling readback mismatch.");
+    }
+    internal static bool Compatible(byte[] mouse,byte[] dongle){
+        return mouse.Length>=6&&mouse[0]==0&&mouse[1]==0&&mouse[2]==0&&mouse[3]==18&&mouse[4]==0&&mouse[5]==9&&
+            (dongle==null||(dongle.Length>=9&&dongle[0]==0&&dongle[1]==0&&dongle[2]==0&&dongle[3]==18&&dongle[4]==0&&dongle[5]==0x37&&dongle[6]==0xb0&&dongle[7]==0&&dongle[8]==16));
+    }
+    void Operate(int request){
+        if(Interlocked.CompareExchange(ref busy,1,0)!=0)return;
+        apply.Enabled=undo.Enabled=scan.Enabled=rates.Enabled=false;summary.Text="Reading INCA…";
+        ThreadPool.QueueUserWorkItem(delegate{
+            string result="";bool verified=false,wireless=false;int current=0;
+            try{
+                string path=Device();wireless=path.IndexOf("pid_0010",StringComparison.OrdinalIgnoreCase)>=0;
+                using(var h=CreateFileW(path,0xc0000000,3,IntPtr.Zero,3,0,IntPtr.Zero)){
+                    if(h.IsInvalid)throw new IOException("Cannot open INCA. Close other mouse tools.");
+                    byte[] m=Exchange(h,2,0,0x81,16),d=wireless?Exchange(h,0,0,0x81,16):null;
+                    if(!Compatible(m,d))throw new IOException("Unverified INCA firmware. Writes require 0.18 on the mouse and connected receiver.");
+                    byte[] a=Exchange(h,2,0,0x85,1);
+                    if(a.Length!=1||a[0]<1||a[0]>5)throw new IOException("Unknown active profile.");
+                    byte p=a[0],before=Rate(h,p);
+                    if(request<0){
+                        if(wireless?before==4||before==8:before>16)throw new IOException("Unexpected rate for this connection.");
+                        if(path!=detected||profile!=p){detected=path;profile=p;original=before;}
+                    }else{
+                        if(path!=detected||profile!=p)throw new IOException("Device or profile changed. Read again.");
+                        int index=Array.IndexOf(hz,request);
+                        if(request!=0&&(index<0||(wireless?request<500:request>1000)))throw new IOException("Unsupported rate.");
+                        byte next=request==0?original:codes[index];
+                        if(next!=before){
+                            try{Set(h,p,next);}
+                            catch{
+                                try{Set(h,p,before);}
+                                catch{throw new IOException("Could not verify recovery. Check the rate in LAMZU Aurora.");}
+                                throw new IOException("Change failed. Previous rate restored.");
+                            }
+                        }
+                    }
+                    current=hz[Array.IndexOf(codes,Rate(h,p))];verified=true;
+                    result="INCA 8K   /   "+(wireless?"Receiver":"Wired")+"   /   Firmware 0.18   /   Profile "+p+"\nPolling rate   "+current+" Hz     ·     Undo restores "+hz[Array.IndexOf(codes,original)]+" Hz";
+                }
+            }catch(Exception e){result=e.Message;}
+            finally{Interlocked.Exchange(ref busy,0);}
+            try{BeginInvoke(new Action(delegate{
+                if(IsDisposed)return;scan.Enabled=true;summary.Text=result;rates.SelectedIndex=-1;rates.Items.Clear();
+                if(!verified)return;
+                foreach(int value in new[]{125,250,500,1000,2000,4000,8000}){
+                    if(wireless?value<500:value>1000)continue;
+                    rates.Items.Add(value+" Hz");
+                    if(value==current)rates.SelectedIndex=rates.Items.Count-1;
+                }
+                apply.Enabled=rates.Enabled=rates.SelectedIndex>=0;
+                undo.Enabled=current!=hz[Array.IndexOf(codes,original)];
+            }));}catch(InvalidOperationException){}
+        });
     }
 }

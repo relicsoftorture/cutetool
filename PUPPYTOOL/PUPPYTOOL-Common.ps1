@@ -4,7 +4,7 @@ $PT = @{
     Dir      = $(if ($env:PUPPYOS_TEST_ROOT) { Join-Path $env:PUPPYOS_TEST_ROOT 'PUPPYTOOL' } else { Join-Path $env:ProgramData 'PUPPYOS\PUPPYTOOL' })
     Config   = $(if ($env:PUPPYOS_TEST_ROOT) { Join-Path $env:PUPPYOS_TEST_ROOT 'puppytool.json' } else { Join-Path $env:ProgramData 'PUPPYOS\puppytool.json' })
     LowGuid  = '77777777-7777-7777-7777-777777777777'   # CuteOS Low Latency (imported by the playbook)
-    DeskGuid = '77777777-7777-7777-7777-777777777778'   # CuteOS Desktop (created by PUPPYTOOL)
+    DeskGuid = '77777777-7777-7777-7777-777777777778'   # Retired GUID for legacy imports only
 }
 function PT-Log([string]$file, [string]$m) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
@@ -13,7 +13,7 @@ function PT-Log([string]$file, [string]$m) {
 }
 function PT-DefaultConfig {
     [ordered]@{
-        mode       = 'Auto'      # Auto | LowLatency | Desktop
+        mode       = 'LowLatency'
         games      = @('FortniteClient-Win64-Shipping', 'VALORANT-Win64-Shipping', 'javaw')
         switchBackSeconds = 30
         closeApps  = $false      # game mode: close the apps below while a game runs
@@ -91,44 +91,6 @@ function PT-FeaturePin([scriptblock]$log) {
 function PT-PlanExists([string]$guid) {
     return [bool]((& powercfg.exe /list) -match [regex]::Escape($guid))
 }
-# "CuteOS Desktop": a copy of CuteOS Low Latency tuned to be quiet for Discord / Spotify / YouTube:
-#   - turbo off (max processor state 99 % -> CPU stays at about 3.4 GHz base, much lower voltage)
-#   - CPU may clock down (min state 5 %) and idle
-#   - EPP 60 (P-cores) / 80 (E-cores): prefer efficiency
-# Everything else (PCIe, USB, core parking off) stays as in Low Latency. Created if missing; the
-# settings are re-applied every time, so updates to this list reach existing installs.
-function PT-EnsureDesktopPlan {
-    # a desktop plan shipped from the power plan editor (CuteOS_Desktop.pow) wins over the built-in defaults
-    $shipped = Join-Path $PT.Dir 'CuteOS_Desktop.pow'
-    $haveShipped = Test-Path $shipped
-    if (-not (PT-PlanExists $PT.DeskGuid)) {
-        if ($haveShipped) {
-            & powercfg.exe -import $shipped $PT.DeskGuid | Out-Null
-        } else {
-            if (-not (PT-PlanExists $PT.LowGuid)) { return $false }
-            & powercfg.exe -duplicatescheme $PT.LowGuid $PT.DeskGuid | Out-Null
-        }
-        if (-not (PT-PlanExists $PT.DeskGuid)) { return $false }
-    }
-    & powercfg.exe -changename $PT.DeskGuid 'CuteOS Desktop' 'CuteOS: quiet plan while no game runs (turbo off, CPU may idle)' | Out-Null
-    # when a desktop plan was shipped, it already carries the wanted values - don't re-apply the built-in ones
-    if (-not $haveShipped) {
-    $sub = '54533251-82be-4824-96c1-47b60b740d00'
-    foreach ($s in @(
-        @('bc5038f7-23e0-4960-96da-33abaf5935ec', 99),   # maximum processor state 99 % = turbo off
-        @('893dee8e-2bef-41e0-89c6-b55d0929964c', 5),    # minimum processor state 5 %
-        @('5d76a2ca-e8c0-402f-a133-2158492d58ad', 0),    # processor idle allowed
-        @('36687f9e-e3a5-4dbf-b1dc-15eb381c6863', 60),   # EPP P-cores: efficiency
-        @('36687f9e-e3a5-4dbf-b1dc-15eb381c6864', 80))) { # EPP E-cores
-        & powercfg.exe /setacvalueindex $PT.DeskGuid $sub $s[0] $s[1] 2>&1 | Out-Null
-        & powercfg.exe /setdcvalueindex $PT.DeskGuid $sub $s[0] $s[1] 2>&1 | Out-Null
-    }
-    }
-    # re-activate if it is the active plan, so changed values take effect
-    if ((& powercfg.exe /getactivescheme) -match [regex]::Escape($PT.DeskGuid)) { & powercfg.exe /setactive $PT.DeskGuid | Out-Null }
-    return $true
-}
-# PUPPYTOOL logon task: native exe if it was built, otherwise the PowerShell tray version
 function PT-RegisterPuppytoolTask {
     $exe = Join-Path $PT.Dir 'PUPPYTOOL.exe'
     if (Test-Path $exe) { PT-RegisterLogonTask 'PUPPYTOOL' $exe '--tray' $PT.Dir 'PT0S' 'S-1-5-32-544' }

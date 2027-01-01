@@ -1,6 +1,6 @@
 <#
     Complete, non-destructive CuteOS baseline repair. Does not reinstall Windows, delete apps,
-    disable security, reset hardware, override chosen theme or run old/deprecated setup scripts.
+    disable security, reset hardware, run old/deprecated setup scripts.
     -FeaturePin retains the old standalone feature-lock action.
     -Plan previews scope; -UndoBaseline restores only the journaled baseline values.
 #>
@@ -53,8 +53,9 @@ try {
         $mb=Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\StartUp\PUPPYOS Media Bar.lnk'
         if (Test-Path -LiteralPath $mb) {Remove-Item -LiteralPath $mb -Force}
     }
-    Step 'Power plans (repair missing plans, retain user edits and active plan)' {Child (Join-Path $PSScriptRoot 'CuteOS-PowerPlans.ps1') @('-Activate','none')}
+    Step 'Restore YURI low latency settings' {Child (Join-Path $PSScriptRoot 'CuteOS-PowerPlans.ps1') @('-Force','-Activate','low')}
     Step 'Hardware-aware storage defaults' {Child (Join-Path $PSScriptRoot 'CuteOS-HardwarePolicy.ps1')}
+    Step 'Restore CuteOS wallpaper, cursors, sounds and accent' {Child (Join-Path $PSScriptRoot 'CuteOS-Look.ps1')}
     Step 'Current desktop appearance' {
         $shell=Join-Path $PSScriptRoot 'cuteshell.exe'
         if (!(Test-Path -LiteralPath $shell)) {throw 'CuteShell missing; update CuteTool.'}
@@ -67,11 +68,8 @@ try {
         $process=Start-Process -FilePath $shell -ArgumentList $action -Wait -PassThru
         if ($process.ExitCode -ne 0) {throw "CuteShell exit $($process.ExitCode)"}
     }
-    # Require the existing network ownership marker; don't take over a new PC or a user-restored adapter.
-    if (Test-Path -LiteralPath (Join-Path $PT.Root 'network-2.done')) {
-        if ($env:SESSIONNAME -match '^RDP') {Skip 'Network repair during a remote session'}
-        else {Step 'Previously applied network settings (no reset, restart or binding changes)' {Child (Join-Path $PSScriptRoot 'CuteOS-Network.ps1') @('-Repair')}}
-    } else {Skip 'Network preset not previously owned by CuteOS; use the Network page to apply it.'}
+    if ($env:SESSIONNAME -match '^RDP') {Skip 'Network repair during a remote session'}
+    else {Step 'Network settings (no reset, restart or binding changes)' {Child (Join-Path $PSScriptRoot 'CuteOS-Network.ps1') @('-Repair')}}
     $nvidia=[bool](Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object Name -Match 'NVIDIA')
     if ($nvidia) {
         $gpu=Join-Path $PSScriptRoot 'PUPPYOS-GPU.ps1'
@@ -87,7 +85,7 @@ try {
             }
         } else {Skip 'NVIDIA profile: current Inspector/profile missing or Inspector is open. Use GPU > NVIDIA profile.'}
     } else {Skip 'NVIDIA-specific settings on non-NVIDIA PC'}
-    Step 'Dependency preparation and enabled match-report recovery' {Child (Join-Path $PSScriptRoot 'PUPPYTOOL-Dependencies.ps1') @('-Action','Prepare')}
+    Step 'Dependency preparation and enabled match-report recovery' {Child (Join-Path $PSScriptRoot 'PUPPYTOOL-Dependencies.ps1') @('-Action','Prepare','-SkipRuntimes')}
     Step 'Configured feature-version pin' {PT-FeaturePin {param($m) L $m}}
     L 'Not repeated: boot/BCD, driver install, app removal, security and logging changes, device disabling, permissions, clean-up/resetbase, display/CRU, affinity masks, fan curves, accessibility or shell replacement.'
     L "Repair finished: $failed failed stages, $skipped skipped components. Review repair-baseline.log and repair.log. Baseline undo: CuteOS-RepairBaseline.ps1 -Action Undo."
