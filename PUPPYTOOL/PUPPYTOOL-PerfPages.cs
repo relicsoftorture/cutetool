@@ -67,6 +67,17 @@ sealed class ThreadBoostPage : ToolPage
                 names.Text = string.Join(Environment.NewLine, list.ToArray());
                 Save();
              }));
+        PInput excluded = new PInput(null, string.Join(Environment.NewLine, c.BoostExclusions.ToArray()), 0, 0, 100, 60, true);
+        rules.Add(52, PerfUi.Text("Protected background processes: ThreadBoost will not alter priority, I/O, EcoQoS or CPU sets for these exact process names. Put latency-sensitive audio or peripheral software here if needed. One executable name per line.")).Add(64, excluded).Add(36, Shell.Button("SAVE EXCLUSIONS", false, delegate {
+            List<string> list = new List<string>();
+            foreach(string line in excluded.Box.Lines) {
+                string name=line.Trim(); if(name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) name=name.Substring(0,name.Length-4);
+                if(name=="" )continue;
+                if(name.IndexOfAny(Path.GetInvalidFileNameChars())>=0){Say("Enter an executable name, not a path.");return;}
+                if(!list.Exists(delegate(string entry){return entry.Equals(name,StringComparison.OrdinalIgnoreCase);}))list.Add(name);
+            }
+            c.BoostExclusions=list; excluded.Text=string.Join(Environment.NewLine,list.ToArray()); Save();
+        }));
         map = new RowList(new string[]{"Core","Logical CPUs","Busy","DPC + IRQ","Pins","Placement"}, new int[]{76,112,65,90,54,0});
         map.EmptyText = "Waiting for a game and a ThreadBoost sample.";
         Flow.Card("Live core map").Add(220, map).Add(44, PerfUi.Text("P and E mark physical core types. Load shows the busiest sibling. Pins count configured PCI interrupt policies. A thread hint is a preference, not measured residency."));
@@ -95,17 +106,17 @@ sealed class ThreadBoostPage : ToolPage
 // ================================================================= Tune > Compare (benchmarks, regression history)
 sealed class ComparePage : ToolPage
 {
-    readonly TrayApp app; readonly Label live, result, regress; readonly PSeg game; readonly PSeg factor; readonly RowList rows; readonly List<Session> all; readonly List<string> games = new List<string>(); readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer(); FlowCard res;
-    static readonly int[] Shown = { 0, 1, 2, 3, 4, 5, 6 }; static readonly string[] ShownNames = { "ThreadBoost", "Timer", "HAGS", "Preemption", "GPU clocks", "GPU driver", "Network driver" };
+    readonly TrayApp app; readonly Label live, result, regress; readonly PSeg game; readonly DarkCombo factor; readonly RowList rows; readonly List<Session> all; readonly List<string> games = new List<string>(); readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer(); FlowCard res;
+
     public ComparePage(TrayApp app)
     {
         this.app = app; all = SessionStore.All();
         FlowCard a = Flow.Card("Compare inside one match"); a.Add(56, PerfUi.Text("The strongest test: while you play, CuteTool switches one thing on and off in random order (8 pairs of 45 seconds) and compares the frame times. Takes about 14 minutes. Play normally and don't change game settings. The result appears here and in the match report."));
         a.Add(40, Shell.Button("Test ThreadBoost", true, delegate { StartLive(0); }), Shell.Button("Test the timer", false, delegate { StartLive(1); }), Shell.Button("Stop", false, delegate { LiveAB.Stop(); Say("Stopped."); })).Add(24, Status); live = PerfUi.Text(""); live.Font = new Font("Consolas", 9f); a.Add(LiveAB.LastText.Length > 0 ? 190 : 24, live);
         FlowCard b = Flow.Card("Compare matches"); foreach (Session s in all) { string g = s.S("game"); if (g.Length > 0 && !games.Contains(g)) games.Add(g); } if (games.Count > 4) games.RemoveRange(4, games.Count - 4);
-        List<string> gn = new List<string>(); foreach (string g in games) gn.Add(Short(g)); if (gn.Count == 0) gn.Add("No matches yet"); game = new PSeg(null, gn.ToArray(), 0, 0, 0, 100); factor = new PSeg(null, ShownNames, 0, 0, 0, 100);
+        List<string> gn = new List<string>(); foreach (string g in games) gn.Add(Short(g)); if (gn.Count == 0) gn.Add("No matches yet"); game = new PSeg(null, gn.ToArray(), 0, 0, 0, 100); factor = new DarkCombo(); foreach (string name in SessionStore.FactorNames) factor.Items.Add(name); factor.SelectedIndex = 0;
         b.Add(46, PerfUi.Text("For settings that need a restart. Play at least 5 matches with each value, with the match report on. Matches differ by themselves, so small differences mean nothing: look at the range, not at the average.")).Add(34, game).Add(34, factor); result = PerfUi.Text(""); result.Font = new Font("Consolas", 9f); b.Add(all.Count > 0 ? 210 : 30, result); res = b;
-        game.Changed += delegate { Fill(); }; factor.Changed += delegate { Fill(); };
+        game.Changed += delegate { Fill(); }; factor.SelectedIndexChanged += delegate { Fill(); };
         FlowCard c = Flow.Card("History"); regress = PerfUi.Text(""); rows = new RowList(new string[] { "Match", "FPS", "1% low", "0.1% low", "p99 ms", "ThreadBoost", "GPU driver" }, new int[] { 0, 66, 76, 86, 76, 125, 95 }); rows.EmptyText = "Every match with the match report on is listed here."; c.Add(40, regress).Add(300, rows);
         timer.Interval = 2000; timer.Tick += delegate { if (Visible) Live(); }; VisibleChanged += delegate { timer.Enabled = Visible; }; Disposed += delegate { timer.Dispose(); }; Live(); Fill(); Finish();
     }
@@ -114,10 +125,10 @@ sealed class ComparePage : ToolPage
     void Live() { string t = LiveAB.Running ? LiveAB.Status : LiveAB.LastText.Length > 0 ? LiveAB.LastText : "No comparison is running."; if (live.Text != t) live.Text = t; }
     void Fill()
     {
-        string g = games.Count == 0 ? "" : games[Math.Min(game.Selected, games.Count - 1)]; int fi = Shown[factor.Selected]; string f = SessionStore.Factors[fi]; Dictionary<string, int> n = new Dictionary<string, int>(); List<Session> mine = new List<Session>();
-        foreach (Session s in all) if (s.S("game") == g) { mine.Add(s); string v = s.S(f); int c; n.TryGetValue(v, out c); n[v] = c + 1; }
+        string g = games.Count == 0 ? "" : games[Math.Min(game.Selected, games.Count - 1)]; int fi = Math.Max(0, factor.SelectedIndex); string f = SessionStore.Factors[fi]; Dictionary<string, int> n = new Dictionary<string, int>(); List<Session> mine = new List<Session>();
+        foreach (Session s in all) if (s.S("game") == g) { mine.Add(s); string v = s.S(f); if (v.Length == 0 || v == "?") continue; int c; n.TryGetValue(v, out c); n[v] = c + 1; }
         List<string> v2 = new List<string>(n.Keys); v2.Sort(delegate(string x, string y) { return n[y].CompareTo(n[x]); });
-        result.Text = mine.Count == 0 ? "No matches recorded yet. Turn on Match report on the Overview page and play." : v2.Count < 2 ? "All " + mine.Count + " matches used the same value: " + v2[0] + ".\nChange it, restart if needed, and play at least 5 more matches." : SessionStore.Compare(all, g, f, v2[0], v2[1]);
+        result.Text = mine.Count == 0 ? "No matches recorded yet. Turn on Match report on the Overview page and play." : v2.Count == 0 ? "No recorded values for this factor yet. Record new matches." : v2.Count < 2 ? "All recorded values (" + n[v2[0]] + " matches)" + " were the same: " + v2[0] + ".\nChange it, restart if needed, and play at least 5 more matches." : SessionStore.Compare(all, g, f, v2[0], v2[1]);
         regress.Text = Regression.Text(mine); List<RowItem> l = new List<RowItem>(); for (int i = mine.Count - 1; i >= 0 && l.Count < 200; i--) { Session s = mine[i]; l.Add(new RowItem(s, s.S("date"), N(s, "fps", "0"), N(s, "low1", "0"), N(s, "low01", "0"), N(s, "p99", "0.00"), s.S("boost"), Drv(s.S("gpuDriver")))); } rows.SetItems(l);
     }
     static string Drv(string v) { string d = DriverLib.ShortVersion(v); return d.Length > 0 ? d : v; }
@@ -331,5 +342,192 @@ sealed class DeviceMapPage : ToolPage
     {
         if (busy) return; if (MessageBox.Show(FindForm(), "Put the interrupt settings of every device back to what they were before CuteTool changed them?\n\nNeeds a restart. Settings made by the CuteOS install stay.", "CuteTool", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         busy = true; Run(delegate { string m; try { int n = SystemTools.RestoreAllInterrupts(); m = n == 0 ? "CuteTool has not changed any device here." : n + (n == 1 ? " device" : " devices") + " put back. Restart Windows to finish."; } catch (Exception ex) { m = "Not done: " + ex.Message; } Post(delegate { busy = false; Say(m); Load2(); }); });
+    }
+}
+
+// ================================================================= CPU > Performance lab
+// Changes are intentionally not part of Repair or the automatic gaming baseline.
+// One persisted trial at a time: its previous DWORD (or absence) is journaled before any write.
+static class KernelTrial
+{
+    const string M = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Multimedia\SystemProfile";
+    const string K = @"SYSTEM\CurrentControlSet\Control\Session Manager\kernel";
+    const string G = @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+    public sealed class Setting
+    {
+        public readonly string Id, Label, Path, Name, Note;
+        public readonly string[] Values;
+        public Setting(string id, string label, string path, string name, string note, params string[] values)
+        { Id=id; Label=label; Path=path; Name=name; Note=note; Values=values; }
+        public override string ToString() { return Label; }
+    }
+    public static readonly Setting[] Settings = {
+        new Setting("mmcssResponse", "MMCSS responsiveness", M, "SystemResponsiveness", "CPU bandwidth reserved for lower-priority work. Compare 10 and 20; no universally fastest value.", "10", "20", "default"),
+        new Setting("mmcssLazy", "MMCSS lazy mode", M, "NoLazyMode", "Undocumented on current builds. Test rather than assuming a latency gain.", "0", "1", "default"),
+        new Setting("mmcssIdle", "MMCSS idle detection", M, "IdleDetectionCycles", "Undocumented; the effect may change between builds.", "1", "31", "default"),
+        new Setting("readyQueue", "Shared ready queue", K, "MaximumSharedReadyQueueSize", "Undocumented scheduler override. Compare the installed value with no override.", "1", "default"),
+        new Setting("globalTimer", "Global timer requests", K, "GlobalTimerResolutionRequests", "Experimental override; removing it may change timer behaviour in games.", "1", "default"),
+        new Setting("hags", "GPU hardware scheduling (HAGS)", G, "HwSchMode", "Requires a supported GPU and driver. Results vary by game.", "1", "2", "default"),
+        new Setting("preemption", "GPU preemption", G + @"\Scheduler", "EnablePreemption", "Undocumented driver / scheduler override. Prefer the normal default unless testing.", "default", "0"),
+        new Setting("quantum", "Foreground CPU quantum", @"SYSTEM\CurrentControlSet\Control\PriorityControl", "Win32PrioritySeparation", "CuteOS keeps 0x2A (42). Test 0x1A (26) only as an alternative.", "42", "26")
+    };
+    public sealed class Journal { public string Id, Old, Target, Build; }
+    static string JournalPath { get { return Path.Combine(Config.Root, "performance-trial.json"); } }
+    static readonly object Gate = new object();
+    public static bool Valid(Setting s, string target) { return s != null && Array.IndexOf(s.Values, target) >= 0; }
+    public static Setting Find(string id) { foreach (Setting s in Settings) if (s.Id == id) return s; return null; }
+    public static string Build()
+    {
+        using (Microsoft.Win32.RegistryKey b = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64))
+        using (Microsoft.Win32.RegistryKey k = b.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+            return k == null ? "" : Convert.ToString(k.GetValue("CurrentBuild"));
+    }
+    public static bool Supported(string build) { return build == "22631" || build == "26100" || build == "26200"; }
+    // Never treat a registry access failure or an unexpected type as a missing value.
+    public static string Read(Setting s)
+    {
+        using (Microsoft.Win32.RegistryKey b = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64))
+        using (Microsoft.Win32.RegistryKey k = b.OpenSubKey(s.Path))
+        {
+            if (k == null) return "default";
+            object v = k.GetValue(s.Name, null, Microsoft.Win32.RegistryValueOptions.DoNotExpandEnvironmentNames);
+            if (v == null) return "default";
+            if (k.GetValueKind(s.Name) != Microsoft.Win32.RegistryValueKind.DWord) throw new InvalidOperationException("Unexpected registry type: " + s.Name);
+            return ((int)v).ToString(CultureInfo.InvariantCulture);
+        }
+    }
+    static bool IsDwordOrAbsent(string v) { int n; return v == "default" || int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out n); }
+    public static bool CanRestore(Journal j, string current)
+    { return j != null && Valid(Find(j.Id), j.Target) && IsDwordOrAbsent(j.Old) && (current == j.Target || current == j.Old); }
+    public static Journal Pending()
+    {
+        if (!File.Exists(JournalPath)) return null;
+        Journal j = new JavaScriptSerializer().Deserialize<Journal>(File.ReadAllText(JournalPath));
+        if (j == null || !Valid(Find(j.Id), j.Target) || !IsDwordOrAbsent(j.Old)) throw new InvalidDataException("Invalid performance trial journal; retain it for recovery.");
+        return j;
+    }
+    static void Save(Journal j)
+    {
+        Directory.CreateDirectory(Config.Root); string tmp = JournalPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            byte[] data = Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(j));
+            using (FileStream f = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { f.Write(data, 0, data.Length); f.Flush(true); }
+            File.Move(tmp, JournalPath);
+        }
+        finally { if (File.Exists(tmp)) File.Delete(tmp); }
+    }
+    static void Write(Setting s, string old, string target, string action)
+    {
+        if (Read(s) != old) throw new InvalidOperationException("The setting changed outside CuteTool. Nothing written.");
+        if (old == target) return;
+        TwReg r = new TwReg { Hive="HKLM", Path=s.Path, Name=s.Name, Kind="dword", Data=target };
+        Tweak t = new Tweak { Id="lab."+s.Id, Name=s.Label, Restart="reboot" };
+        TwChange c = new TwChange { T=t, R=r, Action=action, OldKind=old=="default"?"none":"dword", OldData=old=="default"?"":old, NewKind=target=="default"?"none":"dword", NewData=target=="default"?"":target };
+        int count; string error = TweakEngine.Write(new List<TwChange>{c}, "", TweakEngine.NewBatch(), out count);
+        if (count != 1 || Read(s) != target) throw new InvalidOperationException("Write not verified: " + error);
+        Log.W("performance lab: "+s.Name+" "+old+" -> "+target+" ("+action+")");
+    }
+    public static string Start(Setting s, string target)
+    {
+        lock (Gate)
+        {
+            if (Pending()!=null) throw new InvalidOperationException("Restore the existing trial first.");
+            string build=Build(); if (!Supported(build)) throw new InvalidOperationException("This Windows build has not been included in the trial allowlist.");
+            if (!Valid(s,target)) throw new InvalidOperationException("Invalid trial value.");
+            string old=Read(s); if (old==target) return "Already set; no trial started.";
+            Save(new Journal {Id=s.Id, Old=old, Target=target, Build=build});
+            Write(s,old,target,"on");
+            return "Applied and verified. Restart Windows, repeat the same workload, then compare.";
+        }
+    }
+    public static string Restore()
+    {
+        lock (Gate)
+        {
+            Journal j=Pending(); if(j==null) return "No pending trial.";
+            if(j.Build!=Build()) throw new InvalidOperationException("Windows build changed; review the saved journal before restoring.");
+            Setting s=Find(j.Id); string current=Read(s);
+            if(!CanRestore(j,current)) throw new InvalidOperationException("Value changed outside this trial. The journal was preserved; no external setting overwritten.");
+            Write(s,current,j.Old,"restore");
+            if(Read(s)!=j.Old) throw new InvalidOperationException("Restore not verified.");
+            File.Delete(JournalPath);
+            return "Original value restored and verified. Restart Windows.";
+        }
+    }
+}
+sealed class PerformanceLabPage : ToolPage
+{
+    readonly DarkCombo setting=new DarkCombo(), value=new DarkCombo();
+    readonly Label current, detail, pending, irqNote;
+    readonly VButton apply, restore, sample;
+    readonly RowList irqRows;
+    bool busy;
+    public PerformanceLabPage(Action<string> go)
+    {
+        FlowCard trial=Flow.Card("Kernel trials");
+        trial.Add(52,PerfUi.Text("Compare one change at a time. Nothing is applied automatically. Record the same game and scene with Match report before and after each restart."));
+        foreach(KernelTrial.Setting s in KernelTrial.Settings) setting.Items.Add(s);
+        current=PerfUi.Text(""); detail=PerfUi.Text(""); pending=PerfUi.Text("");
+        apply=Shell.Button("APPLY",true,delegate { Change(false); }); restore=Shell.Button("Restore original",false,delegate { Change(true); });
+        trial.Add(36,setting,value).Add(36,current).Add(52,detail).Add(35,apply,restore).Add(60,pending).Add(38,Shell.Button("Compare matches",false,delegate { go("compare"); })).Add(46,Status);
+        setting.SelectedIndexChanged+=delegate { Populate(); }; value.SelectedIndexChanged+=delegate { Buttons(); };
+        FlowCard irq=Flow.Card("Interrupt workload");
+        irqNote=PerfUi.Text("Sample a repeatable workload for 12 seconds. Compare the measured DPC / ISR load per logical CPU before changing device affinity. This does not identify which device raised an interrupt or set any affinity.");
+        sample=Shell.Button("SAMPLE",false,delegate { Measure(); });
+        irqRows=new RowList(new string[]{"CPU","Core","Busy %","DPC %","ISR %"},new int[]{75,80,85,85,0});
+        irqRows.EmptyText="No sample yet.";
+        irq.Add(64,irqNote).Add(36,sample,Shell.Button("Device affinity",false,delegate { go("interrupts"); }),Shell.Button("ISR / DPC test",false,delegate { go("latency"); })).Add(300,irqRows);
+        setting.SelectedIndex=0;
+        Finish();
+    }
+    void Populate()
+    {
+        KernelTrial.Setting s=setting.SelectedItem as KernelTrial.Setting; if(s==null)return;
+        value.Items.Clear(); value.SelectedIndex=-1; foreach(string v in s.Values)value.Items.Add(v);
+        string now=""; try{now=KernelTrial.Read(s);current.Text="Registry value: "+now+"   |   Windows build "+KernelTrial.Build();}catch(Exception e){current.Text="ERROR: "+e.Message;}
+        int n=Array.IndexOf(s.Values,now); value.SelectedIndex=n<0?0:n; detail.Text=s.Note; Buttons();
+    }
+    void Buttons()
+    {
+        if(apply==null)return;
+        try
+        {
+            KernelTrial.Journal j=KernelTrial.Pending();
+            pending.Text=j==null?"No active trial.":"Pending: "+j.Id+" ("+j.Old+" -> "+j.Target+"). Restore remains available after restarting CuteTool.";
+            apply.Enabled=!busy && j==null && KernelTrial.Supported(KernelTrial.Build()) && value.SelectedIndex>=0;
+            restore.Enabled=!busy && j!=null;
+        }catch(Exception e){pending.Text="ERROR: "+e.Message;apply.Enabled=false;restore.Enabled=false;}
+    }
+    void Change(bool undo)
+    {
+        if(busy)return;
+        if(PerfUi.GameRuns()){Say("Close the game before changing a reboot-dependent setting.");return;}
+        KernelTrial.Setting s=setting.SelectedItem as KernelTrial.Setting; string v=Convert.ToString(value.SelectedItem);
+        if(MessageBox.Show(FindForm(),undo?"Restore the recorded original value?":"Apply "+s.Label+" = "+v+"? A reboot is needed. This is a trial, not a proven optimization.","CuteTool",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+        busy=true;Buttons();Say("Working...");
+        Run(delegate {
+            string msg;try{msg=undo?KernelTrial.Restore():KernelTrial.Start(s,v);}catch(Exception e){msg="ERROR: "+e.Message;Log.W("performance lab: "+msg);}
+            Post(delegate {busy=false;Populate();Say(msg);});
+        });
+    }
+    void Measure()
+    {
+        sample.Enabled=false; irqNote.Text="Sampling for 12 seconds...";
+        Run(delegate {
+            List<RowItem> rows=new List<RowItem>(); string msg;
+            try {
+                CpuTopology t=CpuTopology.Current; if(!t.Trusted)throw new InvalidOperationException("CPU topology is not trusted.");
+                CorePressure p=new CorePressure();p.Sample(t);
+                for(int i=0;i<12;i++){Thread.Sleep(1000);if(!p.Sample(t))throw new InvalidOperationException("Sampling failed: "+p.Error);}
+                if(p.Avg.Count!=t.Lps.Count)throw new InvalidOperationException("Incomplete CPU counters.");
+                List<CpuLp> lps=new List<CpuLp>(t.Lps);
+                lps.Sort(delegate(CpuLp x,CpuLp y){return (p.Avg[y.Flat].Dpc+p.Avg[y.Flat].Irq).CompareTo(p.Avg[x.Flat].Dpc+p.Avg[x.Flat].Irq);});
+                foreach(CpuLp l in lps){CoreLoad c=p.Avg[l.Flat];rows.Add(new RowItem(l,"G"+l.Group+"/LP"+l.Number,(t.Hybrid?(l.Eff==t.MaxEff?"P":"E"):"Core")+" "+l.Core,c.Busy.ToString("0.00"),c.Dpc.ToString("0.00"),c.Irq.ToString("0.00")));}
+                msg="12 samples complete; sorted by DPC + ISR. These percentages are CPU time, not latency or device attribution.";
+            }catch(Exception e){msg="ERROR: "+e.Message;}
+            Log.W("interrupt workload: "+msg);
+            Post(delegate {irqRows.SetItems(rows);irqNote.Text=msg;sample.Enabled=true;});
+        });
     }
 }

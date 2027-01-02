@@ -351,6 +351,7 @@ class Config
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
     public bool FocusBoost = true, AvoidPins = false;
     public List<string> PerformanceGames = new List<string>();
+    public List<string> BoostExclusions = new List<string>();
     public int BoostMode = SchedMode.Adaptive; public bool BoostAntiCheat = false, ReserveCore0 = false;   // ThreadBoost 2.0 (Tune > ThreadBoost)
     public bool Core0Owned = false;   // PUPPYTOOL set the core-0 reservation (so it may remove it again)
     public bool MusicEq = true;       // Equalizer APO music preset, active at all times (desktop and games); only if Equalizer APO is installed   // 100-ns units, 0 = no gain found   // games PUPPYTOOL gave High priority (IFEO), removed when Thread boost is switched off
@@ -387,6 +388,7 @@ class Config
             c.BoostAntiCheat = Flag(d, "boostAntiCheat", false); c.ReserveCore0 = Flag(d, "reserveCore0", c.Core0Owned);   // an existing core-0 reservation is kept
             c.FocusBoost = Flag(d, "focusBoost", true); c.AvoidPins = Flag(d, "avoidPins", false);
             if (d.ContainsKey("performanceGames")) c.PerformanceGames = Names(d["performanceGames"]);
+            if (d.ContainsKey("boostExclusions")) c.BoostExclusions = Names(d["boostExclusions"]);
             try { if (d.ContainsKey("boostMode")) c.BoostMode = Math.Max(0, Math.Min(3, Convert.ToInt32(d["boostMode"]))); } catch { }
             c.MusicEq = Flag(d, "musicEq", true); c.GhAsked = Flag(d, "ghAsked", false);
             if (d.ContainsKey("trinityDir") && d["trinityDir"] != null) c.TrinityDir = d["trinityDir"].ToString();
@@ -416,7 +418,7 @@ class Config
             bool damaged = d == null && File.Exists(FilePath);   // keep the good .bak instead of rotating a damaged file into it
             if (d == null) d = Read(FilePath + ".bak") ?? new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
-            d["focusBoost"] = FocusBoost; d["avoidPins"] = AvoidPins; d["performanceGames"] = PerformanceGames;
+            d["focusBoost"] = FocusBoost; d["avoidPins"] = AvoidPins; d["performanceGames"] = PerformanceGames; d["boostExclusions"] = BoostExclusions;
             d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["boostMode"] = BoostMode; d["boostAntiCheat"] = BoostAntiCheat; d["reserveCore0"] = ReserveCore0; d["discordInBoost"] = DiscordInBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             string tmp = FilePath + ".tmp";
@@ -6112,6 +6114,7 @@ static class Booster
 
     static readonly object session = new object();
     public static bool FocusBoost, AvoidPins, UsePerformance;
+    public static HashSet<string> BackgroundExclusions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     static volatile bool away;
     static uint[] preferred, appliedSets;
     public static volatile bool MapVisible;
@@ -6742,6 +6745,11 @@ static class Booster
                 int pid = p.Id; alive.Add(pid);
                 if (pid == gamePid) continue;
                 string n = p.ProcessName.ToLowerInvariant();
+                if (BackgroundExclusions.Contains(n))
+                {
+                    lock (gate) { Saved previous; if (saved.TryGetValue(pid, out previous) && Restore(pid,previous)) saved.Remove(pid); lastCpu.Remove(pid); }
+                    continue;
+                }
                 if (Array.IndexOf(SysWorkers, n) >= 0)
                 {
                     if (pid == Fg()) continue;   // an installer / cleanup window you're using right now
@@ -7970,6 +7978,7 @@ class TrayApp : ApplicationContext
         foreach (string oldGame in cfg.HighGames) Booster.SetGameHigh(oldGame, false);
         if (cfg.HighGames.Count > 0) { cfg.HighGames.Clear(); cfg.Save(); }
         Booster.FocusBoost = cfg.FocusBoost; Booster.AvoidPins = cfg.AvoidPins;
+        Booster.BackgroundExclusions = new HashSet<string>(cfg.BoostExclusions, StringComparer.OrdinalIgnoreCase);
         Booster.UsePerformance = cfg.PerformanceGames.Exists(delegate(string n) { return string.Equals(n, g, StringComparison.OrdinalIgnoreCase); });
         Booster.Mode = cfg.BoostMode; Booster.AllowAntiCheat = cfg.BoostAntiCheat;
         if (cfg.BoostMode == SchedMode.Native) { Log.W("thread boost: mode is 'Windows only' - nothing is changed for " + g); return; }

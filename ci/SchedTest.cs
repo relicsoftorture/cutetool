@@ -130,6 +130,9 @@ static class SchedTest
         RegressionGuard rg = new RegressionGuard(); for (int i = 0; i < 4; i++) rg.Window(6, false); for (int i = 0; i < 10; i++) rg.Window(i % 2 == 0 ? 9 : 6, true); Ok(!rg.Tripped, "single slow windows do not trip the guard"); for (int i = 0; i < 4; i++) rg.Window(8, true); Ok(rg.Tripped, "sustained worse frame times do: " + rg.Why);
         rg = new RegressionGuard(); for (int i = 0; i < 9; i++) rg.Window(20, true); Ok(!rg.Tripped, "no baseline, no verdict");
 
+        Ok(KernelTrial.Settings.Length == 8 && KernelTrial.Valid(KernelTrial.Find("quantum"), "42") && !KernelTrial.Valid(KernelTrial.Find("quantum"), "99"), "kernel trial allowlist");
+        KernelTrial.Journal trial = new KernelTrial.Journal { Id="mmcssLazy", Old="default", Target="1" }; Ok(KernelTrial.CanRestore(trial,"1") && KernelTrial.CanRestore(trial,"default") && !KernelTrial.CanRestore(trial,"2"), "trial restore only touches owned or original state");
+        Ok(KernelTrial.Supported("26100") && !KernelTrial.Supported("99999"), "trial build allowlist");
         // 7. metrics
         List<double> v = new List<double>(); for (int i = 1; i <= 1000; i++) v.Add(i); Ok(FrameStats.Pct(v, .99) == 990 && FrameStats.Pct(v, .5) == 500 && FrameStats.Pct(v, .999) == 999 && FrameStats.Pct(v, 1) == 1000, "nearest-rank percentiles");
         List<Frame> fr = new List<Frame>(); for (int i = 0; i < 1000; i++) { Frame x = new Frame(); x.Ms = i < 990 ? 4 : 20; fr.Add(x); } FrameStats fs = FrameStats.Of(fr); Ok(Near(fs.Fps, 1000 / 4.16, .01) && fs.P50 == 4 && fs.Stutters == 10 && Near(fs.Low1Mean, 50, .01) && !fs.Enough01, "average FPS, stutters, slowest 1%");
