@@ -924,10 +924,12 @@ static class SystemTools
             return d!=null&&d.Msi&&d.HardwareEligible&&d.Policy==0&&d.Mask==0&&
                 (d.Category=="USB"||d.Category=="Network"||(d.Category=="Graphics"&&Regex.IsMatch(d.Name??"",@"(?i)NVIDIA|Radeon|\bAMD\s+[0-9]")));
         }
+        string pendingAutoId="";ulong pendingAutoMask;DateTime pendingAutoAt;
         void AutoPlace()
         {
             DeviceRow d=Selected();if(!manualSupported||!topology.Trusted||!AutoEligible(d)){info.Text="AUTO requires a present MSI-capable GPU, USB or network device using default placement.";return;}
             if(!Admin()){RequireAdmin(this);return;}
+            if(pendingAutoId==d.Id&&pendingAutoMask!=0&&(DateTime.UtcNow-pendingAutoAt).TotalMinutes<5){if(PerfUi.GameRuns()){info.Text="Finish the game, then click AUTO again to apply the sampled candidate.";return;}ulong saved=pendingAutoMask;pendingAutoId="";pendingAutoMask=0;ConfirmAuto(d,saved);return;}
             ulong occupied=0;foreach(DeviceRow other in devices)if(other.Id!=d.Id&&other.Policy==4)occupied|=other.Mask;
             autoButton.Enabled=false;info.Text="Sampling CPU / DPC / ISR load for 12 seconds...";
             System.Threading.ThreadPool.QueueUserWorkItem(delegate{
@@ -941,32 +943,43 @@ static class SystemTools
                     if(error.Length>0){info.Text="ERROR: "+error;return;}
                     if(mask==0){info.Text="No quiet, unreserved core set; Windows policy preserved.";return;}
                     if(Selected()==null||Selected().Id!=d.Id){info.Text="Device selection changed. Nothing applied.";return;}
-                    if(PerfUi.GameRuns()){info.Text="Measured candidate 0x"+mask.ToString("X")+". Close the game and rerun before applying.";return;}
-                    if(MessageBox.Show(this,"Automatically selected mask 0x"+mask.ToString("X")+" for "+d.Name+". This is a measured candidate, not a proven latency gain. Apply only the IRQ affinity policy? Restart Windows and compare. Restore can undo it.","Automatic IRQ placement",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){info.Text="No changes applied.";return;}
-                    try{
-                        ApplyAuto(d,mask);drafts.Remove(d.Id);pendingMsg="Auto placement saved and verified · restart Windows · Restore undoes it";Scan();
-                    }catch(Exception ex){info.Text="ERROR: "+ex.Message;Log.W("auto IRQ: "+ex.Message);}
+                    if(PerfUi.GameRuns()){pendingAutoId=d.Id;pendingAutoMask=mask;pendingAutoAt=DateTime.UtcNow;info.Text="Measured candidate 0x"+mask.ToString("X")+". Finish the game, then click AUTO again within 5 minutes.";return;}
+                    ConfirmAuto(d,mask);
                 });}catch(InvalidOperationException){}
             });
+        }
+        void ConfirmAuto(DeviceRow d,ulong mask)
+        {
+            if(MessageBox.Show(this,"Automatically selected mask 0x"+mask.ToString("X")+" for "+d.Name+". This is a measured candidate, not a proven latency gain. Apply only the IRQ affinity policy? Restart Windows and compare. Restore can undo it.","Automatic IRQ placement",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){info.Text="No changes applied.";return;}
+            if(PerfUi.GameRuns()){info.Text="Game is active, nothing changed.";return;}
+            try{ApplyAuto(d,mask);drafts.Remove(d.Id);pendingMsg="Auto placement saved and verified · restart Windows · Restore undoes it";Scan();}catch(Exception ex){info.Text="ERROR: "+ex.Message;Log.W("auto IRQ: "+ex.Message);}
         }
         static void ApplyAuto(DeviceRow d,ulong mask)
         {
             if(!PresentStarted(d.Id))throw new IOException("Device is no longer started.");
+            // Refuse to create overlapping core policies if another editor changed a device during the sample.
+            CpuTopology t=CpuTopology.Current;HashSet<string> wanted=new HashSet<string>();foreach(CpuLp lp in t.Lps)if((mask&(1UL<<lp.Number))!=0)wanted.Add(lp.CoreKey);
+            List<string> pins=new List<string>();Dictionary<string,int> used=IrqPins.Read(t,pins);foreach(string key in wanted)if(used.ContainsKey(key))throw new IOException("Another device is now pinned to the selected core; resample.");
             using(RegistryKey old=Registry.LocalMachine.OpenSubKey(AutoBackup(d)))if(old!=null)throw new IOException("Restore the pending automatic policy first.");
-            using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",true))
+            object raw=null,oldMask=null;bool missingKey=false;
+            using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",false))
             {
-                if(k==null)throw new IOException("No existing affinity policy key; use manual placement if supported.");
-                object raw=k.GetValue("DevicePolicy",null);object oldMask=k.GetValue("AssignmentSetOverride",null);
-                if(oldMask!=null||(raw!=null&&(!(raw is int)||(int)raw!=0||k.GetValueKind("DevicePolicy")!=RegistryValueKind.DWord)))throw new IOException("Policy changed or is already managed.");
-                using(RegistryKey msi=Registry.LocalMachine.OpenSubKey(d.Path+@"\MessageSignaledInterruptProperties"))
-                    if(msi==null||Convert.ToInt32(msi.GetValue("MSISupported",0))!=1)throw new IOException("MSI configuration changed.");
-                using(RegistryKey b=Registry.LocalMachine.CreateSubKey(AutoBackup(d))){b.SetValue("OldMissing",raw==null?1:0,RegistryValueKind.DWord);b.SetValue("AppliedMask",BitConverter.GetBytes(mask),RegistryValueKind.Binary);b.Flush();}
+                missingKey=k==null;
+                if(k!=null){raw=k.GetValue("DevicePolicy",null);oldMask=k.GetValue("AssignmentSetOverride",null);
+                if(oldMask!=null||(raw!=null&&(!(raw is int)||(int)raw!=0||k.GetValueKind("DevicePolicy")!=RegistryValueKind.DWord)))throw new IOException("Policy changed or is already managed.");}
+            }
+            using(RegistryKey msi=Registry.LocalMachine.OpenSubKey(d.Path+@"\MessageSignaledInterruptProperties"))
+                if(msi==null||Convert.ToInt32(msi.GetValue("MSISupported",0))!=1)throw new IOException("MSI configuration changed.");
+            using(RegistryKey b=Registry.LocalMachine.CreateSubKey(AutoBackup(d))){b.SetValue("OldMissing",raw==null?1:0,RegistryValueKind.DWord);b.SetValue("KeyMissing",missingKey?1:0,RegistryValueKind.DWord);b.SetValue("AppliedMask",BitConverter.GetBytes(mask),RegistryValueKind.Binary);b.Flush();}
+            using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy"))
+            {
+                if(k==null)throw new IOException("Cannot open affinity key for writing.");
+                object current=k.GetValue("DevicePolicy",null);if(!Object.Equals(raw,current)||k.GetValue("AssignmentSetOverride",null)!=null)throw new IOException("Policy changed during apply; journal retained.");
                 try{
                     k.SetValue("AssignmentSetOverride",BitConverter.GetBytes(mask),RegistryValueKind.Binary);
                     k.SetValue("DevicePolicy",4,RegistryValueKind.DWord);k.Flush();
                     if(Convert.ToInt32(k.GetValue("DevicePolicy",-1))!=4||DecodeMask(k.GetValue("AssignmentSetOverride"))!=mask)throw new IOException("Affinity readback failed.");
                 }catch{
-                    // Journal remains for retry if restoring fails.
                     if(raw==null)k.DeleteValue("DevicePolicy",false);else k.SetValue("DevicePolicy",0,RegistryValueKind.DWord);
                     k.DeleteValue("AssignmentSetOverride",false);k.Flush();throw;
                 }
@@ -980,9 +993,11 @@ static class SystemTools
                 if(b==null)return false;
                 byte[] expected=b.GetValue("AppliedMask") as byte[];object missing=b.GetValue("OldMissing",null);
                 if(expected==null||expected.Length!=8||!(missing is int))throw new IOException("Invalid IRQ backup; retained.");
+                bool keyMissing=Convert.ToInt32(b.GetValue("KeyMissing",0))==1;bool removeEmpty=false;
                 using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",true))
                 {
-                    if(k==null)throw new IOException("Device affinity key unavailable.");
+                    if(k==null){if(!keyMissing)throw new IOException("Device affinity key unavailable.");}
+                    else {
                     object p=k.GetValue("DevicePolicy",null),m=k.GetValue("AssignmentSetOverride",null);
                     bool original=(int)missing==1?p==null:p is int&&(int)p==0;
                     bool ourPolicy=p is int&&(int)p==4;
@@ -991,7 +1006,10 @@ static class SystemTools
                     if((int)missing==1)k.DeleteValue("DevicePolicy",false);else k.SetValue("DevicePolicy",0,RegistryValueKind.DWord);
                     k.DeleteValue("AssignmentSetOverride",false);k.Flush();
                     if(k.GetValue("AssignmentSetOverride",null)!=null||((int)missing==1?k.GetValue("DevicePolicy",null)!=null:Convert.ToInt32(k.GetValue("DevicePolicy",-1))!=0))throw new IOException("Restore verification failed.");
+                    removeEmpty=keyMissing&&k.ValueCount==0&&k.SubKeyCount==0;
+                    }
                 }
+                if(removeEmpty)using(RegistryKey parent=Registry.LocalMachine.OpenSubKey(d.Path,true))if(parent!=null)parent.DeleteSubKey("Affinity Policy",false);
             }
             Registry.LocalMachine.DeleteSubKeyTree(AutoBackup(d));Log.W("auto IRQ restored: "+d.Id);return true;
         }

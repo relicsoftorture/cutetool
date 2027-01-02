@@ -2203,6 +2203,7 @@ class LatencyReport
         sb.AppendLine("CUTETOOL latency check - " + When.ToString("yyyy-MM-dd HH:mm") + ", " + Seconds + " s");
         if (Error.Length > 0) { sb.AppendLine("ERROR: " + Error); return sb.ToString(); }
         sb.AppendLine("Verdict: " + Verdict());
+        if(Sched&&GamePid>0)sb.AppendLine("Verified wakeup thread/core samples: "+Wakeups.Count);
         sb.AppendLine(string.Format(ci, "Highest DPC {0:0} us ({1}), highest ISR {2:0} us ({3})", MaxDpcUs, MaxDpcDriver, MaxIsrUs, MaxIsrDriver));
         sb.AppendLine(string.Format(ci, "{0:N0} DPCs, {1:N0} interrupts, {2} events lost", DpcCount, IsrCount, EventsLost));
         double totalDriverUs = 0; foreach (LatencyDriver d in Drivers) totalDriverUs += d.SumUs;
