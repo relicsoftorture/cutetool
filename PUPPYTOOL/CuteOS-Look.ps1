@@ -257,7 +257,7 @@ try {
         [void][CuteOS.Native]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, $s, 2, 3000, [ref]$r)
     }
 } catch { }
-Set-Content -LiteralPath $marker -Value (Get-Date -Format s) -ErrorAction SilentlyContinue
+if (!$wallpaperFailed) { Set-Content -LiteralPath $marker -Value (Get-Date -Format s) -ErrorAction SilentlyContinue }
 # Accessibility hotkeys (5x Shift = Sticky Keys, 8 s Shift = Filter Keys, ...) must be REG_SZ: a DWORD is ignored and the popups stay on. 506/58/122 = feature off, hotkey off.
 foreach ($kv in @(@('StickyKeys','506'), @('ToggleKeys','58'), @('Keyboard Response','122'), @('MouseKeys','186'), @('HighContrast','4198'))) {
     try {

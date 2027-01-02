@@ -165,10 +165,9 @@ static class Look
         if (!File.Exists(script)) throw new FileNotFoundException("WinRust appearance helper missing.", script);
         string args = "-Action " + action;
         if (style == "Cappie" || style == "Phoenix" || style == "Hu Tao" || style == "Seaside") args += " -Style \"" + style + "\"";
-        string output, log;
-        string error = TrayApp.CaptureScript("WinRust theme " + action, script, args, out output, out log);
-        if (error.Length != 0) throw new InvalidOperationException(error + " Log: " + log);
-        return output.Trim();
+        ScriptRunner.Result result = ScriptRunner.Run(script, args);
+        if (result.Code != 0) throw new InvalidOperationException("WinRust theme exit " + result.Code + ": " + result.Error + " Log: " + result.File);
+        return "WinRust theme " + action + " completed. Log: " + result.File;
     }
     static List<WpMonitor> previousWalls;
     static string previousFit;

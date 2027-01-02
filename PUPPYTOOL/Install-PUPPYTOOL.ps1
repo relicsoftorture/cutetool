@@ -168,6 +168,14 @@ if ($firstInstall -and !$Rollback -and !(Test-Path -LiteralPath "$env:LOCALAPPDA
 }
 $lookPs = Join-Path $PT.Dir 'CuteOS-Look.ps1'
 if ((-not $Rollback) -and (Test-Path $lookPs)) { try { & $lookPs -Once:(-not $firstInstall) } catch { L ('CuteOS look: ' + $_.Exception.Message) } }
+# Migrate the active WinRust preset in the same interactive account; never install/replace a shell during update.
+if (!$Rollback -and $FromUpdate -and -not ([Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) -and [Diagnostics.Process]::GetCurrentProcess().SessionId -ne 0) {
+    $wrMarker=Join-Path $PT.Root 'winrust-desktop.active'
+    if ((Test-Path -LiteralPath $wrMarker) -and (Get-Content -LiteralPath $wrMarker -Raw).Trim() -eq 'active') {
+        try { & (Join-Path $PT.Dir 'CuteOS-WinRustTheme.ps1') -Action Apply; L 'WinRust centered preset and clock restored' }
+        catch { L ('WinRust theme migration: ' + $_.Exception.Message) }
+    }
+}
 # 3.40.51: all network settings are in CuteOS-Network.ps1 - remove the old copies so nothing re-applies old values
 foreach ($old in 'Apply-Network.ps1', 'PUPPYOS-Network.bat', 'Set-AutoMTU.ps1') { Remove-Item -LiteralPath (Join-Path $PT.Root $old) -Force -ErrorAction SilentlyContinue }
 Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' -Name 'PUPPYOS Network', 'PUPPYOS MTU' -ErrorAction SilentlyContinue
