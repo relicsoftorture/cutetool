@@ -113,10 +113,25 @@ static class TrayTest
             }
         }
         using (Bitmap icon=Theme.TrayBitmap(64,Color.MediumPurple)) { if (icon.GetPixel(0,0).A!=0 || icon.GetPixel(32,32).A==0) { Console.WriteLine("FAIL: cat power icon alpha"); fail++; } icon.Save(Path.Combine("shots","cat-power.png")); }
-        TraySettings s = new TraySettings(); if(!s.MediaOnWinRustTaskbar){Console.WriteLine("FAIL: WinRust media not inline by default");fail++;} s.MediaOnWinRustTaskbar=false; s.Layout = 2; s.Position = 1; s.Mask = 5; s.MediaPosition=650; s.MediaSize=2; s.Save();
+        TraySettings s = new TraySettings(); if(!s.MediaOnWinRustTaskbar){Console.WriteLine("FAIL: WinRust media not inline by default");fail++;} s.MediaOnWinRustTaskbar=false; s.Layout = 2; s.Position = 1; s.Mask = 5; s.MediaPosition=650; s.MediaSize=2; s.Interval=1000; s.Save();
         TraySettings l = TraySettings.Load();
-        if (l.Layout != 2 || l.Position != 1 || l.Mask != 5 || l.MediaPosition != 650 || l.MediaSize != 2 || l.MediaOnWinRustTaskbar) { Console.WriteLine("FAIL: settings round trip"); fail++; }
+        if (l.Layout != 2 || l.Position != 1 || l.Mask != 5 || l.MediaPosition != 650 || l.MediaSize != 2 || l.MediaOnWinRustTaskbar || l.Interval!=3000) { Console.WriteLine("FAIL: settings round trip"); fail++; }
         File.Delete(TraySettings.FilePath);
+        // Exercise the real low-priority worker while game mode is active, including redundant wake requests.
+        Ts.Mask=(1<<Ts.CPU)|(1<<Ts.RAM);
+        var readings=new List<long>();
+        var sw=System.Diagnostics.Stopwatch.StartNew();
+        using(var got=new ManualResetEvent(false)){
+            Ts.Sampled=delegate { lock(readings) { readings.Add(sw.ElapsedMilliseconds); if(readings.Count>=3)got.Set(); } };
+            TrayHost.Game(true); Ts.Wanted=true; Ts.Start();
+            for(int i=0;i<80&&!got.WaitOne(150);i++)Ts.Wake(false);
+            Ts.Wanted=false; TrayHost.Game(false);
+            lock(readings) {
+                if(readings.Count<3 || readings[1]-readings[0]<2800 || readings[2]-readings[1]<2800) { Console.WriteLine("FAIL: game-mode sensor cadence"); fail++; }
+                else Console.WriteLine("Game-mode sensor worker cadence: "+(readings[1]-readings[0])+" / "+(readings[2]-readings[1])+" ms");
+                Ts.Sampled=null;
+            }
+        }
         Console.WriteLine(fail == 0 ? "tray check OK" : fail + " check(s) failed");
         return fail == 0 ? 0 : 1;
     }
