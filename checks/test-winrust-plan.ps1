@@ -125,32 +125,27 @@ if ($plan.Registry -lt 300 -or $plan.Services -lt 10 -or $plan.Tasks -lt 10 -or 
 & $baseline -Action SelfTest
 Write-Host 'Repair catalog, typed registry write and guarded undo verified.'
 
-# RustyFiles: exercise the exact preset helper with a fake portable layout; no downloads or shell registration.
+# RustyFiles: verify installed-edition preset without real install or shell registration.
 $toolScript = Join-Path (Split-Path -Parent $Controller) 'PUPPYTOOL-Tools.ps1'
 $tokens=$null; $errors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile($toolScript,[ref]$tokens,[ref]$errors)
-if ($errors.Count) { throw 'Tools script failed syntax validation' }
-foreach ($fn in 'Get-RustyFilesRoot','Initialize-RustyFiles') {
-    $def=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn},$true)
-    if (!$def) { throw "Missing $fn" }
-    . ([scriptblock]::Create($def.Extent.Text))
-}
+if ($errors.Count) { throw ('Tools script syntax: ' + ($errors -join '; ')) }
+$def=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Initialize-RustyFiles'},$true)
+if (!$def) { throw 'Missing RustyFiles preset' }
+. ([scriptblock]::Create($def.Extent.Text))
 $rfTemp=Join-Path ([IO.Path]::GetTempPath()) ('cute-rf-' + [guid]::NewGuid().ToString('N'))
 try {
-    New-Item -ItemType Directory -Path (Join-Path $rfTemp 'current') -Force | Out-Null
-    $exe=New-Item -ItemType File -Path (Join-Path $rfTemp 'current\rustyfiles.exe')
-    $rejected=$false
-    try { Initialize-RustyFiles $exe } catch { $rejected=$true }
-    if (!$rejected) { throw 'Non-portable layout accepted' }
-    New-Item -ItemType File -Path (Join-Path $rfTemp '.portable') | Out-Null
-    Initialize-RustyFiles $exe
-    $conf=Join-Path $rfTemp 'data\settings.toml'
+    $conf=Join-Path $rfTemp 'settings.toml'
+    Initialize-RustyFiles $conf 26100
     $actual=Get-Content -LiteralPath $conf -Raw
-    foreach ($line in 'theme = "dark"','backdrop = "glass"','accent_color = "#F29BAF"','dock_enabled = false','catch_explorer_windows = false','shell_win_key = false','hg_freeze_behind = true') {
+    foreach ($line in 'theme = "dark"','backdrop = "glass"','accent_color = "#F29BAF"','dock_enabled = false','catch_explorer_windows = false','shell_win_key = false','hg_freeze_behind = true','run_in_background = false','quick_setup_closed = false') {
         if ($actual -notmatch [regex]::Escape($line)) { throw "Missing RustyFiles preset: $line" }
     }
     [IO.File]::AppendAllText($conf,'# user setting')
-    Initialize-RustyFiles $exe
+    Initialize-RustyFiles $conf 26300
     if ((Get-Content -LiteralPath $conf -Raw) -notmatch '# user setting') { throw 'Existing RustyFiles config overwritten' }
+    $newConf=Join-Path $rfTemp 'new-settings.toml'
+    Initialize-RustyFiles $newConf 26300
+    if ((Get-Content -LiteralPath $newConf -Raw) -notmatch 'run_in_background = true') { throw 'New-build Win+E support needs background mode' }
 } finally { Remove-Item -LiteralPath $rfTemp -Recurse -Force -ErrorAction SilentlyContinue }
-Write-Host 'RustyFiles portable glass preset and non-destructive config handling verified.'
+Write-Host 'RustyFiles installed-edition glass preset and non-destructive config handling verified.'

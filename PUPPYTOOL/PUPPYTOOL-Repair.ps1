@@ -91,6 +91,10 @@ try {
         } else {Skip 'NVIDIA profile: current Inspector/profile missing or Inspector is open. Use GPU > NVIDIA profile.'}
     } else {Skip 'NVIDIA-specific settings on non-NVIDIA PC'}
     Step 'Dependency preparation and enabled match-report recovery' {Child (Join-Path $PSScriptRoot 'PUPPYTOOL-Dependencies.ps1') @('-Action','Prepare','-SkipRuntimes')}
+    Step 'RustyFiles installed file manager (preserve existing folder choice)' {
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PUPPYTOOL-Tools.ps1') -Tool rustyfiles -NoLaunch
+        if ($LASTEXITCODE -ne 0) { throw "RustyFiles repair exited $LASTEXITCODE" }
+    }
     Step 'Configured feature-version pin' {PT-FeaturePin {param($m) L $m}}
     L 'Not repeated: boot/BCD, driver install, app removal, security and logging changes, device disabling, permissions, clean-up/resetbase, display/CRU, affinity masks, fan curves, accessibility or shell replacement.'
     L "Repair finished: $failed failed stages, $skipped skipped components. Review repair-baseline.log and repair.log. Baseline undo: CuteOS-RepairBaseline.ps1 -Action Undo."

@@ -608,7 +608,7 @@ class Hud : Form, IMessageFilter
         Section("GPU","NVIDIA","Driver profiles and utilities","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
         Section("INPUT","Input","Peripheral routing","pointer|Mouse|Pointer speed and scrolling","typing|Keyboard|Repeat speed and delay","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
         Section("DISPLAY","Display","Monitor configuration","windisplay","display","cru");
-        Section("DESKTOP","Desktop","Shell and taskbar","winrust","@rustyfiles|RustyFiles|Pink HyperGlass file manager (keeps WinRust)","tray|Media bar and TraySense|Playback, placement and sensors","trayicons");
+        Section("DESKTOP","Desktop","Shell and taskbar","winrust","@rustyfiles|RustyFiles|Install or update; choose default in RustyFiles (keeps WinRust)","tray|Media bar and TraySense|Playback, placement and sensors","trayicons");
         Section("AUDIO","Audio","Playback and Discord","!eqsetup|Apply EQ profile|Set up Equalizer APO for Moondrop LAN","rpc","rpc-edit","rpc-extras");
         Section("STARTUP","Startup","Sign-in applications","startup");
         Section("APPS","Apps","Uninstall and review leftovers","uninstaller");

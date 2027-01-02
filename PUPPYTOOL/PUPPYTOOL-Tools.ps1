@@ -139,28 +139,20 @@ function Install-To($id, $file) {
 function Find-Exe($id, $pattern) {
     Get-ChildItem (Join-Path $TR $id) -Recurse -File -Filter $pattern -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } | Select-Object -First 1
 }
-# Portable distribution uses <root>\current\rustyfiles.exe and <root>\.portable.
-function Get-RustyFilesRoot($exe) {
-    $folder = $exe.Directory
-    if ($folder.Name -ne 'current' -or !(Test-Path -LiteralPath (Join-Path $folder.Parent.FullName '.portable') -PathType Leaf)) {
-        throw 'Unexpected RustyFiles portable package layout.'
-    }
-    return $folder.Parent.FullName
-}
-function Initialize-RustyFiles($exe) {
-    $data = Join-Path (Get-RustyFilesRoot $exe) 'data'
-    New-Item -ItemType Directory -Path $data -Force | Out-Null
-    $config = Join-Path $data 'settings.toml'
-    # Never overwrite existing settings or inherited changes. Portable mode leaves Windows' folder handler alone.
-    if (!(Test-Path -LiteralPath $config)) {
-        $preset = @'
+# Installed (not portable) RustyFiles uses AppData and Velopack's stable per-user path.
+# Its upstream first-run confirmation owns folder/Win+E registration and rollback.
+function Initialize-RustyFiles([string]$config,[int]$windowsBuild) {
+    if (Test-Path -LiteralPath $config) { return }
+    New-Item -ItemType Directory -Path (Split-Path -Parent $config) -Force | Out-Null
+    $keep = if ($windowsBuild -ge 26200) { 'true' } else { 'false' }
+    $preset = @"
 theme = "dark"
 backdrop = "glass"
 accent_color = "#F29BAF"
 hg_freeze_behind = true
-run_in_background = false
-auto_update = false
-quick_setup_closed = true
+run_in_background = $keep
+auto_update = true
+quick_setup_closed = false
 dock_enabled = false
 catch_explorer_windows = false
 shell_desktop_cover = false
@@ -169,9 +161,49 @@ shell_own_switcher = false
 shell_tray_host = false
 shell_hide_taskbar = false
 shell_volume_keys = false
-'@
-        [IO.File]::WriteAllText($config,$preset + [Environment]::NewLine,(New-Object Text.UTF8Encoding($false)))
+"@
+    [IO.File]::WriteAllText($config,$preset + [Environment]::NewLine,(New-Object Text.UTF8Encoding($false)))
+}
+function Install-RustyFiles {
+    if ([Diagnostics.Process]::GetCurrentProcess().SessionId -eq 0) { throw 'RustyFiles must be installed in the signed-in user session.' }
+    $folder = Join-Path $env:LOCALAPPDATA 'rustyfiles'
+    $exe = Join-Path $folder 'current\rustyfiles.exe'
+    $config = Join-Path $env:APPDATA 'rustyfiles\settings.toml'
+    $installed = Test-Path -LiteralPath $exe -PathType Leaf
+    $version = if ($installed) { (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion } else { '' }
+    if ($installed -and !(Ver $version)) { $version = Get-Installed 'rustyfiles-native' }
+    $release = $null
+    try { $release = Get-GitHubRelease 'gelenmedya/rustyfiles' '^rustyfiles-win-Setup\.exe$' }
+    catch { L ("RustyFiles update check unavailable: " + $_.Exception.Message) 'Yellow' }
+    if (!$installed -and !$release) { throw 'RustyFiles stable release could not be retrieved.' }
+    if (!$installed -or ($release -and $version -and (Newer $release.ver $version))) {
+        if (!$release -or $release.digest -notmatch '^sha256:[a-f0-9]{64}$') {
+            if (!$installed) { throw 'RustyFiles official SHA-256 digest unavailable.' }
+            L 'Checksum unavailable; keeping existing RustyFiles.' 'Yellow'
+        } elseif ($installed -and (Get-Process -Name rustyfiles -ErrorAction SilentlyContinue)) {
+            L 'Close RustyFiles completely to install the new version, or let its built-in updater finish.' 'Yellow'
+        } else {
+            Initialize-RustyFiles $config ([Environment]::OSVersion.Version.Build)
+            $tmp = Join-Path $env:TEMP ("CuteTool-rf-" + [guid]::NewGuid().ToString('N') + '.exe')
+            try {
+                Get-File $release.url $tmp
+                if (("sha256:" + (Get-FileHash -LiteralPath $tmp -Algorithm SHA256).Hash) -ne $release.digest) { throw 'RustyFiles installer checksum mismatch.' }
+                $log = Join-Path $Root 'rustyfiles-install.log'
+                $proc = Start-Process -FilePath $tmp -ArgumentList @('--silent','--log',('"{0}"' -f $log)) -PassThru
+                if (!$proc.WaitForExit(300000)) { throw 'RustyFiles installer is still running; see its log.' }
+                if ($proc.ExitCode -ne 0 -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "RustyFiles installation failed (exit $($proc.ExitCode)); see $log" }
+                New-Item -ItemType Directory -Path (Join-Path $TR 'rustyfiles-native') -Force | Out-Null
+                Set-Installed 'rustyfiles-native' $release.ver
+                L "RustyFiles installed: $($release.ver)" 'Green'
+            } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+        }
     }
+    if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'RustyFiles installed executable not found.' }
+    Initialize-RustyFiles $config ([Environment]::OSVersion.Version.Build)
+    if (!$NoLaunch -and ($installed -or !(Get-Process -Name rustyfiles -ErrorAction SilentlyContinue))) {
+        Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
+    }
+    L 'Set RustyFiles as the default in its first-run prompt (or Settings > rustyfiles and Windows); leave Windows shell, dock and Open/Save integration disabled.' 'Cyan'
 }
 
 # generic GitHub tool: check, update, return exe
@@ -184,11 +216,7 @@ function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusT
     try { $rel = Get-GitHubRelease $repo $assetRegex } catch { $rel = $null; $checkFailed = $true; L ("update check failed - GitHub could not be reached: " + $_.Exception.Message) 'Yellow' }
     if ($checkFailed -and -not $inst) { Fail 'GitHub could not be reached right now (no internet, or blocked) - try again in a few minutes' }
     if ($rel -and (Newer $rel.ver $inst)) {
-        $strict = $repo -like 'lxeoz/*' -or $id -eq 'rustyfiles'
-        if ($id -eq 'rustyfiles' -and $inst -and (Get-Process -Name rustyfiles -ErrorAction SilentlyContinue)) {
-            L 'New RustyFiles release available. Close RustyFiles completely and open this action again to update safely.' 'Yellow'
-            return (Find-Exe $id $exePattern)
-        }
+        $strict = $repo -like 'lxeoz/*'
         if ($strict -and $rel.digest -notmatch '^sha256:[a-f0-9]{64}$') {
             if ($inst) { L 'Release checksum unavailable; retaining installed version.' 'Yellow'; return (Find-Exe $id $exePattern) }
             Fail 'Official SHA-256 digest unavailable; try again when GitHub API is reachable.'
@@ -211,19 +239,6 @@ function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusT
                 $candidate = Find-Exe $stageId $exePattern
                 if (!$candidate) { throw "Extraction did not produce $exePattern" }
                 if ($id -eq 'kernelprofiler' -and !(Test-Path -LiteralPath (Join-Path $candidate.DirectoryName 'kprof.exe'))) { throw 'Kernel Profiler recorder is missing.' }
-                if ($id -eq 'rustyfiles') {
-                    $portableRoot = Get-RustyFilesRoot $candidate
-                    $previous = Find-Exe $id $exePattern
-                    if ($previous) {
-                        $priorData = Join-Path (Get-RustyFilesRoot $previous) 'data'
-                        $nextData = Join-Path $portableRoot 'data'
-                        if (Test-Path -LiteralPath $priorData) {
-                            New-Item -ItemType Directory -Path $nextData -Force | Out-Null
-                            Get-ChildItem -LiteralPath $priorData -Force | Copy-Item -Destination $nextData -Recurse -Force -ErrorAction Stop
-                        }
-                    }
-                    Initialize-RustyFiles $candidate
-                }
                 Set-Installed $stageId $rel.ver
                 if (Test-Path -LiteralPath $live) { Move-Item -LiteralPath $live -Destination $old }
                 try { Move-Item -LiteralPath $stage -Destination $live } catch {
@@ -271,19 +286,7 @@ function Update-Cru {
 New-Item -ItemType Directory -Path $TR -Force | Out-Null
 L "===== $Tool =====" 'Magenta'
 switch ($Tool) {
-    'rustyfiles' {
-        $e = Update-GitHubTool 'rustyfiles' 'gelenmedya/rustyfiles' '^rustyfiles-win-Portable\.zip$' 'rustyfiles.exe'
-        Initialize-RustyFiles $e
-        $programs = [Environment]::GetFolderPath('Programs')
-        if ($programs) {
-            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $programs 'RustyFiles.lnk'))
-            $shortcut.TargetPath = $e.FullName
-            $shortcut.WorkingDirectory = $e.DirectoryName
-            $shortcut.Save()
-        }
-        if (!$NoLaunch) { Start-Process -FilePath $e.FullName -WorkingDirectory $e.DirectoryName }
-        Done
-    }
+    'rustyfiles' { Install-RustyFiles; Done }
     'explorerglass' {
         if ($NoLaunch) { Done }
         if ([Environment]::OSVersion.Version.Build -lt 22000) { Fail 'Explorer glass preview requires Windows 11.' }
