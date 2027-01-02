@@ -13,3 +13,5 @@ CuteOS's control app (PUPPYTOOL) and CuteShell (taskbar, Start menu, window colo
 ## Background actions
 
 Tools checks upstream releases when opened. Noninteractive actions run without a console; the result and both output streams are saved under the Desktop CuteOS Manual `logs` directory. Restore and advanced diagnostic menus use graphical prompts rather than a console when started from the dashboard. Firmware writes are never initiated automatically. Explorer glass is opt-in until Windows compatibility and performance have been tested.
+
+- [RustyFiles](https://github.com/gelenmedya/rustyfiles) by gelenmedya — optional portable HyperGlass file manager, downloaded from official stable releases. WinRust owns the taskbar; Windows Explorer remains the default folder handler.

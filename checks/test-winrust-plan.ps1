@@ -47,12 +47,12 @@ try {
 $dir = Join-Path $env:LOCALAPPDATA 'CuteOS'
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $defaultPlan = & $theme -Plan | ConvertFrom-Json
-if ($defaultPlan.Style -ne 'Seaside') { throw 'Wrong default palette' }
+if ($defaultPlan.Style -ne 'Seaside' -or $defaultPlan.Settings.'colors.txt' -notmatch '(?m)^bg=191B2A$' -or $defaultPlan.Settings.'colors.txt' -notmatch '(?m)^line=605575$') { throw 'Wrong default palette' }
 foreach ($name in 'Seaside','Hu Tao','Cappie','Phoenix') {
     $plan = & $theme -Style $name -Plan | ConvertFrom-Json
     if ($plan.Style -ne $name -or $plan.Settings.'bar-opacity.txt' -ne '0' -or
         $plan.Settings.'align-left.txt' -ne '0' -or $plan.Settings.'start-left.txt' -ne '0' -or
-        $plan.Settings.'style.txt' -ne 'normal' -or @($plan.Themes).Count -ne 4) { throw "Invalid WinRust theme plan: $name" }
+        $plan.Settings.'appdata:topbar-no-tray-line.txt' -ne '1' -or $plan.Settings.'style.txt' -ne 'normal' -or @($plan.Themes).Count -ne 4) { throw "Invalid WinRust theme plan: $name" }
     foreach ($key in 'bg','line','hover','active','accent','text','dim') {
         if ($plan.Settings.'colors.txt' -notmatch "(?m)^${key}=[0-9A-F]{6}$") { throw "Missing $key in $name" }
     }
@@ -85,14 +85,14 @@ try {
     if (!$rejected -or (Test-Path (Join-Path $tmp 'WinRust'))) { throw 'Accepted stale handoff marker' }
     New-Item -ItemType File -Path (Join-Path $tmp 'topbar\topbar.exe') | Out-Null
     & $theme -Style Seaside
-    foreach ($n in 'gear','search','taskview','clock','network','sound','lang') {
+    foreach ($n in 'gear','search','taskview','clock','network','sound','lang','tray-line') {
         if ((Get-Content -LiteralPath (Join-Path $env:APPDATA "topbar-no-$n.txt") -Raw) -ne '1') { throw "Taskbar item not hidden: $n" }
     }
     if ((Get-Content -LiteralPath (Join-Path $env:APPDATA 'topbar-hide-tray-icons.txt') -Raw) -notmatch 'PUPPYTOOL.exe') { throw 'Tray icons not hidden' }
     if (!(Test-Path (Join-Path $tmp 'WinRust\colors.txt'))) { throw 'First theme sync failed' }
     & $theme -Style Seaside
     & $theme -Action Undo
-    if (Test-Path (Join-Path $env:APPDATA 'topbar-no-gear.txt')) { throw 'Repeated sync lost original undo baseline' }
+    if ((Test-Path (Join-Path $env:APPDATA 'topbar-no-gear.txt')) -or (Test-Path (Join-Path $env:APPDATA 'topbar-no-tray-line.txt'))) { throw 'Repeated sync lost original undo baseline' }
     $tpath = Join-Path $tmp 'WinRust\themes.txt'
     $original = "Personal`tnormal`t85`tbg=112233;"
     [IO.File]::WriteAllText($tpath,$original)
@@ -124,3 +124,33 @@ $plan=& $repair -Plan | ConvertFrom-Json
 if ($plan.Registry -lt 300 -or $plan.Services -lt 10 -or $plan.Tasks -lt 10 -or $plan.DestructiveSetup) {throw 'Unexpected repair scope'}
 & $baseline -Action SelfTest
 Write-Host 'Repair catalog, typed registry write and guarded undo verified.'
+
+# RustyFiles: exercise the exact preset helper with a fake portable layout; no downloads or shell registration.
+$toolScript = Join-Path (Split-Path -Parent $Controller) 'PUPPYTOOL-Tools.ps1'
+$tokens=$null; $errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile($toolScript,[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw 'Tools script failed syntax validation' }
+foreach ($fn in 'Get-RustyFilesRoot','Initialize-RustyFiles') {
+    $def=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn},$true)
+    if (!$def) { throw "Missing $fn" }
+    . ([scriptblock]::Create($def.Extent.Text))
+}
+$rfTemp=Join-Path ([IO.Path]::GetTempPath()) ('cute-rf-' + [guid]::NewGuid().ToString('N'))
+try {
+    New-Item -ItemType Directory -Path (Join-Path $rfTemp 'current') -Force | Out-Null
+    $exe=New-Item -ItemType File -Path (Join-Path $rfTemp 'current\rustyfiles.exe')
+    $rejected=$false
+    try { Initialize-RustyFiles $exe } catch { $rejected=$true }
+    if (!$rejected) { throw 'Non-portable layout accepted' }
+    New-Item -ItemType File -Path (Join-Path $rfTemp '.portable') | Out-Null
+    Initialize-RustyFiles $exe
+    $conf=Join-Path $rfTemp 'data\settings.toml'
+    $actual=Get-Content -LiteralPath $conf -Raw
+    foreach ($line in 'theme = "dark"','backdrop = "glass"','accent_color = "#F29BAF"','dock_enabled = false','catch_explorer_windows = false','shell_win_key = false','hg_freeze_behind = true') {
+        if ($actual -notmatch [regex]::Escape($line)) { throw "Missing RustyFiles preset: $line" }
+    }
+    [IO.File]::AppendAllText($conf,'# user setting')
+    Initialize-RustyFiles $exe
+    if ((Get-Content -LiteralPath $conf -Raw) -notmatch '# user setting') { throw 'Existing RustyFiles config overwritten' }
+} finally { Remove-Item -LiteralPath $rfTemp -Recurse -Force -ErrorAction SilentlyContinue }
+Write-Host 'RustyFiles portable glass preset and non-destructive config handling verified.'
