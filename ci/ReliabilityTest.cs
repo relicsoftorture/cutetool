@@ -13,6 +13,20 @@ static class ReliabilityTest
     static Dictionary<string, object> J(string f) { return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(f).TrimStart('﻿')); }
     static int Main()
     {
+        // Real hidden PowerShell fixture: no registry or hardware changes.
+        string jobs=Path.Combine(Path.GetTempPath(),"CuteTool-test-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(jobs);
+        try {
+            string script=Path.Combine(jobs,"fixture.ps1");
+            File.WriteAllText(script,"Write-Output 'fixture-ok'; exit 0");
+            var good=ScriptRunner.Run(script,"");
+            Check(good.Code==0 && File.ReadAllText(good.File).Contains("fixture-ok"),"script: success logged");
+            File.WriteAllText(script,"[Console]::Error.WriteLine('fixture-error'); exit 7");
+            var bad=ScriptRunner.Run(script,"");
+            Check(bad.Code==7 && File.ReadAllText(bad.File).Contains("fixture-error"),"script: error logged");
+            var missing=ScriptRunner.Run(Path.Combine(jobs,"absent.ps1"),"");
+            Check(missing.Code!=0 && File.ReadAllText(missing.File).Contains("ERROR"),"script: missing file logged");
+        } finally { Directory.Delete(jobs,true); }
         Directory.CreateDirectory(Config.Root);
         string f = Config.FilePath, bak = f + ".bak";
         if (File.Exists(f)) File.Delete(f); if (File.Exists(bak)) File.Delete(bak);

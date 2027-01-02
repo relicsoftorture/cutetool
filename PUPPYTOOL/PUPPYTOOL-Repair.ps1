@@ -31,9 +31,14 @@ function Skip([string]$reason) {$script:skipped++; L "SKIP: $reason"}
 function Child([string]$path,[string[]]$arguments=@()) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing bundled component: $path" }
     # Isolate legacy scripts that use exit; preserve the parent log and continue other steps.
-    $argList=@('-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $path))+$arguments
-    $p=Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -NoNewWindow -Wait -PassThru
-    if ($p.ExitCode -ne 0) {throw "$([IO.Path]::GetFileName($path)) exit $($p.ExitCode)"}
+    $argList=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $path))+$arguments
+    if ($env:CUTETOOL_BACKGROUND -eq '1') {
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $path @arguments
+        if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($path)) exit $LASTEXITCODE" }
+    } else {
+        $p=Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -WindowStyle Hidden -Wait -PassThru
+        if ($p.ExitCode -ne 0) {throw "$([IO.Path]::GetFileName($path)) exit $($p.ExitCode)"}
+    }
 }
 try {
     try {$held=$mutex.WaitOne(0)} catch [Threading.AbandonedMutexException] {$held=$true}
@@ -86,12 +91,17 @@ try {
         } else {Skip 'NVIDIA profile: current Inspector/profile missing or Inspector is open. Use GPU > NVIDIA profile.'}
     } else {Skip 'NVIDIA-specific settings on non-NVIDIA PC'}
     Step 'Dependency preparation and enabled match-report recovery' {Child (Join-Path $PSScriptRoot 'PUPPYTOOL-Dependencies.ps1') @('-Action','Prepare','-SkipRuntimes')}
+    Step 'RustyFiles installed file manager (preserve existing folder choice)' {
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PUPPYTOOL-Tools.ps1') -Tool rustyfiles -NoLaunch
+        if ($LASTEXITCODE -ne 0) { throw "RustyFiles repair exited $LASTEXITCODE" }
+    }
     Step 'Configured feature-version pin' {PT-FeaturePin {param($m) L $m}}
     L 'Not repeated: boot/BCD, driver install, app removal, security and logging changes, device disabling, permissions, clean-up/resetbase, display/CRU, affinity masks, fan curves, accessibility or shell replacement.'
     L "Repair finished: $failed failed stages, $skipped skipped components. Review repair-baseline.log and repair.log. Baseline undo: CuteOS-RepairBaseline.ps1 -Action Undo."
     $chk=Join-Path $PT.Root 'Check-CuteOS.ps1'
-    if (Test-Path -LiteralPath $chk) {
-        try {Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $chk)) -NoNewWindow} catch {L "Report could not open: $($_.Exception.Message)"}
+    if ($env:CUTETOOL_BACKGROUND -eq '1') { L 'Automatic report window suppressed; see the saved repair logs.' }
+    elseif (Test-Path -LiteralPath $chk) {
+        try {Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $chk)) -WindowStyle Hidden} catch {L "Report could not open: $($_.Exception.Message)"}
     } else {Start-Process notepad.exe ('"{0}"' -f (Join-Path $PT.Root 'repair.log'))}
     if ($failed) {exit 1}
 } finally {if ($held) {$mutex.ReleaseMutex()};$mutex.Dispose()}

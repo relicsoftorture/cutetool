@@ -608,17 +608,17 @@ class Hud : Form, IMessageFilter
         groups.Clear(); entries.Clear();
         Section("HOME","Overview","CuteOS and game automation","quickBoost|ThreadBoost|Game thread placement","quickDiscord|Discord input|Runs while ThreadBoost is on","!check|Check CuteOS|Verify installed configuration","!repair|Repair CuteOS|Reapply the installed baseline","gameprofiles","games","compare");
         Section("CPU","CPU","ThreadBoost and scheduling","threadboost","discord-input","scheduler","performance-lab","interrupts","latency|ISR / DPC test|Inspect driver execution times","!boostlog|Thread Director log|Review thread placement");
-        Section("GPU","NVIDIA","Driver profiles and utilities","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvtoolkit|NvToolKit|NVIDIA utilities","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
+        Section("GPU","NVIDIA","Driver profiles and utilities","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
         Section("INPUT","Input","Peripheral routing","pointer|Mouse|Pointer speed and scrolling","typing|Keyboard|Repeat speed and delay","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
         Section("DISPLAY","Display","Monitor configuration","windisplay","display","cru");
-        Section("DESKTOP","Desktop","Shell and taskbar","winrust","tray|Media bar and TraySense|Playback, placement and sensors","trayicons");
+        Section("DESKTOP","Desktop","Shell and taskbar","winrust","@rustyfiles|RustyFiles|Install or update; choose default in RustyFiles (keeps WinRust)","tray|Media bar and TraySense|Playback, placement and sensors","trayicons");
         Section("AUDIO","Audio","Playback and Discord","!eqsetup|Apply EQ profile|Set up Equalizer APO for Moondrop LAN","rpc","rpc-edit","rpc-extras");
         Page(Group("monoSTARTUP","STARTUP"),"monoSTARTUP","Startup","Sign-in applications","autoruns",delegate{return SystemTools.NewAutoruns();}).NoCache=true;
         sectionMap["startup"]="monoSTARTUP";
         entries.Add(new SearchEntry{Title="Startup",Hint="Sign-in applications",Keys="startup autoruns",Run=delegate{Go("monoSTARTUP");}});
         Section("APPS","Apps","Uninstall and review leftovers","uninstaller");
-        Section("TOOLS","Tools","External utilities","@biosedit|BIOS Editor|Open the standalone firmware editor","@nvtoolkit|NvToolKit|NVIDIA utilities");
-        Section("SETTINGS","Settings","CuteTool preferences","updates|Updates|Check for new releases","~motion|Reduced motion|Interface animations","!more|More options|Rollback, exit and utilities");
+        Section("TOOLS","Tools","Maintained utilities by lxeoz","@kernelprofiler|Kernel Profiler|Trace frametimes, stutters and ISR/DPC","@nvtoolkit|NvToolKit|NVIDIA controls and diagnostics","@biosedit|BIOS Editor|Edit and compare AMI firmware dumps");
+        Section("SETTINGS","Settings","CuteTool preferences","updates|Updates|Check for new releases","~motion|Reduced motion|Interface animations","!logs|Logs|Open saved script results","!more|More options|Rollback, exit and utilities");
         Page(new NavGroup{Title="INPUT"},"pointer","Mouse","Pointer and wheel","",delegate{return new InputWorkbench(true);}).NoCache=true;
         Page(new NavGroup{Title="INPUT"},"typing","Keyboard","Repeat and delay","",delegate{return new InputWorkbench(false);}).NoCache=true;
         sectionMap["pointer"]=sectionMap["typing"]="monoINPUT";
@@ -914,6 +914,7 @@ class Hud : Form, IMessageFilter
         p.Card("Individual components")
             .Add(55,Tile("File manager","Standalone, keep Explorer",delegate{WinRustCommand("FileManager");}),Tile("File search","Rust NTFS search",delegate{WinRustCommand("Search");}),Tile("Task Manager","Replace Task Manager",delegate{WinRustCommand("TaskManager");}))
             .Add(55,Tile("Manage components","Official installer & settings",delegate{WinRustCommand("Manage");}),Tile("Status","Installed components",delegate{WinRustCommand("Status");}));
+        p.Card("Seaside Glass (preview)").Add(55,Tl("explorerglass", "Enable Explorer glass", "Optional acrylic effect; reopen Explorer"),Tl("explorerglassundo", "Disable Explorer glass", "Restore standard Explorer surfaces"));
         p.Card("Media bar").Add(48,Link("Media bar settings","On the WinRust taskbar; drag to a free spot","tray")).Add(42,Note("Right-click the media bar to switch to beside-taskbar placement if app icons are crowded."));
         p.Card("Recovery").Add(55,Tile("Repair app launches","Restore Windows Task Manager and report launch compatibility",delegate{WinRustCommand("RepairLaunch");})).Add(55,Tile("Return to CuteShell","Uninstall WinRust and restore desktop",delegate{WinRustCommand("Rollback");}))
             .Add(62,Note("Uses the latest verified stable WinRust release. If the screen is blank, press Ctrl+Alt+Del, open Task Manager, run explorer.exe, then roll back WinRust."));
@@ -922,7 +923,7 @@ class Hud : Form, IMessageFilter
     Control BuildGpu()
     {
         FlowPage p = new FlowPage();
-        p.Card("PROFILES").Add(50, Tl("nvprofile", "NVIDIA profile", "re-import CuteOS profile"), Tl("nvpi", "Profile Inspector", "advanced driver profiles"), Tl("nvtoolkit", "NvToolKit", "driver utilities"));
+        p.Card("PROFILES").Add(50, Tl("nvprofile", "NVIDIA profile", "re-import CuteOS profile"), Tl("nvpi", "Profile Inspector", "advanced driver profiles"));
         p.Card("DRIVER & TUNING").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Link("Driver manager", "install, compare, go back", "drivers"), Link("GPU tuning", "clocks, scheduling, evidence", "gputune"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
         return p;
     }
@@ -1754,7 +1755,7 @@ class Hud : Form, IMessageFilter
         }
         return false;
     }
-    static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "nvpi", "nvclean", "hwinfo" };
+    static readonly string[] Updatable = new string[] { "biosedit", "nvtoolkit", "kernelprofiler", "nvpi", "nvclean", "hwinfo" };
     void RefreshToolSubs()
     {
         if (app == null) return;

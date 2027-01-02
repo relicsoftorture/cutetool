@@ -547,9 +547,10 @@ static class ScriptRunner
             UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,
             RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Path.GetDirectoryName(script)};
     }
+    internal static string ActionLogFolder(){string personal=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),"CuteOS Manual");string shared=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),"CuteOS Manual");return Path.Combine(Directory.Exists(personal)||!Directory.Exists(shared)?personal:shared,"logs");}
     static string LogPath(string script)
     {
-        string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),"CuteOS Manual","logs");
+        string dir=ActionLogFolder();
         string name=DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Path.GetFileNameWithoutExtension(script)+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".log";
         try{Directory.CreateDirectory(dir);return Path.Combine(dir,name);}
         catch{dir=Path.Combine(Config.Root,"logs");Directory.CreateDirectory(dir);return Path.Combine(dir,name);}
@@ -566,6 +567,7 @@ static class ScriptRunner
                     if(!File.Exists(script))throw new FileNotFoundException("Script is missing.",script);
                     using(Process p=new Process()){
                         p.StartInfo=Info(script,args);
+                        p.StartInfo.EnvironmentVariables["CUTETOOL_BACKGROUND"]="1";p.StartInfo.EnvironmentVariables["CUTETOOL_ACTION_LOG"]=r.File;
                         p.OutputDataReceived+=delegate(object o,DataReceivedEventArgs e){if(e.Data!=null)lock(gate)log.WriteLine(e.Data);};
                         p.ErrorDataReceived+=delegate(object o,DataReceivedEventArgs e){if(e.Data!=null)lock(gate){log.WriteLine("STDERR: "+e.Data);r.Error=e.Data;}};
                         if(!p.Start())throw new InvalidOperationException("PowerShell did not start.");
@@ -573,7 +575,7 @@ static class ScriptRunner
                         p.WaitForExit();r.Code=p.ExitCode;
                     }
                 }catch(Exception ex){r.Error=ex.Message;log.WriteLine("ERROR: "+ex.Message);}
-                log.WriteLine(DateTime.Now.ToString("o")+"  Exit code: "+r.Code);
+                log.WriteLine(DateTime.Now.ToString("o")+"  "+(r.Code==0?"SUCCESS":"ERROR")+"  Exit code: "+r.Code);
             }
         }catch(Exception ex){r.Error=ex.Message;Log.W("Script log failure: "+ex.Message);r.Code=-1;}
         Log.W(Path.GetFileName(script)+" exit "+r.Code+" log: "+r.File);return r;
@@ -8916,6 +8918,7 @@ class TrayApp : ApplicationContext
         if (id == "displaymanager" || id == "displayundo") { hud.ShowTool("display"); return; }
         if ((id == "restart64" || id == "displaymanager" || id == "displayundo") && activeGame.Length > 0) { Balloon("Close the game first - restarting the graphics driver would crash it."); return; }
         if (id == "trinity") { OpenTrinity(); return; }
+        if (id == "explorerglass" && MessageBox.Show("Install the optional ExplorerBlurMica extension? It changes File Explorer only. Disable Explorer glass to undo it. Windows compatibility has not been verified on this PC.", "Explorer glass preview", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         RunScript(id=="nvprofile"?"NVIDIA profile":id,Path.Combine(Dir,"PUPPYTOOL-Tools.ps1"),"-Tool "+id+" -Quiet");
     }
     // update check first (when a token is saved), then open - like the other tools
@@ -9016,7 +9019,7 @@ class TrayApp : ApplicationContext
                 try { ProcessStartInfo si = new ProcessStartInfo("ipconfig.exe", "/flushdns"); si.CreateNoWindow = true; si.UseShellExecute = false; Process.Start(si).WaitForExit(5000); Balloon("DNS cache flushed."); } catch { }
                 break;
             case "tray": hud.ShowTool("tray"); break;
-            case "logs": hud.Hide(); try { Process.Start("explorer.exe", "\"" + Config.Root + "\""); } catch { } break;
+            case "logs": try { string logs = ScriptRunner.ActionLogFolder(); Directory.CreateDirectory(logs); Process.Start("explorer.exe", "\"" + logs + "\""); } catch { } break;
             case "manual": hud.Hide(); try { Process.Start("explorer.exe", "\"" + manual + "\""); } catch { } break;
             case "github": hud.ShowTool("updates"); break;
             

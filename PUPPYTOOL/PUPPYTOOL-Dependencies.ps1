@@ -143,6 +143,14 @@ try {
                 } else { Log 'Automatic WinRust activation skipped: existing shell or no interactive Explorer session.' }
             }
         } catch { $failures += "WinRust: $($_.Exception.Message)"; Log $failures[-1] }
+        if ($AutoWinRust) {
+            try {
+                # First interactive login: use the installed edition so native folder registration can be confirmed in RustyFiles.
+                & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PUPPYTOOL-Tools.ps1') -Tool rustyfiles
+                if ($LASTEXITCODE -ne 0) { throw "RustyFiles setup exited $LASTEXITCODE" }
+                Log 'RustyFiles prepared; its native default-file-manager confirmation preserves WinRust.'
+            } catch { $failures += "RustyFiles: $($_.Exception.Message)"; Log $failures[-1] }
+        }
         try {
             $config = Join-Path $root 'puppytool.json'
             $pm = Join-Path $PSScriptRoot 'PresentMon\PresentMon.exe'

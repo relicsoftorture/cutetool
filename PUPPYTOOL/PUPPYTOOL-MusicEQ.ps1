@@ -150,7 +150,7 @@ if (-not (Test-Path (Join-Path $EqRoot 'Configurator.exe'))) {
     Write-Host 'Installing Equalizer APO...'
     $p = Start-Process $dl -ArgumentList '/S' -PassThru -Wait
     L ('installer exit code {0}' -f $p.ExitCode)
-    if ($p.ExitCode -notin @(0,3010)) { exit 1 }
+    if ($p.ExitCode -notin @(0,3010)) { exit $p.ExitCode }
     Remove-Item $dl -Force -ErrorAction SilentlyContinue
 }
 if (-not (Test-Path $Cfg)) { L 'Equalizer APO folder not found after install'; exit 1 }

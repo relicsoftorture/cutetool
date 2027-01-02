@@ -22,6 +22,31 @@ try {
     foreach ($profile in @($base,(Join-Path $ToolDir 'CuteOS-v2-3060Ti.nip'))) {
         & $helper -ProfilePath $profile -PlanFrom $old -PlanTo $plan
         [xml]$doc=Get-Content -LiteralPath $plan -Raw
+        if ($profile -eq $base) {
+            $rows=@($doc.SelectNodes('/ArrayOfProfile/Profile[ProfileName="Base Profile"]/Settings/ProfileSetting'))
+            $seen=@{}
+            foreach ($row in $rows) {
+                $id=[uint32]$row.SettingID
+                if ($seen.ContainsKey($id)) {throw "Duplicate NVIDIA setting $id"}
+                $seen[$id]=[string]$row.SettingValue
+            }
+            # Noverse Minimal, with the upstream 30 FPS idle cap explicitly disabled.
+            $expected=@{
+                '277041174'='0' # Idle Application Max FPS Limit
+                '277041152'='0' # FRL Low Latency
+                '276757595'='1' # Antialiasing - Mode
+                '282245910'='1' # Anisotropic filtering mode
+                '11250721'='0' # Enable NIS 2.0
+                '5867816'='0' # Sharpening Filter
+                '14502139'='0' # Enable TrueHDR Feature
+                '3066610'='0' # Texture filtering - Trilinear optimization
+                '13510289'='20' # Texture filtering - Quality
+                '274197361'='1' # Power management mode
+            }
+            foreach ($key in $expected.Keys) {
+                if ($seen[[uint32]$key] -ne $expected[$key]) {throw "Unexpected Minimal setting $key"}
+            }
+        }
         $settings=@($doc.SelectNodes('/ArrayOfProfile/Profile[ProfileName="Test game"]/Settings/ProfileSetting'))
         if ($settings.Count -ne 2 -or @($settings | Where-Object SettingValue -ne '0').Count -ne 0) {throw 'App cap clearing failed'}
         if ($doc.SelectNodes('/ArrayOfProfile/Profile[ProfileName="Test game"]/Executeables/*').Count -ne 0 -or $doc.SelectNodes('/ArrayOfProfile/Profile[ProfileName="Unrelated"]').Count -ne 0) {throw 'Unrelated application changes'}

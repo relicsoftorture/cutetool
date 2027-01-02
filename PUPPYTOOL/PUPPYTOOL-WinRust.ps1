@@ -61,6 +61,14 @@ if ($Plan) {
 }
 function Invoke-CheckedProcess([string]$Path, [string[]]$Arguments) {
     if ($script:resolvedSha -and $Path -eq $script:exe -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $script:resolvedSha) { throw 'WinRust installer changed after verification.' }
+    if ($env:CUTETOOL_BACKGROUND -eq '1' -and $Arguments.Count -and $Path -eq $script:exe) {
+        Push-Location (Split-Path -Parent $Path)
+        try {
+            & $Path @Arguments
+            if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($Path)) exited with code $LASTEXITCODE" }
+        } finally { Pop-Location }
+        return
+    }
     $opts = @{FilePath=$Path; WorkingDirectory=(Split-Path -Parent $Path); PassThru=$true}
     if ($Arguments.Count) { $opts.ArgumentList = $Arguments }
     $p = Start-Process @opts

@@ -276,6 +276,7 @@ if ($Restore) {
     $done = @(); $created = New-Object System.Collections.ArrayList; $failed = ''
     # the Hub keeps its state in memory and writes it back - CuteTool is closed during a Hub restore and started again after
     $restartTool = ($sel -contains 'hub') -and -not $NoApply -and (Get-Process PUPPYTOOL -ErrorAction SilentlyContinue)
+    if ($restartTool -and $env:CUTETOOL_ACTION_LOG) { Start-Transcript -LiteralPath ($env:CUTETOOL_ACTION_LOG + '.restore.log') -Force | Out-Null }
     if ($restartTool) { PT-PausePuppytoolTask; Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1; L 'CuteTool closed for the Hub restore' }
     foreach ($c in $sel) {
         try { Restore-Category $info $c $created; $done += $c; L ('restored: ' + $Labels[$c]) }
@@ -306,3 +307,4 @@ Get-ChildItem $Base -Directory | Where-Object { $_.Name -notlike '_*' } | Sort-O
 L 'backup done. BIOS profile itself: save it in the BIOS (Save & Exit > Save Profiles > Save to File) - the SCEWIN export only imports on the same BIOS version.'
 if (-not $Yes) { Start-Process explorer.exe ('"' + $dst + '"') }
 
+if ($bad.Count -gt 0 -or @($m.failed).Count -gt 0) { exit 1 }
