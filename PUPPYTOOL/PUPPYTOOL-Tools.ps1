@@ -17,7 +17,7 @@
     scewin      SCEWIN export of the hidden BIOS settings (AMI publishes no updates)
     nvprofile   Re-import the CuteOS NVIDIA profile (updates Profile Inspector first)
 #>
-param([Parameter(Mandatory = $true)][string]$Tool, [switch]$NoLaunch, [switch]$SilentProfile)
+param([Parameter(Mandatory = $true)][string]$Tool, [switch]$NoLaunch, [switch]$SilentProfile, [switch]$Quiet)
 $ErrorActionPreference = 'Continue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = 'SilentlyContinue'
@@ -25,13 +25,14 @@ $Root = Join-Path $env:ProgramData 'PUPPYOS'
 $TR = Join-Path $Root 'Tools'
 $Manual = Join-Path $env:PUBLIC 'Desktop\CuteOS Manual'
 $UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-$Host.UI.RawUI.WindowTitle = "CuteTool - $Tool"
+if (!$Quiet -and !$SilentProfile) { try { $Host.UI.RawUI.WindowTitle = "CuteTool - $Tool" } catch {} }
 function L($m, [string]$c = 'Gray') {
     Write-Host $m -ForegroundColor $c
     Add-Content -LiteralPath (Join-Path $Root 'tools.log') -Value ('{0}  [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Tool, $m) -ErrorAction SilentlyContinue
 }
-function Fail($m) { L $m 'Red'; if (-not $NoLaunch -and -not $SilentProfile) { Read-Host 'Press Enter to close' | Out-Null }; exit 1 }
-function Done { L 'opening...' 'Green'; Start-Sleep -Milliseconds 1200; exit 0 }
+function Fail($m) { L $m 'Red'; if (-not $NoLaunch -and -not $SilentProfile -and -not $Quiet) { Read-Host 'Press Enter to close' | Out-Null }; exit 1 }
+function Done { L 'opening...' 'Green'; if (!$Quiet) { Start-Sleep -Milliseconds 1200 }; exit 0 }
+trap { Fail $_.Exception.Message }
 function Get-Installed($id) { $f = Join-Path $TR "$id\version.txt"; if (Test-Path $f) { (Get-Content $f -Raw).Trim() } else { '' } }
 function Set-Installed($id, $v) { Set-Content -LiteralPath (Join-Path $TR "$id\version.txt") -Value $v }
 function Ver($s) { $m = [regex]::Match("$s", '\d+(\.\d+)+'); if ($m.Success) { try { return [version]$m.Value } catch { } }; return $null }
@@ -160,7 +161,7 @@ function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusT
     } elseif ($rel) { L "up to date ($($rel.ver))" 'Green' }
     elseif (-not $inst) {
         L 'no download found in its GitHub releases - opening the project page' 'Yellow'
-        if (-not $NoLaunch -and -not $SilentProfile) { Start-Process "https://github.com/$repo"; Read-Host 'Press Enter to close' | Out-Null }; exit 1
+        if (-not $NoLaunch -and -not $SilentProfile -and -not $Quiet) { Start-Process "https://github.com/$repo"; Read-Host 'Press Enter to close' | Out-Null }; exit 1
     }
     $e = Find-Exe $id $exePattern
     if (-not $e) { Fail "$exePattern not found in $(Join-Path $TR $id)" }
@@ -199,12 +200,12 @@ switch ($Tool) {
             L 'SCEWIN placed next to BiosEditor' 'DarkGray'
         }
         L 'Tip: Export first and keep that file as a backup; always read the Import preview.' 'Yellow'
-        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
+        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -ErrorAction Stop }; Done
     }
     'nvtoolkit' {
         $e = Update-GitHubTool 'nvtoolkit' 'lxeoz/NvToolKit' '\.(exe|zip)$' '*.exe' -VirusTotal
         L 'Tip: a wrong driver DWORD can black-screen the driver - restore with %LOCALAPPDATA%\NvToolKit\NvToolKit-restore.reg (Safe Mode).' 'Yellow'
-        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
+        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -ErrorAction Stop }; Done
     }
     { $_ -in 'nvpi', 'nvprofile' } {
         $e = Update-GitHubTool 'nvpi' 'Orbmu2k/nvidiaProfileInspector' '\.zip$' 'nvidiaProfileInspector.exe'
@@ -217,12 +218,12 @@ switch ($Tool) {
             if ($NoLaunch) { L 'Profile staged; import skipped (NoLaunch).' 'Yellow'; exit 0 }
             L ('Importing NVIDIA profile: ' + $nip)
             try {
-                & (Join-Path $PSScriptRoot 'PUPPYTOOL-NvidiaProfile.ps1') -Inspector $e.FullName -ProfilePath $nip -Root $Root -Silent:$SilentProfile -Once:$SilentProfile
+                & (Join-Path $PSScriptRoot 'PUPPYTOOL-NvidiaProfile.ps1') -Inspector $e.FullName -ProfilePath $nip -Root $Root -Silent:($SilentProfile -or $Quiet) -Once:$SilentProfile
             } catch { Fail ('NVIDIA profile not verified: ' + $_.Exception.Message) }
             L 'Uncapped customized profile verified; restart your games. Details: nvidia-profile.log.' 'Green'
-            if (!$SilentProfile) { Start-Sleep 2 }; exit 0
+            if (!$SilentProfile -and !$Quiet) { Start-Sleep 2 }; exit 0
         }
-        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
+        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -ErrorAction Stop }; Done
     }
     'nvclean' {
         $inst = Get-Installed 'nvclean'; L ("installed: {0}" -f $(if ($inst) { $inst } else { 'not installed' }))
@@ -245,7 +246,7 @@ switch ($Tool) {
         $e = Find-Exe 'nvclean' 'NVCleanstall*.exe'
         if (-not $e) { L 'opening the TechPowerUp download page instead' 'Yellow'; Start-Process 'https://www.techpowerup.com/download/techpowerup-nvcleanstall/'; Start-Sleep 2; exit 1 }
         L 'Guide: CuteOS Manual\NVCleanstall\README.md' 'DarkGray'
-        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
+        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -ErrorAction Stop }; Done
     }
     'cru' {
         Update-Cru
@@ -255,7 +256,7 @@ switch ($Tool) {
         if (Test-Path $ap) {
             if ($NoLaunch) { & $ap -Install } else { L 'applying the CuteOS XG270 240 Hz profile...' 'Cyan'; & $ap }
         }
-        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
+        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -ErrorAction Stop }; Done
     }
     'restart64' {
         # CRU's restart64.exe restarts the graphics driver, so new CRU resolutions / refresh rates
@@ -266,7 +267,7 @@ switch ($Tool) {
         L 'Restarting the graphics driver: the screen goes black for a few seconds.' 'Yellow'
         L 'It normally comes back on its own; if it stays black for more than ~20 s, reboot.' 'DarkGray'
         Start-Sleep 2
-        $p = Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -PassThru -Wait
+        $p = Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -ErrorAction Stop -PassThru -Wait
         L ("restart64 exit code {0}" -f $p.ExitCode) 'Green'
         # Afterburner re-applies its profile after a driver restart only when it is told to
         $ab = Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburner.exe'
@@ -291,7 +292,7 @@ switch ($Tool) {
         } catch { L ("update check failed: " + $_.Exception.Message) 'Yellow' }
         $e = Find-Exe 'hwinfo' 'HWiNFO64.exe'
         if (-not $e) { Start-Process 'https://www.hwinfo.com/download/'; Fail 'HWiNFO could not be downloaded - the download page is open' }
-        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
+        if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName -ErrorAction Stop }; Done
     }
     'rawaccel' {
         $ra = Join-Path $env:ProgramFiles 'RawAccel'
@@ -325,3 +326,4 @@ switch ($Tool) {
     }
     default { Fail "unknown tool: $Tool" }
 }
+

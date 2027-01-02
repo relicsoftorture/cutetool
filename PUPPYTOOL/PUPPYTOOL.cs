@@ -535,6 +535,51 @@ static class Log
     }
 }
 
+// A single console-free runner for UI-triggered PowerShell work. The native
+// process is already elevated; never invoke RunAs or a visible console here.
+static class ScriptRunner
+{
+    internal sealed class Result { public int Code=-1; public string File="",Error=""; }
+    internal static ProcessStartInfo Info(string script,string args)
+    {
+        string exe=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+        return new ProcessStartInfo(exe,"-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \""+script+"\" "+args){
+            UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden,
+            RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=Path.GetDirectoryName(script)};
+    }
+    static string LogPath(string script)
+    {
+        string dir=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),"CuteOS Manual","logs");
+        string name=DateTime.Now.ToString("yyyyMMdd-HHmmss-fff")+"-"+Path.GetFileNameWithoutExtension(script)+"-"+Guid.NewGuid().ToString("N").Substring(0,8)+".log";
+        try{Directory.CreateDirectory(dir);return Path.Combine(dir,name);}
+        catch{dir=Path.Combine(Config.Root,"logs");Directory.CreateDirectory(dir);return Path.Combine(dir,name);}
+    }
+    public static Result Run(string script,string args)
+    {
+        Result r=new Result();
+        try{
+            r.File=LogPath(script);
+            using(StreamWriter log=new StreamWriter(r.File,false,new UTF8Encoding(false))){
+                log.AutoFlush=true;object gate=new object();
+                log.WriteLine(DateTime.Now.ToString("o")+"  "+Path.GetFileName(script)+" "+args);
+                try{
+                    if(!File.Exists(script))throw new FileNotFoundException("Script is missing.",script);
+                    using(Process p=new Process()){
+                        p.StartInfo=Info(script,args);
+                        p.OutputDataReceived+=delegate(object o,DataReceivedEventArgs e){if(e.Data!=null)lock(gate)log.WriteLine(e.Data);};
+                        p.ErrorDataReceived+=delegate(object o,DataReceivedEventArgs e){if(e.Data!=null)lock(gate){log.WriteLine("STDERR: "+e.Data);r.Error=e.Data;}};
+                        if(!p.Start())throw new InvalidOperationException("PowerShell did not start.");
+                        p.BeginOutputReadLine();p.BeginErrorReadLine();
+                        p.WaitForExit();r.Code=p.ExitCode;
+                    }
+                }catch(Exception ex){r.Error=ex.Message;log.WriteLine("ERROR: "+ex.Message);}
+                log.WriteLine(DateTime.Now.ToString("o")+"  Exit code: "+r.Code);
+            }
+        }catch(Exception ex){r.Error=ex.Message;Log.W("Script log failure: "+ex.Message);r.Code=-1;}
+        Log.W(Path.GetFileName(script)+" exit "+r.Code+" log: "+r.File);return r;
+    }
+}
+
 // ---------------------------------------------------------------- HUD controls
 // 3.30.0: cleaner HUD - tabs Home / Config / Tools / RPC, switches for on/off settings, puppy theme
 class VButton : Control
@@ -841,11 +886,13 @@ class PWindow : Form
 {
     public const int HeadH = 72;
     readonly string title, sub; readonly bool canMin; bool dwmRound;
+    [ThreadStatic] static bool embedding;
+    public static PWindow CreateEmbedded(Func<PWindow> make) { bool prev=embedding; embedding=true; try{return make();}finally{embedding=prev;} }
     int hoverBtn = 0;   // 1 close, 2 minimise
     public PWindow(string title, string sub, int w, int h, bool minimise)
     {
         this.title = title; this.sub = sub; canMin = minimise;
-        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ShowInTaskbar = true; KeyPreview = true;
+        FormBorderStyle = FormBorderStyle.None; StartPosition = FormStartPosition.CenterScreen; ShowInTaskbar = !embedding; if(embedding){Embedded=true;TopLevel=false;} KeyPreview = true;
         BackColor = Theme.Bg; ForeColor = Theme.Text; Font = Ui.Reg(9f); ClientSize = new Size(w, h); Text = "CUTETOOL - " + title;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw | ControlStyles.UserPaint, true);
         try { Icon = Theme.AppIcon(64, Theme.Accent); } catch { }
@@ -2829,7 +2876,7 @@ class IntelligenceForm : PWindow
         report.Text = "Select Run scan to collect a lightweight system snapshot. The scan is read-only and takes approximately 1–3 seconds.";
         report.HandleCreated += delegate { Ui.DarkScroll(report); }; Controls.Add(report);
         scan = Btn("Run scan", "collect fresh evidence", 20, 682, 184); scan.Primary = true; scan.Click += delegate { RunScan(); };
-        latency = Btn("DPC / ISR check", "measure during a game", 216, 682, 184); latency.Click += delegate { if (app == null) MessageBox.Show(this, "The latency check is unavailable in this UI preview.", "CuteTool"); else new LatencyForm(app).Show(); };
+        latency = Btn("DPC / ISR check", "measure during a game", 216, 682, 184); latency.Click += delegate { if (app == null) MessageBox.Show(this, "The latency check is unavailable in this UI preview.", "CuteTool"); else app.OpenPage("latency"); };
         copy = Btn("Copy report", "clipboard", 412, 682, 184); copy.Click += delegate { try { Clipboard.SetText(report.Text); } catch { } };
         save = Btn("Save report", "text file", 608, 682, 192); save.Click += delegate { SaveReport(); };
         Finish();
@@ -7815,7 +7862,7 @@ class TrayApp : ApplicationContext
             oldLow.Dispose();oldDesk.Dispose();
             hud=new Hud(this);hud.Bounds=previous.Bounds;
             bool show=previous.Visible;previous.Hide();previous.Dispose();
-            if(show){hud.Show();hud.Go(page);}
+            if(show){hud.Show();hud.Go(page);lock(scriptGate){if(scriptMessage.Length>0)hud.ScriptStatus(scriptMessage,scriptLogPath,scriptError);}}
         });}catch(InvalidOperationException){}
     }
 
@@ -7847,7 +7894,7 @@ class TrayApp : ApplicationContext
         m.Items.Add(new ToolStripSeparator());
         mLow = Item(m, "YURI", delegate { SetMode("LowLatency"); });
         m.Items.Add(new ToolStripSeparator());
-        Item(m, "Power plans...", delegate { new PowerForm().Show(); });
+        Item(m, "Power plans...", delegate { hud.ShowTool("power"); });
         m.Items.Add(new ToolStripSeparator());
         Item(m, "Open CUTETOOL", delegate { ShowHud(); });
         Item(m, "Screenshot  (Win + Shift + S)", delegate { PuppyScreenshot.Capture(); });
@@ -7877,8 +7924,8 @@ class TrayApp : ApplicationContext
         m.Opening += delegate { awakeItem.Checked = PowerTimer.KeepingAwake; };
         // Windows feature-update lock (3.40.49): stays on the installed version by default; a lock CuteTool didn't set is never changed
         ToolStripMenuItem pin = new ToolStripMenuItem("Windows version lock");
-        ToolStripMenuItem pinOn = new ToolStripMenuItem("Stay on the installed version", null, delegate { Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "-FeaturePin installed", false); Balloon("Windows stays on the installed version (log: repair.log)."); });
-        ToolStripMenuItem pinOff = new ToolStripMenuItem("Off - allow feature updates", null, delegate { Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "-FeaturePin off", false); Balloon("Windows version lock removed (only CuteTool's own lock is touched - log: repair.log)."); });
+        ToolStripMenuItem pinOn = new ToolStripMenuItem("Stay on the installed version", null, delegate { Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "-FeaturePin installed", false); });
+        ToolStripMenuItem pinOff = new ToolStripMenuItem("Off - allow feature updates", null, delegate { Ps(Path.Combine(Dir, "PUPPYTOOL-Repair.ps1"), "-FeaturePin off", false); });
         pin.DropDownItems.Add(pinOn); pin.DropDownItems.Add(pinOff);
         pin.DropDownOpening += delegate { string v = Config.Extra("windowsPin"); bool off = v == "off"; pinOff.Checked = off; pinOn.Checked = !off; };
         m.Items.Add(pin); Ui.StyleMenu(pin.DropDown);
@@ -7914,7 +7961,7 @@ class TrayApp : ApplicationContext
     // tray icon: solid power-mode indicator
     static Icon MakeIcon(Color c) { return Theme.AppIcon(32, c); }
     void ToggleHud() { if (hud.Visible && !hud.Minimised) hud.Hide(); else if (hud.Minimised || (DateTime.Now - hud.HiddenAt).TotalMilliseconds > 400) ShowHud(); }
-    public void ShowHud() { hud.ShowNearTray(); }
+    public void ShowHud() { hud.ShowNearTray(); lock(scriptGate){if(scriptMessage.Length>0)hud.ScriptStatus(scriptMessage,scriptLogPath,scriptError);} }
 
     // ---- Discord Rich Presence
     public void ToggleRpc()
@@ -8200,7 +8247,7 @@ class TrayApp : ApplicationContext
                     GitHub.Status = "Installing CuteTool " + latest + ". CuteTool will restart automatically.";
                     Log.W("update: " + mine + " -> " + latest + " verified published release");
                     try { File.WriteAllText(Path.Combine(Config.Root, "reopen-hud.txt"), "updates"); } catch { }
-                    var si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \""+inst+"\" -FromUpdate");
+                    var si = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \""+inst+"\" -FromUpdate");
                     si.UseShellExecute = false; si.CreateNoWindow = true;
                     using (Process child = Process.Start(si))
                     {
@@ -8773,7 +8820,7 @@ class TrayApp : ApplicationContext
             string summary = "";
             try
             {
-                ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" -Auto");
+                ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" -Auto");
                 si.UseShellExecute = false; si.CreateNoWindow = true;
                 using (Process p = Process.Start(si)) { if (!p.WaitForExit(30 * 60000)) { try { p.Kill(); } catch { } Log.W("network test: stopped after 30 min, adapter snapshot put back: " + PerfUi.Script("CuteOS-Network.ps1", "-Recover", 120)); } }
                 string rep = Path.Combine(Config.Root, "nic-test.txt");
@@ -8788,7 +8835,7 @@ class TrayApp : ApplicationContext
                     string clean = Path.Combine(Dir, "PUPPYTOOL-Clean.ps1");
                     if (File.Exists(clean))
                     {
-                        ProcessStartInfo ci = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + clean + "\" -Now");
+                        ProcessStartInfo ci = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + clean + "\" -Now");
                         ci.UseShellExecute = false; ci.CreateNoWindow = true;
                         using (Process c = Process.Start(ci)) c.WaitForExit(180000);
                     }
@@ -8813,7 +8860,7 @@ class TrayApp : ApplicationContext
                 string ps = Path.Combine(Dir, "CuteOS-PowerPlans.ps1");
                 if (File.Exists(ps))
                 {
-                    ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\"");
+                    ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\"");
                     si.UseShellExecute = false; si.CreateNoWindow = true;
                     using (Process p = Process.Start(si)) { if (!p.WaitForExit(90000)) Log.W("power plans: check still running after 90 s"); else Log.W("power plans checked (exit " + p.ExitCode + ")"); }
                 }
@@ -8826,59 +8873,39 @@ class TrayApp : ApplicationContext
     }
     // 3.46.4: Check / Repair used to hide CuteTool and run a hidden script - if the script was missing or failed,
     // nothing happened at all. Now CuteTool stays open, says what is running, and reports a failure.
-    void RunReport(string label, string script, string args, string doneMsg)
+    readonly object scriptGate=new object();
+    readonly HashSet<string> scriptJobs=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    string scriptMessage="",scriptLogPath="";bool scriptError;
+    void ScriptNotice(string message,string log,bool error)
     {
-        if (!File.Exists(script))
-        {
-            Log.W(label + ": script not found: " + script);
-            Balloon(label + ": " + Path.GetFileName(script) + " was not found. Update CuteTool or run the CuteOS installer again.");
-            return;
-        }
-        Balloon(label + " is running... the report opens in Notepad when it is done.");
-        Log.W(label + ": started " + script);
-        SynchronizationContext ui = SynchronizationContext.Current;
-        ThreadPool.QueueUserWorkItem(delegate
-        {
-            string msg = "";
-            try
-            {
-                ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\" " + args);
-                si.UseShellExecute = false; si.CreateNoWindow = true;
-                DateTime t0 = DateTime.Now;
-                using (Process p = Process.Start(si))
-                {
-                    if (!p.WaitForExit(180000)) { Log.W(label + ": still running after 3 minutes"); msg = label + " is taking longer than 3 minutes - it may be waiting for something."; }
-                    else
-                    {
-                        Log.W(label + ": finished, exit code " + p.ExitCode + ", " + (int)(DateTime.Now - t0).TotalSeconds + " s");
-                        if (p.ExitCode != 0) msg = label + " failed (exit code " + p.ExitCode + "). Details are in the log in C:\\ProgramData\\PUPPYOS.";
-                        else if (doneMsg.Length > 0) msg = doneMsg;
-                    }
-                }
-            }
-            catch (Exception ex) { Log.W(label + ": " + ex.Message); msg = label + " could not start: " + ex.Message; }
-            if (msg.Length > 0)
-            {
-                string m2 = msg;
-                if (ui != null) ui.Post(delegate { Balloon(m2); }, null); else Balloon(m2);
-            }
+        lock(scriptGate){scriptMessage=message;scriptLogPath=log;scriptError=error;}
+        try{
+            if(hud!=null&&hud.IsHandleCreated&&!hud.IsDisposed)hud.BeginInvoke((MethodInvoker)delegate{
+                if(!hud.IsDisposed){hud.ScriptStatus(scriptMessage,scriptLogPath,scriptError);if(!hud.Visible)Balloon(scriptMessage);}
+            });
+        }catch(InvalidOperationException){}
+    }
+    public void RunScript(string label,string script,string args)
+    {
+        string key=script+"|"+args;
+        lock(scriptGate){if(!scriptJobs.Add(key)){ScriptNotice(label+" is already running.","",false);return;}}
+        ScriptNotice(label+" — running in background…","",false);
+        ThreadPool.QueueUserWorkItem(delegate{
+            try{
+                ScriptRunner.Result r=ScriptRunner.Run(script,args);
+                ScriptNotice(label+(r.Code==0?" — completed":" — ERROR (exit "+r.Code+")"),r.File,r.Code!=0);
+            }finally{lock(scriptGate)scriptJobs.Remove(key);}
         });
     }
-    static void Ps(string script, string args, bool visible)
-    {
-        if (!File.Exists(script)) return;
-        ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass " + (visible ? "" : "-WindowStyle Hidden ") + "-File \"" + script + "\" " + args);
-        si.UseShellExecute = false; si.CreateNoWindow = !visible;
-        try { Process.Start(si); } catch (Exception ex) { Log.W("start " + script + ": " + ex.Message); }
-    }
+    void RunReport(string label,string script,string args,string doneMsg){RunScript(label,script,args);}
+    void Ps(string script,string args,bool visible){RunScript(Path.GetFileNameWithoutExtension(script),script,args);}
     public Config Cfg { get { return cfg; } }
     public void Tool(string id)
     {
         if (id == "displaymanager" || id == "displayundo") { hud.ShowTool("display"); return; }
-        hud.Hide();
         if ((id == "restart64" || id == "displaymanager" || id == "displayundo") && activeGame.Length > 0) { Balloon("Close the game first - restarting the graphics driver would crash it."); return; }
         if (id == "trinity") { OpenTrinity(); return; }
-        Ps(Path.Combine(Dir, "PUPPYTOOL-Tools.ps1"), "-Tool " + id, true);
+        RunScript(id=="nvprofile"?"NVIDIA profile":id,Path.Combine(Dir,"PUPPYTOOL-Tools.ps1"),"-Tool "+id+" -Quiet");
     }
     // update check first (when a token is saved), then open - like the other tools
     void OpenTrinity()
@@ -8962,11 +8989,11 @@ class TrayApp : ApplicationContext
             case "health-snapshot": RunReport("Configuration snapshot", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Snapshot", ""); break;
             case "health-compare": RunReport("Compare configuration", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Compare", ""); break;
             case "health-drivers": RunReport("Driver-store audit", Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Drivers", ""); break;
-            case "health-clean": Ps(Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action DriverClean", true); break;
-            case "health-experiment": Ps(Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Menu", true); break;
+            case "health-clean": Ps(Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action DriverClean -Gui", false); break;
+            case "health-experiment": Ps(Path.Combine(Dir, "CuteOS-Health.ps1"), "-Action Menu -Gui", false); break;
             case "clean": Balloon("Cleaning temp files and caches in the background..."); Ps(Path.Combine(Dir, "PUPPYTOOL-Clean.ps1"), "-Now", false); break;
-            case "backup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup", true); break;
-            case "restore": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore", true); break;
+            case "backup": Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Backup -Gui", false); break;
+            case "restore": Ps(Path.Combine(Dir, "PUPPYTOOL-Backup.ps1"), "-Restore -Gui", false); break;
             case "check":
                 {
                     string chk = Path.Combine(Config.Root, "Check-CuteOS.ps1");
@@ -8984,14 +9011,14 @@ class TrayApp : ApplicationContext
             
             case "more": ShowMenu(); break;
             case "eq":
-                if (!EqInstalled || EqDetached()) { hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", true); }   // install, or re-attach in the Configurator
+                if (!EqInstalled || EqDetached()) { Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", false); }   // install, or re-attach in the Configurator
                 else { cfg.MusicEq = !cfg.MusicEq; cfg.Save(); MusicEq(activeGame.Length > 0); Balloon(cfg.MusicEq ? "Music EQ ON - active at all times." : "Music EQ OFF."); }
                 break;
             case "eqclarity": OrbitEq("Clarity"); break;
             case "eqair": OrbitEq("Air"); break;
             case "eqlegacy": OrbitEq("Legacy"); break;
             case "eqrestore": OrbitEq("Restore"); break;
-            case "eqsetup": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", true); break;
+            case "eqsetup": Ps(Path.Combine(Dir, "PUPPYTOOL-MusicEQ.ps1"), "-Install", false); break;
             case "timertest": hud.Hide(); RunTimerTest(); break;
             case "intelligence": hud.ShowTool("intelligence"); break;
             case "latency": hud.ShowTool("latency"); break;
@@ -9000,12 +9027,12 @@ class TrayApp : ApplicationContext
             case "uninstaller": hud.ShowTool("uninstaller"); break;
             case "autoruns": hud.ShowTool("startup"); break;
             case "cuteshell": hud.ShowTool("winrust"); break;
-            case "cutelook": hud.Hide(); Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (wallpaper, cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
+            case "cutelook": Ps(Path.Combine(Dir, "CuteOS-Look.ps1"), "", false); Balloon("Applying the CuteOS look (wallpaper, cursors, sounds, accent) - sign out once if Start/taskbar colours lag."); break;
             case "screenshot": hud.Hide(); PuppyScreenshot.Capture(); break;
             case "scheduler": hud.ShowTool("scheduler"); break;
             case "interrupts": hud.ShowTool("interrupts"); break;
             case "boostlog": hud.Hide(); OpenBoostLog(); break;
-            case "driver": hud.Hide(); Ps(Path.Combine(Dir, "PUPPYTOOL-DriverModder.ps1"), "", false); break;
+            case "driver": Ps(Path.Combine(Dir, "PUPPYTOOL-DriverModder.ps1"), "", false); break;
             case "diary":
                 {
                     string sm = Diary.Summary(null);
@@ -9157,7 +9184,7 @@ class CuteShellForm : PWindow
 
     static void Ps(string script)
     {
-        try { ProcessStartInfo i = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\""); i.CreateNoWindow = true; i.UseShellExecute = false; Process.Start(i); } catch { }
+        try { ProcessStartInfo i = new ProcessStartInfo("powershell.exe", "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\""); i.CreateNoWindow = true; i.UseShellExecute = false; Process.Start(i); } catch { }
     }
 
     static string Run(string args)
@@ -9208,3 +9235,4 @@ class CuteShellForm : PWindow
         RunAsync("apply", sets);
     }
 }
+

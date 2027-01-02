@@ -209,7 +209,7 @@ class ShellNav : Control
     {
         Graphics g=e.Graphics; g.Clear(Theme.Bg); hits.Clear();
         int step=Math.Min(Shell.S(51),Math.Max(1,(Height-Shell.S(20))/Math.Max(1,Groups.Count)));
-        string icons="⌂▦▣⌨▤◇♫▷▧⚙▥";
+        string icons="⌂▦▣⌨▤◇♫▷▧▥⚙";
         using(Font label=Ui.Reg(8.5f))
         using(Font icon=new Font("Segoe UI Symbol",12))
         using(Pen border=new Pen(Theme.Line)){
@@ -594,6 +594,9 @@ class Hud : Form, IMessageFilter
         int w = Math.Min(Shell.S(1480), work.Width - 32), h = Math.Min(Shell.S(940), work.Height - 32);
         ClientSize = new Size(w, h); MinimumSize = new Size(Math.Min(Shell.S(940), w), Math.Min(Shell.S(620), h));
 
+        scriptStatus=new Label{ForeColor=Theme.Muted,BackColor=Theme.Panel,Font=Ui.Reg(9),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true,Visible=false};
+        scriptLog=MonoPanel.Key("LOG"); scriptLog.Visible=false; scriptLog.Click+=delegate{try{if(File.Exists(lastScriptLog))System.Diagnostics.Process.Start("notepad.exe","\""+lastScriptLog+"\"");}catch(Exception ex){Log.W(ex.Message);}};
+        Controls.Add(scriptStatus);Controls.Add(scriptLog);
         nav = new ShellNav(); nav.Version = version; bar = new ShellBar(); host = new Panel(); host.BackColor = Theme.Bg;
         layer = new TransitionLayer(); search = new SearchPane();
         rail = new ScrollRail(); rail.Find = delegate { return FindScroller(current); };
@@ -610,14 +613,15 @@ class Hud : Form, IMessageFilter
         Section("DISPLAY","Display","Monitor configuration","windisplay","display","cru");
         Section("DESKTOP","Desktop","Shell and taskbar","winrust","tray|Media bar and TraySense|Playback, placement and sensors","trayicons");
         Section("AUDIO","Audio","Playback and Discord","!eqsetup|Apply EQ profile|Set up Equalizer APO for Moondrop LAN","rpc","rpc-edit","rpc-extras");
-        Section("STARTUP","Startup","Sign-in applications","startup");
+        Page(Group("monoSTARTUP","STARTUP"),"monoSTARTUP","Startup","Sign-in applications","autoruns",delegate{return SystemTools.NewAutoruns();}).NoCache=true;
+        sectionMap["startup"]="monoSTARTUP";
+        entries.Add(new SearchEntry{Title="Startup",Hint="Sign-in applications",Keys="startup autoruns",Run=delegate{Go("monoSTARTUP");}});
         Section("APPS","Apps","Uninstall and review leftovers","uninstaller");
-        Section("SETTINGS","Settings","CuteTool preferences","~tray|Minimize to tray|Keep ThreadBoost running","updates|Updates|Check for new releases","~motion|Reduced motion|Interface animations","!more|More options|Rollback, exit and utilities");
-        Page(Group("monoBIOS","BIOS"),"monoBIOS","BIOS","Firmware export","scewin",delegate{return new FirmwareView(app!=null);}).NoCache=true;
+        Section("TOOLS","Tools","External utilities","@biosedit|BIOS Editor|Open the standalone firmware editor","@nvtoolkit|NvToolKit|NVIDIA utilities");
+        Section("SETTINGS","Settings","CuteTool preferences","updates|Updates|Check for new releases","~motion|Reduced motion|Interface animations","!more|More options|Rollback, exit and utilities");
         Page(new NavGroup{Title="INPUT"},"pointer","Mouse","Pointer and wheel","",delegate{return new InputWorkbench(true);}).NoCache=true;
         Page(new NavGroup{Title="INPUT"},"typing","Keyboard","Repeat and delay","",delegate{return new InputWorkbench(false);}).NoCache=true;
         sectionMap["pointer"]=sectionMap["typing"]="monoINPUT";
-        entries.Add(new SearchEntry{Title="BIOS",Hint="Read firmware settings",Keys="scewin bios",Run=delegate{Go("monoBIOS");}});
         nav.Groups = groups;
         nav.PageClick += delegate(NavPage p) { Go(p.Id); };
         nav.GroupClick += delegate(NavGroup gr) { if (nav.GroupOf(currentId) != gr || gr.Pages[0].Id != currentId) { NavPage first = gr.Pages.Count > 0 ? gr.Pages[0] : null; if (first != null) Go(first.Id); } else nav.Expand(gr, true); };
@@ -678,7 +682,7 @@ class Hud : Form, IMessageFilter
         NavPage p = Page(g, id, title, hint, keys, null); p.Embedded = true; p.Hidden = false; p.Parent = parent;
         p.Build = delegate
         {
-            PWindow f = make(); EmbedHost eh = new EmbedHost(f);
+            PWindow f = PWindow.CreateEmbedded(make); EmbedHost eh = new EmbedHost(f);
             f.Completed += delegate { if (currentId == id) Back(); };
             return eh;
         };
@@ -754,7 +758,7 @@ class Hud : Form, IMessageFilter
         Page(area3, "windisplay", "Screen modes", "Windows display settings: resolution, refresh rate, scaling, orientation, primary display, GPU scaling", "scaling dpi resolution refresh rate orientation primary monitor gpu scaling aspect stretch windows display Scaling & modes", delegate { return new WinDisplayPage(this, app); }).NoCache = true;
         Page(area3, "display", "Display profiles", "Display profiles: ready-made EDID / DisplayID profiles with automatic rollback", "monitor resolution refresh edid displayid cru manager", delegate { return new DisplayPage(this, app); }).NoCache = true;
         Page(area3, "cru", "Display editor", "CRU-style editor: resolutions, refresh rates, range limits, FreeSync and HDMI blocks", "cru custom resolution refresh rate edid displayid timing freesync hdmi range limits editor", delegate { return new CruPage(this, app); }).NoCache = true;
-        Page(area3, "firmware", "Firmware", "BIOS editor and hidden settings export", "bios scewin BIOS & firmware", BuildFirmware);
+        
         NavGroup area5 = Group("desktop", "Desktop");
         Page(area5, "wallpaper", "Wallpaper", "Per-monitor wallpaper, slideshow and time-of-day sets", "wallpaper background slideshow monitor image morning night", delegate { return new WallpaperPage(this); }).NoCache = true;
         Page(area5, "winrust", "WinRust", "Rust desktop and Windows tools", "rust shell explorer search task manager taskbar lightweight rollback", BuildWinRust).NoCache = true;
@@ -782,7 +786,7 @@ class Hud : Form, IMessageFilter
         Page(area7, "movelink", "Move & link", "Move a big folder to another drive and leave a link", "move folder junction link drive game cache Move and link", delegate { return new MoveLinkPage(); }).NoCache = true;
         NavGroup area8 = Group("system", "System");
         Page(area8, "services", "Services", "Filter by service, state or startup type", "services startup tasks windows service manager", delegate{return BuildSystemList(false);}).NoCache=true;
-        Tool(area8, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }, "");
+        Page(area8, "startup", "Startup", "Choose what starts with Windows", "autoruns", delegate { return SystemTools.NewAutoruns(); }).NoCache=true;
         Page(area8, "apps", "Apps & tools", "Install apps or manage existing software", "install browsers firefox chrome steam discord launchers winget uninstall hwinfo trinity", BuildApps);
         Page(area8, "uninstaller", "Uninstaller", "Remove apps with the registered uninstaller, then review leftovers", "uninstall remove apps leftovers cleanup", delegate { return new UninstallerPage(this, app); }).NoCache = true;
         Page(area8, "features", "Windows features", "Optional features such as .NET 3.5 and WSL", "dism optional features wsl dotnet hyper-v sandbox", delegate { return new FeaturesPage(); }).NoCache = true;
@@ -854,7 +858,7 @@ class Hud : Form, IMessageFilter
         Specs(p);
         p.Card("System tools",true).Add(50,Link("Apps","Install or remove","apps"),Link("Drivers","Scan and manage","device-check"))
             .Add(50,Link("Startup","Logon entries","startup"),Link("Services","State and startup","services"))
-            .Add(50,Link("Network","Adapters","network"),Link("Firmware","BIOS tools","firmware"));
+            .Add(50,Link("Network","Adapters","network"),Tl("biosedit","BIOS Editor","Standalone firmware editor"));
         p.Card("Utilities",true).Add(50,Link("System scan","Review your PC","intelligence"),Link("Optimizations","Evidence","optimizations"))
             .Add(50,Tile("Tasks","Task Scheduler",delegate{OpenUtility("taskschd.msc");}),Tile("Security updates","Windows Update",delegate{OpenUtility("ms-settings:windowsupdate");}))
             .Add(50,Tile("Snip","Screen capture",delegate{OpenUtility("ms-screenclip:");}),Link("Updates","CuteTool","updates"))
@@ -886,48 +890,16 @@ class Hud : Form, IMessageFilter
             .Add(50, Act("Match diary", "compare saved match results", "diary"), Link("Game settings", "games and background app rules", "games"));
         return p;
     }
-    static volatile bool winRustInstalling;
     void WinRustCommand(string action)
     {
-        try {
-            string script=Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-WinRust.ps1");
-            if(!File.Exists(script)) throw new FileNotFoundException("Update CuteTool to install the WinRust controller.",script);
-            if (action == "Theme" && !Look.WinRustInstalled) {
-                if (MessageBox.Show(this, "Install the WinRust taskbar and apply your theme? This pauses CuteShell and keeps Windows Explorer and Search.", "WinRust", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-                action = "QuickInstall";
-            }
-            if (action == "QuickInstall") {
-                if (winRustInstalling) { MessageBox.Show("WinRust setup is already running.", "CuteTool"); return; }
-                winRustInstalling = true;
-                if (app != null) app.Notify("Setting up WinRust. Downloading and checking the installer if needed.");
-                Thread worker = new Thread(delegate() {
-                    string result;
-                    try {
-                        var info = new System.Diagnostics.ProcessStartInfo("powershell.exe",
-                            "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" -Action QuickInstall");
-                        info.UseShellExecute = false; info.CreateNoWindow = true;
-                        info.WorkingDirectory = Path.GetDirectoryName(script);
-                        info.RedirectStandardError = true;
-                        using (var proc = System.Diagnostics.Process.Start(info)) {
-                            string error = proc.StandardError.ReadToEnd().Trim();
-                            proc.WaitForExit();
-                            if (proc.ExitCode != 0 || !Look.WinRustInstalled)
-                                throw new InvalidOperationException(error.Length > 0 ? error : "Setup incomplete. Check Desktop > WinRust > Status.");
-                        }
-                        result = "WinRust taskbar installed or updated and theme synced.";
-                    } catch (Exception ex) { result = ex.Message; Log.W("WinRust: " + result); }
-                    finally { winRustInstalling = false; }
-                    try { BeginInvoke((MethodInvoker)delegate {
-                        MessageBox.Show(this, result, "WinRust");
-                    }); } catch (InvalidOperationException) { }
-                });
-                worker.IsBackground = true;
-                worker.Start();
-                return;
-            }
-            string args="-NoLogo -NoProfile -NoExit -ExecutionPolicy Bypass -File \""+script+"\" -Action "+action;
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",args){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(script)});
-        } catch(Exception ex) { MessageBox.Show(ex.Message,"WinRust"); }
+        if(app==null)return;
+        if(action=="Theme"&&!Look.WinRustInstalled)action="QuickInstall";
+        if(action=="QuickInstall"||action=="Taskbar"||action=="Desktop"||action=="Manage"||action=="Rollback"||action=="FileManager"||action=="Search"||action=="TaskManager"){
+            string question=action=="Rollback"?"Remove WinRust components and restore the Windows desktop?":
+                action=="Desktop"?"Replace Windows desktop components? This is experimental; use a VM first.":"Run WinRust "+action+"? The official installer may change Windows shell components.";
+            if(MessageBox.Show(this,question,"WinRust",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+        }
+        app.RunScript("WinRust "+action,Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-WinRust.ps1"),"-Action "+action+" -Confirmed");
     }
     Control BuildWinRust()
     {
@@ -952,12 +924,6 @@ class Hud : Form, IMessageFilter
         FlowPage p = new FlowPage();
         p.Card("PROFILES").Add(50, Tl("nvprofile", "NVIDIA profile", "re-import CuteOS profile"), Tl("nvpi", "Profile Inspector", "advanced driver profiles"), Tl("nvtoolkit", "NvToolKit", "driver utilities"));
         p.Card("DRIVER & TUNING").Add(50, Tl("nvclean", "NVCleanstall", "custom driver installer"), Link("Driver manager", "install, compare, go back", "drivers"), Link("GPU tuning", "clocks, scheduling, evidence", "gputune"), Tl("afterburner", "Afterburner", "GPU tuning and fan curves"));
-        return p;
-    }
-    Control BuildFirmware()
-    {
-        FlowPage p = new FlowPage();
-        p.Card("BIOS & FIRMWARE").Add(50, Tl("biosedit", "BIOS Editor", "firmware settings utility"), Tl("scewin", "SCEWIN export", "export hidden BIOS settings"));
         return p;
     }
     Control OrbitGames()
@@ -1107,23 +1073,12 @@ class Hud : Form, IMessageFilter
     }
     void DependencyCommand(string action, string helper = "")
     {
-        try {
-            string path=Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-Dependencies.ps1");
-            if (!File.Exists(path)) throw new IOException("Missing dependency controller. Reinstall CuteTool.");
-            string args="-NoLogo -NoProfile -NoExit -ExecutionPolicy Bypass -File \""+path+"\" -Action "+action;
-            if (helper.Length!=0) args+=" -Helper "+helper;
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",args){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(path)});
-        } catch(Exception ex) {MessageBox.Show(this,ex.Message,"Dependencies");}
+        if(app!=null)app.RunScript("Dependencies "+action,Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-Dependencies.ps1"),"-Action "+action+(helper.Length==0?"":" -Helper "+helper));
     }
     void RepairBaselineCommand(bool undo)
     {
         if (undo && MessageBox.Show(this,"Undo journaled registry, service and task changes from the last baseline repair? Other component repairs are not included.","Undo baseline repair",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes) return;
-        try {
-            string path=Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-Repair.ps1");
-            if (!File.Exists(path)) throw new IOException("Missing repair controller. Reinstall CuteTool.");
-            string args="-NoLogo -NoProfile -NoExit -ExecutionPolicy Bypass -File \""+path+"\" "+(undo?"-UndoBaseline":"-Plan");
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("powershell.exe",args){UseShellExecute=true,Verb="runas",WorkingDirectory=Path.GetDirectoryName(path)});
-        } catch(Exception ex) {MessageBox.Show(this,ex.Message,"Repair CuteOS");}
+        if(app!=null)app.RunScript("Repair baseline",Path.Combine(Config.Root,"PUPPYTOOL","PUPPYTOOL-Repair.ps1"),undo?"-UndoBaseline":"-Plan");
     }
     void OrbitHelper(string script, string action)
     {
@@ -1192,7 +1147,7 @@ class Hud : Form, IMessageFilter
     void Specs(FlowPage page)
     {
         VButton cpu=Link("Processor","Reading...","hardware"),gpu=Link("Graphics","Reading...","gpu"),
-            ram=Link("Memory","Reading...","hardware"),board=Link("Motherboard","Reading...","firmware");
+            ram=Link("Memory","Reading...","hardware"),board=Tl("biosedit","Motherboard","Open BIOS Editor");
         page.Card("This PC").Add(48,cpu,gpu).Add(48,ram,board);
         ThreadPool.QueueUserWorkItem(delegate {
             string[] values={ReadSpec("Win32_Processor","Name"),ReadSpec("Win32_VideoController","Name"),
@@ -1551,7 +1506,7 @@ class Hud : Form, IMessageFilter
         NavGroup grp = nav.GroupOf(sel); if (grp != null) nav.Expand(grp, Visible);
         if ((DateTime.Now - badgeAt).TotalSeconds > 20 || oldId == "tweaks" || oldId == "tweak-history") RefreshTweakBadge();   // registry reads: not on every page change
         bar.Crumb = p.Group; bar.Title = p.Title; bar.Sub = p.Hint; bar.CanBack = history.Count > 0; bar.Invalidate(); nav.Invalidate();
-        if (p.Id == "gpu" || p.Id == "firmware" || p.Id == "apps") RefreshToolSubs();
+        if (p.Id == "gpu" || p.Id == "apps") RefreshToolSubs();
         next.Visible = true;
         if (old == null) { next.BringToFront(); layer.SendToBack(); return; }
         if (animate && from != null)
@@ -1601,9 +1556,7 @@ class Hud : Form, IMessageFilter
         // X, Alt+F4 and taskbar Close hide the HUD. Let explicit Exit and Windows shutdown through.
         if (e.CloseReason == CloseReason.UserClosing) {
             e.Cancel = true;
-            if(AtelierPrefs.Get("closeTray")=="off"){
-                BeginInvoke((Action)delegate{if(Booster.Active)Booster.Stop();Application.Exit();});
-            } else HideHud();
+            HideHud();
         }
         base.OnFormClosing(e);
     }
@@ -1624,6 +1577,14 @@ class Hud : Form, IMessageFilter
         }
         return size;
     }
+    Label scriptStatus; Button scriptLog; string lastScriptLog="";
+    public void ScriptStatus(string message,string log,bool error)
+    {
+        if(IsDisposed)return;
+        scriptStatus.Text=message; scriptStatus.ForeColor=error?Theme.Bad:Theme.Text;
+        lastScriptLog=log??""; scriptStatus.Visible=true; scriptLog.Visible=lastScriptLog.Length>0;
+        LayoutShell();
+    }
     void LayoutShell()
     {
         if (nav == null) return;
@@ -1631,9 +1592,11 @@ class Hud : Form, IMessageFilter
         int cw = visible.Width, ch = visible.Height;
         if (cw < Shell.S(300) || ch < Shell.S(120)) return;
         int navW=Shell.S(148), barH=Shell.S(48), mx=Shell.S(24);
+        int resultH=scriptStatus!=null&&scriptStatus.Text.Length>0?Shell.S(40):0;
+        if(resultH>0){scriptStatus.SetBounds(navW+mx,ch-resultH-Shell.S(4),Math.Max(1,cw-navW-mx*2-Shell.S(82)),Shell.S(32));scriptLog.SetBounds(cw-mx-Shell.S(76),ch-resultH-Shell.S(4),Shell.S(76),Shell.S(32));scriptStatus.BringToFront();scriptLog.BringToFront();}
         nav.SetBounds(0, barH, navW, ch-barH);
         bar.SetBounds(0,0,cw,barH);
-        host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)));
+        host.SetBounds(navW + mx, barH + Shell.S(18), Math.Max(10, cw - navW - mx * 2), Math.Max(10, ch - barH - Shell.S(18) - Shell.S(18)-resultH));
         if (layer.Visible) layer.Bounds = host.ClientRectangle;
         if (rail != null) rail.SetBounds(host.Right + Shell.S(2), host.Top, Shell.S(12), host.Height);
         if (grip != null) { grip.SetBounds(cw - Shell.S(22), ch - Shell.S(22), Shell.S(22), Shell.S(22)); grip.BringToFront(); }
@@ -2213,7 +2176,7 @@ sealed class MonoPanel : Panel
             }
             else if(id=="value"){Label v=Caption(parts[3],false);v.TextAlign=ContentAlignment.MiddleRight;right=v;}
             else if(id.StartsWith("~")){
-                Picker c=new Picker(id=="~tray"?new string[]{"Enabled","Disabled"}:new string[]{"Off","On"});
+                Picker c=new Picker(new string[]{"Off","On"});
                 choices[id]=c;right=c;
             }else{
                 Button b=Key(id=="!repair"||id=="!eqsetup"||id=="@nvprofile"?"APPLY":"OPEN");
@@ -2253,89 +2216,16 @@ sealed class MonoPanel : Panel
             if(count==0)status.Text="No matching settings";else if(status.Text=="No matching settings")status.Text="";
         };
         Action load=delegate{
-            foreach(var pair in choices)pair.Value.SelectedIndex=AtelierPrefs.Get(pair.Key=="~tray"?"closeTray":"motion")=="off"?1:0;
+            foreach(var pair in choices)pair.Value.SelectedIndex=AtelierPrefs.Get("motion")=="off"?1:0;
             find.Clear();status.Text="";
         };
         refresh.Click+=delegate{load();};
         reset.Click+=delegate{find.Clear();foreach(var pair in choices)pair.Value.SelectedIndex=0;if(choices.Count>0)status.Text="Defaults staged";};
         save.Click+=delegate{
-            try{foreach(var pair in choices)AtelierPrefs.Set(pair.Key=="~tray"?"closeTray":"motion",pair.Value.SelectedIndex==1?"off":"on");status.Text="Preferences saved";}
+            try{foreach(var pair in choices)AtelierPrefs.Set("motion",pair.Value.SelectedIndex==1?"off":"on");status.Text="Preferences saved";}
             catch(Exception ex){status.Text=ex.Message;}
         };
         find.TextChanged+=delegate{cue.Visible=find.TextLength==0&&!find.Focused;arrange();};Resize+=delegate{arrange();};load();arrange();
-    }
-}
-
-sealed class FirmwareView : Panel
-{
-    static int busy;
-    readonly TextBox query=new TextBox{BackColor=Theme.Panel,ForeColor=Theme.Text,BorderStyle=BorderStyle.FixedSingle,Font=Ui.Reg(10),AccessibleName="Search BIOS"};
-    readonly Label status=new Label{ForeColor=Theme.Muted,Font=Ui.Reg(9),AutoEllipsis=true};
-    readonly DataGridView table=new DataGridView();
-    readonly Button read=MonoPanel.Key("EXPORT");
-    HwBiosDump snapshot;
-    public FirmwareView(bool live)
-    {
-        BackColor=Theme.Bg;
-        Label title=new Label{Text="BIOS   /   Read only",Font=Ui.Semi(15),ForeColor=Theme.Text};
-        table.EnableHeadersVisualStyles=false;table.BackgroundColor=Theme.Bg;table.GridColor=Theme.Line;
-        table.BorderStyle=BorderStyle.None;table.RowHeadersVisible=false;table.AllowUserToAddRows=false;
-        table.AllowUserToDeleteRows=false;table.ReadOnly=true;table.SelectionMode=DataGridViewSelectionMode.FullRowSelect;
-        table.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.Fill;
-        table.DefaultCellStyle=new DataGridViewCellStyle{BackColor=Theme.Card,ForeColor=Theme.Text,SelectionBackColor=Theme.PanelHi,SelectionForeColor=Theme.Text,Font=Ui.Reg(9)};
-        table.ColumnHeadersDefaultCellStyle=new DataGridViewCellStyle{BackColor=Theme.Panel,ForeColor=Theme.Muted,Font=Ui.Semi(9)};
-        table.Columns.Add("question","SETTING");table.Columns.Add("value","CURRENT");table.Columns.Add("token","TOKEN");
-        table.Columns[0].FillWeight=55;table.Columns[1].FillWeight=30;table.Columns[2].FillWeight=15;
-        table.RowTemplate.Height=Shell.S(34);
-        Controls.AddRange(new Control[]{title,query,read,table,status});
-        Resize+=delegate{
-            int w=ClientSize.Width,h=ClientSize.Height;
-            title.SetBounds(0,0,w,Shell.S(35));status.SetBounds(0,Shell.S(38),w,Shell.S(40));
-            query.SetBounds(0,Shell.S(82),Math.Max(1,w-Shell.S(130)),Shell.S(32));
-            read.SetBounds(w-Shell.S(120),Shell.S(78),Shell.S(120),Shell.S(32));
-            table.SetBounds(0,Shell.S(122),w,Math.Max(1,h-Shell.S(122)));
-        };
-        query.TextChanged+=delegate{RenderRows();};
-        read.Enabled=live;read.Click+=delegate{Export();};
-        status.Text="Search by name, value or token";
-        bool started=false;
-        HandleCreated+=delegate{if(live&&!started){started=true;BeginInvoke(new Action(Export));}};
-    }
-    void RenderRows(){
-        table.Rows.Clear();if(snapshot==null)return;
-        foreach(HwBiosQ q in snapshot.Qs)
-            if((q.Question+" "+q.Current+" "+q.Token).IndexOf(query.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0)
-                table.Rows.Add(q.Question,q.Current,q.Token);
-    }
-    static bool Verified(string exe){
-        if(String.IsNullOrEmpty(exe))return false;
-        string ps=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
-        string script="$s=Get-AuthenticodeSignature -LiteralPath $env:CUTE_SCE; if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'O=\"?American Megatrends'){exit 1};exit 0";
-        var si=new System.Diagnostics.ProcessStartInfo(ps,"-NoProfile -NonInteractive -EncodedCommand "+Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script)));
-        si.UseShellExecute=false;si.CreateNoWindow=true;si.EnvironmentVariables["CUTE_SCE"]=exe;
-        using(var p=System.Diagnostics.Process.Start(si)){return p.WaitForExit(20000)&&p.ExitCode==0;}
-    }
-    void Export(){
-        if(IsDisposed)return;
-        if(Interlocked.CompareExchange(ref busy,1,0)!=0){status.Text="Another export is running. Retry shortly.";return;}
-        read.Enabled=false;status.Text="Reading firmware settings with SCEWIN…";
-        ThreadPool.QueueUserWorkItem(delegate{
-            HwBiosDump data=null;string error="";
-            try{
-                string exe=HwBios.Exe();
-                if(!File.Exists(exe))error="SCEWIN missing from CuteOS Manual.";
-                else using(FileStream held=File.Open(exe,FileMode.Open,FileAccess.Read,FileShare.Read)){
-                    if(!Verified(exe))error="Cannot verify the AMI signature. Export skipped.";
-                    else error=HwBios.Export(Path.Combine(HwBios.Dir,"settings-"+Guid.NewGuid().ToString("N")+".txt"),out data,exe);
-                }
-            }catch(Exception ex){error=ex.Message;}
-            finally{Interlocked.Exchange(ref busy,0);}
-            try{BeginInvoke(new Action(delegate{
-                if(IsDisposed)return;read.Enabled=true;
-                if(error.Length>0){status.Text=error;return;}
-                snapshot=data;status.Text=data.Qs.Count+" settings   /   "+data.File;RenderRows();
-            }));}catch(InvalidOperationException){}
-        });
     }
 }
 
@@ -2535,3 +2425,4 @@ sealed class IncaControl : Panel
         });
     }
 }
+

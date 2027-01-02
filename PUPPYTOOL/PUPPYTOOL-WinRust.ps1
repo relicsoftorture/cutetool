@@ -5,6 +5,7 @@ param(
     [ValidateSet('Prepare','QuickInstall','Status','FileManager','Search','TaskManager','Taskbar','Desktop','Manage','Rollback','Theme','UndoTheme','RepairLaunch','Update')]
     [string]$Action = 'Status',
     [switch]$Plan,
+    [switch]$Confirmed,
     [string]$ReleaseJson # offline test fixture, accepted only with -Plan
 )
 $ErrorActionPreference = 'Stop'
@@ -208,13 +209,13 @@ try {
     }
     if (Test-Path -LiteralPath $marker) { Write-Host 'CuteShell is suspended until Return to CuteShell succeeds.' }
     if ($handoff) {
-        if ($Action -ne 'QuickInstall') {
+        if ($Action -ne 'QuickInstall' -and !$Confirmed) {
             Write-Warning 'WinRust may replace the Windows taskbar, Search, Explorer and Task Manager. Its own installer backs up changes. The stock desktop can be restored using Return to CuteShell.'
             if ((Read-Host 'Type ENABLE to continue') -cne 'ENABLE') { return }
         }
     } elseif ($Action -eq 'Rollback') {
-        if ((Read-Host 'Type RESTORE to remove all WinRust components') -cne 'RESTORE') { return }
-    } elseif ((Read-Host "Type INSTALL to install $Action") -cne 'INSTALL') { return }
+        if (!$Confirmed -and (Read-Host 'Type RESTORE to remove all WinRust components') -cne 'RESTORE') { return }
+    } elseif (!$Confirmed -and (Read-Host "Type INSTALL to install $Action") -cne 'INSTALL') { return }
     if ($handoff) {
         try {
             Suspend-CuteShell
@@ -261,4 +262,5 @@ try {
     if ($held) { $mutex.ReleaseMutex() }
     $mutex.Dispose()
 }
+
 

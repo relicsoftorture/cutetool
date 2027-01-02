@@ -31,8 +31,8 @@ function Skip([string]$reason) {$script:skipped++; L "SKIP: $reason"}
 function Child([string]$path,[string[]]$arguments=@()) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing bundled component: $path" }
     # Isolate legacy scripts that use exit; preserve the parent log and continue other steps.
-    $argList=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $path))+$arguments
-    $p=Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -WindowStyle Hidden -Wait -PassThru
+    $argList=@('-NoLogo','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $path))+$arguments
+    $p=Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -NoNewWindow -Wait -PassThru
     if ($p.ExitCode -ne 0) {throw "$([IO.Path]::GetFileName($path)) exit $($p.ExitCode)"}
 }
 try {
@@ -91,7 +91,8 @@ try {
     L "Repair finished: $failed failed stages, $skipped skipped components. Review repair-baseline.log and repair.log. Baseline undo: CuteOS-RepairBaseline.ps1 -Action Undo."
     $chk=Join-Path $PT.Root 'Check-CuteOS.ps1'
     if (Test-Path -LiteralPath $chk) {
-        try {Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $chk)) -WindowStyle Hidden} catch {L "Report could not open: $($_.Exception.Message)"}
+        try {Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $chk)) -NoNewWindow} catch {L "Report could not open: $($_.Exception.Message)"}
     } else {Start-Process notepad.exe ('"{0}"' -f (Join-Path $PT.Root 'repair.log'))}
     if ($failed) {exit 1}
 } finally {if ($held) {$mutex.ReleaseMutex()};$mutex.Dispose()}
+

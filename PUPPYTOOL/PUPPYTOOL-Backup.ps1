@@ -12,7 +12,7 @@
     Test switches (CI): -Base <folder> -Pick <backup name> -Categories a,b -Yes (no questions) -NoApply (no Raw Accel apply, Afterburner or CuteTool restart)
 #>
 param([switch]$Backup, [switch]$Restore, [string]$Base = '', [string]$Pick = '', [string[]]$Categories = @(),
-      [switch]$Yes, [switch]$NoApply)
+      [switch]$Yes, [switch]$NoApply, [switch]$Gui)
 $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'PUPPYTOOL-Common.ps1')
 function L($m) { PT-Log 'backup.log' $m }
@@ -206,8 +206,18 @@ function Restore-Category($info, [string]$cat, $created) {
     if ($cat -eq 'afterburner' -and (Test-Path (Join-Path $abDir 'MSIAfterburner.exe'))) { Start-Process (Join-Path $abDir 'MSIAfterburner.exe') -ArgumentList '-Profile1'; L '  Afterburner started with profile 1' }
 }
 
-function Ask($q, $def) { if ($Yes) { return $def }; $a = Read-Host $q; if ([string]::IsNullOrWhiteSpace($a)) { return $def }; return $a.Trim() }
-function Done($msg) { L $msg; if (-not $Yes) { Read-Host 'Enter to close' | Out-Null } }
+$script:preview = @()
+function Ask($q, $def) {
+    if ($Yes) { return $def }
+    if ($Gui) {
+        Add-Type -AssemblyName Microsoft.VisualBasic
+        $a = [Microsoft.VisualBasic.Interaction]::InputBox((($script:preview + @($q)) -join "`r`n"),'CuteTool backup / restore',$def)
+        $script:preview=@()
+        if ([string]::IsNullOrWhiteSpace($a)) { return 'cancel' }
+    } else { $a = Read-Host $q; if ([string]::IsNullOrWhiteSpace($a)) { return $def } }
+    return $a.Trim()
+}
+function Done($msg) { L $msg; if (-not $Yes -and -not $Gui) { Read-Host 'Enter to close' | Out-Null } }
 
 # ---------------------------------------------------------------- restore
 if ($Restore) {
@@ -221,7 +231,7 @@ if ($Restore) {
         for ($n = 0; $n -lt $list.Count; $n++) {
             $i = Read-BackupInfo $list[$n].FullName
             $what = if ($i.Error) { 'unusable: ' + $i.Error } elseif ($i.Format -eq 0) { 'old format (no checks): ' + ($i.Cats -join ', ') } else { 'CuteTool {0}: {1}' -f $i.Manifest.cutetool, ($i.Cats -join ', ') }
-            Write-Host ('  [{0}] {1}  {2}' -f ($n + 1), $list[$n].Name, $what)
+            $line = ('  [{0}] {1}  {2}' -f ($n + 1), $list[$n].Name, $what); Write-Host $line; $script:preview += $line
         }
         $k = Ask 'Which backup? (number, Enter = 1)' '1'
         $idx = 0; if (-not [int]::TryParse($k, [ref]$idx) -or $idx -lt 1 -or $idx -gt $list.Count) { Done 'Cancelled.'; exit 1 }
@@ -231,7 +241,7 @@ if ($Restore) {
     L ('backup {0} (format {1})' -f (Split-Path $info.Dir -Leaf), $info.Format)
     if ($info.Format -eq 0) { L 'old backup without a manifest: files cannot be checked for damage' }
     $hw = Compare-Hardware $info.Manifest
-    if ($hw.Count -gt 0) { L 'made on DIFFERENT hardware:'; $hw | ForEach-Object { L ('  ' + $_) } }
+    if ($hw.Count -gt 0) { L 'made on DIFFERENT hardware:'; $hw | ForEach-Object { L ('  ' + $_) }; $script:preview += ('Different hardware: '+($hw -join '; ')) }
 
     # preview
     $offer = @()
@@ -243,7 +253,7 @@ if ($Restore) {
         $note = if ($c -eq 'powerplans') { 'replaces the CuteOS plans' } else { '{0} file(s), {1} replace current ones' -f $fl.Count, $repl }
         if ($c -eq 'hub' -and $hw.Count -gt 0) { $note += ' - hardware differs: the Hub will not re-apply GPU tuning made for other hardware' }
         $offer += $c
-        Write-Host ('  [{0}] {1}: {2}' -f $offer.Count, $Labels[$c], $note)
+        $line = ('  [{0}] {1}: {2}' -f $offer.Count, $Labels[$c], $note); Write-Host $line; $script:preview += $line
     }
     foreach ($c in $info.Cats) { if ($Restorable -notcontains $c -and $Labels.ContainsKey($c)) { Write-Host ('      {0}: kept in the backup only (restore by hand)' -f $Labels[$c]) } }
     if ($offer.Count -eq 0) { Done 'Nothing in this backup can be restored.'; exit 1 }
@@ -256,7 +266,7 @@ if ($Restore) {
     }
     $sel = @($sel | Select-Object -Unique)
     if ($sel.Count -eq 0) { Done 'Nothing selected.'; exit 1 }
-    if ((Ask ('Restore {0}? (y/n)' -f ($sel -join ', ')) 'y') -notmatch '^y') { Done 'Cancelled.'; exit 1 }
+    if ((Ask ('Restore {0}? (y/n)' -f ($sel -join ', ')) $(if ($Gui) {'n'} else {'y'})) -notmatch '^y') { Done 'Cancelled.'; exit 1 }
 
     # snapshot of the current state of exactly these categories
     $snap = Join-Path $Base ('_pre-restore-' + (Get-Date -Format 'yyyy-MM-dd_HHmmss-fff'))
@@ -291,7 +301,8 @@ L "===== Backup to $dst ====="
 $cats = if ($Categories.Count -gt 0) { $Categories } else { @('settings', 'hub', 'rawaccel', 'afterburner', 'powerplans', 'nvidia', 'bios', 'logs') }
 $m = New-Backup $dst $cats 'backup'
 $bad = (Read-BackupInfo $dst).Bad
-if ($bad.Count -gt 0) { L ('backup check FAILED: ' + (($bad.Values) -join '; ')) } else { L ('backup checked: {0} files, hashes match' -f @($m.files).Count) }
+if ($bad.Count -gt 0) { L ('backup check FAILED: ' + (($bad.Values) -join '; ')); exit 1 } else { L ('backup checked: {0} files, hashes match' -f @($m.files).Count) }
 Get-ChildItem $Base -Directory | Where-Object { $_.Name -notlike '_*' } | Sort-Object Name -Descending | Select-Object -Skip 10 | Remove-Item -Recurse -Force
 L 'backup done. BIOS profile itself: save it in the BIOS (Save & Exit > Save Profiles > Save to File) - the SCEWIN export only imports on the same BIOS version.'
 if (-not $Yes) { Start-Process explorer.exe ('"' + $dst + '"') }
+

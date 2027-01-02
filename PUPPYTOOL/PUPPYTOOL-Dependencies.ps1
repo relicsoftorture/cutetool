@@ -149,7 +149,7 @@ try {
             if ((Test-Path -LiteralPath $config) -and !(Test-Path -LiteralPath $pm)) {
                 $c = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
                 if ($c.matchReport -eq $true) {
-                    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"{0}"' -f (Join-Path $PSScriptRoot 'PUPPYTOOL-PresentMon.ps1'))) -WindowStyle Hidden -Wait -PassThru
+                    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"{0}"' -f (Join-Path $PSScriptRoot 'PUPPYTOOL-PresentMon.ps1'))) -NoNewWindow -Wait -PassThru
                     if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $pm)) { throw 'PresentMon setup failed' }
                     Log 'PresentMon prepared for previously enabled match reports.'
                 }
@@ -166,3 +166,4 @@ if ($Action -eq 'RunPythonHelper') {
     & $python -I $path
     if ($LASTEXITCODE -ne 0) { throw "Python helper exited with code $LASTEXITCODE." }
 }
+
