@@ -129,21 +129,28 @@ try {
 
 # ---------------------------------------------------------------- wallpaper (Cute look button; not the silent once-after-update run,
 # so an update never replaces a wallpaper you picked yourself). Same file and place as the playbook (Set-Wallpaper.ps1).
+$wallpaperFailed = $false
 if (-not $Once) {
     try {
         $wsrc = Join-Path $src 'CuteOS-Wallpaper.png'
         $wdir = Join-Path $env:SystemRoot 'Web\Wallpaper\CuteOS'
         $wdst = Join-Path $wdir 'CuteOS-Wallpaper.png'
-        if (Test-Path $wsrc) {
-            New-Item -ItemType Directory -Path $wdir -Force | Out-Null
-            if (-not (Test-Path $wdst) -or (Get-Item $wdst).Length -ne (Get-Item $wsrc).Length) { Copy-Item $wsrc $wdst -Force }
-            $dk = 'HKCU:\Control Panel\Desktop'
-            Set-ItemProperty -Path $dk -Name WallPaper -Value $wdst
-            Set-ItemProperty -Path $dk -Name WallpaperStyle -Value '10'   # Fill
-            Set-ItemProperty -Path $dk -Name TileWallpaper -Value '0'
-            if ([CuteOS.Native]::SystemParametersInfoW(20, 0, $wdst, 3)) { L ('wallpaper: ' + $wdst) } else { L ('wallpaper: SystemParametersInfo failed ' + [Runtime.InteropServices.Marshal]::GetLastWin32Error()) }
-        } else { L 'wallpaper: Look\CuteOS-Wallpaper.png missing - wallpaper unchanged' }
-    } catch { L ('wallpaper: ' + $_.Exception.Message) }
+        if (-not (Test-Path -LiteralPath $wsrc -PathType Leaf)) { throw "Bundled wallpaper missing: $wsrc" }
+        New-Item -ItemType Directory -Path $wdir -Force -ErrorAction Stop | Out-Null
+        # Always restore the bundled default, even if an old image has the same file size.
+        Copy-Item -LiteralPath $wsrc -Destination $wdst -Force -ErrorAction Stop
+        $dk = 'HKCU:\Control Panel\Desktop'
+        Set-ItemProperty -Path $dk -Name WallPaper -Value $wdst -ErrorAction Stop
+        Set-ItemProperty -Path $dk -Name WallpaperStyle -Value '10' -ErrorAction Stop   # Fill
+        Set-ItemProperty -Path $dk -Name TileWallpaper -Value '0' -ErrorAction Stop
+        if (-not [CuteOS.Native]::SystemParametersInfoW(20, 0, $wdst, 3)) {
+            throw ('SystemParametersInfo failed ' + [Runtime.InteropServices.Marshal]::GetLastWin32Error())
+        }
+        L ('wallpaper: ' + $wdst)
+    } catch {
+        $wallpaperFailed = $true
+        L ('wallpaper: ' + $_.Exception.Message)
+    }
 }
 
 # ---------------------------------------------------------------- CuteOS.theme
@@ -259,3 +266,5 @@ foreach ($kv in @(@('StickyKeys','506'), @('ToggleKeys','58'), @('Keyboard Respo
 }
 L 'typing: Sticky / Filter / Toggle Keys hotkeys off (stored as text values, as Windows reads them)'
 L 'CuteOS look applied - sign out once if the taskbar/Start colour has not changed yet'
+# A failed wallpaper restore must be visible to the repair stage's child-process check.
+if ($wallpaperFailed) { exit 1 }
