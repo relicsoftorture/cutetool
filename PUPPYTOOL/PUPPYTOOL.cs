@@ -8685,59 +8685,109 @@ class TrayApp : ApplicationContext
     }
     // 3.46.4: Check / Repair used to hide CuteTool and run a hidden script - if the script was missing or failed,
     // nothing happened at all. Now CuteTool stays open, says what is running, and reports a failure.
-    void RunReport(string label, string script, string args, string doneMsg)
+    readonly HashSet<string> scriptJobs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    public static string ActionLogFolder()
     {
-        if (!File.Exists(script))
+        string personal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "CuteOS Manual");
+        string pub = Environment.GetEnvironmentVariable("PUBLIC");
+        string shared = String.IsNullOrEmpty(pub) ? personal : Path.Combine(pub, @"Desktop\CuteOS Manual");
+        return Path.Combine(Directory.Exists(personal) || !Directory.Exists(shared) ? personal : shared, "logs");
+    }
+    // Also used by pages that need the script's results rather than a toast.
+    internal static string CaptureScript(string label, string script, string args, out string output, out string logPath, string logFolder = null)
+    {
+        output = ""; logPath = ""; int code = -1; string error = "";
+        try
         {
-            Log.W(label + ": script not found: " + script);
-            Balloon(label + ": " + Path.GetFileName(script) + " was not found. Update CuteTool or run the CuteOS installer again.");
-            return;
+            string folder = logFolder ?? ActionLogFolder();
+            Directory.CreateDirectory(folder);
+            logPath = Path.Combine(folder, DateTime.Now.ToString("yyyyMMdd-HHmmss-fff") + "-" +
+                System.Text.RegularExpressions.Regex.Replace(label, @"[^a-zA-Z0-9_-]+", "-") + "-" +
+                Guid.NewGuid().ToString("N").Substring(0,8) + ".log");
+            string dest = logPath;
+            File.WriteAllText(dest, DateTime.Now.ToString("o") + " START " + label + Environment.NewLine);
+            if (!File.Exists(script)) throw new FileNotFoundException("Script missing. Update CuteTool.", script);
+            ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" " + args);
+            si.UseShellExecute = false; si.CreateNoWindow = true;
+            si.WorkingDirectory = Path.GetDirectoryName(script);
+            si.RedirectStandardOutput = true; si.RedirectStandardError = true;
+            si.EnvironmentVariables["CUTETOOL_BACKGROUND"] = "1";
+            si.EnvironmentVariables["CUTETOOL_ACTION_LOG"] = dest;
+            object gate = new object(); var stdout = new StringBuilder(); string streamError = "";
+            using (Process proc = Process.Start(si))
+            {
+                proc.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e) {
+                    if (e.Data == null) return;
+                    lock (gate) {
+                        stdout.AppendLine(e.Data);
+                        try { File.AppendAllText(dest, "[OUT] " + e.Data + Environment.NewLine); }
+                        catch (Exception ex) { streamError = ex.Message; }
+                    }
+                };
+                proc.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) {
+                    if (e.Data == null) return;
+                    lock (gate) {
+                        try { File.AppendAllText(dest, "[ERR] " + e.Data + Environment.NewLine); }
+                        catch (Exception ex) { streamError = ex.Message; }
+                    }
+                };
+                proc.BeginOutputReadLine(); proc.BeginErrorReadLine();
+                proc.WaitForExit();
+                code = proc.ExitCode;
+            }
+            lock (gate) { output = stdout.ToString(); if (streamError.Length > 0) error = "Log write failed: " + streamError; }
+            if (code != 0) error = "Exit code " + code + ". " + error;
         }
-        Balloon(label + " is running... the report opens in Notepad when it is done.");
-        Log.W(label + ": started " + script);
+        catch (Exception ex) { error = ex.Message; }
+        finally
+        {
+            try { if (logPath.Length != 0) File.AppendAllText(logPath, "\r\n" + DateTime.Now.ToString("o") + " " + (error.Length == 0 ? "SUCCESS" : "ERROR: " + error) + " (exit " + code + ")\r\n"); }
+            catch (Exception ex) { error += " Log write failed: " + ex.Message; }
+        }
+        return error;
+    }
+    public void RunBackgroundScript(string label, string script, string args, string doneMsg = "")
+    {
+        string key = script + "|" + args;
+        lock (scriptJobs) { if (!scriptJobs.Add(key)) { Balloon(label + " is already running."); return; } }
+        Balloon(label + " is running...");
         SynchronizationContext ui = SynchronizationContext.Current;
         ThreadPool.QueueUserWorkItem(delegate
         {
-            string msg = "";
-            try
+            string logPath, output;
+            string error = CaptureScript(label, script, args, out output, out logPath);
+            lock (scriptJobs) scriptJobs.Remove(key);
+            SendOrPostCallback done = delegate
             {
-                ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\" " + args);
-                si.UseShellExecute = false; si.CreateNoWindow = true;
-                DateTime t0 = DateTime.Now;
-                using (Process p = Process.Start(si))
+                if (error.Length != 0)
                 {
-                    if (!p.WaitForExit(180000)) { Log.W(label + ": still running after 3 minutes"); msg = label + " is taking longer than 3 minutes - it may be waiting for something."; }
-                    else
-                    {
-                        Log.W(label + ": finished, exit code " + p.ExitCode + ", " + (int)(DateTime.Now - t0).TotalSeconds + " s");
-                        if (p.ExitCode != 0) msg = label + " failed (exit code " + p.ExitCode + "). Details are in the log in C:\\ProgramData\\PUPPYOS.";
-                        else if (doneMsg.Length > 0) msg = doneMsg;
-                    }
+                    Log.W(label + ": " + error + " " + logPath);
+                    MessageBox.Show(label + ": ERROR\r\n" + error + "\r\n\r\nLog: " + logPath,
+                        "CuteTool - ERROR", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
-            }
-            catch (Exception ex) { Log.W(label + ": " + ex.Message); msg = label + " could not start: " + ex.Message; }
-            if (msg.Length > 0)
-            {
-                string m2 = msg;
-                if (ui != null) ui.Post(delegate { Balloon(m2); }, null); else Balloon(m2);
-            }
+                else Balloon(doneMsg.Length > 0 ? doneMsg : label + ": SUCCESS. Log saved.");
+            };
+            if (ui != null) ui.Post(done, null);
+            else if (hud != null && hud.IsHandleCreated) try { hud.BeginInvoke((MethodInvoker)delegate { done(null); }); } catch (InvalidOperationException) {}
         });
     }
-    static void Ps(string script, string args, bool visible)
+    void RunReport(string label, string script, string args, string doneMsg)
     {
-        if (!File.Exists(script)) return;
-        ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass " + (visible ? "" : "-WindowStyle Hidden ") + "-File \"" + script + "\" " + args);
-        si.UseShellExecute = false; si.CreateNoWindow = !visible;
-        try { Process.Start(si); } catch (Exception ex) { Log.W("start " + script + ": " + ex.Message); }
+        RunBackgroundScript(label, script, args, doneMsg);
+    }
+    void Ps(string script, string args, bool visible)
+    {
+        if (args == "-Backup") args += " -Yes";
+        RunBackgroundScript(Path.GetFileNameWithoutExtension(script), script, args);
     }
     public Config Cfg { get { return cfg; } }
     public void Tool(string id)
     {
         if (id == "displaymanager" || id == "displayundo") { hud.ShowTool("display"); return; }
-        hud.Hide();
         if ((id == "restart64" || id == "displaymanager" || id == "displayundo") && activeGame.Length > 0) { Balloon("Close the game first - restarting the graphics driver would crash it."); return; }
         if (id == "trinity") { OpenTrinity(); return; }
-        Ps(Path.Combine(Dir, "PUPPYTOOL-Tools.ps1"), "-Tool " + id, true);
+        if (id == "explorerglass" && MessageBox.Show("Install the optional ExplorerBlurMica extension? It changes File Explorer only. Disable Explorer glass to undo it. Windows compatibility has not been verified on this PC.", "Explorer glass preview", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        RunBackgroundScript(id, Path.Combine(Dir, "PUPPYTOOL-Tools.ps1"), "-Tool " + id + (id == "nvprofile" ? " -SilentProfile" : ""));
     }
     // update check first (when a token is saved), then open - like the other tools
     void OpenTrinity()
@@ -8837,7 +8887,7 @@ class TrayApp : ApplicationContext
                 try { ProcessStartInfo si = new ProcessStartInfo("ipconfig.exe", "/flushdns"); si.CreateNoWindow = true; si.UseShellExecute = false; Process.Start(si).WaitForExit(5000); Balloon("DNS cache flushed."); } catch { }
                 break;
             case "tray": hud.ShowTool("tray"); break;
-            case "logs": hud.Hide(); try { Process.Start("explorer.exe", "\"" + Config.Root + "\""); } catch { } break;
+            case "logs": try { string logs = ActionLogFolder(); Directory.CreateDirectory(logs); Process.Start("explorer.exe", "\"" + logs + "\""); } catch { } break;
             case "manual": hud.Hide(); try { Process.Start("explorer.exe", "\"" + manual + "\""); } catch { } break;
             case "github": hud.ShowTool("updates"); break;
             

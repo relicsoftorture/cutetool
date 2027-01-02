@@ -173,9 +173,9 @@ try {
 # ---------------------------------------------------------------- Windows Terminal + console colours (CuteTool palette)
 try {
     $pal = [ordered]@{
-        background = '#191B2A'; foreground = '#FFF3F5'; cursorColor = '#F29BAF'; selectionBackground = '#52435E'
+        background = '#09090B'; foreground = '#FFF3F5'; cursorColor = '#F29BAF'; selectionBackground = '#392530'
         black = '#241719'; red = '#F77570'; green = '#A8D5BA'; yellow = '#A5CFF5'; blue = '#9DB4E8'; purple = '#D3AECA'; cyan = '#A5D8E0'; white = '#ECD7CB'
-        brightBlack = '#52435E'; brightRed = '#FFABA0'; brightGreen = '#C0E6CE'; brightYellow = '#F5E8C4'; brightBlue = '#B8C9F2'; brightPurple = '#F0B2CB'; brightCyan = '#C2E8EE'; brightWhite = '#FFF3F5'
+        brightBlack = '#392530'; brightRed = '#FFABA0'; brightGreen = '#C0E6CE'; brightYellow = '#F5E8C4'; brightBlue = '#B8C9F2'; brightPurple = '#F0B2CB'; brightCyan = '#C2E8EE'; brightWhite = '#FFF3F5'
     }
     $scheme = [ordered]@{ name = 'CuteOS' }
     foreach ($k in $pal.Keys) { $scheme[$k] = $pal[$k] }

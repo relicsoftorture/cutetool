@@ -163,19 +163,12 @@ static class Look
     {
         string script = Path.Combine(Config.Root, "PUPPYTOOL", "CuteOS-WinRustTheme.ps1");
         if (!File.Exists(script)) throw new FileNotFoundException("WinRust appearance helper missing.", script);
-        string args = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" -Action " + action;
+        string args = "-Action " + action;
         if (style == "Cappie" || style == "Phoenix" || style == "Hu Tao" || style == "Seaside") args += " -Style \"" + style + "\"";
-        ProcessStartInfo info = new ProcessStartInfo("powershell.exe", args);
-        info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardOutput = true; info.RedirectStandardError = true;
-        using (Process p = Process.Start(info)) {
-            StringBuilder errors = new StringBuilder();
-            p.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) errors.AppendLine(e.Data); };
-            p.BeginErrorReadLine();
-            string output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            if (p.ExitCode != 0) throw new InvalidOperationException(errors.Length > 0 ? errors.ToString() : "WinRust theme failed with exit code " + p.ExitCode);
-            return output.Trim();
-        }
+        string output, log;
+        string error = TrayApp.CaptureScript("WinRust theme " + action, script, args, out output, out log);
+        if (error.Length != 0) throw new InvalidOperationException(error + " Log: " + log);
+        return output.Trim();
     }
     static List<WpMonitor> previousWalls;
     static string previousFit;

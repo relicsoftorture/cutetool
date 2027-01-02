@@ -5,6 +5,7 @@ param(
     [ValidateSet('Prepare','QuickInstall','Status','FileManager','Search','TaskManager','Taskbar','Desktop','Manage','Rollback','Theme','UndoTheme','RepairLaunch','Update')]
     [string]$Action = 'Status',
     [switch]$Plan,
+    [switch]$Confirmed,
     [string]$ReleaseJson # offline test fixture, accepted only with -Plan
 )
 $ErrorActionPreference = 'Stop'
@@ -60,6 +61,14 @@ if ($Plan) {
 }
 function Invoke-CheckedProcess([string]$Path, [string[]]$Arguments) {
     if ($script:resolvedSha -and $Path -eq $script:exe -and (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -ne $script:resolvedSha) { throw 'WinRust installer changed after verification.' }
+    if ($env:CUTETOOL_BACKGROUND -eq '1' -and $Arguments.Count -and $Path -eq $script:exe) {
+        Push-Location (Split-Path -Parent $Path)
+        try {
+            & $Path @Arguments
+            if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($Path)) exited with code $LASTEXITCODE" }
+        } finally { Pop-Location }
+        return
+    }
     $opts = @{FilePath=$Path; WorkingDirectory=(Split-Path -Parent $Path); PassThru=$true}
     if ($Arguments.Count) { $opts.ArgumentList = $Arguments }
     $p = Start-Process @opts
@@ -208,13 +217,13 @@ try {
     }
     if (Test-Path -LiteralPath $marker) { Write-Host 'CuteShell is suspended until Return to CuteShell succeeds.' }
     if ($handoff) {
-        if ($Action -ne 'QuickInstall') {
+        if ($Action -ne 'QuickInstall' -and !$Confirmed) {
             Write-Warning 'WinRust may replace the Windows taskbar, Search, Explorer and Task Manager. Its own installer backs up changes. The stock desktop can be restored using Return to CuteShell.'
             if ((Read-Host 'Type ENABLE to continue') -cne 'ENABLE') { return }
         }
     } elseif ($Action -eq 'Rollback') {
-        if ((Read-Host 'Type RESTORE to remove all WinRust components') -cne 'RESTORE') { return }
-    } elseif ((Read-Host "Type INSTALL to install $Action") -cne 'INSTALL') { return }
+        if (!$Confirmed -and (Read-Host 'Type RESTORE to remove all WinRust components') -cne 'RESTORE') { return }
+    } elseif (!$Confirmed -and (Read-Host "Type INSTALL to install $Action") -cne 'INSTALL') { return }
     if ($handoff) {
         try {
             Suspend-CuteShell

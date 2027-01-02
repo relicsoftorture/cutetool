@@ -19,9 +19,10 @@ static class PerfUi
     public static bool GameRuns() { try { return Booster.Active || GameDetect.Detect().Length > 0; } catch { return false; } }
     public static string Script(string file, string args, int waitSec)
     {
-        string ps = Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), file); if (!File.Exists(ps)) return file + " is not installed.";
-        ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" " + args); si.UseShellExecute = false; si.CreateNoWindow = true;
-        using (Process p = Process.Start(si)) { if (!p.WaitForExit(waitSec * 1000)) return "Still running after " + waitSec + " seconds."; return p.ExitCode == 0 ? "" : "It ended with code " + p.ExitCode + ". See the log."; }
+        string ps = Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), file);
+        string output, log;
+        string error = TrayApp.CaptureScript(Path.GetFileNameWithoutExtension(file), ps, args, out output, out log);
+        return error.Length == 0 ? "" : "ERROR: " + error + " Log: " + log;
     }
 }
 

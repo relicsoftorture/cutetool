@@ -17,7 +17,7 @@ if (Test-Path -LiteralPath $ini) {
     }
 }
 $palettes = [ordered]@{
-    'Seaside' = 'bg=191B2A;line=605575;hover=52435E;active=343650;accent=F29BAF;text=FFF3F5;dim=D6C7D6;'
+    'Seaside' = 'bg=09090B;line=392530;hover=392530;active=241A23;accent=F29BAF;text=FFF3F5;dim=D6C7D6;'
     'Hu Tao' = 'bg=22111C;line=7B414B;hover=703640;active=4D2732;accent=FF9277;text=FFF0D9;dim=E8C1B7;'
     'Cappie' = 'bg=0C1230;line=545A91;hover=51396E;active=253D76;accent=FF81C5;text=FFF6FE;dim=C5CFF5;'
     'Phoenix' = 'bg=09162C;line=456183;hover=3F5674;active=263D5F;accent=FFD477;text=FFF9ED;dim=C4D7EA;'

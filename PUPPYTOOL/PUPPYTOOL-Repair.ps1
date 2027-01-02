@@ -32,8 +32,13 @@ function Child([string]$path,[string[]]$arguments=@()) {
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing bundled component: $path" }
     # Isolate legacy scripts that use exit; preserve the parent log and continue other steps.
     $argList=@('-NoLogo','-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $path))+$arguments
-    $p=Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -WindowStyle Hidden -Wait -PassThru
-    if ($p.ExitCode -ne 0) {throw "$([IO.Path]::GetFileName($path)) exit $($p.ExitCode)"}
+    if ($env:CUTETOOL_BACKGROUND -eq '1') {
+        & powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $path @arguments
+        if ($LASTEXITCODE -ne 0) { throw "$([IO.Path]::GetFileName($path)) exit $LASTEXITCODE" }
+    } else {
+        $p=Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -WindowStyle Hidden -Wait -PassThru
+        if ($p.ExitCode -ne 0) {throw "$([IO.Path]::GetFileName($path)) exit $($p.ExitCode)"}
+    }
 }
 try {
     try {$held=$mutex.WaitOne(0)} catch [Threading.AbandonedMutexException] {$held=$true}
@@ -90,7 +95,8 @@ try {
     L 'Not repeated: boot/BCD, driver install, app removal, security and logging changes, device disabling, permissions, clean-up/resetbase, display/CRU, affinity masks, fan curves, accessibility or shell replacement.'
     L "Repair finished: $failed failed stages, $skipped skipped components. Review repair-baseline.log and repair.log. Baseline undo: CuteOS-RepairBaseline.ps1 -Action Undo."
     $chk=Join-Path $PT.Root 'Check-CuteOS.ps1'
-    if (Test-Path -LiteralPath $chk) {
+    if ($env:CUTETOOL_BACKGROUND -eq '1') { L 'Automatic report window suppressed; see the saved repair logs.' }
+    elseif (Test-Path -LiteralPath $chk) {
         try {Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',('"{0}"' -f $chk)) -WindowStyle Hidden} catch {L "Report could not open: $($_.Exception.Message)"}
     } else {Start-Process notepad.exe ('"{0}"' -f (Join-Path $PT.Root 'repair.log'))}
     if ($failed) {exit 1}

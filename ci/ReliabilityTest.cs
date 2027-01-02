@@ -13,6 +13,21 @@ static class ReliabilityTest
     static Dictionary<string, object> J(string f) { return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(f).TrimStart('﻿')); }
     static int Main()
     {
+        // Real hidden PowerShell fixture: no registry or hardware changes.
+        string jobs = Path.Combine(Path.GetTempPath(), "CuteTool log test " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(jobs);
+        try {
+            string script = Path.Combine(jobs, "fixture test.ps1"), output, log;
+            File.WriteAllText(script, "Write-Output 'hello'; exit 0");
+            string error = TrayApp.CaptureScript("fixture", script, "", out output, out log, jobs);
+            Check(error == "" && output.Contains("hello") && File.ReadAllText(log).Contains("SUCCESS"), "script: successful action captured");
+            File.WriteAllText(script, "Write-Output 'before'; [Console]::Error.WriteLine('failure detail'); exit 17");
+            error = TrayApp.CaptureScript("fixture", script, "", out output, out log, jobs);
+            string body = File.ReadAllText(log);
+            Check(error.Contains("17") && body.Contains("failure detail") && body.Contains("before") && body.Contains("ERROR"), "script: nonzero exit and output streams captured");
+            error = TrayApp.CaptureScript("missing", Path.Combine(jobs,"absent.ps1"), "", out output, out log, jobs);
+            Check(error.Length > 0 && File.ReadAllText(log).Contains("ERROR"), "script: missing file logged");
+        } finally { Directory.Delete(jobs, true); }
         Directory.CreateDirectory(Config.Root);
         string f = Config.FilePath, bak = f + ".bak";
         if (File.Exists(f)) File.Delete(f); if (File.Exists(bak)) File.Delete(bak);

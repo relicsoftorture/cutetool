@@ -206,8 +206,22 @@ function Restore-Category($info, [string]$cat, $created) {
     if ($cat -eq 'afterburner' -and (Test-Path (Join-Path $abDir 'MSIAfterburner.exe'))) { Start-Process (Join-Path $abDir 'MSIAfterburner.exe') -ArgumentList '-Profile1'; L '  Afterburner started with profile 1' }
 }
 
-function Ask($q, $def) { if ($Yes) { return $def }; $a = Read-Host $q; if ([string]::IsNullOrWhiteSpace($a)) { return $def }; return $a.Trim() }
-function Done($msg) { L $msg; if (-not $Yes) { Read-Host 'Enter to close' | Out-Null } }
+$script:promptNotes = @()
+function PromptNote([string]$line) { Write-Host $line; $script:promptNotes += $line }
+function Ask($q, $def) {
+    if ($Yes) { return $def }
+    if ($env:CUTETOOL_BACKGROUND -eq '1') {
+        Add-Type -AssemblyName Microsoft.VisualBasic
+        $message = (@($script:promptNotes) + @('', $q)) -join "`r`n"
+        $script:promptNotes = @()
+        $default = if ($q -match '^Restore .*\? \(y/n\)') { 'n' } else { $def }
+        return [Microsoft.VisualBasic.Interaction]::InputBox($message, 'CuteTool backup / restore', $default).Trim()
+    }
+    $a = Read-Host $q
+    if ([string]::IsNullOrWhiteSpace($a)) { return $def }
+    return $a.Trim()
+}
+function Done($msg) { L $msg; if (-not $Yes -and $env:CUTETOOL_BACKGROUND -ne '1') { Read-Host 'Enter to close' | Out-Null } }
 
 # ---------------------------------------------------------------- restore
 if ($Restore) {
@@ -221,7 +235,7 @@ if ($Restore) {
         for ($n = 0; $n -lt $list.Count; $n++) {
             $i = Read-BackupInfo $list[$n].FullName
             $what = if ($i.Error) { 'unusable: ' + $i.Error } elseif ($i.Format -eq 0) { 'old format (no checks): ' + ($i.Cats -join ', ') } else { 'CuteTool {0}: {1}' -f $i.Manifest.cutetool, ($i.Cats -join ', ') }
-            Write-Host ('  [{0}] {1}  {2}' -f ($n + 1), $list[$n].Name, $what)
+            PromptNote ('  [{0}] {1}  {2}' -f ($n + 1), $list[$n].Name, $what)
         }
         $k = Ask 'Which backup? (number, Enter = 1)' '1'
         $idx = 0; if (-not [int]::TryParse($k, [ref]$idx) -or $idx -lt 1 -or $idx -gt $list.Count) { Done 'Cancelled.'; exit 1 }
@@ -231,7 +245,7 @@ if ($Restore) {
     L ('backup {0} (format {1})' -f (Split-Path $info.Dir -Leaf), $info.Format)
     if ($info.Format -eq 0) { L 'old backup without a manifest: files cannot be checked for damage' }
     $hw = Compare-Hardware $info.Manifest
-    if ($hw.Count -gt 0) { L 'made on DIFFERENT hardware:'; $hw | ForEach-Object { L ('  ' + $_) } }
+    if ($hw.Count -gt 0) { PromptNote 'Made on DIFFERENT hardware:'; $hw | ForEach-Object { PromptNote ('  ' + $_) } }
 
     # preview
     $offer = @()
@@ -243,7 +257,7 @@ if ($Restore) {
         $note = if ($c -eq 'powerplans') { 'replaces the CuteOS plans' } else { '{0} file(s), {1} replace current ones' -f $fl.Count, $repl }
         if ($c -eq 'hub' -and $hw.Count -gt 0) { $note += ' - hardware differs: the Hub will not re-apply GPU tuning made for other hardware' }
         $offer += $c
-        Write-Host ('  [{0}] {1}: {2}' -f $offer.Count, $Labels[$c], $note)
+        PromptNote ('  [{0}] {1}: {2}' -f $offer.Count, $Labels[$c], $note)
     }
     foreach ($c in $info.Cats) { if ($Restorable -notcontains $c -and $Labels.ContainsKey($c)) { Write-Host ('      {0}: kept in the backup only (restore by hand)' -f $Labels[$c]) } }
     if ($offer.Count -eq 0) { Done 'Nothing in this backup can be restored.'; exit 1 }
@@ -266,6 +280,10 @@ if ($Restore) {
     $done = @(); $created = New-Object System.Collections.ArrayList; $failed = ''
     # the Hub keeps its state in memory and writes it back - CuteTool is closed during a Hub restore and started again after
     $restartTool = ($sel -contains 'hub') -and -not $NoApply -and (Get-Process PUPPYTOOL -ErrorAction SilentlyContinue)
+    if ($restartTool -and $env:CUTETOOL_ACTION_LOG) {
+        # The parent app must stop for Hub restore. The script keeps a separate durable transcript.
+        Start-Transcript -LiteralPath ($env:CUTETOOL_ACTION_LOG + '.restore.log') -Force | Out-Null
+    }
     if ($restartTool) { Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1; L 'CuteTool closed for the Hub restore' }
     foreach ($c in $sel) {
         try { Restore-Category $info $c $created; $done += $c; L ('restored: ' + $Labels[$c]) }
@@ -295,3 +313,5 @@ if ($bad.Count -gt 0) { L ('backup check FAILED: ' + (($bad.Values) -join '; '))
 Get-ChildItem $Base -Directory | Where-Object { $_.Name -notlike '_*' } | Sort-Object Name -Descending | Select-Object -Skip 10 | Remove-Item -Recurse -Force
 L 'backup done. BIOS profile itself: save it in the BIOS (Save & Exit > Save Profiles > Save to File) - the SCEWIN export only imports on the same BIOS version.'
 if (-not $Yes) { Start-Process explorer.exe ('"' + $dst + '"') }
+
+if ($bad.Count -gt 0 -or @($m.failed).Count -gt 0) { exit 1 }

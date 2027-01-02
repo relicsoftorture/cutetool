@@ -143,16 +143,17 @@ if (-not (Test-Path (Join-Path $EqRoot 'Configurator.exe'))) {
     try {
         Write-Host 'Downloading Equalizer APO from SourceForge...'
         Invoke-WebRequest 'https://sourceforge.net/projects/equalizerapo/files/latest/download' -OutFile $dl -UserAgent 'Wget/1.21.4' -MaximumRedirection 10 -UseBasicParsing -TimeoutSec 180 -ErrorAction Stop
-    } catch { L ('download failed: ' + $_.Exception.Message); Read-Host 'Download failed - get it from sourceforge.net/projects/equalizerapo and run this again. Enter to close' | Out-Null; exit 1 }
+    } catch { L ('download failed: ' + $_.Exception.Message); exit 1 }
     $sig = Get-AuthenticodeSignature $dl
     L ('installer: {0:N1} MB, signature {1} {2}, SHA-256 {3}' -f ((Get-Item $dl).Length / 1MB), $sig.Status, $(if ($sig.SignerCertificate) { $sig.SignerCertificate.Subject } else { '' }), (Get-FileHash $dl -Algorithm SHA256).Hash)
-    if ((Get-Item $dl).Length -lt 1MB) { L 'download is not an installer (too small) - stopped'; Read-Host 'Enter to close' | Out-Null; exit 1 }
+    if ((Get-Item $dl).Length -lt 1MB) { L 'download is not an installer (too small) - stopped'; exit 1 }
     Write-Host 'Installing Equalizer APO...'
     $p = Start-Process $dl -ArgumentList '/S' -PassThru -Wait
     L ('installer exit code {0}' -f $p.ExitCode)
+    if ($p.ExitCode -notin @(0,3010)) { exit $p.ExitCode }
     Remove-Item $dl -Force -ErrorAction SilentlyContinue
 }
-if (-not (Test-Path $Cfg)) { L 'Equalizer APO folder not found after install'; Read-Host 'Install failed. Enter to close' | Out-Null; exit 1 }
+if (-not (Test-Path $Cfg)) { L 'Equalizer APO folder not found after install'; exit 1 }
 Write-Presets
 
 Add-Type -AssemblyName System.Windows.Forms

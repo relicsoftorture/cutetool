@@ -7,6 +7,7 @@
 
     biosedit    BiosEditor (lxeoz, GitHub)          - SCEWIN from CuteOS Manual is copied next to it
     nvtoolkit   NvToolKit (lxeoz, GitHub)
+    kernelprofiler Kernel Profiler (lxeoz, GitHub)
     nvpi        NVIDIA Profile Inspector (Orbmu2k, GitHub)
     nvclean     NVCleanstall (TechPowerUp, SourceForge mirror)
     cru         Custom Resolution Utility (ToastyX, monitortests.com) + auto-import of the CuteOS XG270 fastscan profile
@@ -18,20 +19,20 @@
     nvprofile   Re-import the CuteOS NVIDIA profile (updates Profile Inspector first)
 #>
 param([Parameter(Mandatory = $true)][string]$Tool, [switch]$NoLaunch, [switch]$SilentProfile)
-$ErrorActionPreference = 'Continue'
+$ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $ProgressPreference = 'SilentlyContinue'
 $Root = Join-Path $env:ProgramData 'PUPPYOS'
 $TR = Join-Path $Root 'Tools'
 $Manual = Join-Path $env:PUBLIC 'Desktop\CuteOS Manual'
 $UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-$Host.UI.RawUI.WindowTitle = "CuteTool - $Tool"
+try { $Host.UI.RawUI.WindowTitle = "CuteTool - $Tool" } catch {}
 function L($m, [string]$c = 'Gray') {
     Write-Host $m -ForegroundColor $c
     Add-Content -LiteralPath (Join-Path $Root 'tools.log') -Value ('{0}  [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Tool, $m) -ErrorAction SilentlyContinue
 }
-function Fail($m) { L $m 'Red'; if (-not $NoLaunch -and -not $SilentProfile) { Read-Host 'Press Enter to close' | Out-Null }; exit 1 }
-function Done { L 'opening...' 'Green'; Start-Sleep -Milliseconds 1200; exit 0 }
+function Fail($m) { L $m 'Red'; exit 1 }
+function Done { L 'Completed.' 'Green'; exit 0 }
 function Get-Installed($id) { $f = Join-Path $TR "$id\version.txt"; if (Test-Path $f) { (Get-Content $f -Raw).Trim() } else { '' } }
 function Set-Installed($id, $v) { Set-Content -LiteralPath (Join-Path $TR "$id\version.txt") -Value $v }
 function Ver($s) { $m = [regex]::Match("$s", '\d+(\.\d+)+'); if ($m.Success) { try { return [version]$m.Value } catch { } }; return $null }
@@ -73,9 +74,9 @@ function Get-GitHubRelease($repo, $assetRegex) {
         return Get-GitHubReleasePage $repo $assetRegex      # throws if github.com can't be reached either
     }
     foreach ($r in @($rels)) {
-        if ($r.draft) { continue }
+        if ($r.draft -or ($repo -like 'lxeoz/*' -and $r.prerelease)) { continue }
         $a = @($r.assets | Where-Object { $_.name -match $assetRegex }) | Select-Object -First 1
-        if ($a) { return @{ ver = (Rel-Ver $r.tag_name $a.updated_at); url = $a.browser_download_url; name = $a.name; page = $r.html_url } }
+        if ($a) { return @{ ver = (Rel-Ver $r.tag_name $a.updated_at); url = $a.browser_download_url; name = $a.name; page = $r.html_url; digest = $a.digest } }
     }
     if (@($rels).Count) { L ('releases found, but no file matching {0}: {1}' -f $assetRegex, ((@($rels)[0].assets | ForEach-Object { $_.name }) -join ', ')) 'Yellow' }
     return $null
@@ -136,7 +137,7 @@ function Install-To($id, $file) {
     Remove-Item $file -Force -ErrorAction SilentlyContinue
 }
 function Find-Exe($id, $pattern) {
-    Get-ChildItem (Join-Path $TR $id) -Recurse -Filter $pattern -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } | Select-Object -First 1
+    Get-ChildItem (Join-Path $TR $id) -Recurse -File -Filter $pattern -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } | Select-Object -First 1
 }
 # generic GitHub tool: check, update, return exe
 function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusTotal) {
@@ -148,19 +149,50 @@ function Update-GitHubTool($id, $repo, $assetRegex, $exePattern, [switch]$VirusT
     try { $rel = Get-GitHubRelease $repo $assetRegex } catch { $rel = $null; $checkFailed = $true; L ("update check failed - GitHub could not be reached: " + $_.Exception.Message) 'Yellow' }
     if ($checkFailed -and -not $inst) { Fail 'GitHub could not be reached right now (no internet, or blocked) - try again in a few minutes' }
     if ($rel -and (Newer $rel.ver $inst)) {
+        $strict = $repo -like 'lxeoz/*'
+        if ($strict -and $rel.digest -notmatch '^sha256:[a-f0-9]{64}$') {
+            if ($inst) { L 'Release checksum unavailable; retaining installed version.' 'Yellow'; return (Find-Exe $id $exePattern) }
+            Fail 'Official SHA-256 digest unavailable; try again when GitHub API is reachable.'
+        }
         L ("downloading {0} {1}..." -f $rel.name, $rel.ver) 'Cyan'
-        $f = Join-Path $env:TEMP $rel.name
+        $download = Join-Path $env:TEMP ("CuteTool-" + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $download -Force | Out-Null
+        $f = Join-Path $download ([IO.Path]::GetFileName($rel.name))
         try { Get-File $rel.url $f } catch { Fail ("download failed: " + $_.Exception.Message) }
         $h = Check-File $f $null
-        Install-To $id $f
-        if (!(Find-Exe $id $exePattern)) { Fail "Extraction did not produce $exePattern; version not recorded." }
-        Set-Installed $id $rel.ver
+        if ($rel.digest -and $rel.digest -ne ("sha256:" + $h)) { Remove-Item -LiteralPath $f -Force; Fail "SHA-256 mismatch; existing tool was not changed." }
+        if ($strict) {
+            # Extract into a staging directory and check the exact executable before touching the installed copy.
+            $stageId = "$id-stage-$([guid]::NewGuid().ToString('N'))"
+            $stage = Join-Path $TR $stageId
+            $live = Join-Path $TR $id
+            $old = "$live-old-$([guid]::NewGuid().ToString('N'))"
+            try {
+                Install-To $stageId $f
+                $candidate = Find-Exe $stageId $exePattern
+                if (!$candidate) { throw "Extraction did not produce $exePattern" }
+                if ($id -eq 'kernelprofiler' -and !(Test-Path -LiteralPath (Join-Path $candidate.DirectoryName 'kprof.exe'))) { throw 'Kernel Profiler recorder is missing.' }
+                Set-Installed $stageId $rel.ver
+                if (Test-Path -LiteralPath $live) { Move-Item -LiteralPath $live -Destination $old }
+                try { Move-Item -LiteralPath $stage -Destination $live } catch {
+                    if (Test-Path -LiteralPath $old) { Move-Item -LiteralPath $old -Destination $live }
+                    throw
+                }
+                # Keep the prior directory (including settings/captures) for recovery.
+                if (Test-Path -LiteralPath $old) { L "Previous version retained at $old" 'DarkGray' }
+            } finally { if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue } }
+        } else {
+            Install-To $id $f
+            if (!(Find-Exe $id $exePattern)) { Fail "Extraction did not produce $exePattern; version not recorded." }
+            Set-Installed $id $rel.ver
+        }
+        Remove-Item -LiteralPath $download -Recurse -Force -ErrorAction SilentlyContinue
         L "updated to $($rel.ver)" 'Green'
         if ($VirusTotal -and !$NoLaunch) { L 'first run of a new version: opening its VirusTotal report (by hash) - check it before using the tool' 'Yellow'; Start-Process "https://www.virustotal.com/gui/file/$h" }
     } elseif ($rel) { L "up to date ($($rel.ver))" 'Green' }
     elseif (-not $inst) {
         L 'no download found in its GitHub releases - opening the project page' 'Yellow'
-        if (-not $NoLaunch -and -not $SilentProfile) { Start-Process "https://github.com/$repo"; Read-Host 'Press Enter to close' | Out-Null }; exit 1
+        exit 1
     }
     $e = Find-Exe $id $exePattern
     if (-not $e) { Fail "$exePattern not found in $(Join-Path $TR $id)" }
@@ -187,8 +219,62 @@ function Update-Cru {
 New-Item -ItemType Directory -Path $TR -Force | Out-Null
 L "===== $Tool =====" 'Magenta'
 switch ($Tool) {
+    'explorerglass' {
+        if ($NoLaunch) { Done }
+        if ([Environment]::OSVersion.Version.Build -lt 22000) { Fail 'Explorer glass preview requires Windows 11.' }
+        $dir = Join-Path $TR 'explorerglass'
+        $dll = Find-Exe 'explorerglass' 'ExplorerBlurMica.dll'
+        if (!$dll) {
+            $f = Join-Path $env:TEMP ("CuteTool-glass-" + [guid]::NewGuid().ToString('N') + '.zip')
+            Get-File 'https://github.com/Maplespe/ExplorerBlurMica/releases/download/2.1.0/Release_x64.zip' $f
+            if ((Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash -ne '71f678c2356a11a18f9b1e3935d64e035c4f3db71ecf76ff3d27878694f358d5') { Remove-Item $f -Force; Fail 'ExplorerBlurMica checksum mismatch.' }
+            Install-To 'explorerglass' $f
+            $dll = Find-Exe 'explorerglass' 'ExplorerBlurMica.dll'
+        }
+        if (!$dll) { Fail 'ExplorerBlurMica.dll not found.' }
+        $cfg = Join-Path $dll.DirectoryName 'config.ini'
+        if ((Test-Path -LiteralPath $cfg) -and !(Test-Path -LiteralPath "$cfg.cute-backup")) { Copy-Item -LiteralPath $cfg -Destination "$cfg.cute-backup" }
+        @'
+[config]
+effect=1
+clearAddress=true
+clearBarBg=true
+clearWinUIBg=true
+showLine=true
+[light]
+r=230
+g=210
+b=220
+a=220
+[dark]
+r=20
+g=12
+b=19
+a=190
+'@ | Set-Content -LiteralPath $cfg -Encoding ASCII
+        $proc = Start-Process -FilePath "$env:SystemRoot\System32\regsvr32.exe" -ArgumentList @('/s', ('"{0}"' -f $dll.FullName)) -WindowStyle Hidden -Wait -PassThru
+        if ($proc.ExitCode -ne 0) { Fail "Explorer glass registration exit $($proc.ExitCode)" }
+        L 'Reopen File Explorer to see acrylic. If Explorer fails, hold Esc while opening it, then use Disable Explorer glass.' 'Green'
+        Done
+    }
+    'explorerglassundo' {
+        if ($NoLaunch) { Done }
+        $dll = Find-Exe 'explorerglass' 'ExplorerBlurMica.dll'
+        if ($dll) {
+            $proc = Start-Process -FilePath "$env:SystemRoot\System32\regsvr32.exe" -ArgumentList @('/s','/u', ('"{0}"' -f $dll.FullName)) -WindowStyle Hidden -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { Fail "Explorer glass unregister exit $($proc.ExitCode)" }
+        }
+        L 'Explorer glass disabled; reopen File Explorer.' 'Green'
+        Done
+    }
+    'kernelprofiler' {
+        $e = Update-GitHubTool 'kernelprofiler' 'lxeoz/kernel-profiler' '^Kernel-Profiler-.*-win-x64\.zip$' 'kprof-gui.exe'
+        if (!(Test-Path -LiteralPath (Join-Path $e.DirectoryName 'kprof.exe'))) { Fail 'Kernel Profiler recorder is missing.' }
+        if (!$NoLaunch) { Start-Process -FilePath $e.FullName -WorkingDirectory $e.DirectoryName -ErrorAction Stop }
+        Done
+    }
     'biosedit' {
-        $e = Update-GitHubTool 'biosedit' 'lxeoz/BiosEditor' '\.(exe|zip|7z)$' '*.exe' -VirusTotal
+        $e = Update-GitHubTool 'biosedit' 'lxeoz/BiosEditor' '^BiosEditor.*\.(7z|zip)$' 'bios_editor.exe'
         # BiosEditor reads/writes through SCEWIN: put the PUPPYOS copy next to it (and in .\SCEWIN)
         $sce = Get-ChildItem $Manual -Directory -Filter 'SCEWIN*' -ErrorAction SilentlyContinue | Select-Object -First 1
         if ($sce) {
@@ -202,7 +288,7 @@ switch ($Tool) {
         if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
     }
     'nvtoolkit' {
-        $e = Update-GitHubTool 'nvtoolkit' 'lxeoz/NvToolKit' '\.(exe|zip)$' '*.exe' -VirusTotal
+        $e = Update-GitHubTool 'nvtoolkit' 'lxeoz/NvToolKit' '^NvToolKit\.exe$' 'NvToolKit.exe'
         L 'Tip: a wrong driver DWORD can black-screen the driver - restore with %LOCALAPPDATA%\NvToolKit\NvToolKit-restore.reg (Safe Mode).' 'Yellow'
         if (-not $NoLaunch) { Start-Process $e.FullName -WorkingDirectory $e.DirectoryName }; Done
     }
@@ -217,7 +303,7 @@ switch ($Tool) {
             if ($NoLaunch) { L 'Profile staged; import skipped (NoLaunch).' 'Yellow'; exit 0 }
             L ('Importing NVIDIA profile: ' + $nip)
             try {
-                & (Join-Path $PSScriptRoot 'PUPPYTOOL-NvidiaProfile.ps1') -Inspector $e.FullName -ProfilePath $nip -Root $Root -Silent:$SilentProfile -Once:$SilentProfile
+                & (Join-Path $PSScriptRoot 'PUPPYTOOL-NvidiaProfile.ps1') -Inspector $e.FullName -ProfilePath $nip -Root $Root -Silent:$SilentProfile -Once:($SilentProfile -and $env:CUTETOOL_BACKGROUND -ne '1')
             } catch { Fail ('NVIDIA profile not verified: ' + $_.Exception.Message) }
             L 'Uncapped customized profile verified; restart your games. Details: nvidia-profile.log.' 'Green'
             if (!$SilentProfile) { Start-Sleep 2 }; exit 0
