@@ -32,3 +32,12 @@ foreach ($x64 in @($true,$false)) {
 }
 if (@(Get-NicPeImports ([byte[]](0..127))).Count) {throw 'Malformed/short file returned imports'}
 Write-Host 'NIC PE32 and PE32+ import checks passed.'
+
+$binary = @{Values=@('0','1')}
+$aliases = @{EEE=$binary;UltraLowPowerMode=$binary;SipsEnabled=$binary}
+if ((@(Get-CuteWiredPowerAliases $aliases @('EEE','UltraLowPowerMode','SipsEnabled')) -join ',') -ne 'EEE,UltraLowPowerMode,SipsEnabled') {throw 'Missing driver alias'}
+if (@(Get-CuteWiredPowerAliases $aliases @('*EEE','EEE','ULPMode','UltraLowPowerMode')).Count) {throw 'Duplicate driver setting'}
+if (@(Get-CuteWiredPowerAliases @{} @('EEE')).Count) {throw 'Unsupported setting'}
+$aliases.EEE.Values=@('0','1','2')
+if (@(Get-CuteWiredPowerAliases $aliases @('EEE')).Count) {throw 'Unexpected driver enum'}
+Write-Host 'Ethernet power alias checks passed'

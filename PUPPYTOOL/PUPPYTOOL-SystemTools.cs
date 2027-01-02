@@ -304,12 +304,12 @@ static class SystemTools
         }
     }
 
-    public static PWindow NewAutoruns() { return new AutorunsForm(); }
+    public static Control NewAutoruns() { return new AutorunsPage(); }
     public static PWindow NewScheduler() { return new SchedulerForm(); }
     public static PWindow NewInterrupts() { return new InterruptForm(); }
     internal static bool TryMeasureIrqForTest(CpuTopology t,CorePressure p,int count,ulong blocked){return InterruptForm.MeasuredMask(t,p,count,blocked)!=0;}
     public static void Prewarm() { InterruptForm.Prewarm(); }
-    public static void OpenAutoruns() { using(AutorunsForm f=new AutorunsForm()) f.ShowDialog(); }
+    
     public static void OpenScheduler() { using(SchedulerForm f=new SchedulerForm()) f.ShowDialog(); }
     public static void OpenInterrupts() { using(InterruptForm f=new InterruptForm()) f.ShowDialog(); }
 
@@ -320,56 +320,51 @@ static class SystemTools
         public RegistryHive Hive; public RegistryView View;
         public override string ToString(){return Name;}
     }
-    sealed class AutorunsForm : PWindow
+    sealed class AutorunsPage : Panel
     {
         DataGridView grid; FormScrollPanel taskViewport; List<AutorunItem> items=new List<AutorunItem>(); DarkCombo category; PInput search; Label status;
         VButton toggleAction, openAction;
         static readonly string[] Categories=new string[]{"Apps that start with Windows","Tasks that run at sign-in","Advanced: program redirects","Everything"};
         const string DisabledSuffix=" [CuteTool disabled]";
-        public AutorunsForm():base("Startup","Click the state in the last column to toggle an app.",1120,760,true)
+        public AutorunsPage()
         {
-            category=new DarkCombo(); category.Location=new Point(702,84); category.Size=new Size(266,38);
-            category.Items.AddRange(Categories); category.SelectedIndex=0;
-            category.BackColor=Theme.Panel; category.ForeColor=Theme.Text; category.Font=Ui.Reg(9.5f); Controls.Add(category);
-            category.SelectedIndexChanged+=delegate{RenderRows();};
-            search=new PInput(this,"",20,84,670,38,false); search.Cue="Search apps or commands";
-            search.Box.TextChanged+=delegate{RenderRows();};
-            taskViewport=new FormScrollPanel(); taskViewport.SetBounds(20,136,1080,448); taskViewport.BackColor=Theme.Bg; Controls.Add(taskViewport);
-            grid=Grid(taskViewport,0,0,1080,448); grid.ScrollBars=ScrollBars.None; grid.RowTemplate.Height=44;
-            AddCol(grid,"name","App",270); AddCol(grid,"publisher","Publisher",170); AddCol(grid,"command","Runs",330); AddCol(grid,"category","Where",120); AddCol(grid,"state","At startup",90);
-            grid.CellDoubleClick+=delegate(object o,DataGridViewCellEventArgs e){ if(e.RowIndex>=0&&e.ColumnIndex!=4)ToggleSelected(); };
+            BackColor=Theme.Bg; DoubleBuffered=true;
+            Label heading=Label(this,"Startup",0,0,500,40,Theme.Text);heading.Font=Ui.Semi(17);
+            Label desc=Label(this,"Manage apps and tasks at sign-in. Click a state to change it.",0,42,500,30,Theme.Muted);
+            category=new DarkCombo();category.Items.AddRange(Categories);category.SelectedIndex=0;
+            category.BackColor=Theme.Panel;category.ForeColor=Theme.Text;category.Font=Ui.Reg(9.5f);Controls.Add(category);
+            search=new PInput(this,"",0,76,400,36,false);search.Cue="Search apps or commands";
+            taskViewport=new FormScrollPanel();taskViewport.BackColor=Theme.Bg;Controls.Add(taskViewport);
+            grid=Grid(taskViewport,0,0,800,400);grid.GridColor=Theme.Line;grid.ScrollBars=ScrollBars.None;grid.RowTemplate.Height=44;
+            AddCol(grid,"name","App",270);AddCol(grid,"publisher","Publisher",170);AddCol(grid,"command","Runs",330);AddCol(grid,"category","Where",120);AddCol(grid,"state","At startup",90);
             grid.CellMouseClick+=delegate(object o,DataGridViewCellMouseEventArgs e){
                 if(e.Button!=MouseButtons.Left||e.RowIndex<0||e.ColumnIndex!=4||e.Clicks!=1)return;
-                grid.CurrentCell=grid.Rows[e.RowIndex].Cells[4];
-                ToggleSelected();
+                grid.CurrentCell=grid.Rows[e.RowIndex].Cells[4];ToggleSelected();
             };
             grid.Columns[4].DefaultCellStyle.Alignment=DataGridViewContentAlignment.MiddleCenter;
             grid.Columns[4].DefaultCellStyle.Padding=Padding.Empty;
             grid.CellMouseEnter+=delegate(object o,DataGridViewCellEventArgs e){grid.Cursor=e.RowIndex>=0&&e.ColumnIndex==4?Cursors.Hand:Cursors.Default;};
-            status=Label(this,"Scanning...",20,594,1080,24,Theme.Muted);
+            status=Label(this,"Scanning...",0,0,500,24,Theme.Muted);
             grid.SelectionChanged+=delegate{UpdateActionButtons();};
-            VButton refreshList=Ui.Button(this,"REFRESH",980,84,120,38,false,delegate{LoadRows();});
-            toggleAction=Ui.Button(this,"Turn off",834,646,150,40,true,delegate{ToggleSelected();});
-            openAction=Ui.Button(this,"Open location",20,646,150,40,false,delegate{OpenLocation();});
-            VButton doneList=Ui.Button(this,"Done",996,646,104,40,false,delegate{Close();});
+            VButton refreshList=Ui.Button(this,"REFRESH",0,0,120,38,false,delegate{LoadRows();});
+            toggleAction=Ui.Button(this,"Turn off",0,0,150,40,true,delegate{ToggleSelected();});
+            openAction=Ui.Button(this,"Open location",0,0,150,40,false,delegate{OpenLocation();});
             Action reflow=delegate{
-                if(ClientSize.Width<360)return;
-                int margin=Shell.S(14),gap=Shell.S(9),w=ClientSize.Width-2*margin-(Embedded?Shell.S(16):0);
-                int button=Math.Min(w/5,Shell.S(112)),filter=Math.Min(Shell.S(250),w/3);
-                search.SetBounds(margin,Shell.S(84),w-button-filter-2*gap,Shell.S(38));
-                category.SetBounds(margin+w-button-filter-gap,Shell.S(84),filter,Shell.S(38));
-                refreshList.SetBounds(margin+w-button,Shell.S(84),button,Shell.S(38));
-                taskViewport.SetBounds(margin,Shell.S(136),w,Shell.S(448));
+                int w=ClientSize.Width,h=ClientSize.Height;if(w<Shell.S(300)||h<Shell.S(240))return;
+                int gap=Shell.S(8),button=Math.Min(w/4,Shell.S(120)),filter=Math.Min(Shell.S(250),w/3);
+                heading.SetBounds(0,0,w,Shell.S(36));desc.SetBounds(0,Shell.S(37),w,Shell.S(27));
+                search.SetBounds(0,Shell.S(72),Math.Max(1,w-button-filter-2*gap),Shell.S(36));
+                category.SetBounds(w-button-filter-gap,Shell.S(72),filter,Shell.S(36));
+                refreshList.SetBounds(w-button,Shell.S(72),button,Shell.S(36));
+                taskViewport.SetBounds(0,Shell.S(120),w,Math.Max(Shell.S(80),h-Shell.S(208)));
                 grid.Width=Math.Max(1,taskViewport.ClientSize.Width);
-                grid.Columns[2].Visible=w>=Shell.S(850);
-                grid.Columns[1].Visible=w>=Shell.S(540);
-                status.SetBounds(margin,Shell.S(594),w,Shell.S(34));
-                openAction.SetBounds(margin,Shell.S(646),Math.Min(w/3,Shell.S(148)),Shell.S(38));
-                toggleAction.SetBounds(margin+w-2*button-gap,Shell.S(646),button,Shell.S(38));
-                doneList.SetBounds(margin+w-button,Shell.S(646),button,Shell.S(38));
+                grid.Columns[2].Visible=w>=Shell.S(850);grid.Columns[1].Visible=w>=Shell.S(540);
+                status.SetBounds(0,h-Shell.S(80),w,Shell.S(30));
+                openAction.SetBounds(0,h-Shell.S(42),Math.Min(w/3,Shell.S(148)),Shell.S(38));
+                toggleAction.SetBounds(w-button,h-Shell.S(42),button,Shell.S(38));
             };
-            Load+=delegate{reflow();};Resize+=delegate{reflow();};
-            LoadSeen(); Disposed+=delegate{MarkSeen();}; LoadRows(); if(!seenLoaded)MarkSeen(); Finish();
+            category.SelectedIndexChanged+=delegate{RenderRows();};search.Box.TextChanged+=delegate{RenderRows();};
+            Resize+=delegate{reflow();};LoadSeen();Disposed+=delegate{MarkSeen();};LoadRows();if(!seenLoaded)MarkSeen();reflow();
         }
         static string HiveName(RegistryHive h){return h==RegistryHive.CurrentUser?"HKCU":h==RegistryHive.LocalMachine?"HKLM":h==RegistryHive.Users?"HKU":h.ToString();}
         void AddReg(RegistryHive hive,RegistryView view,string path,string cat,bool canDisable)
@@ -460,7 +455,8 @@ static class SystemTools
                         if(String.IsNullOrEmpty(command))command="Task action (COM handler or non-Exec action)";
                         string enabled=XmlText(doc,"//*[local-name()='Settings']/*[local-name()='Enabled']");
                         AutorunItem it=new AutorunItem(); it.Category="Scheduled Tasks"; it.Name=taskName; it.Command=command; it.Location=file; it.Kind="task"; it.TaskName=taskName;
-                        it.Disabled=String.Equals(enabled,"false",StringComparison.OrdinalIgnoreCase); it.CanDisable=true; items.Add(it);
+                        it.Disabled=String.Equals(enabled,"false",StringComparison.OrdinalIgnoreCase); it.CanDisable=true; if(taskName.Equals(@"\PUPPYTOOL",StringComparison.OrdinalIgnoreCase))it.CanDisable=false;
+                        items.Add(it);
                     }catch{}
                 }
             }catch{}
@@ -575,7 +571,6 @@ static class SystemTools
         static string SeenKey(AutorunItem it){return it.Category+"|"+it.Name+"|"+it.Command;}
         void LoadSeen(){ try{ if(File.Exists(SeenFile)){ foreach(string l in File.ReadAllLines(SeenFile))seen.Add(l); seenLoaded=true; } }catch{} }
         void MarkSeen(){ try{ if(items.Count==0)return; Directory.CreateDirectory(Config.Root); List<string> l=new List<string>(); foreach(AutorunItem it in items)l.Add(SeenKey(it)); File.WriteAllLines(SeenFile,l.ToArray()); }catch{} }
-        protected override void OnFormClosed(FormClosedEventArgs e){ MarkSeen(); base.OnFormClosed(e); }
         static readonly Dictionary<string,string> pubCache=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
         static string Publisher(string command)
         {
@@ -1457,3 +1452,4 @@ static class SystemTools
         }
     }
 }
+

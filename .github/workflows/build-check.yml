@@ -4,6 +4,22 @@ on:
   pull_request:
   workflow_dispatch:
 jobs:
+  lifecycle:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify native recovery task settings without starting any app
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          . .\PUPPYTOOL\PUPPYTOOL-Common.ps1
+          $name='CuteTool CI Recovery '+[guid]::NewGuid().ToString()
+          try {
+            PT-RegisterLogonTask $name "$env:SystemRoot\System32\cmd.exe" '/c exit 7' $env:TEMP 'PT0S' 'S-1-5-32-544' -Recover
+            $task=Get-ScheduledTask -TaskName $name
+            if ($task.Settings.RestartCount -ne 10 -or $task.Settings.RestartInterval -ne 'PT1M' -or $task.Settings.ExecutionTimeLimit -ne 'PT0S' -or $task.Settings.MultipleInstances -ne 'IgnoreNew') {throw 'Recovery task settings mismatch'}
+            Write-Host 'Native scheduled recovery settings confirmed.'
+          } finally { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue }
   yuri-migration:
     runs-on: windows-latest
     steps:
@@ -635,3 +651,4 @@ jobs:
         with:
           name: style-scenes
           path: '*.png'
+

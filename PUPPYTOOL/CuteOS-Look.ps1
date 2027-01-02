@@ -13,7 +13,7 @@
 param([switch]$Once, [switch]$NoAccent)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $env:ProgramData 'PUPPYOS'
-$marker = Join-Path $root 'cute-look-7.done'   # 7 = accessibility hotkeys off (REG_SZ); 6 = see-through consoles (~80%); 5 = PowerShell shortcut colours; 4 = + Windows Terminal/console colours + winver About (re-applies once after the update)
+$marker = Join-Path $root 'cute-look-8.done'   # 7 = accessibility hotkeys off (REG_SZ); 6 = see-through consoles (~80%); 5 = PowerShell shortcut colours; 4 = + Windows Terminal/console colours + winver About (re-applies once after the update)
 New-Item -ItemType Directory -Path $root -Force | Out-Null
 function L($m) {
     $line = '{0}  {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
@@ -130,7 +130,9 @@ try {
 # ---------------------------------------------------------------- wallpaper (Cute look button; not the silent once-after-update run,
 # so an update never replaces a wallpaper you picked yourself). Same file and place as the playbook (Set-Wallpaper.ps1).
 $wallpaperFailed = $false
-if (-not $Once) {
+$defaultWall = Join-Path $env:SystemRoot 'Web\Wallpaper\CuteOS\CuteOS-Wallpaper.png'
+$currentWall = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+if (-not $Once -or $currentWall -eq $defaultWall) {
     try {
         $wsrc = Join-Path $src 'CuteOS-Wallpaper.png'
         $wdir = Join-Path $env:SystemRoot 'Web\Wallpaper\CuteOS'
@@ -140,6 +142,7 @@ if (-not $Once) {
         # Always restore the bundled default, even if an old image has the same file size.
         Copy-Item -LiteralPath $wsrc -Destination $wdst -Force -ErrorAction Stop
         $dk = 'HKCU:\Control Panel\Desktop'
+        New-ItemProperty -Path $dk -Name JPEGImportQuality -Value 100 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
         Set-ItemProperty -Path $dk -Name WallPaper -Value $wdst -ErrorAction Stop
         Set-ItemProperty -Path $dk -Name WallpaperStyle -Value '10' -ErrorAction Stop   # Fill
         Set-ItemProperty -Path $dk -Name TileWallpaper -Value '0' -ErrorAction Stop
@@ -180,9 +183,9 @@ try {
 # ---------------------------------------------------------------- Windows Terminal + console colours (CuteTool palette)
 try {
     $pal = [ordered]@{
-        background = '#191B2A'; foreground = '#FFF3F5'; cursorColor = '#F29BAF'; selectionBackground = '#52435E'
+        background = '#09090B'; foreground = '#FFF3F5'; cursorColor = '#F29BAF'; selectionBackground = '#392530'
         black = '#241719'; red = '#F77570'; green = '#A8D5BA'; yellow = '#A5CFF5'; blue = '#9DB4E8'; purple = '#D3AECA'; cyan = '#A5D8E0'; white = '#ECD7CB'
-        brightBlack = '#52435E'; brightRed = '#FFABA0'; brightGreen = '#C0E6CE'; brightYellow = '#F5E8C4'; brightBlue = '#B8C9F2'; brightPurple = '#F0B2CB'; brightCyan = '#C2E8EE'; brightWhite = '#FFF3F5'
+        brightBlack = '#392530'; brightRed = '#FFABA0'; brightGreen = '#C0E6CE'; brightYellow = '#F5E8C4'; brightBlue = '#B8C9F2'; brightPurple = '#F0B2CB'; brightCyan = '#C2E8EE'; brightWhite = '#FFF3F5'
     }
     $scheme = [ordered]@{ name = 'CuteOS' }
     foreach ($k in $pal.Keys) { $scheme[$k] = $pal[$k] }
@@ -254,7 +257,7 @@ try {
         [void][CuteOS.Native]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, $s, 2, 3000, [ref]$r)
     }
 } catch { }
-Set-Content -LiteralPath $marker -Value (Get-Date -Format s) -ErrorAction SilentlyContinue
+if (!$wallpaperFailed) { Set-Content -LiteralPath $marker -Value (Get-Date -Format s) -ErrorAction SilentlyContinue }
 # Accessibility hotkeys (5x Shift = Sticky Keys, 8 s Shift = Filter Keys, ...) must be REG_SZ: a DWORD is ignored and the popups stay on. 506/58/122 = feature off, hotkey off.
 foreach ($kv in @(@('StickyKeys','506'), @('ToggleKeys','58'), @('Keyboard Response','122'), @('MouseKeys','186'), @('HighContrast','4198'))) {
     try {

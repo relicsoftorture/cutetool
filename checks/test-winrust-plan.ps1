@@ -47,12 +47,12 @@ try {
 $dir = Join-Path $env:LOCALAPPDATA 'CuteOS'
 New-Item -ItemType Directory -Path $dir -Force | Out-Null
 $defaultPlan = & $theme -Plan | ConvertFrom-Json
-if ($defaultPlan.Style -ne 'Seaside') { throw 'Wrong default palette' }
+if ($defaultPlan.Style -ne 'Seaside' -or $defaultPlan.Settings.'colors.txt' -notmatch '(?m)^bg=09090B$' -or $defaultPlan.Settings.'colors.txt' -notmatch '(?m)^line=392530$') { throw 'Wrong default palette' }
 foreach ($name in 'Seaside','Hu Tao','Cappie','Phoenix') {
     $plan = & $theme -Style $name -Plan | ConvertFrom-Json
     if ($plan.Style -ne $name -or $plan.Settings.'bar-opacity.txt' -ne '0' -or
         $plan.Settings.'align-left.txt' -ne '0' -or $plan.Settings.'start-left.txt' -ne '0' -or
-        $plan.Settings.'style.txt' -ne 'normal' -or @($plan.Themes).Count -ne 4) { throw "Invalid WinRust theme plan: $name" }
+        $plan.Settings.'appdata:topbar-no-tray-line.txt' -ne '1' -or $plan.Settings.'style.txt' -ne 'normal' -or @($plan.Themes).Count -ne 4) { throw "Invalid WinRust theme plan: $name" }
     foreach ($key in 'bg','line','hover','active','accent','text','dim') {
         if ($plan.Settings.'colors.txt' -notmatch "(?m)^${key}=[0-9A-F]{6}$") { throw "Missing $key in $name" }
     }
@@ -60,10 +60,10 @@ foreach ($name in 'Seaside','Hu Tao','Cappie','Phoenix') {
 $ini = Join-Path $dir 'cuteshell.ini'
 Set-Content $ini -Value '[cutetool]','style = Phoenix','[taskbar]','alignment = left'
 $plan = & $theme -Plan | ConvertFrom-Json
-if ($plan.Style -ne 'Phoenix' -or $plan.Settings.'align-left.txt' -ne '1' -or $plan.Settings.'start-left.txt' -ne '1') { throw 'Left ignored' }
+if ($plan.Style -ne 'Phoenix' -or $plan.Settings.'align-left.txt' -ne '0' -or $plan.Settings.'start-left.txt' -ne '0') { throw 'Legacy left alignment overrode preset' }
 Set-Content $ini -Value '[taskbar]','alignment = keep'
 $plan = & $theme -Plan | ConvertFrom-Json
-if ($plan.Settings.PSObject.Properties['align-left.txt']) { throw 'Keep modified alignment' }
+if ($plan.Settings.'align-left.txt' -ne '0' -or $plan.Settings.'start-left.txt' -ne '0') { throw 'Legacy keep alignment overrode preset' }
 } finally {
     Remove-Item -LiteralPath $env:LOCALAPPDATA -Recurse -Force
     $env:LOCALAPPDATA = $oldLocal
@@ -85,14 +85,15 @@ try {
     if (!$rejected -or (Test-Path (Join-Path $tmp 'WinRust'))) { throw 'Accepted stale handoff marker' }
     New-Item -ItemType File -Path (Join-Path $tmp 'topbar\topbar.exe') | Out-Null
     & $theme -Style Seaside
-    foreach ($n in 'gear','search','taskview','clock','network','sound','lang') {
+    foreach ($n in 'gear','search','taskview','network','sound','lang','tray-line') {
         if ((Get-Content -LiteralPath (Join-Path $env:APPDATA "topbar-no-$n.txt") -Raw) -ne '1') { throw "Taskbar item not hidden: $n" }
     }
+    foreach ($file in 'topbar-no-clock.txt','topbar-second-no-clock.txt') { if ((Get-Content -LiteralPath (Join-Path $env:APPDATA $file) -Raw) -ne '0') { throw 'Clock hidden' } }
     if ((Get-Content -LiteralPath (Join-Path $env:APPDATA 'topbar-hide-tray-icons.txt') -Raw) -notmatch 'PUPPYTOOL.exe') { throw 'Tray icons not hidden' }
     if (!(Test-Path (Join-Path $tmp 'WinRust\colors.txt'))) { throw 'First theme sync failed' }
     & $theme -Style Seaside
     & $theme -Action Undo
-    if (Test-Path (Join-Path $env:APPDATA 'topbar-no-gear.txt')) { throw 'Repeated sync lost original undo baseline' }
+    if ((Test-Path (Join-Path $env:APPDATA 'topbar-no-gear.txt')) -or (Test-Path (Join-Path $env:APPDATA 'topbar-no-tray-line.txt'))) { throw 'Repeated sync lost original undo baseline' }
     $tpath = Join-Path $tmp 'WinRust\themes.txt'
     $original = "Personal`tnormal`t85`tbg=112233;"
     [IO.File]::WriteAllText($tpath,$original)
@@ -124,3 +125,28 @@ $plan=& $repair -Plan | ConvertFrom-Json
 if ($plan.Registry -lt 300 -or $plan.Services -lt 10 -or $plan.Tasks -lt 10 -or $plan.DestructiveSetup) {throw 'Unexpected repair scope'}
 & $baseline -Action SelfTest
 Write-Host 'Repair catalog, typed registry write and guarded undo verified.'
+
+# RustyFiles: verify installed-edition preset without real install or shell registration.
+$toolScript = Join-Path (Split-Path -Parent $Controller) 'PUPPYTOOL-Tools.ps1'
+$tokens=$null; $errors=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile($toolScript,[ref]$tokens,[ref]$errors)
+if ($errors.Count) { throw ('Tools script syntax: ' + ($errors -join '; ')) }
+$def=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Initialize-RustyFiles'},$true)
+if (!$def) { throw 'Missing RustyFiles preset' }
+. ([scriptblock]::Create($def.Extent.Text))
+$rfTemp=Join-Path ([IO.Path]::GetTempPath()) ('cute-rf-' + [guid]::NewGuid().ToString('N'))
+try {
+    $conf=Join-Path $rfTemp 'settings.toml'
+    Initialize-RustyFiles $conf 26100
+    $actual=Get-Content -LiteralPath $conf -Raw
+    foreach ($line in 'theme = "dark"','backdrop = "glass"','accent_color = "#F29BAF"','dock_enabled = false','catch_explorer_windows = false','shell_win_key = false','hg_freeze_behind = true','run_in_background = false','quick_setup_closed = false') {
+        if ($actual -notmatch [regex]::Escape($line)) { throw "Missing RustyFiles preset: $line" }
+    }
+    [IO.File]::AppendAllText($conf,'# user setting')
+    Initialize-RustyFiles $conf 26300
+    if ((Get-Content -LiteralPath $conf -Raw) -notmatch '# user setting') { throw 'Existing RustyFiles config overwritten' }
+    $newConf=Join-Path $rfTemp 'new-settings.toml'
+    Initialize-RustyFiles $newConf 26300
+    if ((Get-Content -LiteralPath $newConf -Raw) -notmatch 'run_in_background = true') { throw 'New-build Win+E support needs background mode' }
+} finally { Remove-Item -LiteralPath $rfTemp -Recurse -Force -ErrorAction SilentlyContinue }
+Write-Host 'RustyFiles installed-edition glass preset and non-destructive config handling verified.'

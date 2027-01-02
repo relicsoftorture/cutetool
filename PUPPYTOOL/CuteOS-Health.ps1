@@ -3,7 +3,8 @@
 param(
     [ValidateSet('Menu','Baseline','Snapshot','Compare','Stability','Drivers','DriverClean','SelfTest')]
     [string]$Action = 'Menu',
-    [switch]$NoOpen
+    [switch]$NoOpen,
+    [switch]$Gui
 )
 $ErrorActionPreference = 'Stop'
 $Root = Join-Path $env:ProgramData 'PUPPYOS\Health'
@@ -229,6 +230,11 @@ function Driver-Audit {
     foreach ($p in $c) { $lines += "$($p.Driver)  $([IO.Path]::GetFileName($p.OriginalFileName))  $($p.ProviderName)  $($p.ClassName)  $($p.Version)" }
     [void](Save-Report 'driver-audit' $lines)
 }
+function Ask-Health([string]$prompt) {
+    if (!$Gui) { return Read-Host $prompt }
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    return [Microsoft.VisualBasic.Interaction]::InputBox($prompt,'CuteTool maintenance','')
+}
 function Driver-Clean {
     Require-KnownBuild
     Ensure-Root
@@ -236,10 +242,11 @@ function Driver-Clean {
     if (-not $scan.Candidates.Count) { Write-Host 'No candidates.'; return }
     $scan.Candidates | Select-Object Driver,ProviderName,ClassName,Version,OriginalFileName | Format-Table -AutoSize | Out-Host
     Write-Host 'Only remove an older package if you accept losing its immediate rollback option. Disconnected devices may still need it.'
-    $name = Read-Host 'Enter one exact oem#.inf name, or Enter to cancel'
+    $choices = ($scan.Candidates | Select-Object Driver,ProviderName,ClassName,Version | Format-Table -AutoSize | Out-String)
+    $name = Ask-Health ($choices + "`r`nEnter one exact oem#.inf name, or leave empty to cancel")
     if (-not $name) { return }
     if ($name -notmatch '^oem\d+\.inf$' -or $scan.Candidates.Driver -notcontains $name) { throw 'Not a listed candidate.' }
-    if ((Read-Host "Export a backup, then remove $name without force or uninstall? Type YES") -cne 'YES') { return }
+    if ((Ask-Health "Export a backup, then remove $name without force or uninstall? Type YES") -cne 'YES') { return }
     $fresh = Driver-Candidates
     if ($fresh.Candidates.Driver -notcontains $name) { throw 'Candidate status changed; nothing removed.' }
     $backup = Join-Path $Root ('driver-backup-' + (Stamp))
@@ -283,9 +290,10 @@ function Menu {
         Write-Host '4. Enable global packet coalescing (network experiment)'
         Write-Host '5. Restore the last experiment'
         Write-Host '0. Exit'
-        $pick=Read-Host 'Choose'
+        $pick=Ask-Health "Choose:`r`n1. Quantum 0x26`r`n2. Quantum 0x2A`r`n3. Disable packet coalescing`r`n4. Enable packet coalescing`r`n5. Restore experiment`r`n0. Exit"
+        if (!$pick) { break }
         if ($pick -in @('1','2','3','4','5')) {
-            if ((Read-Host 'Close games and confirm change (type YES)') -cne 'YES') { continue }
+            if ((Ask-Health 'Close games and confirm change (type YES)') -cne 'YES') { continue }
             try {
                 switch ($pick) {
                     '1' { Change-Tune Quantum ([pscustomobject]@{Present=$true;Kind='DWord';Value=38}) }
@@ -307,7 +315,8 @@ try {
         'Compare' { Compare-Snapshot }
         'Stability' { Stability-Report }
         'Drivers' { Driver-Audit }
-        'DriverClean' { Driver-Clean; if (-not $NoOpen) { [void](Read-Host 'Press Enter to close') } }
+        'DriverClean' { Driver-Clean; if (-not $NoOpen -and !$Gui) { [void](Read-Host 'Press Enter to close') } }
         'Menu' { Menu }
     }
-} catch { $failure=$_.Exception.Message; try { Ensure-Root; Add-Content -LiteralPath (Join-Path $Root 'errors.log') -Value ("{0} {1}: {2}" -f (Get-Date -Format o),$Action,$failure) -Encoding UTF8 } catch {}; Write-Error $failure -ErrorAction Continue; if ($Action -in @('Menu','DriverClean') -and -not $NoOpen) { [void](Read-Host 'Press Enter to close') }; exit 1 }
+} catch { $failure=$_.Exception.Message; try { Ensure-Root; Add-Content -LiteralPath (Join-Path $Root 'errors.log') -Value ("{0} {1}: {2}" -f (Get-Date -Format o),$Action,$failure) -Encoding UTF8 } catch {}; Write-Error $failure -ErrorAction Continue; if ($Action -in @('Menu','DriverClean') -and -not $NoOpen -and !$Gui) { [void](Read-Host 'Press Enter to close') }; exit 1 }
+

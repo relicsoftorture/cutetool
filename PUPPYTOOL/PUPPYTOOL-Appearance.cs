@@ -163,19 +163,11 @@ static class Look
     {
         string script = Path.Combine(Config.Root, "PUPPYTOOL", "CuteOS-WinRustTheme.ps1");
         if (!File.Exists(script)) throw new FileNotFoundException("WinRust appearance helper missing.", script);
-        string args = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" -Action " + action;
+        string args = "-Action " + action;
         if (style == "Cappie" || style == "Phoenix" || style == "Hu Tao" || style == "Seaside") args += " -Style \"" + style + "\"";
-        ProcessStartInfo info = new ProcessStartInfo("powershell.exe", args);
-        info.UseShellExecute = false; info.CreateNoWindow = true; info.RedirectStandardOutput = true; info.RedirectStandardError = true;
-        using (Process p = Process.Start(info)) {
-            StringBuilder errors = new StringBuilder();
-            p.ErrorDataReceived += delegate(object sender, DataReceivedEventArgs e) { if (e.Data != null) errors.AppendLine(e.Data); };
-            p.BeginErrorReadLine();
-            string output = p.StandardOutput.ReadToEnd();
-            p.WaitForExit();
-            if (p.ExitCode != 0) throw new InvalidOperationException(errors.Length > 0 ? errors.ToString() : "WinRust theme failed with exit code " + p.ExitCode);
-            return output.Trim();
-        }
+        ScriptRunner.Result result = ScriptRunner.Run(script, args);
+        if (result.Code != 0) throw new InvalidOperationException("WinRust theme exit " + result.Code + ": " + result.Error + " Log: " + result.File);
+        return "WinRust theme " + action + " completed. Log: " + result.File;
     }
     static List<WpMonitor> previousWalls;
     static string previousFit;
@@ -733,7 +725,7 @@ class LooksPage : AppearanceHost
     {
         hud = h; app = a;
         Flow.Card("CUTEOS + CUTETOOL").Add(56,
-            Tile("Seaside", "Default", delegate { Look.StageStyle("Seaside", "#F29BAF", "#191B2A", "#26293D", "#FFF3F5"); }),
+            Tile("Seaside", "Default", delegate { Look.StageStyle("Seaside", "#F29BAF", "#09090B", "#171318", "#FFF3F5"); }),
             Tile("Hu Tao", "Original", delegate { Look.StageStyle("Hu Tao", "#FF9277", "#22111C", "#331926", "#FFF0D9"); }))
             .Add(56, Tile("Cappie", "Cloud Nine", delegate { Look.StageStyle("Cappie", "#FF81C5", "#0C1230", "#151F46", "#FFF6FE"); }),
             Tile("Phoenix", "Daybreak", delegate { Look.StageStyle("Phoenix", "#FFD477", "#09162C", "#122341", "#FFF9ED"); }))

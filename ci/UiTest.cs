@@ -136,7 +136,9 @@ static class UiTest
                 Console.WriteLine((stillThere && back ? "ok   " : "FAIL ") + "minimised window stays and comes back (visible " + stillThere + ", restored " + back + ")");
                 if (!(stillThere && back)) fail++;
                 hud.Close(); Pump(100);
-                if (hud.IsDisposed || hud.Visible) throw new Exception("User close did not hide to tray");
+                if (hud.IsDisposed || !hud.Visible) throw new Exception("User close dismissed the dashboard");
+                Console.WriteLine("X preserves the visible dashboard");
+                hud.Hide(); Pump(100);
                 hud.ShowNearTray(); Pump(150);
                 if (!hud.Visible || hud.IsDisposed || !hud.ShowInTaskbar) throw new Exception("Hidden HUD failed to reopen");
                 hud.Hide();
@@ -229,10 +231,28 @@ static class UiTest
         try { List<string> tp = ToolsCheck.Run(); foreach (string x in tp) { Console.WriteLine("FAIL tools: " + x); fail++; } Console.WriteLine("tools check: " + (tp.Count == 0 ? "OK" : tp.Count + " problem(s)")); }
         catch (Exception e) { Console.WriteLine("FAIL tools check: " + e); fail++; }
 
+        try {
+            if(new TraySettings().Interval!=3000||Ts.RemainingDelay(1000,0)!=2000||Ts.RemainingDelay(3000,0)!=0)throw new Exception("Sensor cadence is not three seconds");
+            TrayHost.Game(true); if(!TrayHost.GameRunning)throw new Exception("Game mode not tracked"); TrayHost.Game(false);
+            if(!TrayApp.ProtectedCloseTarget("PUPPYTOOL")||!TrayApp.ProtectedCloseTarget("cuteshell")||TrayApp.CanCloseSession(2,1,1)||!TrayApp.CanCloseSession(1,1,1))throw new Exception("Session/self-close guard failed");
+            Console.WriteLine("Fixed sensor cadence and close guard OK");
+            string script=Path.Combine(Path.GetTempPath(),"cute-script-"+Guid.NewGuid().ToString("N")+".ps1");
+            File.WriteAllText(script,"Write-Output 'stdout token'; [Console]::Error.WriteLine('stderr token'); exit 7");
+            var psi=ScriptRunner.Info(script,"");
+            if(psi.UseShellExecute||!psi.CreateNoWindow||!psi.RedirectStandardOutput||!psi.RedirectStandardError)throw new Exception("Visible script configuration");
+            var result=ScriptRunner.Run(script,"");
+            if(result.Code!=7||!File.Exists(result.File))throw new Exception("Hidden script exit not recorded");
+            string log=File.ReadAllText(result.File);
+            if(!log.Contains("stdout token")||!log.Contains("stderr token")||!log.Contains("Exit code: 7"))throw new Exception("Script log incomplete");
+            File.WriteAllText(script,"Write-Output 'success token'; exit 0");
+            result=ScriptRunner.Run(script,"");
+            if(result.Code!=0||!File.ReadAllText(result.File).Contains("success token"))throw new Exception("Successful script not logged");
+            File.Delete(script);Console.WriteLine("Hidden script stdout/stderr, exit and success logs OK");
+        }catch(Exception e){Console.WriteLine("FAIL script runner: "+e);fail++;}
         // Simple system-tool UI smoke tests: both windows must construct and render cleanly.
         try
         {
-            Type autorunsType = typeof(SystemTools).GetNestedType("AutorunsForm", BindingFlags.NonPublic);
+            Type autorunsType = typeof(SystemTools).GetNestedType("AutorunsPage", BindingFlags.NonPublic);
             Type affinityType = typeof(SystemTools).GetNestedType("InterruptForm", BindingFlags.NonPublic);
             if (autorunsType == null || affinityType == null) throw new InvalidOperationException("System tool forms were not found.");
             MethodInfo simplify=affinityType.GetMethod("SimplifyDeviceName",BindingFlags.Static|BindingFlags.NonPublic);
@@ -253,7 +273,7 @@ static class UiTest
             if(preview!=((1UL<<4)|(1UL<<6)))throw new Exception("Affinity suggestion must avoid CPU0 and a pinned SMT sibling");
             fixture.Groups=2;
             if((ulong)suggest.Invoke(null,new object[]{fixture,1,0UL})!=0)throw new Exception("Multi-group affinity suggestion must be blocked");
-            using (Form f = (Form)Activator.CreateInstance(autorunsType, true)) Snap(f, "autoruns.png", null);
+            using (Control page = SystemTools.NewAutoruns()) { if(page is Form)throw new Exception("Startup creates a separate window"); }
             using (Form f = SystemTools.NewScheduler()) {
                 Snap(f,"scheduler-high-irqs.png",delegate{
                     Control high=Get<Control>(f,"highButton"), undo=Get<Control>(f,"undoHighButton");
@@ -325,7 +345,7 @@ static class UiTest
                 ShellNav navigator=Get<ShellNav>(f,"nav");
                 MethodInfo clickPad=typeof(ShellNav).GetMethod("OnMouseUp",BindingFlags.NonPublic|BindingFlags.Instance);
                 foreach(int padIndex in new int[]{1,0}) {
-                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,Shell.S(30),Shell.S(10)+Math.Min(Shell.S(51),(navigator.Height-Shell.S(20))/11)*padIndex+12,0)});
+                    clickPad.Invoke(navigator,new object[]{new MouseEventArgs(MouseButtons.Left,1,Shell.S(30),Shell.S(10)+Math.Min(Shell.S(51),(navigator.Height-Shell.S(20))/navigator.Groups.Count)*padIndex+12,0)});
                     Pump(350);
                     if(navigator.Selected!=navigator.Groups[padIndex].Pages[0].Id)throw new Exception("Pocket key failed "+padIndex);
                 }
@@ -334,12 +354,12 @@ static class UiTest
                     if(routes.Contains(item.Id)) throw new Exception("Duplicate page "+item.Id);
                     routes.Add(item.Id);
                 }
-                if(navigator.Groups.Count!=11 || routes.Count!=11 || navigator.Groups.Exists(delegate(NavGroup g) { return g.Id == "design"; })) throw new Exception("Unexpected Pocket navigation count");
+                if(navigator.Groups.Count!=11 || routes.Count!=11 || navigator.Groups[navigator.Groups.Count-1].Title!="SETTINGS" || navigator.Groups.Exists(delegate(NavGroup g) { return g.Id == "design"||g.Id=="monoBIOS"; })) throw new Exception("Unexpected Pocket navigation count");
                 foreach(string legacy in Get<Dictionary<string,NavPage>>(f,"pages").Keys) if(!routes.Contains(legacy))routes.Add(legacy);
                 string[] ids=routes.ToArray();
                 string[] slow = new string[] { "threadboost", "compare", "performance-lab", "optimizations", "gputune", "drivers", "network", "devicemap" };   // 3.48: they read the PC in the background
                 try { StringBuilder sb = new StringBuilder(); for (int i = 0; i < 12; i++) sb.Append("{\"date\":\"2026-01-" + (i + 10) + " 12:00\",\"game\":\"CI-SAMPLE\",\"frames\":60000,\"fps\":" + (230 + i % 3) + ",\"low1\":" + (170 + i % 4) + ",\"low01\":" + (120 + i % 5) + ",\"p99\":" + (i < 6 ? "5.8" : "5.9") + i % 3 + ",\"p95\":5.1,\"pacing\":0.4,\"boost\":\"" + (i % 2 == 0 ? "Adaptive" : "Windows only") + "\",\"timer\":\"0.5 ms\",\"gpuDriver\":\"32.0.16.2147\"}\n"); File.WriteAllText(Path.Combine(Config.Root, "match-sessions.jsonl"), sb.ToString()); } catch (Exception ex) { Console.WriteLine("sample matches: " + ex.Message); }
-                string[] photo = new string[] { "apps", "processes", "services", "device-check", "gameprofiles", "audio", "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "winrust", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
+                string[] photo = new string[] { "apps", "processes", "services", "device-check", "gameprofiles", "audio", "diagnostics", "display", "cru", "windisplay", "gpu", "rpc", "cutetool", "hardware", "startup", "winrust", "monoTOOLS", "cuteshell", "uninstaller", "scheduler", "interrupts", "look", "colours", "fonts", "wallpaper", "cursors", "sounds", "icons", "picker", "lock" };
                 foreach (string id in ids)
                 {
                     f.LastError = ""; f.Go(id); Pump(Array.IndexOf(slow, id) >= 0 ? 6000 : 450);
@@ -358,16 +378,15 @@ static class UiTest
                         mouseVersion[3]=19;
                         if(IncaControl.Compatible(mouseVersion,null))throw new Exception("Unknown firmware accepted");
                     }
-                    if(id=="monoBIOS"){
-                        FirmwareView bios=Get<Control>(f,"current") as FirmwareView;
-                        if(bios==null||Get<Button>(bios,"read").Enabled)throw new Exception("Test must not start SCEWIN");
-                        HwBiosDump fixture=new HwBiosDump();
-                        fixture.Qs.Add(new HwBiosQ{Question="Test setting one",Value="Enabled",Token="00A1"});
-                        fixture.Qs.Add(new HwBiosQ{Question="Test setting two",Value="Disabled",Token="00B2"});
-                        typeof(FirmwareView).GetField("snapshot",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(bios,fixture);
-                        TextBox q=Get<TextBox>(bios,"query");DataGridView rows=Get<DataGridView>(bios,"table");
-                        q.Text="00b2";if(rows.Rows.Count!=1)throw new Exception("BIOS token filter");
-                        q.Clear();if(rows.Rows.Count!=2)throw new Exception("BIOS reset");
+                    if(id=="startup"){
+                        Control page=Get<Control>(f,"current");
+                        if(page is Form||page is EmbedHost||page.FindForm()!=f)throw new Exception("Startup is not a native dashboard child");
+                        DataGridView table=Get<DataGridView>(page,"grid");
+                        PInput input=Get<PInput>(page,"search");
+                        input.Text="__CUTETOOL_NO_SUCH_STARTUP_ENTRY__";Pump(100);
+                        if(table.Rows.Count!=0)throw new Exception("Startup filter failed");
+                        input.Text="";Pump(100);
+                        if(table.Width>page.ClientSize.Width||table.Height<1)throw new Exception("Startup layout invalid");
                     }
                     if(id.StartsWith("mono")||Array.IndexOf(new string[]{"pointer","typing","scheduler","interrupts","startup","windisplay"},id)>=0)
                         Shot(new Rectangle(f.Location,f.Size),"yuri-"+id+".png");
@@ -393,15 +412,17 @@ static class UiTest
                         }
                         if(filter==null||rows==null)throw new Exception("Missing preferences");
                         Button pickerButton=null;
-                        foreach(Control row in rows.Controls)foreach(Control item in row.Controls)
-                            if(item.AccessibleName=="Minimize to tray")pickerButton=item as Button;
-                        if(pickerButton==null)throw new Exception("Missing tray dropdown");
+                        foreach(Control row in rows.Controls)foreach(Control item in row.Controls){
+                            if(item.AccessibleName=="Minimize to tray")throw new Exception("Close-to-exit option still exposed");
+                            if(item.AccessibleName=="Reduced motion")pickerButton=item as Button;
+                        }
+                        if(pickerButton==null)throw new Exception("Missing motion dropdown");
                         string savedChoice=pickerButton.Text;
                         pickerButton.PerformClick();Pump(150);
                         var popup=Get<ContextMenuStrip>(pickerButton,"popup");
                         if(!popup.Visible)throw new Exception("Dropdown did not open");
                         Shot(new Rectangle(f.Location,f.Size),"dropdown.png");
-                        popup.Items[savedChoice=="Enabled"?1:0].PerformClick();popup.Close();Pump(100);
+                        popup.Items[savedChoice=="Off"?1:0].PerformClick();popup.Close();Pump(100);
                         if(pickerButton.Text==savedChoice||pickerButton.ForeColor==pickerButton.BackColor)throw new Exception("Dropdown selection failed");
                         foreach(Control ctl in settings.Controls)if(ctl.AccessibleName=="Reload saved preferences")((Button)ctl).PerformClick();
                         if(pickerButton.Text!=savedChoice)throw new Exception("Reload did not restore saved selection");
@@ -415,6 +436,13 @@ static class UiTest
                     }
                     if (id.StartsWith("mono") || Array.IndexOf(photo, id) >= 0) Shot(new Rectangle(f.Location, f.Size), "shell-" + id + ".png");
                 }
+                f.Go("startup");Pump(450);IntPtr oldHandle=f.Handle;
+                AtelierPrefs.Set("closeTray","off"); f.Close();Pump(120);
+                if(f.IsDisposed||!f.Visible)throw new Exception("X closed or hid the dashboard");
+                f.ShowNearTray();Pump(200);
+                if(f.Handle!=oldHandle||!f.Visible||navigator.Selected!="startup")throw new Exception("Dashboard did not reopen its existing page");
+                f.ScriptStatus("Test ERROR (exit 7)","",true);Pump(150);
+                Shot(new Rectangle(f.Location,f.Size),"single-window-startup-result.png");
                 f.Back(); Pump(450); f.Back(); Pump(450);
                 typeof(Hud).GetMethod("OpenSearch", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(f, null); Pump(300);
                 Shot(new Rectangle(f.Location, f.Size), "shell-search.png");
@@ -601,3 +629,4 @@ static class ToolsCheck
     }
     static void UiTestRun(string f, string a) { System.Diagnostics.ProcessStartInfo i = new System.Diagnostics.ProcessStartInfo(f, a); i.UseShellExecute = false; i.CreateNoWindow = true; using (System.Diagnostics.Process p = System.Diagnostics.Process.Start(i)) p.WaitForExit(); }
 }
+

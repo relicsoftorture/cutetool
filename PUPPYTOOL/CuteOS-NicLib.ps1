@@ -186,3 +186,20 @@ function Get-CuteNicDriverModel([string]$instanceId) {
         return 'Unknown'
     } catch {return 'Unknown'}
 }
+
+# Alternate WindowsHero power-saving keywords. Do not invent registry entries
+# or override an existing standard keyword for the same feature.
+function Get-CuteWiredPowerAliases($caps, [string[]]$properties) {
+    $aliases = [ordered]@{
+        EEE = @('*EEE','*EnergyEfficientEthernet','EeePhyEnable')
+        UltraLowPowerMode = @('ULPMode')
+        SipsEnabled = @('SystemIdlePowerSaver')
+    }
+    foreach ($aliasName in $aliases.Keys) {
+        if ($properties -notcontains $aliasName -or !$caps.ContainsKey($aliasName)) { continue }
+        $values = @($caps[$aliasName].Values)
+        if ($values.Count -ne 2 -or $values -notcontains '0' -or $values -notcontains '1') { continue }
+        if (@($aliases[$aliasName] | Where-Object { $properties -contains $_ }).Count) { continue }
+        $aliasName
+    }
+}

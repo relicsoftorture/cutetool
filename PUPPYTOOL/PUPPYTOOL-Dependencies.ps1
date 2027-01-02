@@ -143,13 +143,21 @@ try {
                 } else { Log 'Automatic WinRust activation skipped: existing shell or no interactive Explorer session.' }
             }
         } catch { $failures += "WinRust: $($_.Exception.Message)"; Log $failures[-1] }
+        if ($AutoWinRust) {
+            try {
+                # First interactive login: use the installed edition so native folder registration can be confirmed in RustyFiles.
+                & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'PUPPYTOOL-Tools.ps1') -Tool rustyfiles
+                if ($LASTEXITCODE -ne 0) { throw "RustyFiles setup exited $LASTEXITCODE" }
+                Log 'RustyFiles prepared; its native default-file-manager confirmation preserves WinRust.'
+            } catch { $failures += "RustyFiles: $($_.Exception.Message)"; Log $failures[-1] }
+        }
         try {
             $config = Join-Path $root 'puppytool.json'
             $pm = Join-Path $PSScriptRoot 'PresentMon\PresentMon.exe'
             if ((Test-Path -LiteralPath $config) -and !(Test-Path -LiteralPath $pm)) {
                 $c = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
                 if ($c.matchReport -eq $true) {
-                    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"{0}"' -f (Join-Path $PSScriptRoot 'PUPPYTOOL-PresentMon.ps1'))) -WindowStyle Hidden -Wait -PassThru
+                    $p = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"{0}"' -f (Join-Path $PSScriptRoot 'PUPPYTOOL-PresentMon.ps1'))) -NoNewWindow -Wait -PassThru
                     if ($p.ExitCode -ne 0 -or !(Test-Path -LiteralPath $pm)) { throw 'PresentMon setup failed' }
                     Log 'PresentMon prepared for previously enabled match reports.'
                 }
@@ -166,3 +174,4 @@ if ($Action -eq 'RunPythonHelper') {
     & $python -I $path
     if ($LASTEXITCODE -ne 0) { throw "Python helper exited with code $LASTEXITCODE." }
 }
+

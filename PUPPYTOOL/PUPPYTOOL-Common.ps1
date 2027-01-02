@@ -93,14 +93,46 @@ function PT-PlanExists([string]$guid) {
 }
 function PT-RegisterPuppytoolTask {
     $exe = Join-Path $PT.Dir 'PUPPYTOOL.exe'
-    if (Test-Path $exe) { PT-RegisterLogonTask 'PUPPYTOOL' $exe '--tray' $PT.Dir 'PT0S' 'S-1-5-32-544' }
+    if (Test-Path $exe) { PT-RegisterLogonTask 'PUPPYTOOL' $exe '--tray' $PT.Dir 'PT0S' 'S-1-5-32-544' -Recover }
     else { PT-RegisterLogonTask 'PUPPYTOOL' 'wscript.exe' ('"{0}"' -f (Join-Path $PT.Dir 'PUPPYTOOL.vbs')) $PT.Dir 'PT0S' 'S-1-5-32-544' }
 }
-function PT-RegisterLogonTask([string]$name, [string]$exe, [string]$arguments, [string]$workDir, [string]$delay = 'PT10S', [string]$groupId = 'S-1-5-32-545') {
+function PT-RegisterLogonTask([string]$name, [string]$exe, [string]$arguments, [string]$workDir, [string]$delay = 'PT10S', [string]$groupId = 'S-1-5-32-545', [switch]$Recover) {
     if ($arguments) { $act = New-ScheduledTaskAction -Execute $exe -Argument $arguments -WorkingDirectory $workDir }
     else { $act = New-ScheduledTaskAction -Execute $exe -WorkingDirectory $workDir }
     $trg = New-ScheduledTaskTrigger -AtLogOn; if ($delay -ne 'PT0S') { $trg.Delay = $delay }
     $prn = New-ScheduledTaskPrincipal -GroupId $groupId -RunLevel Highest
-    $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+    $restart = @{}
+    if ($Recover) { $restart = @{ RestartCount = 10; RestartInterval = (New-TimeSpan -Minutes 1) } }
+    $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew @restart
     Register-ScheduledTask -TaskName $name -Action $act -Trigger $trg -Principal $prn -Settings $set -Force -ErrorAction Stop | Out-Null
+}
+
+
+# Native recovery must own the process. Use the existing logon task in the caller's
+# interactive Windows session, not a second background service or global RDP session.
+function PT-StartPuppytoolTask {
+    $sid = [Diagnostics.Process]::GetCurrentProcess().SessionId
+    if ($sid -le 0) { throw 'No interactive Windows session' }
+    $scheduler = New-Object -ComObject 'Schedule.Service'
+    $scheduler.Connect()
+    $task = $scheduler.GetFolder('\').GetTask('PUPPYTOOL')
+    $null = $task.RunEx($null,4,$sid,$null) # TASK_RUN_USE_SESSION_ID
+}
+# Stop recovery before replacing the native executable. Registration re-enables it.
+function PT-PausePuppytoolTask {
+    $task = Get-ScheduledTask -TaskName 'PUPPYTOOL' -ErrorAction SilentlyContinue
+    if ($task) {
+        Disable-ScheduledTask -TaskName 'PUPPYTOOL' -ErrorAction Stop | Out-Null
+        Stop-ScheduledTask -TaskName 'PUPPYTOOL' -ErrorAction SilentlyContinue
+    }
+}
+
+# Maintenance completion, including failure/rollback paths, restores the existing task.
+function PT-ResumePuppytoolTask {
+    $exe = Join-Path $PT.Dir 'PUPPYTOOL.exe'
+    if (!(Test-Path -LiteralPath $exe)) { return }
+    try {
+        Enable-ScheduledTask -TaskName 'PUPPYTOOL' -ErrorAction Stop | Out-Null
+        PT-StartPuppytoolTask
+    } catch { Start-Process $exe -ArgumentList '--tray' }
 }

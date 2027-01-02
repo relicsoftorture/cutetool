@@ -119,10 +119,29 @@ impl Theme {
             }
             self.rules.insert(name.trim().to_lowercase().trim_end_matches(".exe").to_string(), r);
         }
+        // Seaside Glass uses only documented DWM attributes for apps that support them.
+        // Explicit per-app overrides always win. Other styles reset the preset backdrop.
+        if build >= 22621 {
+            let seaside = c.s("cutetool.style") == "seaside";
+            for name in ["explorer", "taskmgr", "systemsettings"] {
+                self.rules.entry(name.to_string()).or_insert_with(|| Rule {
+                    caption: if seaside { Some(COLOR_DEFAULT) } else { None },
+                    backdrop: Some(if seaside { 3 } else { 0 }),
+                    ..Rule::default()
+                });
+            }
+        }
         self.old_on = c.on("theme.old_tools") && build >= 22000;
         self.old_apps = c.raw("theme.old_tools_apps").split(';').map(|s| s.trim().to_lowercase().trim_end_matches(".exe").to_string()).filter(|s| !s.is_empty()).collect();
         for d in OLD_DEFAULT { if !self.old_apps.iter().any(|a| a == d) { self.old_apps.push(d.to_string()); } }
         self.old_bg = colorref(parse_hex(&c.raw("theme.old_tools_bg"), 0x241719));
+        // Migrate only the former Seaside palette defaults, not user custom colors.
+        if c.s("cutetool.style") == "seaside" {
+            if self.caption == colorref(0x26293D) { self.caption = colorref(0x171318); }
+            if self.nav == Some(colorref(0x191B2A)) { self.nav = Some(colorref(0x09090B)); }
+            if self.old_bg == colorref(0x26293D) { self.old_bg = colorref(0x171318); }
+            if self.focus_inactive == Some(colorref(0x605575)) { self.focus_inactive = Some(colorref(0x392530)); }
+        }
         self.done.clear(); self.wname.clear(); self.panes.clear();
         was && !self.on
     }

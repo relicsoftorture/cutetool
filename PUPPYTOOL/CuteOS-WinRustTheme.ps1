@@ -6,18 +6,16 @@ param(
     [switch]$Plan
 )
 $ErrorActionPreference = 'Stop'
-$alignment = 'center'
 $ini = Join-Path $env:LOCALAPPDATA 'CuteOS\cuteshell.ini'
 $section = ''; if (!$Style) { $Style = 'Seaside' }
 if (Test-Path -LiteralPath $ini) {
     foreach ($line in Get-Content -LiteralPath $ini) {
         if ($line -match '^\s*\[([^\]]+)\]') { $section = $Matches[1] }
-        elseif ($section -eq 'taskbar' -and $line -match '^\s*alignment\s*=\s*(left|center|keep)\s*$') { $alignment = $Matches[1] }
         elseif (!$PSBoundParameters.ContainsKey('Style') -and $section -eq 'cutetool' -and $line -match '^\s*style\s*=\s*(Seaside|Hu Tao|Cappie|Phoenix)\s*$') { $Style = $Matches[1] }
     }
 }
 $palettes = [ordered]@{
-    'Seaside' = 'bg=191B2A;line=605575;hover=52435E;active=343650;accent=F29BAF;text=FFF3F5;dim=D6C7D6;'
+    'Seaside' = 'bg=09090B;line=392530;hover=392530;active=241A23;accent=F29BAF;text=FFF3F5;dim=D6C7D6;'
     'Hu Tao' = 'bg=22111C;line=7B414B;hover=703640;active=4D2732;accent=FF9277;text=FFF0D9;dim=E8C1B7;'
     'Cappie' = 'bg=0C1230;line=545A91;hover=51396E;active=253D76;accent=FF81C5;text=FFF6FE;dim=C5CFF5;'
     'Phoenix' = 'bg=09162C;line=456183;hover=3F5674;active=263D5F;accent=FFD477;text=FFF9ED;dim=C4D7EA;'
@@ -27,14 +25,12 @@ $settings = [ordered]@{
     'style.txt' = 'normal'; 'bar-opacity.txt' = '0'; 'align-left.txt' = '0'; 'start-left.txt' = '0'
     'windows-looks.txt' = "light=`ndark=`n"
 }
-foreach ($key in 'align-left.txt','start-left.txt') {
-    if ($alignment -eq 'left') { $settings[$key] = '1' }
-    elseif ($alignment -eq 'keep') { $settings.Remove($key) }
-}
-# Taskbar shows only Start and apps. WinRust v0.9.0 keeps these switches as files directly in %APPDATA%.
-foreach ($n in 'gear','search','taskview','clock','network','sound','lang','device-battery') { $settings["appdata:topbar-no-$n.txt"] = '1' }
+# Taskbar shows Start, centered apps and the clock. WinRust v0.9.0 keeps these switches as files directly in %APPDATA%.
+foreach ($n in 'gear','search','taskview','network','sound','lang','device-battery','tray-line') { $settings["appdata:topbar-no-$n.txt"] = '1' }
 foreach ($n in 'widget-cpu','widget-memory','widget-gpu','widget-network','recycle-bin','island') { $settings["appdata:topbar-$n.txt"] = '0' }
-foreach ($n in 'tray','clock','widgets') { $settings["appdata:topbar-second-no-$n.txt"] = '1' }
+foreach ($n in 'tray','widgets') { $settings["appdata:topbar-second-no-$n.txt"] = '1' }
+$settings['appdata:topbar-no-clock.txt'] = '0'
+$settings['appdata:topbar-second-no-clock.txt'] = '0'
 # Tray icons can only be hidden by name, so list known notification icons (new icons may need to be hidden manually).
 $hideName = 'appdata:topbar-hide-tray-icons.txt'
 $tray = @('explorer.exe','PUPPYTOOL.exe','SecurityHealthSystray.exe')

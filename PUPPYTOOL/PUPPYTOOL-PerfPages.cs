@@ -20,8 +20,9 @@ static class PerfUi
     public static string Script(string file, string args, int waitSec)
     {
         string ps = Path.Combine(Path.Combine(Config.Root, "PUPPYTOOL"), file); if (!File.Exists(ps)) return file + " is not installed.";
-        ProcessStartInfo si = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + ps + "\" " + args); si.UseShellExecute = false; si.CreateNoWindow = true;
-        using (Process p = Process.Start(si)) { if (!p.WaitForExit(waitSec * 1000)) return "Still running after " + waitSec + " seconds."; return p.ExitCode == 0 ? "" : "It ended with code " + p.ExitCode + ". See the log."; }
+        var work=System.Threading.Tasks.Task.Factory.StartNew(delegate{return ScriptRunner.Run(ps,args);});
+        if(!work.Wait(waitSec*1000))return "Still running after "+waitSec+" seconds. See CuteOS Manual\\logs.";
+        ScriptRunner.Result r=work.Result;return r.Code==0?"":"It ended with code "+r.Code+". Log: "+r.File;
     }
 }
 
@@ -533,3 +534,4 @@ sealed class PerformanceLabPage : ToolPage
         });
     }
 }
+
