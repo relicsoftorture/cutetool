@@ -261,6 +261,84 @@ static class Power
 // Finds games that are not in the list: the foreground program counts as a game if it lives in a
 // game library folder (Steam, Epic, Riot, Xbox, GOG, EA, Ubisoft, ...\Games\) or runs fullscreen,
 // and is not a known launcher / browser / player. Checked on the foreground window only (cheap).
+
+// Launcher dependency evidence: exact process families, library path, known games, parents and loaded SDK names.
+// An unknown custom location is not proof of independence; do not close a launcher when evidence is unavailable.
+static class LauncherDependency
+{
+    static string Norm(string n) { n=(n??"").Trim().ToLowerInvariant(); return n.EndsWith(".exe")?n.Substring(0,n.Length-4):n; }
+    public static string Family(string name)
+    {
+        string n=Norm(name);
+        if(n=="steam"||n=="steamwebhelper"||n=="steamservice"||n=="steamerrorreporter"||n=="steamerrorreporter64"||n=="gameoverlayui")return "steam";
+        if(n=="epicgameslauncher"||n=="epicwebhelper"||n=="epiconlineservicesuserhelper"||n=="epiconlineservices")return "epic";
+        if(n.StartsWith("riotclient")||n=="vgc"||n=="vgtray")return "riot";
+        if(n=="ea desktop"||n=="eadesktop"||n=="eabackgroundservice"||n=="ealauncher"||n=="origin"||n=="originwebhelperservice")return "ea";
+        if(n=="upc"||n=="uplay"||n=="ubisoftconnect"||n=="ubisoftgamelauncher"||n=="ubisoftgamelauncher64"||n=="upcwebcore")return "ubisoft";
+        if(n=="battle.net"||n=="battle.net helper"||n=="agent"||n=="blizzardbrowser")return "blizzard";
+        if(n=="galaxyclient"||n=="galaxyclientservice"||n=="galaxycommunication")return "gog";
+        if(n=="gamingservices"||n=="gamingservicesnet"||n=="xboxpcapp")return "xbox";
+        if(n=="wargaming.net.gamecenter"||n=="wgc"||n=="wgc_api")return "wargaming";
+        if(n=="rockstarservice"||n=="launcher"||n=="socialclubhelper"||n=="rockstarlauncher")return "rockstar";
+        return "";
+    }
+    public static HashSet<string> Evidence(string game,string path,IEnumerable<string> parents,IEnumerable<string> modules)
+    {
+        HashSet<string> result=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string g=Norm(game),p=(path??"").ToLowerInvariant().Replace('/','\\');
+        if(p.Contains(@"\steamapps\")||g.StartsWith("fpsaimtrainer")||g.StartsWith("kovaak")||g=="cs2"||g=="dota2")result.Add("steam");
+        if(p.Contains(@"\epic games\")||g.StartsWith("fortnite"))result.Add("epic");
+        if(p.Contains(@"\riot games\")||g.StartsWith("valorant")||g=="league of legends"||g=="leagueclient")result.Add("riot");
+        if(p.Contains(@"\ea games\")||p.Contains(@"\electronic arts\"))result.Add("ea");
+        if(p.Contains(@"\ubisoft\")||p.Contains(@"\ubisoft game launcher\"))result.Add("ubisoft");
+        if(p.Contains(@"\battle.net\")||p.Contains(@"\blizzard\"))result.Add("blizzard");
+        if(p.Contains(@"\gog galaxy\")||p.Contains(@"\gog games\"))result.Add("gog");
+        if(p.Contains(@"\xboxgames\")||p.Contains(@"\windowsapps\"))result.Add("xbox");
+        if(p.Contains(@"\wargaming.net\")||g=="worldoftanks"||g=="worldoftanks64")result.Add("wargaming");
+        if(p.Contains(@"\rockstar games\")||g=="gta5"||g=="rdr2")result.Add("rockstar");
+        if(parents!=null)foreach(string n in parents){string f=Family(n);if(f.Length>0)result.Add(f);}
+        if(modules!=null)foreach(string name in modules)
+        {
+            string n=Norm(name);
+            if(n=="steam_api.dll"||n=="steam_api64.dll"||n=="steamclient.dll"||n=="steamclient64.dll")result.Add("steam");
+            if(n.StartsWith("eossdk-")||n=="eosoverlayrenderer-win64-shipping.dll")result.Add("epic");
+            if(n=="uplay_r1_loader.dll"||n=="uplay_r1_loader64.dll"||n=="upc_r2_loader64.dll")result.Add("ubisoft");
+            if(n=="galaxy.dll"||n=="galaxy64.dll")result.Add("gog");
+            if(n=="socialclub.dll"||n=="socialclub64.dll")result.Add("rockstar");
+        }
+        return result;
+    }
+    public static bool Keep(string app,HashSet<string> evidence,bool uncertain)
+    {
+        string f=Family(app);return f.Length>0&&(uncertain||evidence.Contains(f));
+    }
+    public static HashSet<string> Inspect(string game,string path,int pid,out bool uncertain)
+    {
+        List<string> parents=new List<string>(),modules=new List<string>();uncertain=String.IsNullOrEmpty(path)||pid<=0;
+        // Creation-time check prevents following an exited parent's reused PID.
+        try
+        {
+            Dictionary<int,int> ids=new Dictionary<int,int>();
+            using(ManagementObjectSearcher q=new ManagementObjectSearcher("SELECT ProcessId,ParentProcessId FROM Win32_Process"))
+            using(ManagementObjectCollection rows=q.Get())foreach(ManagementObject row in rows)using(row)ids[Convert.ToInt32(row["ProcessId"])]=Convert.ToInt32(row["ParentProcessId"]);
+            int current=pid; for(int i=0;i<8;i++)
+            {
+                int parent;if(!ids.TryGetValue(current,out parent)||parent<=0||parent==current)break;
+                using(Process p=Process.GetProcessById(parent))using(Process child=Process.GetProcessById(current))
+                {if(p.StartTime>child.StartTime)break;parents.Add(p.ProcessName);}
+                current=parent;
+            }
+        }catch{}
+        HashSet<string> e=Evidence(game,path,parents,null);
+        // Never request module access from an anti-cheat protected game. Its store/name/parent evidence still works.
+        if(AntiCheat.Of(game).Length==0)
+            try {using(Process p=Process.GetProcessById(pid))foreach(ProcessModule m in p.Modules)modules.Add(m.ModuleName);}
+            catch{if(e.Count==0)uncertain=true;}
+        else if(e.Count==0)uncertain=true;
+        e.UnionWith(Evidence(game,path,null,modules));return e;
+    }
+}
+
 static class GameDetect
 {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -349,7 +427,7 @@ class Config
     public List<string> HighGames = new List<string>();
     public List<string> NotGames = new List<string>();     // "Never a game": auto-detect skips these
     public bool TimerOn = false; public bool TimerTested = false; public int TimerRes = 0;
-    public bool FocusBoost = true, AvoidPins = false;
+    public bool FocusBoost = true, AvoidPins = false, WakeupBoost = false;
     public List<string> PerformanceGames = new List<string>();
     public List<string> BoostExclusions = new List<string>();
     public int BoostMode = SchedMode.Adaptive; public bool BoostAntiCheat = false, ReserveCore0 = false;   // ThreadBoost 2.0 (Tune > ThreadBoost)
@@ -386,7 +464,7 @@ class Config
             if (d.ContainsKey("notGames") && d["notGames"] is ArrayList) c.NotGames = Names(d["notGames"]);
             c.TimerOn = Flag(d, "timerOn", false); c.TimerTested = Flag(d, "timerTested", false); c.Core0Owned = Flag(d, "core0Owned", false);
             c.BoostAntiCheat = Flag(d, "boostAntiCheat", false); c.ReserveCore0 = Flag(d, "reserveCore0", c.Core0Owned);   // an existing core-0 reservation is kept
-            c.FocusBoost = Flag(d, "focusBoost", true); c.AvoidPins = Flag(d, "avoidPins", false);
+            c.FocusBoost = Flag(d, "focusBoost", true); c.AvoidPins = Flag(d, "avoidPins", false); c.WakeupBoost=Flag(d,"wakeupBoost",false);
             if (d.ContainsKey("performanceGames")) c.PerformanceGames = Names(d["performanceGames"]);
             if (d.ContainsKey("boostExclusions")) c.BoostExclusions = Names(d["boostExclusions"]);
             try { if (d.ContainsKey("boostMode")) c.BoostMode = Math.Max(0, Math.Min(3, Convert.ToInt32(d["boostMode"]))); } catch { }
@@ -418,7 +496,7 @@ class Config
             bool damaged = d == null && File.Exists(FilePath);   // keep the good .bak instead of rotating a damaged file into it
             if (d == null) d = Read(FilePath + ".bak") ?? new Dictionary<string, object>();
             d["mode"] = Mode; d["games"] = Games; d["switchBackSeconds"] = SwitchBack;
-            d["focusBoost"] = FocusBoost; d["avoidPins"] = AvoidPins; d["performanceGames"] = PerformanceGames; d["boostExclusions"] = BoostExclusions;
+            d["focusBoost"] = FocusBoost; d["avoidPins"] = AvoidPins; d["wakeupBoost"]=WakeupBoost; d["performanceGames"] = PerformanceGames; d["boostExclusions"] = BoostExclusions;
             d["closeApps"] = CloseApps; d["closeList"] = CloseList; d["reopenApps"] = ReopenApps; d["matchReport"] = MatchReport; d["threadBoost"] = ThreadBoost; d["boostMode"] = BoostMode; d["boostAntiCheat"] = BoostAntiCheat; d["reserveCore0"] = ReserveCore0; d["discordInBoost"] = DiscordInBoost; d["highGames"] = HighGames; d["notGames"] = NotGames; d["timerOn"] = TimerOn; d["timerTested"] = TimerTested; d["timerRes"] = TimerRes; d["core0Owned"] = Core0Owned;  d["musicEq"] = MusicEq;
             d["trinityDir"] = TrinityDir; d["ghAsked"] = GhAsked;
             string tmp = FilePath + ".tmp";
@@ -1151,7 +1229,7 @@ class SettingsForm : PWindow
         apps = new PInput(ca, string.Join(Environment.NewLine, c.CloseList.ToArray()), 14, 40, 452, 100, true);
         Ui.Button(ca, "Add running app\u2026", 480, 40, 186, 32, false, delegate { PickRunningApp(); });
         Ui.Button(ca, "Add .exe file\u2026", 480, 78, 186, 32, false, delegate { PickExeApp(); });
-        Ui.Wrap(ca, "Ideas: EADesktop, Battle.net, upc (Ubisoft), GalaxyClient, OneDrive, Widgets. Launchers a running game needs are kept (Steam for a Steam-library game, Epic for Fortnite, Riot for Valorant) - write ! before a name (!steam) to close it anyway.", 14, 146, 652, 40, Theme.Muted, 8f);
+        Ui.Wrap(ca, "Ideas: EADesktop, Battle.net, upc (Ubisoft), GalaxyClient, OneDrive, Widgets. Required launchers stay open using game, store, parent and SDK evidence. Uncertain dependencies are preserved; other listed apps close.", 14, 146, 652, 40, Theme.Muted, 8f);
         reopen = new PSwitch(ca, "Reopen the closed apps (minimised) after the game", c.ReopenApps, 14, 194, 652);
 
         PCard cn = new PCard(this, "Never a game", 20, 522, 680, 138);
@@ -2099,6 +2177,7 @@ class LatencyDriver { public string Name; public bool Isr; public long Count; pu
     public static int Bin(double us) { return us <= 0.1 ? 0 : Math.Min(95, 1 + (int)(4 * Math.Log(us / 0.1, 2))); }
     public double Pct(double p) { long n = 0, want = (long)Math.Ceiling(Count * p); for (int i = 0; i < Hist.Length; i++) { n += Hist[i]; if (n >= want && n > 0) return Math.Min(MaxUs, 0.1 * Math.Pow(2, i / 4.0)); } return MaxUs; }
 }
+class WakeupEvidence { public int Tid, Cpu; public long Created, Count; public double MeanUs; }
 class LatencyThread { public uint Tid; public long Switches, Migrations; public double RunUs; public string Core = ""; }
 class LatencyProc { public int Pid; public string Name = ""; public long Waits; public double SumUs, MaxUs; }
 class LatencyReport
@@ -2111,6 +2190,7 @@ class LatencyReport
     public long GameWaits; public double GameAvgUs, GameP95Us, GameP99Us, GameMaxUs;
     public List<LatencyProc> TopReady = new List<LatencyProc>();
     public long GameSwitches, GameMigrations; public List<LatencyThread> GameThreads = new List<LatencyThread>();
+    public List<WakeupEvidence> Wakeups = new List<WakeupEvidence>();
     public string Verdict()
     {
         double m = Math.Max(MaxDpcUs, MaxIsrUs);
@@ -2170,6 +2250,7 @@ static class LatencyTrace
     [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate void RecordCb(IntPtr rec);
 
     public static volatile bool Running;
+    static int traceGate;
     static readonly string Marker = Path.Combine(Config.Root, "latency-trace.running");
 
     static IntPtr Props(uint flags)
@@ -2190,7 +2271,7 @@ static class LatencyTrace
         Marshal.WriteInt32(p, 116, 120);           // LoggerNameOffset
         return p;
     }
-    static void Stop(IntPtr p) { if (p != IntPtr.Zero) ControlTraceW(0, Logger, p, 1); }
+    static void Stop(IntPtr p,ulong session) { if (p != IntPtr.Zero && session!=0) ControlTraceW(session, null, p, 1); }
 
     // ------- per-run state (one trace at a time)
     static long qpf; static Dictionary<ulong, LatencyDriver> byRoutine; static List<KeyValuePair<ulong, string>> modules;
@@ -2198,7 +2279,10 @@ static class LatencyTrace
     static bool sched; static Dictionary<uint, int> threadPid; static Dictionary<uint, long> readyAt; static Dictionary<int, LatencyProc> procs;
     sealed class GThread { public long Sw, Mig, RunTicks; public int LastCpu = -1; public readonly Dictionary<int, long> On = new Dictionary<int, long>(); }
     static Dictionary<uint, GThread> gThreads; static long[] cpuSince; static uint[] cpuTid;
-    static int gamePid; static List<float> gameWaits; static long dpcs, isrs;
+    static int gamePid; static List<float> gameWaits;
+    static Dictionary<uint,long> wakeAt;
+    static Dictionary<uint,Dictionary<int,WakeupEvidence>> wakeByCpu;
+    static Dictionary<uint,long> initialThreads; static long dpcs, isrs;
     static long PerfLo, PerfHi, ThrLo, ThrHi;
 
     static void LoadModules()
@@ -2273,28 +2357,38 @@ static class LatencyTrace
                         if (pid == gamePid && gameWaits.Count < 4000000) gameWaits.Add((float)us);
                     }
                 }
+                long woke; if(wakeAt.TryGetValue(nt,out woke)) {
+                    wakeAt.Remove(nt); long born; int owner; double wait=(ts-woke)*1000000.0/qpf;
+                    if(wait>=0&&wait<1000000&&initialThreads.TryGetValue(nt,out born)&&threadPid.TryGetValue(nt,out owner)&&owner==gamePid&&cp<cpu.Length) {
+                        Dictionary<int,WakeupEvidence> per; if(!wakeByCpu.TryGetValue(nt,out per)){per=new Dictionary<int,WakeupEvidence>();wakeByCpu[nt]=per;}
+                        WakeupEvidence e;if(!per.TryGetValue(cp,out e)){e=new WakeupEvidence{Tid=(int)nt,Cpu=cp,Created=born};per[cp]=e;}e.Count++;e.MeanUs+=(wait-e.MeanUs)/e.Count;
+                    }
+                }
                 if (ostate == 1 || ostate == 7) readyAt[ot] = ts;     // preempted: Ready / DeferredReady
             }
             else if (op == 50 && ulen >= 4)      // ReadyThread
             {
                 uint t = (uint)Marshal.ReadInt32(ud, 0); if (!readyAt.ContainsKey(t)) readyAt[t] = ts;
+                if(initialThreads.ContainsKey(t)&&!wakeAt.ContainsKey(t))wakeAt[t]=ts;
             }
             else if ((op == 1 || op == 3) && ulen >= 8)   // Thread start / rundown: ProcessId, ThreadId
             {
-                threadPid[(uint)Marshal.ReadInt32(ud, 4)] = Marshal.ReadInt32(ud, 0);
+                uint id=(uint)Marshal.ReadInt32(ud,4); threadPid[id]=Marshal.ReadInt32(ud,0);
+                if(op==1){initialThreads.Remove(id);wakeAt.Remove(id);wakeByCpu.Remove(id);}
             }
+            else if(op==2&&ulen>=8){uint id=(uint)Marshal.ReadInt32(ud,4);threadPid.Remove(id);readyAt.Remove(id);initialThreads.Remove(id);wakeAt.Remove(id);wakeByCpu.Remove(id);}
         }
         catch { }
     }
 
     // blocks for `seconds` (call it on a worker thread). progress(0..100)
-    public static LatencyReport Run(int seconds, bool withSched, int game, string gameName, Action<int> progress)
+    public static LatencyReport Run(int seconds, bool withSched, int game, string gameName, Action<int> progress, Func<bool> cancel = null)
     {
         LatencyReport rep = new LatencyReport(); rep.Seconds = seconds; rep.Sched = withSched; rep.GamePid = game; rep.GameName = gameName;
-        if (Running) { rep.Error = "a check is already running"; return rep; }
+        if (Interlocked.CompareExchange(ref traceGate,1,0)!=0) { rep.Error = "a check is already running"; return rep; }
         Running = true;
         IntPtr props = IntPtr.Zero, lf = IntPtr.Zero, name = IntPtr.Zero; ulong session = 0, h = ulong.MaxValue;
-        RecordCb cb = OnRecord;
+        RecordCb cb = OnRecord; bool owns=false; Thread pt=null; uint processResult=0;
         try
         {
             QueryPerformanceFrequency(out qpf);
@@ -2304,30 +2398,33 @@ static class LatencyTrace
             sched = withSched; threadPid = new Dictionary<uint, int>(); readyAt = new Dictionary<uint, long>(); procs = new Dictionary<int, LatencyProc>();
             gThreads = new Dictionary<uint, GThread>(); cpuSince = new long[Math.Max(64, Environment.ProcessorCount)]; cpuTid = new uint[cpuSince.Length];
             gamePid = game; gameWaits = new List<float>(); dpcs = 0; isrs = 0;
+            wakeAt=new Dictionary<uint,long>(); wakeByCpu=new Dictionary<uint,Dictionary<int,WakeupEvidence>>(); initialThreads=new Dictionary<uint,long>();
+            if(withSched&&game>0)foreach(ThreadStat t in ThreadSnapshot.Of(game)){initialThreads[(uint)t.Tid]=t.CreateTime;threadPid[(uint)t.Tid]=game;}
             LoadModules();
             uint flags = 0x20 | 0x40;                         // DPC + INTERRUPT
             if (withSched) flags |= 0x10 | 0x800 | 0x02;      // CSWITCH + DISPATCHER (ReadyThread) + THREAD (thread -> process)
             props = Props(flags);
             uint err = StartTraceW(out session, Logger, props);
-            if (err == 183 && File.Exists(Marker)) { Stop(props); Marshal.FreeHGlobal(props); props = Props(flags); err = StartTraceW(out session, Logger, props); }   // left over from a crash of ours
             if (err == 183) { rep.Error = "another program is using the Windows kernel trace (LatencyMon, WPR, Process Hacker?) - close it and try again"; return rep; }
             if (err != 0) { rep.Error = "could not start the kernel trace (error " + err + ")"; return rep; }
-            try { File.WriteAllText(Marker, DateTime.Now.ToString("o")); } catch { }
+            owns=true; try { File.WriteAllText(Marker, DateTime.Now.ToString("o")); } catch { }
             lf = Marshal.AllocHGlobal(448); for (int i = 0; i < 448; i++) Marshal.WriteByte(lf, i, 0);
             name = Marshal.StringToHGlobalUni(Logger);
             Marshal.WriteIntPtr(lf, 8, name);
             Marshal.WriteInt32(lf, 28, 0x00000100 | 0x10000000 | 0x00001000);   // real time | event record | raw (QPC) time stamps
             Marshal.WriteIntPtr(lf, 424, Marshal.GetFunctionPointerForDelegate(cb));
             h = OpenTraceW(lf);
-            if (h == ulong.MaxValue) { rep.Error = "could not open the kernel trace (error " + Marshal.GetLastWin32Error() + ")"; Stop(props); return rep; }
+            if (h == ulong.MaxValue) { rep.Error = "could not open the kernel trace (error " + Marshal.GetLastWin32Error() + ")"; Stop(props,session); return rep; }
             ulong[] hs = new ulong[] { h };
-            Thread pt = new Thread(delegate() { ProcessTrace(hs, 1, IntPtr.Zero, IntPtr.Zero); });
+            pt = new Thread(delegate() { processResult=ProcessTrace(hs,1,IntPtr.Zero,IntPtr.Zero); });
             pt.IsBackground = true; pt.Start();
-            for (int i = 0; i < seconds * 10; i++) { Thread.Sleep(100); if (progress != null && i % 5 == 0) progress(i * 10 / seconds); }
-            Stop(props);
-            rep.EventsLost = Marshal.ReadInt32(props, 88);
-            pt.Join(5000);
-            CloseTrace(h); h = ulong.MaxValue;
+            for (int i = 0; i < seconds * 10; i++) { Thread.Sleep(100); if(cancel!=null&&cancel()){rep.Error="trace cancelled";break;} if (progress != null && i % 5 == 0) progress(i * 10 / seconds); }
+            Stop(props,session);
+            rep.EventsLost = (long)(uint)Marshal.ReadInt32(props,88)+(uint)Marshal.ReadInt32(props,96)+(uint)Marshal.ReadInt32(props,100);
+            if(!pt.Join(5000)){CloseTrace(h);h=ulong.MaxValue;pt.Join();rep.Error="trace consumer timeout";}
+            if(h!=ulong.MaxValue){CloseTrace(h);h=ulong.MaxValue;}
+            if(processResult!=0 && processResult!=1223)rep.Error="trace consumer error "+processResult;
+            if(rep.Error.Length>0)return rep;
             // ---- results
             rep.DpcCount = dpcs; rep.IsrCount = isrs; rep.CpuDpcUs = cpu;
             rep.Drivers.AddRange(drivers.Values);
@@ -2351,6 +2448,7 @@ static class LatencyTrace
                     rep.GameSwitches += lt.Switches; rep.GameMigrations += lt.Migrations; rep.GameThreads.Add(lt);
                 }
                 rep.GameThreads.Sort(delegate(LatencyThread a, LatencyThread b) { return b.RunUs.CompareTo(a.RunUs); }); if (rep.GameThreads.Count > 6) rep.GameThreads.RemoveRange(6, rep.GameThreads.Count - 6);
+                if(rep.EventsLost==0&&game>0){Dictionary<int,long> live=new Dictionary<int,long>();foreach(ThreadStat t in ThreadSnapshot.Of(game))live[t.Tid]=t.CreateTime;foreach(var per in wakeByCpu.Values)foreach(WakeupEvidence e in per.Values){long born;if(live.TryGetValue(e.Tid,out born)&&born==e.Created)rep.Wakeups.Add(e);}}
                 if (gameWaits.Count > 0)
                 {
                     gameWaits.Sort(); double s = 0; foreach (float f in gameWaits) s += f;
@@ -2364,14 +2462,16 @@ static class LatencyTrace
         catch (Exception ex) { rep.Error = ex.Message; return rep; }
         finally
         {
+            if(owns&&props!=IntPtr.Zero&&rep.Error.Length>0)Stop(props,session);
             if (h != ulong.MaxValue) CloseTrace(h);
-            if (props != IntPtr.Zero) { if (rep.Error.Length > 0) Stop(props); Marshal.FreeHGlobal(props); }
+            if(pt!=null&&pt.IsAlive)pt.Join();
+            if (props != IntPtr.Zero) Marshal.FreeHGlobal(props);
             if (lf != IntPtr.Zero) Marshal.FreeHGlobal(lf);
             if (name != IntPtr.Zero) Marshal.FreeHGlobal(name);
-            try { File.Delete(Marker); } catch { }
+            if(owns)try { File.Delete(Marker); } catch { }
             GC.KeepAlive(cb);
             byRoutine = null; drivers = null; threadPid = null; readyAt = null; procs = null; gameWaits = null;
-            Running = false;
+            Running = false; Interlocked.Exchange(ref traceGate,0);
         }
     }
 }
@@ -6113,7 +6213,8 @@ static class Booster
     }
 
     static readonly object session = new object();
-    public static bool FocusBoost, AvoidPins, UsePerformance;
+    public static bool FocusBoost, AvoidPins, UsePerformance, WakeupBoost;
+    static DateTime nextWakeupUtc; static int wakeBusy;
     public static HashSet<string> BackgroundExclusions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     static volatile bool away;
     static uint[] preferred, appliedSets;
@@ -6160,7 +6261,7 @@ static class Booster
         spillCount = 0; sysCount = 0; spillSet = null; setVer++;
         pressure = new CorePressure(); core0Rule.Reset(); throttled = false;
         CpuTopology topo = CpuTopology.Current; irqText.Clear(); Dictionary<string, int> pins = IrqPins.Read(topo, irqText);
-        hintsOffWhy = ""; int m = Mode;
+        hintsOffWhy = ""; nextWakeupUtc=DateTime.UtcNow.AddSeconds(12); int m = Mode;
         if (m >= SchedMode.Corrected && !AllowAntiCheat) { string ac = AntiCheat.Of(game); if (ac.Length > 0) { hintsOffWhy = ac + " - its threads are left alone (Tune > ThreadBoost can change that)"; m = SchedMode.Existing; } }
         if (m >= SchedMode.Corrected && SchedStore.IsOff(game)) { hintsOffWhy = "turned off for this game: " + SchedStore.Why(game); m = SchedMode.Existing; }
         director = pid > 0 ? new Director(pid, m, topo, pressure, new WinThreadApi(), pins) : null;
@@ -6171,7 +6272,7 @@ static class Booster
         away = DirectorPolicy.Away(FocusBoost, pid, Fg());
         if (!away) Engage();
         if (Mode == SchedMode.Native) return;
-        ThreadPool.QueueUserWorkItem(delegate { TrimEtw(); });
+        // Do not stop system or third-party ETW sessions; sampling yields to an existing owner.
         Log.W("thread boost ON for " + game);
     }
     public static void Stop() { lock (session) StopSession(); }
@@ -6675,6 +6776,15 @@ static class Booster
         lastDirectorUtc = DateTime.UtcNow; d.Diagnostics = Diagnostics; bool hot = Throttled();
         if (d.Window == IntPtr.Zero || d.Passes % 12 == 0) d.Window = BiggestWindow(d.Pid);
         lock (d) { if (!ReferenceEquals(d, director)) return; d.Pass(ThreadSnapshot.Of(d.Pid), hot); }
+        if(WakeupBoost && Mode==SchedMode.Adaptive && hintsOffWhy.Length==0 && !hot && !d.Paused && !d.Hints.Blocked && !d.Hints.Guard.Tripped && !LiveAB.Running && d.Topo.Trusted && d.Topo.Groups==1 && DateTime.UtcNow>=nextWakeupUtc && AntiCheat.Of(gameName).Length==0 && Interlocked.CompareExchange(ref wakeBusy,1,0)==0)
+        {
+            nextWakeupUtc=DateTime.UtcNow.AddSeconds(60); string g=gameName;
+            ThreadPool.QueueUserWorkItem(delegate{try{
+                LatencyReport r=LatencyTrace.Run(6,true,d.Pid,g,null,delegate{return !ReferenceEquals(d,director)||away||LiveAB.Running||Fg()!=d.Pid;});
+                if(r.Error.Length==0&&r.EventsLost==0&&ReferenceEquals(d,director)){lock(d){d.Wakeups=r.Wakeups;d.WakeupAt=DateTime.UtcNow;}Log.W("ThreadBoost ETW wakeups: "+r.Wakeups.Count+" thread/core samples");}
+                else Log.W("ThreadBoost ETW skipped: "+(r.Error.Length>0?r.Error:"lost events or changed game"));
+            }catch(Exception e){Log.W("ThreadBoost ETW: "+e.Message);}finally{Interlocked.Exchange(ref wakeBusy,0);}});
+        }
         if (d.Hints.Guard.Tripped || d.Hints.Blocked) { preferred = null; GameCpuRule(false); return; }
         if (preferred == null && Mode == SchedMode.Adaptive && hintsOffWhy.Length == 0 && !d.Paused && !Core0.Active() && pressure.Samples > 0 && core0Rule.Feed(pressure.Core(d.Topo, "0:0", false)))
         {
@@ -7977,7 +8087,7 @@ class TrayApp : ApplicationContext
         // Windows already boosts foreground and I/O-woken threads dynamically.
         foreach (string oldGame in cfg.HighGames) Booster.SetGameHigh(oldGame, false);
         if (cfg.HighGames.Count > 0) { cfg.HighGames.Clear(); cfg.Save(); }
-        Booster.FocusBoost = cfg.FocusBoost; Booster.AvoidPins = cfg.AvoidPins;
+        Booster.FocusBoost = cfg.FocusBoost; Booster.AvoidPins = cfg.AvoidPins; Booster.WakeupBoost=cfg.WakeupBoost;
         Booster.BackgroundExclusions = new HashSet<string>(cfg.BoostExclusions, StringComparer.OrdinalIgnoreCase);
         Booster.UsePerformance = cfg.PerformanceGames.Exists(delegate(string n) { return string.Equals(n, g, StringComparison.OrdinalIgnoreCase); });
         Booster.Mode = cfg.BoostMode; Booster.AllowAntiCheat = cfg.BoostAntiCheat;
@@ -8312,7 +8422,7 @@ class TrayApp : ApplicationContext
 
     public void ToggleClose()
     {
-        cfg.CloseApps = !cfg.CloseApps; cfg.Save();
+        cfg.CloseApps = !cfg.CloseApps; if(!cfg.CloseApps)Interlocked.Increment(ref closeGeneration); cfg.Save();
         Balloon(cfg.CloseApps ? "Game mode: " + string.Join(", ", cfg.CloseList.ToArray()) + " will be closed while a game runs." : "Game mode: apps stay open.");
         Tick();
     }
@@ -8328,29 +8438,23 @@ class TrayApp : ApplicationContext
         Tick();
     }
 
-    // launchers a game needs - never closed while that game runs
-    static bool Needed(string game, string app, string gamePath)
+    // Each close worker owns one session. Never force-close a required launcher, even for old ! entries.
+    int closeGeneration;
+    readonly object closeGate = new object();
+    bool CloseSession(int generation,int pid,long born)
     {
-        string g = game.ToLowerInvariant(), a = app.ToLowerInvariant(), gp = gamePath.ToLowerInvariant();
-        // a game from a store library needs that store's launcher (DRM / login)
-        if (gp.Contains(@"\steamapps\") && a.StartsWith("steam")) return true;
-        if (gp.Contains(@"\epic games\") && (a.StartsWith("epicgames") || a.StartsWith("epicweb") || a.StartsWith("epiconline"))) return true;
-        if (gp.Contains(@"\riot games\") && (a.StartsWith("riot") || a.StartsWith("vgc") || a.StartsWith("vgtray"))) return true;
-        if ((gp.Contains(@"\ea games\") || gp.Contains(@"\electronic arts\")) && (a.StartsWith("ea") || a.StartsWith("origin"))) return true;
-        if (gp.Contains("ubisoft") && (a.StartsWith("upc") || a.StartsWith("ubisoft"))) return true;
-        if ((gp.Contains("battle.net") || gp.Contains("blizzard")) && (a.StartsWith("battle.net") || a == "agent")) return true;
-        if (g.StartsWith("fortnite") && (a.StartsWith("epicgames") || a.StartsWith("epicweb") || a.StartsWith("epiconline"))) return true;
-        if (g.StartsWith("valorant") && (a.StartsWith("riot") || a.StartsWith("vgc") || a.StartsWith("vgtray"))) return true;
-        return false;
+        if (generation!=Interlocked.CompareExchange(ref closeGeneration,0,0)||pid<=0||born==0) return false;
+        try {using(Process p=Process.GetProcessById(pid))return !p.HasExited&&p.StartTime.ToUniversalTime().Ticks==born;}catch{return false;}
     }
+    static long Born(int pid){try{using(Process p=Process.GetProcessById(pid))return p.StartTime.ToUniversalTime().Ticks;}catch{return 0;}}
 
-    int activePid = 0; bool activeAuto = false;
+    int activePid = 0; long activeBorn; bool activeAuto = false;
     public string LastAutoGame = "";
     void GameStarted(string g, int pid, bool auto)
     {
         if (pid == 0) { Process[] gp = Process.GetProcessesByName(g); if (gp.Length > 0) pid = gp[0].Id; foreach (Process x in gp) x.Dispose(); }   // 3.30.0: Thread boost needs it to spare the game's helpers
         try { DesktopLayout.GameStarting(); } catch { }
-        activeGame = g; activePid = pid; activeAuto = auto; gameStart = DateTime.Now; playPath = pid > 0 ? GameDetect.PathOf(pid) : "";
+        activeGame = g; activePid = pid; activeBorn=Born(pid); activeAuto = auto; gameStart = DateTime.Now; playPath = pid > 0 ? GameDetect.PathOf(pid) : "";
         TrayHost.Game(true);   // sensor reads pause for the whole game
         if (auto) LastAutoGame = g;
         Log.W("game started: " + g + (auto ? " (auto-detected, pid " + pid + ")" : ""));
@@ -8360,7 +8464,8 @@ class TrayApp : ApplicationContext
             int gpid = pid;
             string gpath = gpid > 0 ? GameDetect.PathOf(gpid) : "";
             SynchronizationContext uiCtx = SynchronizationContext.Current;
-            ThreadPool.QueueUserWorkItem(delegate { CloseApps(game, list, gpath, uiCtx); });
+            int generation=Interlocked.Increment(ref closeGeneration); long born=Born(gpid); List<string> knownGames=new List<string>(cfg.Games);
+            ThreadPool.QueueUserWorkItem(delegate { lock(closeGate) CloseApps(game,list,gpath,gpid,born,generation,knownGames,uiCtx); });
         }
         if (cfg.MatchReport) StartReport(g);
         if (cfg.ThreadBoost) BoostGame(g, pid);
@@ -8369,6 +8474,7 @@ class TrayApp : ApplicationContext
     }
     void GameEnded()
     {
+        Interlocked.Increment(ref closeGeneration);
         string g = activeGame; activeGame = ""; activePid = 0; activeAuto = false;
         TrayHost.Game(false);
         if (Booster.Active) Booster.Stop();
@@ -8378,18 +8484,19 @@ class TrayApp : ApplicationContext
         try { DesktopLayout.GameEnded(); } catch { }
         try { TimeSpan pl = DateTime.Now - gameStart; string rec = PlayStats.Record(g, playPath, pl); if (rec.Length > 0 && pl.TotalMinutes >= 5) Balloon("Played " + GameTitle(g) + " for " + rec + (Config.LastFps.Length > 0 ? "  \u2022  last match " + Config.LastFps + " FPS" : "")); } catch { }
         if (pmProc != null || smiProc != null) FinishReport(g);
-        if (cfg.ReopenApps && closedPaths.Count > 0)
+        if (cfg.ReopenApps)
         {
-            List<string> paths = new List<string>(closedPaths); closedPaths.Clear();
             ThreadPool.QueueUserWorkItem(delegate
             {
-                Thread.Sleep(3000);
+                List<string> paths; lock(closeGate){lock(closedPaths){paths=new List<string>(closedPaths);closedPaths.Clear();}}
+                if(paths.Count==0)return; Thread.Sleep(3000);
                 if (activeGame.Length > 0) { lock (closedPaths) foreach (string x in paths) if (!closedPaths.Contains(x)) closedPaths.Add(x); return; }   // another game started: keep them closed
                 foreach (string pth in paths)
                     try
                     {
                         string n = Path.GetFileNameWithoutExtension(pth).ToLowerInvariant();
-                        if (Process.GetProcessesByName(Path.GetFileNameWithoutExtension(pth)).Length > 0) continue;
+                        if(activeGame.Length>0){lock(closedPaths)if(!closedPaths.Contains(pth))closedPaths.Add(pth);continue;}
+                        if (AnyProcess(Path.GetFileNameWithoutExtension(pth))) continue;
                         Process.Start(pth, n == "steam" ? "-silent" : (n == "epicgameslauncher" ? "-silent" : ""));
                         Log.W("reopened " + pth);
                     }
@@ -8397,43 +8504,62 @@ class TrayApp : ApplicationContext
             });
         }
     }
-    // A name in the close list is closed while a game runs, except launchers the game itself needs (Steam for a Steam
-    // game, ...). 3.46.4: put ! in front of a name (!steamwebhelper) to close it even then, and say in a balloon what
-    // was closed, kept or not running - before, a kept or missing app just did nothing, silently.
-    void CloseApps(string game, List<string> list, string gamePath, SynchronizationContext ui)
+    static bool AnyProcess(string name){Process[] ps=Process.GetProcessesByName(name);try{return ps.Length>0;}finally{foreach(Process p in ps)p.Dispose();}}
+    // Recheck other known games and any foreground game before closing a launcher. Never depend on ! to override safety.
+    bool OtherNeeds(string app,int pid,List<string> knownGames)
     {
-        List<string> closed = new List<string>(), kept = new List<string>(), notRunning = new List<string>();
-        foreach (string entry in list)
+        if(LauncherDependency.Family(app)=="")return false;
+        HashSet<int> other=new HashSet<int>();
+        foreach(string n in knownGames){Process[] ps=Process.GetProcessesByName(n);foreach(Process p in ps){try{if(p.Id!=pid)other.Add(p.Id);}finally{p.Dispose();}}}
+        string fg=GameDetect.Detect(); int fp;
+        if(fg.Length>0&&int.TryParse(fg.Substring(fg.LastIndexOf('|')+1),out fp)&&fp!=pid)other.Add(fp);
+        foreach(int id in other)try{using(Process p=Process.GetProcessById(id)){bool unknown;HashSet<string> e=LauncherDependency.Inspect(p.ProcessName,GameDetect.PathOf(id),id,out unknown);if(LauncherDependency.Keep(app,e,unknown))return true;}}catch{return true;}
+        return false;
+    }
+    void CloseApps(string game,List<string> list,string gamePath,int pid,long born,int generation,List<string> knownGames,SynchronizationContext ui)
+    {
+        List<string> closed=new List<string>(),kept=new List<string>(),notRunning=new List<string>();
+        // Allow the loader to initialize its store SDK, then gather dependency evidence.
+        Thread.Sleep(2500);if(!CloseSession(generation,pid,born))return;
+        bool uncertain;HashSet<string> needed=LauncherDependency.Inspect(game,gamePath,pid,out uncertain);
+        Log.W("launcher evidence for "+game+": "+string.Join(", ",new List<string>(needed).ToArray())+(uncertain?" (uncertain - preserve launchers)":""));
+        foreach(string entry in list)
         {
-            bool force = entry.StartsWith("!");
-            string name = (force ? entry.Substring(1) : entry).Trim();
-            if (name.Length == 0) continue;
-            if (!force && Needed(game, name, gamePath)) { Log.W("kept " + name + " (needed by " + game + ")"); kept.Add(name); continue; }
-            Process[] ps = Process.GetProcessesByName(name);
-            if (ps.Length == 0) { notRunning.Add(name); continue; }
-            string path = "";
-            try { path = ps[0].MainModule.FileName; } catch { }
-            string lower = name.ToLowerInvariant();
-            if (lower == "steam" && path.Length > 0)
+            if(!CloseSession(generation,pid,born))break;
+            string name=entry.TrimStart('!').Trim();if(name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))name=name.Substring(0,name.Length-4);
+            if(name.Length==0||name.Equals(game,StringComparison.OrdinalIgnoreCase))continue;
+            if(LauncherDependency.Keep(name,needed,uncertain)||OtherNeeds(name,pid,knownGames)){kept.Add(name);Log.W("kept "+name+" (launcher dependency or uncertain evidence)");continue;}
+            Process[] ps=Process.GetProcessesByName(name);
+            if(ps.Length==0){notRunning.Add(name);continue;}
+            string path="";bool acted=false;
+            try
             {
-                // Steam: proper shutdown (keeps its files consistent), then make sure it is gone
-                try { Process.Start(path, "-shutdown"); } catch { }
-                for (int i = 0; i < 20 && Process.GetProcessesByName("steam").Length > 0; i++) Thread.Sleep(500);
+                foreach(Process p in ps)
+                {
+                    if(p.Id==pid||!CloseSession(generation,pid,born)||OtherNeeds(name,pid,knownGames)||!CloseSession(generation,pid,born))continue;
+                    try{
+                        long created=p.StartTime.ToUniversalTime().Ticks;
+                        if(path.Length==0)path=GameDetect.PathOf(p.Id);
+                        if(name.Equals("steam",StringComparison.OrdinalIgnoreCase)&&path.Length>0)
+                        {using(Process shutdown=Process.Start(path,"-shutdown")){} acted=true;}
+                        else {p.CloseMainWindow();acted=true;}
+                        // Recheck original process identity, game session and other game dependencies. No new process is killed.
+                        if(!p.WaitForExit(name.Equals("steam",StringComparison.OrdinalIgnoreCase)?10000:1500)&&CloseSession(generation,pid,born)&&
+                            !OtherNeeds(name,pid,knownGames)&&CloseSession(generation,pid,born)&&Born(p.Id)==created)
+                        {p.Kill();p.WaitForExit(2000);}
+                    }catch(Exception ex){Log.W("could not close "+name+": "+ex.Message);}
+                }
             }
-            else foreach (Process p in ps) try { p.CloseMainWindow(); } catch { }
-            Thread.Sleep(1500);
-            int left = 0;
-            foreach (Process p in Process.GetProcessesByName(name)) { try { p.Kill(); } catch (Exception ex) { Log.W("could not close " + name + ": " + ex.Message); } try { if (!p.WaitForExit(2000)) left++; } catch { } }
-            if (left > 0) { Log.W(name + " is still running (probably started as administrator)"); kept.Add(name + " (would not close)"); continue; }
-            if (path.Length > 0 && lower != "steamwebhelper" && lower != "epicwebhelper" && !closedPaths.Contains(path)) lock (closedPaths) closedPaths.Add(path);
-            Log.W("closed " + name + " (game: " + game + ")");
-            closed.Add(name);
+            finally{foreach(Process p in ps)p.Dispose();}
+            if(!acted||AnyProcess(name)){kept.Add(name+" (still running)");continue;}
+            if(path.Length>0&&!name.Equals("steamwebhelper",StringComparison.OrdinalIgnoreCase)&&!name.Equals("epicwebhelper",StringComparison.OrdinalIgnoreCase))lock(closedPaths)if(!closedPaths.Contains(path))closedPaths.Add(path);
+            Log.W("closed "+name+" (game: "+game+")");closed.Add(name);
         }
-        Log.W("close apps for " + game + ": closed [" + string.Join(", ", closed.ToArray()) + "] kept [" + string.Join(", ", kept.ToArray()) + "] not running [" + string.Join(", ", notRunning.ToArray()) + "]");
-        if (closed.Count == 0 && kept.Count == 0) return;
-        string msg = "Game mode: " + (closed.Count > 0 ? "closed " + string.Join(", ", closed.ToArray()) : "nothing closed");
-        if (kept.Count > 0) msg += ". Kept " + string.Join(", ", kept.ToArray()) + " (the game needs it; write ! before the name in the close list to close it anyway)";
-        if (ui != null) ui.Post(delegate { Balloon(msg); }, null); else Balloon(msg);
+        Log.W("close apps for "+game+": closed ["+string.Join(", ",closed.ToArray())+"] kept ["+string.Join(", ",kept.ToArray())+"] not running ["+string.Join(", ",notRunning.ToArray())+"]");
+        if(closed.Count==0&&kept.Count==0)return;
+        string msg="Game mode: "+(closed.Count>0?"closed "+string.Join(", ",closed.ToArray()):"nothing closed");
+        if(kept.Count>0)msg+=". Kept "+string.Join(", ",kept.ToArray())+" (dependency, uncertainty or still running)";
+        if(ui!=null)ui.Post(delegate{Balloon(msg);},null);else Balloon(msg);
     }
 
     string reportSettings = ""; Dictionary<string, object> reportEnv; FrameTail tail;
@@ -8577,7 +8703,7 @@ class TrayApp : ApplicationContext
             {
                 // a game is active: it stays active until ITS process has exited (alt-tab doesn't end it)
                 bool alive = false;
-                if (activePid > 0) { try { using (Process p = Process.GetProcessById(activePid)) alive = !p.HasExited; } catch { alive = false; } }
+                if (activePid > 0) { try { using (Process p = Process.GetProcessById(activePid)) alive = !p.HasExited && (activeBorn==0 || p.StartTime.ToUniversalTime().Ticks==activeBorn); } catch { alive = false; } }
                 else { Process[] ps = Process.GetProcessesByName(activeGame); alive = ps.Length > 0; foreach (Process p in ps) p.Dispose(); }
                 if (alive) running = activeGame; else GameEnded();
             }

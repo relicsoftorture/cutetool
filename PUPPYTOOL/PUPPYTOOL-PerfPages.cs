@@ -48,7 +48,9 @@ sealed class ThreadBoostPage : ToolPage
         FlowCard rules = Flow.Card("Thread Director");
         PSwitch focus = new PSwitch(null, "Restore scheduling when the game loses focus", c.FocusBoost, 0, 0, 100);
         PSwitch irq = new PSwitch(null, "Adaptive: avoid cores with pinned device interrupts", c.AvoidPins, 0, 0, 100);
-        rules.Add(34, focus).Add(34, irq);
+        PSwitch wake=new PSwitch(null,"ETW wakeup scheduling (experimental)",c.WakeupBoost,0,0,100);
+        rules.Add(34, focus).Add(34, irq).Add(34,wake).Add(46,PerfUi.Text("Samples six seconds per minute while focused. Uses verified ready-to-run delays for soft main/render hints only; skips protected games and occupied trace sessions."));
+        wake.Changed+=delegate{c.WakeupBoost=wake.Checked;Save();};
         focus.Changed += delegate { c.FocusBoost = focus.Checked; Save(); };
         irq.Changed += delegate { c.AvoidPins = irq.Checked; Save(); };
         PInput names = new PInput(null, string.Join(Environment.NewLine, c.PerformanceGames.ToArray()), 0, 0, 100, 60, true);

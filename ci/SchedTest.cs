@@ -133,6 +133,17 @@ static class SchedTest
         Ok(KernelTrial.Settings.Length == 8 && KernelTrial.Valid(KernelTrial.Find("quantum"), "42") && !KernelTrial.Valid(KernelTrial.Find("quantum"), "99"), "kernel trial allowlist");
         KernelTrial.Journal trial = new KernelTrial.Journal { Id="mmcssLazy", Old="default", Target="1" }; Ok(KernelTrial.CanRestore(trial,"1") && KernelTrial.CanRestore(trial,"default") && !KernelTrial.CanRestore(trial,"2"), "trial restore only touches owned or original state");
         Ok(KernelTrial.Supported("26100") && !KernelTrial.Supported("99999"), "trial build allowlist");
+        HashSet<string> deps=LauncherDependency.Evidence("FPSAimTrainer-Win64-Shipping",@"D:\Games\Kovaak\FPSAimTrainer.exe",null,null);
+        Ok(LauncherDependency.Keep("steam",deps,false)&&LauncherDependency.Keep("steamwebhelper",deps,false)&&!LauncherDependency.Keep("EpicGamesLauncher",deps,false),"Kovaak protects Steam even outside a Steam library");
+        deps=LauncherDependency.Evidence("FortniteClient-Win64-Shipping",@"D:\Custom\Fortnite.exe",null,null);Ok(LauncherDependency.Keep("EpicWebHelper",deps,false)&&!LauncherDependency.Keep("steam",deps,false),"Fortnite preserves Epic but not unrelated Steam");
+        deps=LauncherDependency.Evidence("CustomGame",@"D:\Games\Game.exe",new string[]{"upc"},new string[]{"steam_api64.dll"});Ok(LauncherDependency.Keep("steam",deps,false)&&LauncherDependency.Keep("upc",deps,false)&&!LauncherDependency.Keep("EA Desktop",deps,false),"multiple launcher evidence from parent and SDK");
+        Ok(LauncherDependency.Keep("steam",new HashSet<string>(),true)&&!LauncherDependency.Keep("notepad",new HashSet<string>(),true),"uncertain dependency keeps launcher, not arbitrary app");
+        ThreadInfo wakeThread=Th(777,"GameThread",60,true); CpuLp wakeLp=t.Lps[0]; wakeThread.Wakeups.Add(new WakeupEvidence{Tid=777,Created=wakeThread.CreateTime,Cpu=wakeLp.Number,Count=40,MeanUs=900});
+        Ok(HintPlanner.WakeDelayed(wakeThread,t,wakeLp.CoreKey),"ETW repeated ready delay accepted on matching core"); wakeThread.Wakeups[0].Created++;Ok(!HintPlanner.WakeDelayed(wakeThread,t,wakeLp.CoreKey),"ETW recycled thread identity rejected");
+        CorePressure irqSample=new CorePressure();irqSample.Samples=12;foreach(CpuLp lp in t.Lps)irqSample.Avg[lp.Flat]=new CoreLoad{Busy=5,Dpc=0.1,Irq=0.1};
+        // The helper is deliberately separate from Windows write operations. Incomplete counters never choose a target.
+        Ok(!SystemTools.TryMeasureIrqForTest(t,new CorePressure(),1,0),"IRQ placement rejects incomplete sampling");
+        Ok(SystemTools.TryMeasureIrqForTest(t,irqSample,1,0),"IRQ placement selects a quiet core on measured topology");
         // 7. metrics
         List<double> v = new List<double>(); for (int i = 1; i <= 1000; i++) v.Add(i); Ok(FrameStats.Pct(v, .99) == 990 && FrameStats.Pct(v, .5) == 500 && FrameStats.Pct(v, .999) == 999 && FrameStats.Pct(v, 1) == 1000, "nearest-rank percentiles");
         List<Frame> fr = new List<Frame>(); for (int i = 0; i < 1000; i++) { Frame x = new Frame(); x.Ms = i < 990 ? 4 : 20; fr.Add(x); } FrameStats fs = FrameStats.Of(fr); Ok(Near(fs.Fps, 1000 / 4.16, .01) && fs.P50 == 4 && fs.Stutters == 10 && Near(fs.Low1Mean, 50, .01) && !fs.Enough01, "average FPS, stutters, slowest 1%");
