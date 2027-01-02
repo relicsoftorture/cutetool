@@ -308,6 +308,11 @@ static class LauncherDependency
         }
         return result;
     }
+    // Roblox desktop is a known standalone client; never require a store simply because its anti-cheat prevents module enumeration.
+    public static bool KnownStandalone(string game,string path)
+    {
+        string p=(path??"").Replace('/','\\').ToLowerInvariant();return Norm(game)=="robloxplayerbeta"&&p.Contains(@"\roblox\versions\");
+    }
     public static bool Keep(string app,HashSet<string> evidence,bool uncertain)
     {
         string f=Family(app);return f.Length>0&&(uncertain||evidence.Contains(f));
@@ -334,7 +339,7 @@ static class LauncherDependency
         if(AntiCheat.Of(game).Length==0)
             try {using(Process p=Process.GetProcessById(pid))foreach(ProcessModule m in p.Modules)modules.Add(m.ModuleName);}
             catch{if(e.Count==0)uncertain=true;}
-        else if(e.Count==0)uncertain=true;
+        else if(e.Count==0&&!KnownStandalone(game,path))uncertain=true;
         e.UnionWith(Evidence(game,path,null,modules));return e;
     }
 }
