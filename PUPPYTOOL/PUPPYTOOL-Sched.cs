@@ -260,6 +260,7 @@ sealed class ThreadInfo
     public int Tid; public long CreateTime; public string Name = ""; public bool OwnsWindow; public int BasePriority;
     public readonly Queue<double> Cpu = new Queue<double>();   // % of one logical processor, newest last
     public double SwitchesPerSec; public ulong Cycles, CycleDelta;
+    public List<WakeupEvidence> Wakeups = new List<WakeupEvidence>();
     public ThreadRole Role = ThreadRole.Unknown; public int Confidence; public string Evidence = "";
     public const int Window = 12;
     public void Add(double pct) { Cpu.Enqueue(pct); while (Cpu.Count > Window) Cpu.Dequeue(); }
@@ -318,6 +319,11 @@ static class HintPlanner
     // lower is better. Averages, not one noisy sample. pinned = devices whose interrupts are fixed to that core.
     // Core 0 only loses a tie: Windows runs part of its own housekeeping there.
     public static double Score(CorePressure p, CpuTopology t, string key, int pinned) { CoreLoad c = p.Core(t, key, true); return c.Busy * 0.6 + c.Dpc * 8 + c.Irq * 10 + pinned * 12 + (key == "0:0" ? 5 : 0); }
+    public static bool WakeDelayed(ThreadInfo thread,CpuTopology topo,string core)
+    {
+        long n=0;double sum=0;foreach(WakeupEvidence e in thread.Wakeups){CpuLp lp=topo.Find(0,e.Cpu);if(e.Tid!=thread.Tid||e.Created!=thread.CreateTime||lp==null||lp.CoreKey!=core||e.Count<=0)continue;n+=e.Count;sum+=e.MeanUs*e.Count;}
+        return n>=30&&sum/n>=500; // conservative candidate: actual ready-to-run delay, not input latency
+    }
     static bool Bad(CorePressure p, CpuTopology t, string key, out string why)
     {
         CoreLoad a = p.Core(t, key, true); why = "";
@@ -345,6 +351,7 @@ static class HintPlanner
             else if (avoidPins && pinned.ContainsKey(at.CoreKey)) { bad = true; why = "its core has a configured device interrupt"; }
             else if (taken.Contains(at.CoreKey)) { bad = true; why = "it shares a core with the main thread"; }
             else if (Bad(p, t, at.CoreKey, out why)) { bad = true; why = "its core is busy with " + why; }
+            else if(WakeDelayed(x,t,at.CoreKey)&& p.Core(t,at.CoreKey,true).Busy>=55){bad=true;why="ETW measured repeated ready-to-run delay on this busy core";}
             if (!bad) { if (h != null) h.BadSamples = 0; taken.Add(at.CoreKey); o.Add(Dec(x.Tid, h == null ? "leave" : "keep", null, h == null ? "Windows already uses a healthy P-core" : "hint still good")); continue; }
             if (h == null) { h = new HintState(); h.Tid = x.Tid; }
             if (frozen) { taken.Add(at.CoreKey); o.Add(Dec(x.Tid, "wait", null, why + ", but the CPU is power or heat limited - load readings are not reliable")); continue; }
@@ -570,6 +577,7 @@ sealed class Director
     readonly Dictionary<int, ThreadInfo> threads = new Dictionary<int, ThreadInfo>(); readonly Dictionary<int, ThreadStat> prev = new Dictionary<int, ThreadStat>(); readonly Dictionary<int, int> confirm = new Dictionary<int, int>();
     readonly Stopwatch clock = Stopwatch.StartNew(); double lastSec = -1; long processCreated; readonly Dictionary<string, int> pinned;
     public List<DiagRow> Rows = new List<DiagRow>(); public string State = "starting"; public bool Diagnostics; public double CostMs; public int Passes; public bool Paused;
+    public List<WakeupEvidence> Wakeups=new List<WakeupEvidence>(); public DateTime WakeupAt=DateTime.MinValue;
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 
     public bool AvoidPins;
@@ -634,6 +642,7 @@ sealed class Director
         busy.Sort(delegate(ThreadInfo a, ThreadInfo b) { return (b.Mean + (b.OwnsWindow ? 1000 : 0)).CompareTo(a.Mean + (a.OwnsWindow ? 1000 : 0)); }); if (busy.Count > 8) busy.RemoveRange(8, busy.Count - 8);
         Dictionary<int, ProcessorNumber> ideal = new Dictionary<int, ProcessorNumber>(); Dictionary<int, string> own = new Dictionary<int, string>();
         foreach (ThreadInfo t in busy) { ProcessorNumber p; string r; if (Hints.Inspect(t, out p, out r)) { if (r.Length == 0) ideal[t.Tid] = p; else own[t.Tid] = r; } if (Hints.Blocked) { State = Hints.BlockedWhy; return; } }
+        foreach(ThreadInfo t in busy){t.Wakeups.Clear();if((DateTime.UtcNow-WakeupAt).TotalSeconds<45)foreach(WakeupEvidence e in Wakeups)if(e.Tid==t.Tid&&e.Created==t.CreateTime)t.Wakeups.Add(e);}
         ThreadClassifier.Classify(busy); Hints.DropForeign(ideal);
         List<HintDecision> plan = mode == SchedMode.Corrected ? Legacy(busy, ideal) : HintPlanner.Plan(Topo, Load, busy, ideal, States(), pinned, now, throttled, AvoidPins);
         if (!Paused)

@@ -307,6 +307,7 @@ static class SystemTools
     public static PWindow NewAutoruns() { return new AutorunsForm(); }
     public static PWindow NewScheduler() { return new SchedulerForm(); }
     public static PWindow NewInterrupts() { return new InterruptForm(); }
+    internal static bool TryMeasureIrqForTest(CpuTopology t,CorePressure p,int count,ulong blocked){return InterruptForm.MeasuredMask(t,p,count,blocked)!=0;}
     public static void Prewarm() { InterruptForm.Prewarm(); }
     public static void OpenAutoruns() { using(AutorunsForm f=new AutorunsForm()) f.ShowDialog(); }
     public static void OpenScheduler() { using(SchedulerForm f=new SchedulerForm()) f.ShowDialog(); }
@@ -779,7 +780,7 @@ static class SystemTools
     }
     sealed class InterruptForm : PWindow
     {
-        DataGridView grid; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); PSwitch msi; DarkSpin limit; DarkCombo policy,priority,category; CoreGrid cpus; Label info,deviceTitle,deviceDetail,maskLabel,hardwareLabel; PSwitch showAll; PInput filter; bool loading; readonly CpuTopology topology=CpuTopology.Current; readonly List<int> cpuIds=new List<int>(); bool manualSupported; Label topoLabel,cpuLabel,limitLabel,priorityLabel,policyLabel; VButton suggestButton,clearButton,rescanButton,maxButton,restoreButton,doneButton,applyButton; bool layoutReady,layingOut; sealed class Draft { public bool? Msi; public int? Limit,Policy,Priority; public ulong? Mask; }
+        DataGridView grid; PCard editCard; List<DeviceRow> devices=new List<DeviceRow>(); PSwitch msi; DarkSpin limit; DarkCombo policy,priority,category; CoreGrid cpus; Label info,deviceTitle,deviceDetail,maskLabel,hardwareLabel; PSwitch showAll; PInput filter; bool loading; readonly CpuTopology topology=CpuTopology.Current; readonly List<int> cpuIds=new List<int>(); bool manualSupported; Label topoLabel,cpuLabel,limitLabel,priorityLabel,policyLabel; VButton suggestButton,autoButton,clearButton,rescanButton,maxButton,restoreButton,doneButton,applyButton; bool layoutReady,layingOut; sealed class Draft { public bool? Msi; public int? Limit,Policy,Priority; public ulong? Mask; }
         readonly Dictionary<string,Draft> drafts=new Dictionary<string,Draft>(StringComparer.OrdinalIgnoreCase);
         void SaveDraft(){if(loading)return;DeviceRow d=Selected();if(d==null)return;int value=(int)limit.Value;ulong mask=SelectedMask();drafts[d.Id]=new Draft{Msi=msi.Checked==d.Msi?(bool?)null:msi.Checked,Limit=value==Math.Max(0,Math.Min(2048,d.Limit))?(int?)null:value,Policy=policy.SelectedIndex==d.Policy?(int?)null:policy.SelectedIndex,Priority=priority.SelectedIndex==Math.Max(0,Math.Min(3,d.Priority))?(int?)null:priority.SelectedIndex,Mask=mask==d.Mask?(ulong?)null:mask};}
         static bool Important(string n){return Regex.IsMatch(n??"",@"(?i)NVIDIA|Radeon|\bAMD\b|Intel.*(Arc|Graphics)|Ethernet|Network|Realtek|Wi-?Fi|Wireless|USB|xHCI|NVM|Audio|Thunderbolt");}
@@ -814,7 +815,8 @@ static class SystemTools
             editCard.Controls.Add(cpus);
             maskLabel=Label(editCard,"Affinity mask: Windows managed",16,412,450,23,Theme.Muted);
             suggestButton=Ui.Button(editCard,"SUGGEST",16,440,136,30,false,delegate{Suggest();});
-            clearButton=Ui.Button(editCard,"CLEAR",162,440,146,30,false,delegate{ClearSelection();});
+            autoButton=Ui.Button(editCard,"AUTO PLACE",162,440,146,30,false,delegate{AutoPlace();});
+            clearButton=Ui.Button(editCard,"CLEAR",318,440,146,30,false,delegate{ClearSelection();});
             msi=new PSwitch(editCard,"MSI registry setting",false,478,121,252);
             limitLabel=Label(editCard,"Message limit (0 = driver default)",478,158,252,20,Theme.Muted);
             limit=new DarkSpin();limit.SetBounds(478,180,252,34);limit.Minimum=0;limit.Maximum=2048;editCard.Controls.Add(limit);
@@ -870,8 +872,8 @@ static class SystemTools
                 cpus.SetBounds(pad,S(126),left,Math.Max(S(40),cpuBottom-S(126)));
                 cpus.ChipWidth=left>=S(320)?100:88;cpus.FitNow();
                 maskLabel.SetBounds(pad,cpuBottom+S(2),left,S(22));
-                int bw=(left-gap)/2;suggestButton.SetBounds(pad,cpuBottom+S(25),bw,S(30));clearButton.SetBounds(pad+bw+gap,cpuBottom+S(25),left-bw-gap,S(30));
-                suggestButton.Text="SUGGEST";clearButton.Text="CLEAR";
+                int bw=(left-gap*2)/3;suggestButton.SetBounds(pad,cpuBottom+S(25),bw,S(30));autoButton.SetBounds(pad+bw+gap,cpuBottom+S(25),bw,S(30));clearButton.SetBounds(pad+2*(bw+gap),cpuBottom+S(25),left-2*(bw+gap),S(30));
+                suggestButton.Text="SUGGEST";autoButton.Text="AUTO";clearButton.Text="CLEAR";
                 msi.SetBounds(rightX,S(102),right,S(27));msi.Text="MSI enabled";
                 limitLabel.SetBounds(rightX,S(130),right,S(18));limitLabel.Text="MSI limit (0 = default)";
                 limit.SetBounds(rightX,S(148),right,S(30));
@@ -901,6 +903,117 @@ static class SystemTools
             if(options.Count<count)return 0;
             ulong mask=0;for(int i=0;i<count;i++)mask|=1UL<<options[i].Number;return mask;
         }
+
+        // Measured automatic placement: use quiet distinct physical cores, never an SMT sibling,
+        // never override an existing manual policy, and leave critical storage or unknown hardware alone.
+        internal static ulong MeasuredMask(CpuTopology t,CorePressure p,int count,ulong blocked)
+        {
+            if(t==null||!t.Trusted||t.Groups!=1||p==null||p.Samples<12||p.Avg.Count!=t.Lps.Count||count<1||count>2)return 0;
+            HashSet<string> avoid=new HashSet<string>();CpuLp first=t.Find(0,0);if(first!=null)avoid.Add(first.CoreKey);
+            foreach(CpuLp lp in t.Lps)if(lp.Group==0&&((blocked&(1UL<<lp.Number))!=0||lp.Allocated||lp.Reserved||lp.Parked))avoid.Add(lp.CoreKey);
+            List<CpuLp> options=t.Lps.Where(lp=>lp.Group==0&&lp.SmtIndex==0&&(!t.Hybrid||t.IsP(lp))&&!avoid.Contains(lp.CoreKey)).Where(lp=>{
+                CoreLoad c=p.Core(t,lp.CoreKey,true);return c.Busy<50&&c.Dpc<2&&c.Irq<1;
+            }).OrderBy(lp=>HintPlanner.Score(p,t,lp.CoreKey,0)).ThenByDescending(lp=>lp.Number).ToList();
+            // Keep at least two fast physical cores available to the game.
+            if(options.Count<count+2)return 0;
+            ulong mask=0;for(int i=0;i<count;i++)mask|=1UL<<options[i].Number;return mask;
+        }
+        static string AutoBackup(DeviceRow d){return @"Software\PUPPYOS\SystemToolsBackup\IRQAuto-"+Safe(d.Id);}
+        static bool AutoEligible(DeviceRow d)
+        {
+            return d!=null&&d.Msi&&d.HardwareEligible&&d.Policy==0&&d.Mask==0&&
+                (d.Category=="USB"||d.Category=="Network"||(d.Category=="Graphics"&&Regex.IsMatch(d.Name??"",@"(?i)NVIDIA|Radeon|\bAMD\s+[0-9]")));
+        }
+        string pendingAutoId="";ulong pendingAutoMask;DateTime pendingAutoAt;
+        void AutoPlace()
+        {
+            DeviceRow d=Selected();if(!manualSupported||!topology.Trusted||!AutoEligible(d)){info.Text="AUTO requires a present MSI-capable GPU, USB or network device using default placement.";return;}
+            if(!Admin()){RequireAdmin(this);return;}
+            if(pendingAutoId==d.Id&&pendingAutoMask!=0&&(DateTime.UtcNow-pendingAutoAt).TotalMinutes<5){if(PerfUi.GameRuns()){info.Text="Finish the game, then click AUTO again to apply the sampled candidate.";return;}ulong saved=pendingAutoMask;pendingAutoId="";pendingAutoMask=0;ConfirmAuto(d,saved);return;}
+            ulong occupied=0;foreach(DeviceRow other in devices)if(other.Id!=d.Id&&other.Policy==4)occupied|=other.Mask;
+            autoButton.Enabled=false;info.Text="Sampling CPU / DPC / ISR load for 12 seconds...";
+            System.Threading.ThreadPool.QueueUserWorkItem(delegate{
+                ulong mask=0;string error="";
+                try{CorePressure p=new CorePressure();p.Sample(topology);for(int i=0;i<12;i++){System.Threading.Thread.Sleep(1000);if(!p.Sample(topology))throw new IOException("Incomplete CPU counters.");}
+                    mask=MeasuredMask(topology,p,d.Category=="Graphics"?2:1,occupied);
+                }catch(Exception e){error=e.Message;}
+                if(IsDisposed||!IsHandleCreated)return;
+                try{BeginInvoke((Action)delegate{
+                    if(IsDisposed)return;autoButton.Enabled=true;
+                    if(error.Length>0){info.Text="ERROR: "+error;return;}
+                    if(mask==0){info.Text="No quiet, unreserved core set; Windows policy preserved.";return;}
+                    if(Selected()==null||Selected().Id!=d.Id){info.Text="Device selection changed. Nothing applied.";return;}
+                    if(PerfUi.GameRuns()){pendingAutoId=d.Id;pendingAutoMask=mask;pendingAutoAt=DateTime.UtcNow;info.Text="Measured candidate 0x"+mask.ToString("X")+". Finish the game, then click AUTO again within 5 minutes.";return;}
+                    ConfirmAuto(d,mask);
+                });}catch(InvalidOperationException){}
+            });
+        }
+        void ConfirmAuto(DeviceRow d,ulong mask)
+        {
+            if(MessageBox.Show(this,"Automatically selected mask 0x"+mask.ToString("X")+" for "+d.Name+". This is a measured candidate, not a proven latency gain. Apply only the IRQ affinity policy? Restart Windows and compare. Restore can undo it.","Automatic IRQ placement",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes){info.Text="No changes applied.";return;}
+            if(PerfUi.GameRuns()){info.Text="Game is active, nothing changed.";return;}
+            try{ApplyAuto(d,mask);drafts.Remove(d.Id);pendingMsg="Auto placement saved and verified · restart Windows · Restore undoes it";Scan();}catch(Exception ex){info.Text="ERROR: "+ex.Message;Log.W("auto IRQ: "+ex.Message);}
+        }
+        static void ApplyAuto(DeviceRow d,ulong mask)
+        {
+            if(!PresentStarted(d.Id))throw new IOException("Device is no longer started.");
+            // Refuse to create overlapping core policies if another editor changed a device during the sample.
+            CpuTopology t=CpuTopology.Current;HashSet<string> wanted=new HashSet<string>();foreach(CpuLp lp in t.Lps)if((mask&(1UL<<lp.Number))!=0)wanted.Add(lp.CoreKey);
+            List<string> pins=new List<string>();Dictionary<string,int> used=IrqPins.Read(t,pins);foreach(string key in wanted)if(used.ContainsKey(key))throw new IOException("Another device is now pinned to the selected core; resample.");
+            using(RegistryKey old=Registry.LocalMachine.OpenSubKey(AutoBackup(d)))if(old!=null)throw new IOException("Restore the pending automatic policy first.");
+            object raw=null,oldMask=null;bool missingKey=false;
+            using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",false))
+            {
+                missingKey=k==null;
+                if(k!=null){raw=k.GetValue("DevicePolicy",null);oldMask=k.GetValue("AssignmentSetOverride",null);
+                if(oldMask!=null||(raw!=null&&(!(raw is int)||(int)raw!=0||k.GetValueKind("DevicePolicy")!=RegistryValueKind.DWord)))throw new IOException("Policy changed or is already managed.");}
+            }
+            using(RegistryKey msi=Registry.LocalMachine.OpenSubKey(d.Path+@"\MessageSignaledInterruptProperties"))
+                if(msi==null||Convert.ToInt32(msi.GetValue("MSISupported",0))!=1)throw new IOException("MSI configuration changed.");
+            using(RegistryKey b=Registry.LocalMachine.CreateSubKey(AutoBackup(d))){b.SetValue("OldMissing",raw==null?1:0,RegistryValueKind.DWord);b.SetValue("KeyMissing",missingKey?1:0,RegistryValueKind.DWord);b.SetValue("AppliedMask",BitConverter.GetBytes(mask),RegistryValueKind.Binary);b.Flush();}
+            using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy"))
+            {
+                if(k==null)throw new IOException("Cannot open affinity key for writing.");
+                object current=k.GetValue("DevicePolicy",null);if(!Object.Equals(raw,current)||k.GetValue("AssignmentSetOverride",null)!=null)throw new IOException("Policy changed during apply; journal retained.");
+                try{
+                    k.SetValue("AssignmentSetOverride",BitConverter.GetBytes(mask),RegistryValueKind.Binary);
+                    k.SetValue("DevicePolicy",4,RegistryValueKind.DWord);k.Flush();
+                    if(Convert.ToInt32(k.GetValue("DevicePolicy",-1))!=4||DecodeMask(k.GetValue("AssignmentSetOverride"))!=mask)throw new IOException("Affinity readback failed.");
+                }catch{
+                    if(raw==null)k.DeleteValue("DevicePolicy",false);else k.SetValue("DevicePolicy",0,RegistryValueKind.DWord);
+                    k.DeleteValue("AssignmentSetOverride",false);k.Flush();throw;
+                }
+            }
+            Log.W("auto IRQ: "+d.Id+" -> 0x"+mask.ToString("X"));
+        }
+        static bool RestoreAuto(DeviceRow d)
+        {
+            using(RegistryKey b=Registry.LocalMachine.OpenSubKey(AutoBackup(d)))
+            {
+                if(b==null)return false;
+                byte[] expected=b.GetValue("AppliedMask") as byte[];object missing=b.GetValue("OldMissing",null);
+                if(expected==null||expected.Length!=8||!(missing is int))throw new IOException("Invalid IRQ backup; retained.");
+                bool keyMissing=Convert.ToInt32(b.GetValue("KeyMissing",0))==1;bool removeEmpty=false;
+                using(RegistryKey k=Registry.LocalMachine.OpenSubKey(d.Path+@"\Affinity Policy",true))
+                {
+                    if(k==null){if(!keyMissing)throw new IOException("Device affinity key unavailable.");}
+                    else {
+                    object p=k.GetValue("DevicePolicy",null),m=k.GetValue("AssignmentSetOverride",null);
+                    bool original=(int)missing==1?p==null:p is int&&(int)p==0;
+                    bool ourPolicy=p is int&&(int)p==4;
+                    bool ourMask=m is byte[]&&((byte[])m).SequenceEqual(expected);
+                    if(!(original||ourPolicy)||!(m==null||ourMask))throw new IOException("Affinity changed outside AUTO; backup retained, nothing overwritten.");
+                    if((int)missing==1)k.DeleteValue("DevicePolicy",false);else k.SetValue("DevicePolicy",0,RegistryValueKind.DWord);
+                    k.DeleteValue("AssignmentSetOverride",false);k.Flush();
+                    if(k.GetValue("AssignmentSetOverride",null)!=null||((int)missing==1?k.GetValue("DevicePolicy",null)!=null:Convert.ToInt32(k.GetValue("DevicePolicy",-1))!=0))throw new IOException("Restore verification failed.");
+                    removeEmpty=keyMissing&&k.ValueCount==0&&k.SubKeyCount==0;
+                    }
+                }
+                if(removeEmpty)using(RegistryKey parent=Registry.LocalMachine.OpenSubKey(d.Path,true))if(parent!=null)parent.DeleteSubKey("Affinity Policy",false);
+            }
+            Registry.LocalMachine.DeleteSubKeyTree(AutoBackup(d));Log.W("auto IRQ restored: "+d.Id);return true;
+        }
+
         void Suggest()
         {
             DeviceRow d=Selected();if(d==null)return;
@@ -1287,6 +1400,7 @@ static class SystemTools
             if(manualSupported&&policy.SelectedIndex==4 && cpus.CheckedCount==0){MessageBox.Show(this,"Choose at least one CPU for Specified processors.");return;}
             if(msi.Checked && !d.Msi && MessageBox.Show(this,"This driver currently does not report MSI as enabled. Forcing MSI can cause a device to stop working if its driver or hardware does not support it. Continue?","MSI compatibility warning",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
             try{
+                using(RegistryKey auto=Registry.LocalMachine.OpenSubKey(AutoBackup(d)))if(auto!=null)throw new InvalidOperationException("Restore automatic placement before manual edits.");
                 int n=(int)limit.Value;
                 bool changeMsi=msi.Checked!=d.Msi, changeLimit=n!=Math.Max(0,Math.Min(2048,d.Limit));
                 bool changePolicy=policy.SelectedIndex!=d.Policy||(manualSupported&&policy.SelectedIndex==4&&SelectedMask()!=d.Mask);
@@ -1335,6 +1449,7 @@ static class SystemTools
         {
             DeviceRow d=Selected();if(d==null||!Admin()){RequireAdmin(this);return;}
             try{
+                if(RestoreAuto(d)){drafts.Remove(d.Id);pendingMsg="Automatic placement restored · restart Windows";Scan();return;}
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\MessageSignaledInterruptProperties")){RestoreValue("MSI-"+Safe(d.Id),k,"MSISupported");RestoreValue("MSI-"+Safe(d.Id),k,"MessageNumberLimit");}
                 using(RegistryKey k=Registry.LocalMachine.CreateSubKey(d.Path+@"\Affinity Policy")){RestoreValue("IRQ-"+Safe(d.Id),k,"DevicePolicy");RestoreValue("IRQ-"+Safe(d.Id),k,"AssignmentSetOverride");RestoreValue("IRQ-"+Safe(d.Id),k,"DevicePriority");}
                 drafts.Remove(d.Id);pendingMsg="Restored for "+d.Name+" · restart device or Windows to apply"; Scan();

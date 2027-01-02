@@ -604,7 +604,7 @@ class Hud : Form, IMessageFilter
         BuildPages();
         groups.Clear(); entries.Clear();
         Section("HOME","Overview","CuteOS and game automation","quickBoost|ThreadBoost|Game thread placement","quickDiscord|Discord input|Runs while ThreadBoost is on","!check|Check CuteOS|Verify installed configuration","!repair|Repair CuteOS|Reapply the installed baseline","gameprofiles","games","compare");
-        Section("CPU","CPU","ThreadBoost and scheduling","threadboost","discord-input","scheduler","interrupts","latency|ISR / DPC test|Inspect driver execution times","!boostlog|Thread Director log|Review thread placement");
+        Section("CPU","CPU","ThreadBoost and scheduling","threadboost","discord-input","scheduler","performance-lab","interrupts","latency|ISR / DPC test|Inspect driver execution times","!boostlog|Thread Director log|Review thread placement");
         Section("GPU","NVIDIA","Driver profiles and utilities","@nvprofile|Apply NVIDIA profile|Import the bundled CuteOS settings","@nvpi|Profile Inspector|Edit global and per-game driver settings","@nvtoolkit|NvToolKit|NVIDIA utilities","@nvclean|NVCleanstall|Customize driver components","@afterburner|Afterburner|Clock and fan controls");
         Section("INPUT","Input","Peripheral routing","pointer|Mouse|Pointer speed and scrolling","typing|Keyboard|Repeat speed and delay","devicemap|USB controllers|Inspect connected devices and controllers","interrupts|Interrupt affinity|Review device placement");
         Section("DISPLAY","Display","Monitor configuration","windisplay","display","cru");
@@ -734,6 +734,7 @@ class Hud : Form, IMessageFilter
         Page(area2, "processes", "Processes", "CPU usage, memory and thread counts", "tuner process manager live priority threads affinity", BuildProcesses).NoCache=true;
         Page(area2, "diagnostics", "Diagnostics", "Latency, scan, thread log, timer test, match history", "dpc isr latency intelligence thread director timer diary", BuildDiagnostics);
         Page(area2, "threadboost", "ThreadBoost", "How game threads are placed, live view, anti-cheat choice", "thread boost scheduler e-cores core 0 adaptive thread director game threads diagnostics", delegate { return new ThreadBoostPage(app, delegate(string id) { Go(id); }); }).NoCache = true;
+        Page(area2, "performance-lab", "Performance lab", "Reversible kernel trials and interrupt workload", "mmcss kernel ready queue hags preemption quantum interrupt benchmark", delegate { return new PerformanceLabPage(delegate(string id) { Go(id); }); }).NoCache = true;
         Page(area2, "compare", "Compare", "Test a setting in a match, compare matches, history", "benchmark compare ab test presentmon regression history frame times 1% low", delegate { return new ComparePage(app); }).NoCache = true;
         Page(area2, "optimizations", "Optimizations", "Every performance setting: evidence, conflicts, restore", "optimizations inventory evidence conflicts registry tweak audit restore default", delegate { return new OptimizationsPage(); }).NoCache = true;
         Tool(area2, "latency", "Driver latency", "Per-driver execution time and CPU map", "dpc isr stutter DPC / ISR latency", delegate { return new LatencyForm(app); }, "diagnostics");

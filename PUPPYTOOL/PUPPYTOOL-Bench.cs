@@ -195,13 +195,14 @@ static class SessionStore
     public static string FilePath { get { return Path.Combine(Config.Root, "match-sessions.jsonl"); } }
     static string Reg(string path, string name) { try { using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(path)) { object v = k == null ? null : k.GetValue(name); return v == null ? "default" : Convert.ToString(v, CultureInfo.InvariantCulture); } } catch { return "?"; } }
     // the settings a later comparison may want to group by, as they were during the match
-    public static readonly string[] Factors = { "boost", "timer", "hags", "preemption", "gpuClocks", "gpuDriver", "nicDriver", "windows" };
-    public static readonly string[] FactorNames = { "ThreadBoost mode", "Timer resolution", "GPU scheduling (HAGS)", "GPU preemption", "GPU clocks fixed high", "NVIDIA driver", "Network driver", "Windows build" };
+    public static readonly string[] Factors = { "boost", "timer", "hags", "preemption", "gpuClocks", "gpuDriver", "nicDriver", "windows", "mmcssResponse", "mmcssLazy", "mmcssIdle", "readyQueue", "globalTimer", "quantum" };
+    public static readonly string[] FactorNames = { "ThreadBoost mode", "Timer resolution", "GPU scheduling (HAGS)", "GPU preemption", "GPU clocks fixed high", "NVIDIA driver", "Network driver", "Windows build", "MMCSS responsiveness", "MMCSS lazy mode", "MMCSS idle detection", "Shared ready queue", "Global timer requests", "Foreground CPU quantum" };
     public static Dictionary<string, object> Environment_(string boost, string timer)
     {
         Dictionary<string, object> d = new Dictionary<string, object>(); d["boost"] = boost; d["timer"] = timer; const string G = @"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
         string h = Reg(G, "HwSchMode"); d["hags"] = h == "2" ? "on" : h == "1" ? "off" : h; d["preemption"] = Reg(G + @"\Scheduler", "EnablePreemption") == "0" ? "off" : "Windows default";
         d["gpuClocks"] = DevReg("{4d36e968-e325-11ce-bfc1-08002be10318}", "NVIDIA", "DisableDynamicPstate") == "1" ? "fixed high" : "NVIDIA default"; d["gpuDriver"] = DevReg("{4d36e968-e325-11ce-bfc1-08002be10318}", "NVIDIA", "DriverVersion"); d["nicDriver"] = DevReg("{4d36e972-e325-11ce-bfc1-08002be10318}", "Realtek", "DriverVersion");
+        foreach (KernelTrial.Setting s in KernelTrial.Settings) if (s.Id != "hags" && s.Id != "preemption") { try { d[s.Id] = KernelTrial.Read(s); } catch { d[s.Id] = "?"; } }
         d["windows"] = Reg(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuild") + "." + Reg(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "UBR"); return d;
     }
     public static string DevReg(string cls, string provider, string value)
@@ -230,7 +231,7 @@ static class SessionStore
         List<FrameStats> fa = new List<FrameStats>(), fb = new List<FrameStats>(); Dictionary<string, HashSet<string>> other = new Dictionary<string, HashSet<string>>();
         foreach (Session s in all)
         {
-            if (game.Length > 0 && !string.Equals(s.S("game"), game, StringComparison.OrdinalIgnoreCase)) continue; string v = s.S(factor); if (v != a && v != b) continue; if (s.N("frames") < 3000) continue;
+            if (game.Length > 0 && !string.Equals(s.S("game"), game, StringComparison.OrdinalIgnoreCase)) continue; string v = s.S(factor); if (v.Length == 0 || v == "?" || (v != a && v != b)) continue; if (double.IsNaN(s.N("frames")) || s.N("frames") < 3000) continue;
             (v == a ? fa : fb).Add(Stats(s)); foreach (string x in Factors) if (x != factor) { HashSet<string> h; if (!other.TryGetValue(x, out h)) { h = new HashSet<string>(); other[x] = h; } h.Add(s.S(x)); }
         }
         StringBuilder sb = new StringBuilder(LiveAB.Table(FactorNames[Array.IndexOf(Factors, factor)] + ": " + a + " (A) against " + b + " (B)", fa, fb, false)); List<string> mixed = new List<string>(); foreach (KeyValuePair<string, HashSet<string>> k in other) if (k.Value.Count > 1) mixed.Add(FactorNames[Array.IndexOf(Factors, k.Key)]);
