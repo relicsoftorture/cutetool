@@ -51,6 +51,7 @@ try {
 L ('===== Install-PUPPYTOOL {0}{1}{2} =====' -f $(try { (Get-Content (Join-Path $PSScriptRoot 'version.txt') -ErrorAction Stop).Trim() } catch { '?' }), $(if ($FromUpdate) { ' (GitHub update)' }), $(if ($Rollback) { ' (rollback)' }))
 # stop a running PUPPYTOOL (native or script) so the new version starts. 3.24.2: matches only
 # ...\PUPPYTOOL.ps1 and never this script - "Install-PUPPYTOOL.ps1" used to match and kill itself
+try { PT-PausePuppytoolTask } catch { L ("Could not pause scheduled recovery: " + $_.Exception.Message); throw }
 Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Get-Process cuteshell -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue   # CuteShell agent (CuteTool restarts it)
 Get-Process cutedock -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue   # retire the removed Cute Dock process
@@ -74,7 +75,7 @@ if ($FromUpdate -and -not $Rollback -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOO
         L $reason
         Set-Content -LiteralPath (Join-Path $PT.Root 'update-result.txt') -Value $reason -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $nextPrev -Recurse -Force -ErrorAction SilentlyContinue
-        if (Test-Path -LiteralPath (Join-Path $PT.Dir 'PUPPYTOOL.exe')) { Start-Process (Join-Path $PT.Dir 'PUPPYTOOL.exe') -ArgumentList '--tray' }
+        PT-ResumePuppytoolTask
         exit 1
     }
 }
@@ -215,7 +216,7 @@ try {
     L ('logon task "PUPPYTOOL" created ({0})' -f $(if (Test-Path $exe) { 'native' } else { 'script' }))
     PT-RegisterLogonTask 'PUPPYTOOL Clean' 'wscript.exe' ('"{0}" "{1}"' -f (Join-Path $PT.Dir 'PUPPYTOOL-Hidden.vbs'), (Join-Path $PT.Dir 'PUPPYTOOL-Clean.ps1')) $PT.Dir 'PT5S'
     L 'logon task "PUPPYTOOL Clean" created (runs 90 s after sign-in, background priority)'
-} catch { L ('logon task failed: ' + $_.Exception.Message) }
+} catch { L ('logon task failed: ' + $_.Exception.Message); Enable-ScheduledTask -TaskName 'PUPPYTOOL' -ErrorAction SilentlyContinue | Out-Null }
 try {
     $w = New-Object -ComObject WScript.Shell
     $oldShortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\PUPPYTOOL.lnk'
@@ -236,7 +237,9 @@ if ((Test-Path (Join-Path ${env:ProgramFiles(x86)} 'MSI Afterburner\MSIAfterburn
 try { PT-FeaturePin { param($m) L $m } } catch { L ('feature-update lock: ' + $_.Exception.Message) }
 if ($env:USERNAME -notlike '*$') {
     $startedAt = Get-Date
-    if (Test-Path $exe) { Start-Process $exe -ArgumentList '--tray' } else { Start-Process wscript.exe ('"' + (Join-Path $PT.Dir 'PUPPYTOOL.vbs') + '"') }
+    if (Test-Path $exe) {
+        try { PT-StartPuppytoolTask } catch { L ('Scheduled launch unavailable, direct tray launch: ' + $_.Exception.Message); Start-Process $exe -ArgumentList '--tray' }
+    } else { Start-Process wscript.exe ('"' + (Join-Path $PT.Dir 'PUPPYTOOL.vbs') + '"') }
     L 'started'
     # health check after an update: the new CuteTool writes health.txt (version|time) once it has run for 15 s.
     # If that doesn't happen within 2 minutes, the previous version is put back.
@@ -251,6 +254,7 @@ if ($env:USERNAME -notlike '*$') {
         else {
             L ('health check FAILED: {0} did not report running within 2 minutes - rolling back' -f $ver)
             Set-Content -LiteralPath (Join-Path $PT.Root 'update-result.txt') -Value ('CuteTool ' + $ver + ' rolled back: startup health check failed. See puppytool.log.') -ErrorAction SilentlyContinue
+            PT-PausePuppytoolTask
             Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
             Set-Content -LiteralPath (Join-Path $PT.Root 'update-blocked.txt') -Value $ver -ErrorAction SilentlyContinue
             Set-Content -LiteralPath (Join-Path $PT.Root 'update-notes-rollback.txt') -Value ('CuteTool ' + $ver + ' did not start correctly and was rolled back (details: puppytool.log)') -ErrorAction SilentlyContinue
@@ -289,3 +293,4 @@ if (!$Rollback) {
     } catch { L ('Dependency preparation scheduling failed: ' + $_.Exception.Message) }
 }
 exit 0
+

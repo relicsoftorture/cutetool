@@ -276,7 +276,7 @@ if ($Restore) {
     $done = @(); $created = New-Object System.Collections.ArrayList; $failed = ''
     # the Hub keeps its state in memory and writes it back - CuteTool is closed during a Hub restore and started again after
     $restartTool = ($sel -contains 'hub') -and -not $NoApply -and (Get-Process PUPPYTOOL -ErrorAction SilentlyContinue)
-    if ($restartTool) { Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1; L 'CuteTool closed for the Hub restore' }
+    if ($restartTool) { PT-PausePuppytoolTask; Get-Process PUPPYTOOL -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep -Seconds 1; L 'CuteTool closed for the Hub restore' }
     foreach ($c in $sel) {
         try { Restore-Category $info $c $created; $done += $c; L ('restored: ' + $Labels[$c]) }
         catch { $failed = ('{0}: {1}' -f $Labels[$c], $_.Exception.Message); $done += $c; break }
@@ -286,12 +286,12 @@ if ($Restore) {
         $si = Read-BackupInfo $snap
         foreach ($c in $done) { try { Restore-Category $si $c (New-Object System.Collections.ArrayList) } catch { L ('  rollback of {0} failed: {1}' -f $c, $_.Exception.Message) } }
         foreach ($f in $created) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
-        if ($restartTool -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.exe'))) { Start-Process (Join-Path $PT.Dir 'PUPPYTOOL.exe') -ArgumentList '--tray' }
+        if ($restartTool -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.exe'))) { PT-ResumePuppytoolTask }
         Done ('Restore failed and was rolled back. Your previous state is also in ' + $snap); exit 2
     }
     Get-ChildItem $Base -Directory -Filter '_pre-restore-*' | Sort-Object Name -Descending | Select-Object -Skip 3 | Remove-Item -Recurse -Force
     $tail = ''
-    if ($restartTool -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.exe'))) { Start-Process (Join-Path $PT.Dir 'PUPPYTOOL.exe') -ArgumentList '--tray'; $tail = ' CuteTool was restarted.' }
+    if ($restartTool -and (Test-Path (Join-Path $PT.Dir 'PUPPYTOOL.exe'))) { PT-ResumePuppytoolTask; $tail = ' CuteTool was restarted.' }
     Done ('Restore done.' + $tail + ' To undo: restore the "' + (Split-Path $snap -Leaf) + '" entry the same way.'); exit 0
 }
 

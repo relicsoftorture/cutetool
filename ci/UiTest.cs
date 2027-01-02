@@ -230,6 +230,10 @@ static class UiTest
         catch (Exception e) { Console.WriteLine("FAIL tools check: " + e); fail++; }
 
         try {
+            if(new TraySettings().Interval!=3000||Ts.RemainingDelay(1000,0)!=2000||Ts.RemainingDelay(3000,0)!=0)throw new Exception("Sensor cadence is not three seconds");
+            TrayHost.Game(true); if(!TrayHost.GameRunning)throw new Exception("Game mode not tracked"); TrayHost.Game(false);
+            if(!TrayApp.ProtectedCloseTarget("PUPPYTOOL")||!TrayApp.ProtectedCloseTarget("cuteshell")||TrayApp.CanCloseSession(2,1,1)||!TrayApp.CanCloseSession(1,1,1))throw new Exception("Session/self-close guard failed");
+            Console.WriteLine("Fixed sensor cadence and close guard OK");
             string script=Path.Combine(Path.GetTempPath(),"cute-script-"+Guid.NewGuid().ToString("N")+".ps1");
             File.WriteAllText(script,"Write-Output 'stdout token'; [Console]::Error.WriteLine('stderr token'); exit 7");
             var psi=ScriptRunner.Info(script,"");
@@ -432,7 +436,7 @@ static class UiTest
                 }
                 f.Go("startup");Pump(450);IntPtr oldHandle=f.Handle;
                 AtelierPrefs.Set("closeTray","off"); f.Close();Pump(120);
-                if(f.IsDisposed||f.Visible)throw new Exception("X did not hide the dashboard");
+                if(f.IsDisposed||!f.Visible)throw new Exception("X closed or hid the dashboard");
                 f.ShowNearTray();Pump(200);
                 if(f.Handle!=oldHandle||!f.Visible||navigator.Selected!="startup")throw new Exception("Dashboard did not reopen its existing page");
                 f.ScriptStatus("Test ERROR (exit 7)","",true);Pump(150);

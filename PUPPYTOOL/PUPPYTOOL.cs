@@ -2922,7 +2922,7 @@ class TraySettings
     public int MediaPosition = 0, MediaSize = 1; // normalized position 0..1000; compact/normal/wide
     public bool SensorsOn = true;
     // TraySense's own settings (same meaning, same defaults)
-    public int Mask = 95, Interval = 2000, Mode = 0, Shift = 0, ShowOn = 0, Position = 0, Layout = 0;
+    public int Mask = 95, Interval = Ts.RefreshMs, Mode = 0, Shift = 0, ShowOn = 0, Position = 0, Layout = 0;
     public bool SpeedTestOk = false;
 
     public static TraySettings Load()
@@ -2949,7 +2949,7 @@ class TraySettings
         s.MediaPosition = Math.Max(0, Math.Min(1000, s.MediaPosition));
         s.MediaSize = Math.Max(0, Math.Min(2, s.MediaSize));
         s.Mask &= (1 << Ts.N) - 1; if (s.Mask == 0) s.Mask = 95;
-        if (s.Interval != 1000 && s.Interval != 5000) s.Interval = 2000;
+        s.Interval = Ts.RefreshMs; // migrate old per-user rates to the fixed 3-second cadence
         if (s.Mode < 0 || s.Mode > 1) s.Mode = 0;
         if (s.ShowOn < 0 || s.ShowOn > 2) s.ShowOn = 0;
         if (s.Position < 0 || s.Position > 2) s.Position = 0;
@@ -2960,6 +2960,7 @@ class TraySettings
     {
         try
         {
+            Interval = Ts.RefreshMs;
             Dictionary<string, object> d = new Dictionary<string, object>();
             foreach (System.Reflection.FieldInfo f in typeof(TraySettings).GetFields()) if (!f.IsStatic) d[f.Name] = f.GetValue(this);
             Directory.CreateDirectory(Config.Root);
@@ -3476,8 +3477,9 @@ static class Ts
     public static readonly bool[] Ok = new bool[N];
     public static double RamUsed, RamTotal, VramUsed; public static ulong VramTotal; public static string GpuName = "";
     public static bool GpuPowerPct, HasGpu;
-    public static volatile int Mask = 95, Interval = 2000;
-    public static volatile bool Wanted, Paused;
+    public const int RefreshMs = 3000;
+    public static volatile int Mask = 95;
+    public static volatile bool Wanted;
     public static Action Sampled;                                  // called on the sampler thread
     static readonly AutoResetEvent wake = new AutoResetEvent(false);
     static volatile bool rebuild = true;
@@ -3506,21 +3508,26 @@ static class Ts
         try { InitDisk(); } catch { }
         try { PioInit(); } catch (Exception ex) { Log.W("traysense: PawnIO: " + ex.Message); }
         ReadCpu();
+        Stopwatch cadence = Stopwatch.StartNew();
+        long last = -RefreshMs;
         while (true)
         {
             try
             {
-                if (Wanted && !Paused)
+                if (Wanted && RemainingDelay(cadence.ElapsedMilliseconds, last) == 0)
                 {
+                    last = cadence.ElapsedMilliseconds;
                     if (rebuild) { rebuild = false; BuildQuery(); }
                     Sample();
                     Action a = Sampled; if (a != null) a();
                 }
             }
             catch (Exception ex) { Log.W("traysense: " + ex.Message); }
-            wake.WaitOne(Wanted && !Paused ? Interval : 5000);
+            // Configuration wakes may rebuild the query but cannot trigger a faster sensor sample.
+            wake.WaitOne(Wanted ? RemainingDelay(cadence.ElapsedMilliseconds, last) : 5000);
         }
     }
+    internal static int RemainingDelay(long now, long last) { return (int)Math.Max(0, Math.Min(RefreshMs, RefreshMs - (now - last))); }
     static bool On(int m) { return ((Mask >> m) & 1) != 0; }
     static ulong NowMs() { return (ulong)(Stopwatch.GetTimestamp() / (Stopwatch.Frequency / 1000)); }
     public static void SampleOnce() { if (rebuild) { rebuild = false; BuildQuery(); } Sample(); }   // CI test
@@ -4479,7 +4486,7 @@ class TsBar : Form
     {
         if (!IsHandleCreated || IsDisposed) return;
         G.RECT tr, nr;
-        if (Tb == IntPtr.Zero || !GetWindowRect(Tb, out tr)) { ShowWindow(Handle, 0); return; }
+        if (Tb == IntPtr.Zero || !GetWindowRect(Tb, out tr) || (!Child && TaskbarWidget.FullscreenActive())) { ShowWindow(Handle, 0); return; }
         GetDpi();
         if (tr.bottom - tr.top > tr.right - tr.left)
         {
@@ -4845,7 +4852,7 @@ static class TrayHost
         }
         return result;
     }
-    public static void Game(bool running) { game = running; Ts.Paused = running; if (!running) Ts.Wake(false); }
+    public static void Game(bool running) { game = running; } // sampling continues at 3 s, without foreground overlays
     public static string Summary()
     {
         if (S == null) return "";
@@ -4866,7 +4873,7 @@ static class TrayHost
         try
         {
             Retire();
-            Ts.Mask = S.Mask; Ts.Interval = S.Interval; Ts.Wanted = S.SensorsOn;
+            Ts.Mask = S.Mask; Ts.Wanted = S.SensorsOn;
             if (S.SensorsOn) { Ts.Start(); Ts.Wake(true); }
             if (S.MediaOn && media == null && TaskbarWidget.MediaAnchor() != IntPtr.Zero)
             {
@@ -4884,7 +4891,7 @@ static class TrayHost
         Ts.HistPush();
         Refresh(false);
         if (graph != null && graph.Visible) graph.Redraw();
-        if (S.SensorsOn && S.Mode == 0 && !scanning && (scanDirty || (DateTime.Now - lastScan).TotalSeconds >= 15)) StartScan();
+        if (S.SensorsOn && S.Mode == 0 && !game && !TaskbarWidget.FullscreenActive() && !scanning && (scanDirty || (DateTime.Now - lastScan).TotalSeconds >= 15)) StartScan();
     }
     static List<IntPtr> Taskbars()
     {
@@ -4945,7 +4952,6 @@ static class TrayHost
             if (media != null && media.DockLost()) { Log.W("tray: desktop bar changed - attaching media again"); media.Dispose(); media = null; Apply(); return; }
             if (S.MediaOn && media == null && DateTime.Now > retryAt && TaskbarWidget.MediaAnchor() != IntPtr.Zero) { retryAt = DateTime.Now.AddSeconds(2); Apply(); return; }
             bool hidden = game || TaskbarWidget.FullscreenActive();
-            Ts.Paused = hidden;
             if (S.MediaOn && !TaskbarWidget.IsRustAnchor(TaskbarWidget.MediaAnchor()) && !hidden && !scanning && (scanDirty || (DateTime.Now-lastScan).TotalSeconds >= 15)) StartScan();
             MediaSession.BarWanted = media != null && !game && !media.BlockedByFullscreen();
             if (S.SensorsOn && S.Mode == 0) foreach (TsBar b in bars) if (!b.Alive || !IsWindow(b.Tb)) { Refresh(true); break; }
@@ -5100,9 +5106,7 @@ static class TrayHost
             Item(m.Items, vert ? "Move down" : "Move right", false, delegate { Move(10); });
             Item(m.Items, "Reset position", false, delegate { Move(0); });
         }
-        ToolStripMenuItem rr = Item(m.Items, "Refresh rate", false, null);
-        int[] iv = { 1000, 2000, 5000 }; string[] ivn = { "1 second", "2 seconds", "5 seconds (lowest power)" };
-        for (int i = 0; i < 3; i++) { int v = iv[i]; Item(rr.DropDownItems, ivn[i], S.Interval == v, delegate { S.Interval = v; Changed(); }); }
+        Item(m.Items, "Refresh: every 3 seconds", true, null).Enabled = false;
         m.Items.Add(new ToolStripSeparator());
         Item(m.Items, "Tray customization...", false, delegate { OpenForm(); });
         Item(m.Items, "Hide the sensors", false, delegate { S.SensorsOn = false; Changed(); });
@@ -5246,8 +5250,8 @@ class TrayForm : PWindow
         mode.Changed += delegate { Enable(); };
         Ui.Text(cl, "Layout", 14, 94, Theme.Muted, 8f, false);
         layout = Seg(cl, new string[] { "Auto", "One row", "Two rows" }, s.Layout, 112, delegate(int i) { s.Layout = i; });
-        Ui.Text(cl, "Refresh  (5 s = lowest power)", 14, 152, Theme.Muted, 8f, false);
-        Seg(cl, new string[] { "1 s", "2 s", "5 s" }, s.Interval == 1000 ? 0 : s.Interval == 2000 ? 1 : 2, 170, delegate(int i) { s.Interval = i == 0 ? 1000 : i == 1 ? 2000 : 5000; });
+        Ui.Text(cl, "Refresh", 14, 152, Theme.Muted, 8f, false);
+        Ui.Text(cl, "Every 3 seconds, including games", 14, 176, Theme.Text, 9f, false);
 
         PCard cp = new PCard(this, "Placement", 366, 312, 334, 204);
         Ui.Text(cp, "Position", 14, 36, Theme.Muted, 8f, false);
@@ -7930,7 +7934,7 @@ class TrayApp : ApplicationContext
         pin.DropDownOpening += delegate { string v = Config.Extra("windowsPin"); bool off = v == "off"; pinOff.Checked = off; pinOn.Checked = !off; };
         m.Items.Add(pin); Ui.StyleMenu(pin.DropDown);
         m.Items.Add(new ToolStripSeparator());
-        Item(m, "Exit CUTETOOL", delegate { if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
+        Item(m, "Exit CUTETOOL until next sign-in", delegate { Program.IntentionalExit = true; if (Booster.Active) Booster.Stop(); tray.Visible = false; Application.Exit(); });
         Application.ApplicationExit += delegate { if (screenshotHotkey != null) screenshotHotkey.Dispose(); if (Booster.Active) Booster.Stop(); DiscordInput.Shutdown(); DiscordRpc.Shutdown(); };
         HookForeground();
         EnsurePlans();
@@ -8508,7 +8512,7 @@ class TrayApp : ApplicationContext
         if (pid == 0) { Process[] gp = Process.GetProcessesByName(g); if (gp.Length > 0) pid = gp[0].Id; foreach (Process x in gp) x.Dispose(); }   // 3.30.0: Thread boost needs it to spare the game's helpers
         try { DesktopLayout.GameStarting(); } catch { }
         activeGame = g; activePid = pid; activeBorn=Born(pid); activeAuto = auto; gameStart = DateTime.Now; playPath = pid > 0 ? GameDetect.PathOf(pid) : "";
-        TrayHost.Game(true);   // sensor reads pause for the whole game
+        TrayHost.Game(true);   // keep sensor reads active; defer expensive layout scans
         if (auto) LastAutoGame = g;
         Log.W("game started: " + g + (auto ? " (auto-detected, pid " + pid + ")" : ""));
         if (cfg.CloseApps)
@@ -8569,6 +8573,8 @@ class TrayApp : ApplicationContext
         foreach(int id in other)try{using(Process p=Process.GetProcessById(id)){bool unknown;HashSet<string> e=LauncherDependency.Inspect(p.ProcessName,GameDetect.PathOf(id),id,out unknown);if(LauncherDependency.Keep(app,e,unknown))return true;}}catch{return true;}
         return false;
     }
+    internal static bool ProtectedCloseTarget(string name) { return String.Equals(name,"puppytool",StringComparison.OrdinalIgnoreCase)||String.Equals(name,"cutetool",StringComparison.OrdinalIgnoreCase)||String.Equals(name,"cuteshell",StringComparison.OrdinalIgnoreCase); }
+    internal static bool CanCloseSession(int candidate,int own,int game) { return candidate==own && candidate==game; }
     void CloseApps(string game,List<string> list,string gamePath,int pid,long born,int generation,List<string> knownGames,SynchronizationContext ui)
     {
         List<string> closed=new List<string>(),kept=new List<string>(),notRunning=new List<string>();
@@ -8576,11 +8582,15 @@ class TrayApp : ApplicationContext
         Thread.Sleep(2500);if(!CloseSession(generation,pid,born))return;
         bool uncertain;HashSet<string> needed=LauncherDependency.Inspect(game,gamePath,pid,out uncertain);
         Log.W("launcher evidence for "+game+": "+string.Join(", ",new List<string>(needed).ToArray())+(uncertain?" (uncertain - preserve launchers)":""));
+        int ownSession, gameSession;
+        try { using(Process own=Process.GetCurrentProcess()) ownSession=own.SessionId; using(Process gp=Process.GetProcessById(pid)) gameSession=gp.SessionId; } catch { return; }
+        if (ownSession!=gameSession) return;
         foreach(string entry in list)
         {
             if(!CloseSession(generation,pid,born))break;
             string name=entry.TrimStart('!').Trim();if(name.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))name=name.Substring(0,name.Length-4);
             if(name.Length==0||name.Equals(game,StringComparison.OrdinalIgnoreCase))continue;
+            if(ProtectedCloseTarget(name)){kept.Add(name);continue;}
             if(LauncherDependency.Keep(name,needed,uncertain)||OtherNeeds(name,pid,knownGames)){kept.Add(name);Log.W("kept "+name+" (launcher dependency or uncertain evidence)");continue;}
             Process[] ps=Process.GetProcessesByName(name);
             if(ps.Length==0){notRunning.Add(name);continue;}
@@ -8591,6 +8601,7 @@ class TrayApp : ApplicationContext
                 {
                     if(p.Id==pid||!CloseSession(generation,pid,born)||OtherNeeds(name,pid,knownGames)||!CloseSession(generation,pid,born))continue;
                     try{
+                        if(!CanCloseSession(p.SessionId,ownSession,gameSession))continue;
                         long created=p.StartTime.ToUniversalTime().Ticks;
                         if(path.Length==0)path=GameDetect.PathOf(p.Id);
                         if(name.Equals("steam",StringComparison.OrdinalIgnoreCase)&&path.Length>0)
@@ -9049,6 +9060,7 @@ class TrayApp : ApplicationContext
 
 static class Program
 {
+    internal static volatile bool IntentionalExit;
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [STAThread]
     static void Main(string[] args)
@@ -9068,6 +9080,7 @@ static class Program
             }
             try { SetProcessDPIAware(); } catch { }
             Application.EnableVisualStyles();
+            Microsoft.Win32.SystemEvents.SessionEnding += delegate { IntentionalExit = true; };
             Application.SetCompatibleTextRenderingDefault(false);
             Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log.W("error: " + e.Exception.Message + " | " + (e.Exception.StackTrace ?? "").Replace("\r\n", " > ")); };
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log.W("CRASH: " + e.ExceptionObject); };
@@ -9085,6 +9098,7 @@ static class Program
                     Application.Run(app);
                 } finally { listener.Unregister(null); }
             }
+            if (!IntentionalExit) { Log.W("Unexpected dashboard message-loop exit; request task recovery."); Environment.ExitCode = 1; }
         }
     }
 }

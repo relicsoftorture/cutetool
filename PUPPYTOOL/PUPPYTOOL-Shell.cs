@@ -312,7 +312,7 @@ class OrbitBanner : Control
             previousIdle=idle;previousTotal=total;
         }
         Mem m=new Mem();m.Size=(uint)Marshal.SizeOf(typeof(Mem));if(GlobalMemoryStatusEx(ref m))ram=m.Load;
-        gpu=Ts.Wanted&&!Ts.Paused&&Ts.Ok[Ts.GPU]?Ts.Val[Ts.GPU]:-1;
+        gpu=Ts.Wanted&&Ts.Ok[Ts.GPU]?Ts.Val[Ts.GPU]:-1;
     }
     void BuildFrames(){
         if(frames!=null)return;frames=new Bitmap[24];
@@ -1553,10 +1553,9 @@ class Hud : Form, IMessageFilter
     void OpenSearch() { search.Open(new Rectangle(Point.Empty, VisibleClientSize())); }
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        // X, Alt+F4 and taskbar Close hide the HUD. Let explicit Exit and Windows shutdown through.
+        // X, Alt+F4 and taskbar Close cannot dismiss the dashboard. Minimize remains available.
         if (e.CloseReason == CloseReason.UserClosing) {
             e.Cancel = true;
-            HideHud();
         }
         base.OnFormClosing(e);
     }
